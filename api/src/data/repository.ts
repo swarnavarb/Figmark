@@ -477,6 +477,8 @@ export interface Repository {
   pageUsers(options: { search?: string; limit: number; cursor?: string | null }): Promise<{ users: User[]; next: string | null; total: number }>;
   /** Accounts waiting on an operator's manual review of their verification, oldest request first. */
   listReviewRequests(): Promise<User[]>;
+  /** Accounts whose business registration is waiting on an operator, oldest first. */
+  listBusinessRequests(): Promise<User[]>;
   /** The account whose store of this kind lives at this directory slug, by index rather than by scan. */
   findStoreBySlug(kind: StoreKind, slug: string): Promise<User | null>;
   /** Accounts holding a service store of this kind - or of any kind - in whatever state it is. */
@@ -701,4 +703,4 @@ export function sessionDigest(token: string): string {
 }
 
 /** The parts of an account a public seller card is drawn from. */
-export type SellerCardSource = Pick<User, 'id' | 'displayName' | 'createdAt' | 'sellerProfile' | 'sellerTrust' | 'pro'>;
+export type SellerCardSource = Pick<User, 'id' | 'displayName' | 'createdAt' | 'sellerProfile' | 'sellerTrust' | 'pro' | 'verification'>;

@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useRef, useState, type FormEvent } from 'react';
-import type { ReviewStep } from '@shared/models';
+import type { BusinessIdKind, ReviewStep } from '@shared/models';
+import { BUSINESS_IDS } from '@shared/verification';
 import { ApiRequestError, api, type VerificationStatus } from '../api';
 import { Select } from '../components/Select';
 import { formatDate } from '../format';
@@ -103,8 +104,114 @@ export function VerifyPage() {
         </div>
       </section>
 
+      {done && <BusinessCard status={status} onChange={changed} />}
       {!done && <ReviewCard status={status} onChange={changed} />}
     </main>
+  );
+}
+
+/**
+ * The green tick, for a shop run by a registered business: its registration
+ * number, name and address, which an operator checks against the register.
+ * Optional - selling needs none of it.
+ */
+function BusinessCard({ status, onChange }: { status: VerificationStatus; onChange: (status: VerificationStatus) => void }) {
+  const { business } = status;
+  const [open, setOpen] = useState(false);
+  const [legalName, setLegalName] = useState(business?.legalName ?? '');
+  const [idKind, setIdKind] = useState<BusinessIdKind>(business?.idKind ?? 'gstin');
+  const [idNumber, setIdNumber] = useState(business?.idNumber ?? '');
+  const [address, setAddress] = useState(business?.address ?? '');
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+  const toast = useToast();
+
+  async function run(call: () => Promise<{ status: VerificationStatus }>, said: string) {
+    setBusy(true);
+    setError(null);
+    try {
+      const result = await call();
+      setOpen(false);
+      toast(said);
+      onChange(result.status);
+    } catch (err) {
+      setError(err instanceof ApiRequestError ? err.message : 'Could not send that.');
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  return (
+    <section className="card card--pad stack" style={{ marginTop: 16 }}>
+      <span className="card__title">Registered business?</span>
+      {open ? (
+        <form className="stack" onSubmit={(event) => {
+          event.preventDefault();
+          void run(() => api.requestBusiness({ legalName, idKind, idNumber, address }), 'Sent. We will check your registration.');
+        }}>
+          {business?.status === 'verified' && (
+            <p className="notice notice--warn" style={{ margin: 0 }}>
+              Your green tick goes back to blue until we have checked the new details.
+            </p>
+          )}
+          <label className="field">
+            <span>Registered business name</span>
+            <input value={legalName} maxLength={120} required autoComplete="organization" onChange={(event) => setLegalName(event.target.value)} />
+          </label>
+          <label className="field">
+            <span>Which number do you have?</span>
+            <Select value={idKind} onChange={(event) => setIdKind(event.target.value as BusinessIdKind)}>
+              {(Object.keys(BUSINESS_IDS) as BusinessIdKind[]).map((kind) => <option key={kind} value={kind}>{BUSINESS_IDS[kind].label}</option>)}
+            </Select>
+          </label>
+          <label className="field">
+            <span>{BUSINESS_IDS[idKind].label}</span>
+            <input value={idNumber} maxLength={30} required autoCapitalize="characters" autoComplete="off" spellCheck={false}
+              placeholder={BUSINESS_IDS[idKind].example} onChange={(event) => setIdNumber(event.target.value.toUpperCase())} />
+          </label>
+          <label className="field">
+            <span>Registered address</span>
+            <textarea value={address} maxLength={300} rows={3} required onChange={(event) => setAddress(event.target.value)} />
+            <span className="field__hint">Only our team sees these details. Buyers see the green tick.</span>
+          </label>
+          {error && <ErrorNotice message={error} />}
+          <div className="row" style={{ gap: 8 }}>
+            <button className="btn" disabled={busy}>{busy ? 'Sending…' : 'Send for checking'}</button>
+            <button type="button" className="btn btn--ghost" disabled={busy} onClick={() => setOpen(false)}>Cancel</button>
+          </div>
+        </form>
+      ) : (
+        <>
+          {!business && (
+            <p className="faint" style={{ margin: 0 }}>
+              Send us your registration details and your shop gets a green tick once we have checked them. This is
+              optional: you can sell without it.
+            </p>
+          )}
+          {business?.status === 'pending' && (
+            <p className="notice notice--info" style={{ margin: 0 }}>
+              We are checking {business.legalName} ({business.idNumber}), sent on {formatDate(business.askedAt)}. You will get a notification with the answer.
+            </p>
+          )}
+          {business?.status === 'verified' && (
+            <p className="notice notice--ok" style={{ margin: 0 }}>{business.legalName} is verified. Your shop shows a green tick.</p>
+          )}
+          {business?.status === 'rejected' && (
+            <p className="notice notice--warn" style={{ margin: 0 }}>We could not approve {business.legalName}. {business.note}</p>
+          )}
+          {error && <ErrorNotice message={error} />}
+          <div className="row" style={{ gap: 8 }}>
+            <button type="button" className="btn btn--ghost" disabled={busy} onClick={() => setOpen(true)}>
+              {business ? 'Change details' : 'Add business details'}
+            </button>
+            {business && (
+              <button type="button" className="btn btn--ghost" disabled={busy}
+                onClick={() => void run(() => api.withdrawBusiness(), 'Business details removed.')}>Remove</button>
+            )}
+          </div>
+        </>
+      )}
+    </section>
   );
 }
 

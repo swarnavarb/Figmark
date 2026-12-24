@@ -67,8 +67,8 @@ const EditListingDialog = lazy(() => import('../components/Buy').then((module) =
 /** What each verification tier means, in a line. */
 const TIER_NOTES: Record<string, string> = {
   unverified: 'Not verified yet',
-  verified: 'ID, phone and bank checked',
-  pro: 'Registered business, deposit held',
+  verified: 'Aadhaar and mobile checked',
+  pro: 'Business registration checked',
 };
 
 /** An item that is gone: what is like it, and the shop it came from, instead of a dead end. */

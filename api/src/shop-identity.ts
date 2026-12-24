@@ -1,4 +1,5 @@
 import { isProActive } from '../../shared/billing.js';
+import { sellerTierOf } from '../../shared/verification.js';
 import { realFollowerCount } from './follower-count.js';
 import { shopStatusOf, type ShopOrderState } from '../../shared/shop-status.js';
 import type { Listing, User } from '../../shared/models.js';
@@ -102,7 +103,7 @@ export function shopIndex(repository: Repo): Promise<IndexedShop[]> {
           : await realFollowerCount(repository, owner, true)
             .then((count) => { followersChecked.add(owner.id); return count; })
             .catch(() => profile.followerCount ?? 0),
-        tier: profile.tier,
+        tier: sellerTierOf(owner),
         pro: isProActive(owner.pro),
         dispatchRegion: profile.dispatchRegion ?? '',
         identity: cleanIdentity(identity),

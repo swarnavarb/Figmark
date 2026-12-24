@@ -1,5 +1,6 @@
 import type { VerifiedChecks } from '@shared/verification';
 import { BlueTick } from './BlueTick';
+import { BUSINESS_TICK } from './businessTick';
 
 /**
  * Email, WhatsApp and Aadhaar, as a row of chips on a person's or a shop's page.
@@ -37,8 +38,14 @@ export function fullyVerified(checks: VerifiedChecks | null | undefined): boolea
  * The blue tick beside a name, once all three checks have passed. Nothing
  * otherwise. A tap says what it stands for.
  */
-export function VerifiedTick({ checks, size = 20 }: { checks: VerifiedChecks | null | undefined; size?: number }) {
+export function VerifiedTick({ checks, size = 20, business = false }: {
+  checks: VerifiedChecks | null | undefined;
+  size?: number;
+  /** On a shop's page, when the shop is a checked registered business: the green tick instead. */
+  business?: boolean;
+}) {
   if (!fullyVerified(checks)) return null;
+  if (business) return <BlueTick size={size} {...BUSINESS_TICK} />;
   return <BlueTick size={size} label="Verified: email, WhatsApp and Aadhaar"
     note="Verified: email, WhatsApp and Aadhaar have all been checked." />;
 }

@@ -74,8 +74,10 @@ export interface VerificationState {
   paymentMethod: VerificationStatus;
   /** Seller-side: payout bank/UPI account holder name matches the ID holder. */
   bankAccountMatch: VerificationStatus;
-  /** Pro tier evidence: business registration + buying-agent proof. */
+  /** Whether an operator has confirmed `business` below: the green tick. */
   businessRegistration: VerificationStatus;
+  /** The registration the person sent to be checked, and what was decided. */
+  business?: BusinessRegistration | null;
   /** ISO-8601 of the last admin decision, or null if never reviewed. */
   lastReviewedAt: string | null;
   /** Admin user id that last actioned this record. */
@@ -89,6 +91,23 @@ export interface VerificationState {
    * is what tells them apart. See `verifiedChecks` in shared/verification.ts.
    */
   proofs?: VerificationProofs;
+}
+
+/** Registers anybody can look a number up in, which is how an operator checks one. */
+export type BusinessIdKind = 'gstin' | 'udyam' | 'cin';
+
+/** Never shown to buyers: they see the green tick alone. */
+export interface BusinessRegistration {
+  legalName: string;
+  idKind: BusinessIdKind;
+  idNumber: string;
+  /** As registered. */
+  address: string;
+  askedAt: string;
+  decidedAt: string | null;
+  decidedBy: string | null;
+  /** Why it was turned down, as the person reads it. */
+  note: string | null;
 }
 
 /** The few questions on the last welcome step. All optional. */
@@ -643,6 +662,7 @@ export interface SellerProfile {
   username?: string;
   storefrontName: string;
   bio: string;
+  /** As stored, always 'unverified': read `sellerTierOf` instead. */
   tier: SellerTier;
   /** Max simultaneous open lots allowed at the current tier. */
   openLotCap: number;

@@ -333,7 +333,7 @@ const ORDERS: LearnTab = {
     {
       id: 'reviews',
       title: 'Write a review',
-      body: 'When an order is finished, you can review the seller. The seller can also review you.\n\n- Give stars and write a few words.\n- Say if the item matched the listing, how it was packed, and if it came on time.\n- Your review shows at once. You can edit it later.\n\nOnly people with a finished order can write one. That is why reviews here are real.',
+      body: 'When an order is finished, you can review the seller. The seller can also review you.\n\n- Give stars and write a few words.\n- Say if the item matched the listing, how it was packed, and if it came on time.\n- Your review shows at once. You can edit it later.\n\nReviews from a finished order are marked **Verified**. People can also review a shop or a person directly, without an order. Those are listed separately and are not marked Verified.',
       steps: [],
     },
     {

@@ -76,7 +76,7 @@ export const LEGAL_DOCS: LegalDoc[] = [
       ] },
       { heading: 'What we collect', body: [
         'Account: name, email, mobile number, username, password (stored only as a one-way hash), and two-factor settings. If you sign in with Google, Google gives us your name, email and an account ID, and nothing else. If you answer them at sign-up: what you are here to do, what you like and your PIN code.',
-        'Verification: proof that your email and WhatsApp number are yours; for sellers, from your Aadhaar Secure QR, your name, date of birth, gender and the last four digits of your Aadhaar and a match against your mobile number. We do not store your full Aadhaar number or the QR image.',
+        'Verification: proof that your email and WhatsApp number are yours; for sellers, from your Aadhaar Secure QR, your name, date of birth, gender and the last four digits of your Aadhaar and a match against your mobile number. We do not store your full Aadhaar number or the QR image. If you ask for a business to be verified: its registered name, registration number and address.',
         'Trading: listings, orders, payments references, delivery addresses and tracking, messages, disputes and reviews.',
         'Technical: device and browser type, IP address (for security, rate limits and, for new shops, a guess at dispatch region), and notification subscriptions.',
       ] },

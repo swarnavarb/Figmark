@@ -14,7 +14,7 @@ import { error, handler, json } from './http.js';
 import { confirmDetailsOn } from './order-routes.js';
 import { reviewSide } from '../../../shared/storefront.js';
 import { GONE_STATUSES } from '../../../shared/customers.js';
-import { verifiedChecks } from '../../../shared/verification.js';
+import { sellerTierOf, verifiedChecks } from '../../../shared/verification.js';
 import { ownPhotoName, ownPhotos } from '../storage/index.js';
 import { claimPhotos } from '../storage/release.js';
 
@@ -143,7 +143,7 @@ async function credit(request: HttpRequest, _context: InvocationContext) {
       governmentId: checks.aadhaar ? 'verified' : 'unverified',
       paymentMethod: user.verification.paymentMethod,
     },
-    tier: user.sellerProfile?.tier ?? null,
+    tier: user.sellerProfile ? sellerTierOf(user) : null,
   });
 }
 

@@ -317,7 +317,7 @@ export function RatingSheet({ profile, rating, onClose, onReviews, record: given
                     <Icon name={state === 'verified' ? 'check' : 'close'} size={13} /> {label}
                   </span>
                 ))}
-              {profile.isStore && credit.tier && <span className="rsheet__check is-ok">{credit.tier} tier</span>}
+              {profile.isStore && credit.tier === 'pro' && <span className="rsheet__check is-ok"><Icon name="check" size={13} /> Business registration</span>}
             </div>
           </section>
         )}
