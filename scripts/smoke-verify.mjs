@@ -172,7 +172,8 @@ await check('starting gives a wa.me link to the business number with the message
   const started = await phoneStart(req({ headers: priya.headers }), ctx);
   assert.equal(started.status, 200, JSON.stringify(started.jsonBody));
   assert.ok(started.jsonBody.link.startsWith('https://wa.me/919000000001?text='));
-  assert.ok(started.jsonBody.message.includes(priya.id));
+  assert.match(started.jsonBody.message, /: [A-Z0-9]{6}-/);
+  assert.ok(started.jsonBody.message.endsWith(priya.id.replace('usr_', '')));
   phoneMessage = started.jsonBody.message;
 });
 
@@ -190,18 +191,30 @@ await check('a delivery not signed with the app secret is refused unread', async
   assert.equal((await statusOf(priya)).checks.phone, false);
 });
 
-await check('the code sent from a different number does not verify, and says why', async () => {
+await check("the code sent from a number on somebody else's account does not verify, and says why", async () => {
+  await newAccount('Holder', '9811111111');
   const other = await webhook(whatsappDelivery('919811111111', phoneMessage), ctx);
   assert.equal(other.status, 200);
   assert.deepEqual(other.jsonBody.results, ['refused']);
   const now = await statusOf(priya);
   assert.equal(now.checks.phone, false);
-  assert.match(now.phoneChallenge.error, /1111/);
-  assert.match(now.phoneChallenge.error, /3210/);
+  assert.equal(now.phone, '+919876543210');
+  assert.match(now.phoneChallenge.error, /1111.*another Figmark account/);
+});
+
+await check('the code sent from a foreign number does not verify', async () => {
+  const abroad = await webhook(whatsappDelivery('14155550100', phoneMessage), ctx);
+  assert.deepEqual(abroad.jsonBody.results, ['refused']);
+  assert.equal((await statusOf(priya)).checks.phone, false);
+});
+
+await check('any other message is ignored', async () => {
+  const chat = await webhook(whatsappDelivery('919876543210', 'Hi, is this Figmark?'), ctx);
+  assert.deepEqual(chat.jsonBody.results, ['ignored']);
 });
 
 await check('a made-up code does not verify', async () => {
-  const guessed = await webhook(whatsappDelivery('919876543210', phoneMessage.replace(/code \w+/, 'code ZZZZZZ')), ctx);
+  const guessed = await webhook(whatsappDelivery('919876543210', phoneMessage.replace(/: \w{6}-/, ': ZZZZZZ-')), ctx);
   assert.deepEqual(guessed.jsonBody.results, ['refused']);
 });
 
@@ -401,6 +414,30 @@ await check('an older account with its number stored as typed can still verify i
   const started = await phoneStart(req({ headers: older.headers }), ctx);
   const sent = await webhook(whatsappDelivery('919833344455', started.jsonBody.message), ctx);
   assert.deepEqual(sent.jsonBody.results, ['verified']);
+});
+
+await check('the number the message came from replaces the one typed at sign-up, with nothing sent back', async () => {
+  const typo = await newAccount('Typo', '9844455566');
+  const started = await phoneStart(req({ headers: typo.headers }), ctx);
+  const { config } = await import(new URL('../api/dist/api/src/config.js', import.meta.url));
+  const whatsapp = config.verification.whatsapp;
+  const was = { accessToken: whatsapp.accessToken, phoneNumberId: whatsapp.phoneNumberId, fetch: globalThis.fetch };
+  let calls = 0;
+  Object.assign(whatsapp, { accessToken: 'token', phoneNumberId: '1' });
+  globalThis.fetch = async () => { calls += 1; return new Response('{}'); };
+  try {
+    const sent = await webhook(whatsappDelivery('919844455567', started.jsonBody.message), ctx);
+    assert.deepEqual(sent.jsonBody.results, ['verified']);
+  } finally {
+    Object.assign(whatsapp, { accessToken: was.accessToken, phoneNumberId: was.phoneNumberId });
+    globalThis.fetch = was.fetch;
+  }
+  assert.equal(calls, 0, 'WhatsApp charges for replies');
+  const now = await statusOf(typo);
+  assert.equal(now.checks.phone, true);
+  assert.equal(now.phone, '+919844455567');
+  assert.equal((await repository.getUserByIdentifier('+919844455567')).id, typo.id);
+  assert.equal(await repository.getUserByIdentifier('+919844455566'), null);
 });
 
 /* ── Operators ─────────────────────────────────────────────────────────── */

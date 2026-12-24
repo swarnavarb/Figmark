@@ -111,17 +111,80 @@ export function EmailStep({ status, onChange, onLater, devCode: firstDevCode, pr
 
 interface Started { link: string; message: string; businessNumber: string; expiresAt: string }
 
+const STARTED_KEY = 'figmark.whatsappVerify';
+
 /**
- * The person messages us, rather than us messaging them: WhatsApp opens with
- * the message written, they press send, and the number it came from is the
- * proof. The page watches for it and moves on by itself.
+ * The message already waiting on this account, if this tab made it. Phones
+ * often reload the page on the way back from WhatsApp; a new code then would
+ * refuse the message just sent.
+ */
+function savedStart(status: VerificationStatus): Started | null {
+  try {
+    const saved = JSON.parse(sessionStorage.getItem(STARTED_KEY) ?? 'null') as Started | null;
+    return saved && saved.expiresAt === status.phoneChallenge?.expiresAt && !expired(saved) ? saved : null;
+  } catch {
+    return null;
+  }
+}
+
+const expired = (started: Started) => Date.parse(started.expiresAt) < Date.now();
+
+/**
+ * The person messages us, rather than us messaging them: one tap opens
+ * WhatsApp with the message written, they press send, and the number it came
+ * from is the one verified. The page watches for it and moves on by itself.
  */
 export function WhatsAppStep({ status, onChange, onLater }: StepProps) {
-  const [phone, setPhone] = useState(() => (status.phone ?? '').replace(/\D/g, '').slice(-10));
-  const [started, setStarted] = useState<Started | null>(null);
+  const [started, setStarted] = useState<Started | null>(() => savedStart(status));
+  const [opened, setOpened] = useState(false);
   const [qr, setQr] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  const ready = status.ready.whatsapp;
+
+  const start = useCallback(async () => {
+    setBusy(true);
+    setError(null);
+    try {
+      const { status: next, ...result } = await api.startWhatsApp();
+      try {
+        sessionStorage.setItem(STARTED_KEY, JSON.stringify(result));
+      } catch {
+        /* private browsing: a reload just makes a new message */
+      }
+      setStarted(result);
+      setOpened(false);
+      onChange(next);
+    } catch (err) {
+      setError(words(err, 'Could not start. Check your connection and try again.'));
+    } finally {
+      setBusy(false);
+    }
+  }, [onChange]);
+
+  // The message is made as the step opens, so the first tap can open WhatsApp.
+  const asked = useRef(false);
+  useEffect(() => {
+    if (!ready || started || asked.current) return;
+    asked.current = true;
+    void start();
+  }, [ready, started, start]);
+
+  // On a computer, the phone is the other device: a QR opens the same chat there.
+  const link = started?.link;
+  useEffect(() => {
+    setQr(null);
+    if (!link || !window.matchMedia?.('(hover: hover) and (min-width: 720px)').matches) return;
+    let gone = false;
+    void import('qrcode-generator').then(({ default: qrcode }) => {
+      if (gone) return;
+      const picture = qrcode(0, 'M');
+      picture.addData(link);
+      picture.make();
+      setQr(picture.createDataURL(5, 2));
+    }).catch(() => { /* the button still opens WhatsApp */ });
+    return () => { gone = true; };
+  }, [link]);
 
   const look = useCallback(async () => {
     try {
@@ -131,98 +194,81 @@ export function WhatsAppStep({ status, onChange, onLater }: StepProps) {
     }
   }, [onChange]);
 
-  // While a message is out, look for it: every 4 seconds at first, easing off
-  // to every 30, not at all while the page is hidden, and at once on return.
+  // While a message is out, look for it: every 2.5 seconds for the first 90
+  // seconds, easing off to every 15, not at all while the page is hidden, and
+  // at once - and quickly again - on return.
   const waiting = started !== null && !status.checks.phone;
   useEffect(() => {
     if (!waiting) return;
-    let delay = 4000;
+    let since = Date.now();
+    let delay = 2500;
     let timer: number | undefined;
-    const tick = () => {
-      if (document.visibilityState === 'visible') void look();
-      delay = Math.min(30_000, Math.round(delay * 1.25));
+    const next = () => {
+      if (Date.now() - since > 90_000) delay = Math.min(15_000, Math.round(delay * 1.25));
       timer = window.setTimeout(tick, delay);
     };
-    timer = window.setTimeout(tick, delay);
-    const onVisible = () => { if (document.visibilityState === 'visible') void look(); };
+    const tick = () => {
+      if (document.visibilityState === 'visible') void look();
+      next();
+    };
+    next();
+    const onVisible = () => {
+      if (document.visibilityState !== 'visible') return;
+      window.clearTimeout(timer);
+      since = Date.now();
+      delay = 2500;
+      tick();
+    };
     document.addEventListener('visibilitychange', onVisible);
     return () => { window.clearTimeout(timer); document.removeEventListener('visibilitychange', onVisible); };
   }, [waiting, look]);
 
-  async function start(event?: FormEvent) {
-    event?.preventDefault();
-    if (!/^[6-9]\d{9}$/.test(phone)) return setError('Enter the 10-digit mobile number you use on WhatsApp.');
-    setBusy(true);
-    setError(null);
-    setQr(null);
-    try {
-      if ((status.phone ?? '').replace(/\D/g, '').slice(-10) !== phone) await api.changePhone(phone);
-      const result = await api.startWhatsApp();
-      setStarted(result);
-      onChange(result.status);
-      // On a computer, the phone is the other device: a QR opens the same chat there.
-      if (window.matchMedia?.('(hover: hover) and (min-width: 720px)').matches) {
-        const { default: qrcode } = await import('qrcode-generator');
-        const picture = qrcode(0, 'M');
-        picture.addData(result.link);
-        picture.make();
-        setQr(picture.createDataURL(5, 2));
-      }
-    } catch (err) {
-      setError(words(err, 'Could not start. Check your connection and try again.'));
-    } finally {
-      setBusy(false);
-    }
-  }
-
+  const stale = started !== null && expired(started);
   const problem = status.phoneChallenge?.error;
   return (
     <>
       <div className="welhead">
         <span className="welhead__icon wel--whatsapp"><WhatsAppGlyph /></span>
-        <h1>{started ? 'Now press send' : 'Verify your WhatsApp'}</h1>
-        <p>{started
-          ? <>WhatsApp opens with a message ready. Send it from <strong>{spaced(status.phone)}</strong> without changing it.</>
-          : 'You need this to buy. No code to type: you send us one message and that is it.'}</p>
+        <h1>Verify your WhatsApp</h1>
+        <p>{qr
+          ? 'You need this to buy. Scan the code, then press send in WhatsApp. No code to type.'
+          : 'You need this to buy. Tap the button, then press send in WhatsApp. No code to type.'}</p>
       </div>
-      {!status.ready.whatsapp ? <NotReady what="WhatsApp verification" onLater={onLater} /> : !started ? (
-        <form className="welform" onSubmit={(event) => void start(event)} noValidate>
-          <Field label="WhatsApp number">
-            <div className="welphone">
-              <span className="welphone__cc">🇮🇳 +91</span>
-              <input className="welinput welphone__input" inputMode="numeric" autoComplete="tel-national" value={phone} placeholder="98765 43210"
-                onChange={(e) => setPhone(e.target.value.replace(/\D/g, '').replace(/^(?:91|0)(?=\d{10})/, '').slice(0, 10))} />
-            </div>
-          </Field>
-          <div className="welnote"><Icon name="phone" size={16} />
-            <span>Planning to sell? Use the <strong>mobile linked to your Aadhaar</strong>. The two must match.</span></div>
-          {error && <p className="welerror" role="alert">{error}</p>}
-          <button type="submit" className="welbtn welbtn--primary welbtn--wide" disabled={busy}>{busy ? 'One moment…' : 'Continue'}</button>
-          {onLater && <button type="button" className="welbtn welbtn--quiet" onClick={onLater}>Do this later</button>}
-        </form>
-      ) : (
+      {!ready ? <NotReady what="WhatsApp verification" onLater={onLater} /> : (
         <div className="welform">
-          {qr && (
+          <div className="welnote"><Icon name="phone" size={16} />
+            <span>Planning to sell? Send it from the <strong>mobile linked to your Aadhaar</strong>. The two must match.</span></div>
+          {qr && !stale && (
             <div className="welscan">
               <img src={qr} alt="QR code that opens the WhatsApp message on your phone" width={170} height={170} />
               <span>Scan with your phone's camera to open the message there.</span>
             </div>
           )}
           {/* A real link, not window.open: phones block a popup that was not opened by the tap itself. */}
-          <a className="welbtn welbtn--whatsapp welbtn--wide" href={started.link} target="_blank" rel="noopener noreferrer">
-            <WhatsAppGlyph /> {qr ? 'Or open WhatsApp here' : 'Open WhatsApp'}
-          </a>
+          {started && !stale ? (
+            <a className="welbtn welbtn--whatsapp welbtn--wide" href={started.link} target="_blank" rel="noopener noreferrer"
+              onClick={() => setOpened(true)}>
+              <WhatsAppGlyph /> {qr ? 'Or open WhatsApp here' : 'Verify on WhatsApp'}
+            </a>
+          ) : (
+            <button type="button" className="welbtn welbtn--whatsapp welbtn--wide" disabled={busy} onClick={() => void start()}>
+              <WhatsAppGlyph /> {busy ? 'One moment…' : stale ? 'Get a new message' : 'Try again'}
+            </button>
+          )}
           {problem
             ? <p className="welerror" role="alert">Not verified: {problem}</p>
-            : <div className="welchecking" role="status"><span className="welchecking__spin" aria-hidden="true" /> Waiting for your message…</div>}
+            : started && !stale && (opened || qr) && (
+              <div className="welchecking" role="status"><span className="welchecking__spin" aria-hidden="true" /> Waiting for your message…</div>
+            )}
           {error && <p className="welerror" role="alert">{error}</p>}
-          <details className="welpaste">
-            <summary>WhatsApp did not open?</summary>
-            <p className="welpaste__say">Send this to <strong>{started.businessNumber}</strong> from {spaced(status.phone)}:</p>
-            <code className="welpaste__code">{started.message}</code>
-          </details>
-          <button type="button" className="welbtn welbtn--quiet" disabled={busy} onClick={() => void start()}>Get a new message</button>
-          <button type="button" className="welbtn welbtn--quiet" onClick={() => { setStarted(null); setError(null); }}>Change the number</button>
+          {started && !stale && (
+            <details className="welpaste">
+              <summary>WhatsApp did not open?</summary>
+              <p className="welpaste__say">Send this to <strong>{started.businessNumber}</strong> on WhatsApp:</p>
+              <code className="welpaste__code">{started.message}</code>
+            </details>
+          )}
+          {onLater && <button type="button" className="welbtn welbtn--quiet" onClick={onLater}>Do this later</button>}
         </div>
       )}
     </>
