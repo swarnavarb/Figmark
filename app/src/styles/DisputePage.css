@@ -118,3 +118,25 @@
 .dnext__body { margin: 0; color: var(--text-dim); }
 .dnext__go { justify-self: stretch; }
 .dchat__closed { margin: var(--s4) 0 0; padding: var(--s3); border-radius: var(--r-md); background: var(--surface-2); color: var(--text-dim); text-align: center; font-size: var(--t-sm); }
+
+/* The purchase a dispute is about: the item, the sums, then every payment and refund. */
+.dbuy { margin-bottom: 16px; }
+.dbuy__item { display: flex; gap: var(--s3); align-items: flex-start; }
+.dbuy__photo { flex: 0 0 64px; width: 64px; height: 64px; object-fit: cover; border-radius: var(--r-md); background: var(--surface-2); }
+.dbuy__what { display: grid; gap: 2px; min-width: 0; font-size: var(--t-sm); }
+.dbuy__name { font-size: var(--t-md); font-weight: var(--w-semi); overflow-wrap: anywhere; }
+.dbuy__order { justify-self: start; }
+.dbuy__stats { display: grid; grid-template-columns: repeat(auto-fit, minmax(120px, 1fr)); gap: var(--s2); margin: 0; }
+.dbuy__stats > div { padding: var(--s2) var(--s3); border-radius: var(--r-md); background: var(--surface-2); }
+.dbuy__stats dt { font-size: var(--t-xs); color: var(--text-dim); }
+.dbuy__stats dd { margin: 0; font-weight: var(--w-bold); font-variant-numeric: tabular-nums; }
+.dbuy__lines { margin: 0; font-size: var(--t-xs); }
+.dbuy__block { display: grid; gap: var(--s1); }
+.dbuy__list { list-style: none; margin: 0; padding: 0; display: grid; }
+.dbuy__list li { display: flex; justify-content: space-between; gap: var(--s3); padding: var(--s2) 0; border-top: 1px solid var(--border); }
+.dbuy__list li > b { flex: none; font-variant-numeric: tabular-nums; }
+.dbuy__main { display: grid; gap: 1px; min-width: 0; overflow-wrap: anywhere; }
+.dbuy__main small { font-size: var(--t-xs); color: var(--text-dim); }
+.dbuy__main .dbuy__tone--ok { color: var(--ok); }
+.dbuy__main .dbuy__tone--warn { color: var(--warn); }
+.dbuy__main .dbuy__tone--danger { color: var(--danger-text); }
