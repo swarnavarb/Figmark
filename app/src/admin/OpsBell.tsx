@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { admin, type OpsAlert } from './api';
-import { goOps } from './nav';
+import { goOps, warningsOf } from './nav';
 import { timeAgo } from '../format';
 import { Icon } from '../components/Icon';
 import { SkelRows } from '../components/PageSkeletons';
@@ -60,7 +60,7 @@ export function OpsBell() {
       setUnread((n) => Math.max(0, n - 1));
       void admin.inboxRead([item.id]).catch(() => undefined);
     }
-    goOps(item.link);
+    goOps(item.kind === 'behaviour' ? warningsOf(item.link) : item.link);
   }
 
   function readAll() {

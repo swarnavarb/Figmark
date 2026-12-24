@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useState } from 'react';
 import type { TradeRight } from '@shared/models';
 import { BEHAVIOUR_DECISIONS, BEHAVIOUR_LABELS, DECISION_LABELS, type BehaviourDecision } from '@shared/behaviour';
-import { backOps, goOps, useOpsPath } from './nav';
+import { backOps, goOps, useOpsFocus, useOpsPath } from './nav';
 import { ApiRequestError, admin, type AdminUserDetail, type AdminUserRow, type EmailProviderUsage } from './api';
 import { Confirm } from './Confirm';
 import { ChatsPanel, HistoryPanel } from './PersonActivity';
@@ -25,7 +25,8 @@ export function UsersView() {
   const [query, setQuery] = useState('');
   // The account open, in the address ("#users/<id>"), so a notice can link straight to it.
   const { path } = useOpsPath();
-  const openId = path.startsWith('users/') ? path.slice('users/'.length) || null : null;
+  const [first, second, part] = path.split('/');
+  const openId = first === 'users' ? second || null : null;
   const setOpenId = (id: string) => goOps(`users/${id}`);
   const [error, setError] = useState<string | null>(null);
   // People stuck on a check who asked for a look: kept apart from the list so
@@ -89,6 +90,7 @@ export function UsersView() {
       <UserDetail
         key={openId}
         id={openId}
+        part={part ?? null}
         onClose={() => {
           backOps('users');
           void load();
@@ -205,7 +207,7 @@ type Pending =
   | { kind: 'listing' | 'lot' | 'post' | 'review'; id: string; ownerId: string; label: string };
 
 /** One account: what they run, what they have made, and what can be done about it. */
-function UserDetail({ id, onClose }: { id: string; onClose: () => void }) {
+function UserDetail({ id, part, onClose }: { id: string; /** The panel to open at: "warnings" or "rights". */ part: string | null; onClose: () => void }) {
   const [data, setData] = useState<AdminUserDetail | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [pending, setPending] = useState<Pending | null>(null);
@@ -223,6 +225,8 @@ function UserDetail({ id, onClose }: { id: string; onClose: () => void }) {
   useEffect(() => {
     void load();
   }, [load]);
+
+  useOpsFocus(part, Boolean(data));
 
   async function act(fn: () => Promise<unknown>) {
     setBusy(true);
@@ -283,13 +287,13 @@ function UserDetail({ id, onClose }: { id: string; onClose: () => void }) {
         </dl>
       </div>
 
-      <BehaviourPanel rows={data.behaviour} user={user} onChanged={load} />
+      <div id="ops-warnings"><BehaviourPanel rows={data.behaviour} user={user} onChanged={load} /></div>
 
       <HistoryPanel id={user.id} />
 
       <ChatsPanel id={user.id} />
 
-      <RightsPanel key={JSON.stringify(user.tradeOverride)} user={user} onChanged={load} />
+      <div id="ops-rights"><RightsPanel key={JSON.stringify(user.tradeOverride)} user={user} onChanged={load} /></div>
 
       <ManagerPanel user={user} onChanged={load} />
 
@@ -717,7 +721,7 @@ function BehaviourPanel({ rows, user, onChanged }: {
         ))}
       </dl>
       <p className="field__hint" style={{ margin: 0 }}>
-        Limits are set under Warning limits. Shop orders share one window, and they were warned each time. Rows that name their own days
+        Limits are set under Warnings. Shop orders share one window, and they were warned each time. Rows that name their own days
         cover social, freight and studios. Possible fraud is told to you only.
       </p>
       {review && (

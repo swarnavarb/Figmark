@@ -1,6 +1,7 @@
 import { currentRound, isClosed } from '../../shared/disputes.js';
 import { getRepository } from './data/index.js';
 import { eraseHabits } from './habits.js';
+import { eraseWarningsSent } from './ops-inbox.js';
 import { inBatches } from './data/concurrency.js';
 import { releaseListingPhotos, releasePostPhotos } from './storage/release.js';
 
@@ -61,6 +62,7 @@ export async function eraseAccount(id: string, repository: Repo): Promise<{ user
   await releasePostPhotos(posts, repository);
   await releaseListingPhotos(listings, repository);
   await eraseHabits(repository, id).catch(() => undefined);
+  await eraseWarningsSent(repository, id).catch(() => undefined);
   await repository.deleteUser(id);
   return { user: id, listings: listings.length, lots: lots.length, posts: posts.length };
 }

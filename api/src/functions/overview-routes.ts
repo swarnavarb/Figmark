@@ -9,6 +9,7 @@ import { loadActions, loadLedger } from '../community.js';
 import { loadReports } from '../moderation.js';
 import { loadAudit } from '../audit.js';
 import { loadReviewIndex } from '../behaviour-watch.js';
+import { loadOpsInbox } from '../ops-inbox.js';
 import { listPhotoDna } from '../photo-dna-gate.js';
 import { emailUsage } from '../verification/email-providers.js';
 import { handler, json } from './http.js';
@@ -54,7 +55,14 @@ async function overview(request: HttpRequest, context: InvocationContext) {
     settle(context, 'audit', () => loadAudit(3)),
     settle(context, 'dnaReports', async () => (await repository.listSiteContentRange(DNA_REPORT_PREFIX, 'dnarep;'))
       .filter((row) => (row.data as DnaReport | null)?.status === 'open').length),
-    settle(context, 'warnings', async () => Object.keys(await loadReviewIndex(repository)).length),
+    settle(context, 'warnings', async () => {
+      const [index, alerts] = await Promise.all([loadReviewIndex(repository), loadOpsInbox(repository)]);
+      // One account is one thing to decide, however many alerts it has.
+      return new Set([
+        ...Object.keys(index).map((id) => `users/${encodeURIComponent(id)}`),
+        ...alerts.filter((alert) => alert.habit && !alert.doneAt).map((alert) => alert.link),
+      ]).size;
+    }),
     settle(context, 'photoDna', async () => (await listPhotoDna(repository)).filter((row) => row.state === 'doubt').length),
   ]);
 

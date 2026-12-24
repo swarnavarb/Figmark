@@ -3,7 +3,7 @@ import type { OpsOverview, OverviewActivity, OverviewPeople } from '@shared/over
 import { formatMoney, timeAgo } from '../format';
 import { Icon } from '../components/Icon';
 import { ActionCentre } from './ActionCentre';
-import { goOps } from './nav';
+import { goOps, useOpsFocus, useOpsTarget } from './nav';
 
 /**
  * The console's first screen: what needs an operator now, then how many people
@@ -19,6 +19,7 @@ export function DashboardView({ data, error, busy, onRefresh }: {
   busy: boolean;
   onRefresh: () => void;
 }) {
+  useOpsFocus(useOpsTarget(), Boolean(data));
   return (
     <div className="opsdash">
       <header className="opsdash__head">
@@ -47,7 +48,7 @@ export function DashboardView({ data, error, busy, onRefresh }: {
           <div className="opsdash__grid">
             <Money money={data.money} />
             <div className="opsdash__side">
-              <Email email={data.email} />
+              <div id="ops-email"><Email email={data.email} /></div>
               <Recent recent={data.recent} />
             </div>
           </div>

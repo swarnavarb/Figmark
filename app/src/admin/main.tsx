@@ -28,7 +28,7 @@ const DnaReportsView = lazy(() => import('./DnaReportsView').then((module) => ({
 const PhotoDnaView = lazy(() => import('./PhotoDnaView').then((module) => ({ default: module.PhotoDnaView })));
 const PhotoLearningView = lazy(() => import('./PhotoLearningView').then((module) => ({ default: module.PhotoLearningView })));
 const SettingsView = lazy(() => import('./SettingsView').then((module) => ({ default: module.SettingsView })));
-const LimitsView = lazy(() => import('./LimitsView').then((module) => ({ default: module.LimitsView })));
+const WarningsView = lazy(() => import('./WarningsView').then((module) => ({ default: module.WarningsView })));
 const PricingView = lazy(() => import('./PricingView').then((module) => ({ default: module.PricingView })));
 const CancelsAdminView = lazy(() => import('./ProAdminView').then((module) => ({ default: module.CancelsAdminView })));
 const FeesAdminView = lazy(() => import('./ProAdminView').then((module) => ({ default: module.FeesAdminView })));
@@ -68,6 +68,8 @@ function Console() {
   const first = path.split('/')[0] ?? '';
   const tab: Tab = isTab(first) ? first : 'overview';
   const nested = path.includes('/');
+  // These draw their own back control for a screen opened inside them; the rest only point at one row.
+  const ownBack = nested && (tab === 'users' || tab === 'stores' || tab === 'routes');
   const ready = Boolean(user?.capabilities.isAdmin && !user.mfaRequired);
   const overview = useOverview(ready, tab);
 
@@ -196,7 +198,7 @@ function Console() {
 
       <main className="opsx__main ops">
         {/* A screen opened inside a tab draws its own back control; a tab's is back to the overview. */}
-        {!nested && tab !== 'overview' && <BackBar onBack={() => backOps('overview')} title={SECTIONS[tab].label} />}
+        {!ownBack && tab !== 'overview' && <BackBar onBack={() => backOps('overview')} title={SECTIONS[tab].label} />}
 
         <Suspense fallback={<SkelRows n={6} />}>
         {tab === 'overview' ? (
@@ -217,7 +219,7 @@ function Console() {
           : tab === 'challenge' ? <ChallengeView />
           : tab === 'settings' ? <SettingsView />
           : tab === 'pricing' ? <PricingView />
-          : tab === 'limits' ? <LimitsView />
+          : tab === 'warnings' ? <WarningsView />
           : tab === 'pro' ? <ProAdminView />
           : tab === 'fees' ? <FeesAdminView />
           : tab === 'places' ? <PlacesView />

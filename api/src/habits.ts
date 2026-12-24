@@ -7,7 +7,7 @@ import { loadPricing } from './billing.js';
 import { notifyOperators } from './community.js';
 import type { getRepository } from './data/index.js';
 import { notify } from './functions/notify.js';
-import { bumpOpsStat } from './ops-inbox.js';
+import { noteWarningSent } from './ops-inbox.js';
 
 /**
  * Noting repeated behaviour outside shop orders, and saying so once it is a
@@ -109,13 +109,14 @@ export async function noteHabit(repository: Repo, userId: string | null | undefi
       });
     } else if (warn && WORDS[note.kind]) {
       const words = WORDS[note.kind]!;
-      await notify(repository, [userId], { kind: 'behaviour_warning', title: words.title, body: words.body(count, limit.days, limits), link: note.link ?? '/me' });
-      await bumpOpsStat(repository, 'warnings', new Date(now));
+      const notice = { title: words.title, body: words.body(count, limit.days, limits) };
+      await notify(repository, [userId], { kind: 'behaviour_warning', ...notice, link: note.link ?? '/me' });
+      await noteWarningSent(repository, userId, notice, new Date(now));
     }
     if (alert) {
       const person = await repository.getUserById(userId);
       await notifyOperators(repository, {
-        kind: 'behaviour', habit: true,
+        kind: 'behaviour', habit: true, habitKind: note.kind,
         title: `${person?.displayName ?? 'Someone'}: ${HABITS[note.kind].label.toLowerCase()} (${count})`,
         body: alertBody(note.kind, count, limit.days, note.detail ?? ''),
         link: `users/${encodeURIComponent(userId)}`,

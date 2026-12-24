@@ -1,22 +1,23 @@
 import { useCallback, useEffect, useRef, useState, type FormEvent } from 'react';
 import { ApiRequestError, admin, type ActionCentre as Centre, type ActionItem, type AdminUserRow } from './api';
-import { goOps } from './nav';
+import { goOps, showOps, warningsOf } from './nav';
+import { SECTIONS, isTab } from './sections';
 import { formatMoney, timeAgo } from '../format';
-import { Icon } from '../components/Icon';
+import { Icon, type IconName } from '../components/Icon';
 
 /**
- * The action centre: everything across Figmark that needs an operator, each
- * one said simply with what to do, then a health report, a way to look anyone
- * up, and a few charts of the last two weeks.
+ * The action centre: the operators' own coach, as a shop has one. It says the
+ * one thing to do first and why, then what else needs a decision, then what to
+ * keep an eye on. Every line opens the very thing it is about. Under it, a way
+ * to look anyone up and a few charts of the last two weeks.
  */
 
 const QUEUES_CHANGED = 'figmark:ops-queues';
 
-const URGENCY: Record<ActionItem['urgency'], { label: string; icon: string }> = {
-  now: { label: 'Do this now', icon: '🔴' },
-  today: { label: 'Decide today', icon: '🟠' },
-  soon: { label: 'When you can', icon: '🔵' },
-};
+const URGENCY: Record<ActionItem['urgency'], string> = { now: 'Do this now', today: 'Decide today', soon: 'When you can' };
+
+/** Lines shown before "Show all". */
+const SHORT = 5;
 
 const SCORE = {
   good: { icon: '✅', text: 'Figmark is healthy' },
@@ -47,46 +48,42 @@ export function ActionCentre({ stamp }: { stamp: number }) {
   if (!data) return <span className="skel ac__skel" aria-busy="true" aria-label="Loading the action centre" />;
 
   const todo = data.items.filter((item) => item.urgency !== 'soon');
-  const later = data.items.filter((item) => item.urgency === 'soon');
+  const [first, ...rest] = todo;
   const score = SCORE[data.health.score];
+  const watch: CoachLine[] = [
+    ...data.items.filter((item) => item.urgency === 'soon').map(lineOf),
+    ...data.health.items.filter((item) => item.link && item.todo).map((item) => (
+      { id: item.label, icon: iconOf(item.link!), tone: item.state === 'bad' ? 'now' as const : 'soon' as const, title: item.says, todo: item.todo!, link: item.link!, note: item.label })),
+  ];
+  const well = data.health.items.filter((item) => item.state === 'good');
 
   return (
     <section className="ac" aria-labelledby="ac-title">
-      <div className="ac__head">
-        <h2 id="ac-title">Action centre</h2>
-        <span className={`ac__score ac__score--${data.health.score}`}>{score.icon} {score.text}</span>
-      </div>
+      <div className="ac__coach">
+        <div className="ac__head">
+          <span className="ac__mark" aria-hidden="true"><Icon name="spark" size={18} /></span>
+          <div className="ac__intro">
+            <h2 id="ac-title">Action centre</h2>
+            <p>{!first ? 'Nothing needs a decision from you right now 🎉'
+              : rest.length === 0 ? 'One thing needs you. Here it is.'
+              : `${todo.length} things need you. Start with this one.`}</p>
+          </div>
+          <span className={`ac__score ac__score--${data.health.score}`}>{score.icon} {score.text}</span>
+        </div>
 
-      <div className="ac__todo">
-        <h3>{todo.length ? `You have ${todo.length} thing${todo.length === 1 ? '' : 's'} to do` : 'Nothing needs you right now 🎉'}</h3>
-        {todo.length === 0 && <p className="muted">When someone breaks a rule, a dispute runs late, or a person asks for help, it shows up here.</p>}
-        <ul className="ac__list">
-          {todo.map((item) => <Action key={item.id} item={item} />)}
-        </ul>
-        {later.length > 0 && (
-          <>
-            <h3 className="ac__later">Also worth a look</h3>
-            <ul className="ac__list">
-              {later.map((item) => <Action key={item.id} item={item} />)}
-            </ul>
-          </>
+        {first ? <FirstThing item={first} />
+          : <p className="muted ac__calm">When someone breaks a rule, a dispute runs late, or a person asks for help, it shows up here.</p>}
+        {rest.length > 0 && <Lines title="Then these" lines={rest.map(lineOf)} />}
+        {watch.length > 0 && <Lines title="Keep an eye on" lines={watch} />}
+        {well.length > 0 && (
+          <div className="ac__well">
+            <h3>Going well</h3>
+            <ul>{well.map((item) => <li key={item.label}><Icon name="check" size={14} /><span>{item.says}</span></li>)}</ul>
+          </div>
         )}
       </div>
 
-      <div className="ac__grid">
-        <div className="card card--pad ac__health">
-          <h3>Health report</h3>
-          <ul>
-            {data.health.items.map((item) => (
-              <li key={item.label} className={`ac__check ac__check--${item.state}`}>
-                <span className="ac__dot" aria-hidden="true" />
-                <span><strong>{item.label}</strong><span>{item.says}</span></span>
-              </li>
-            ))}
-          </ul>
-        </div>
-        <PersonLookup />
-      </div>
+      <PersonLookup />
 
       <div className="ac__charts">
         <Chart title="New people" values={data.charts.signups} hint="People who joined each day" />
@@ -100,20 +97,70 @@ export function ActionCentre({ stamp }: { stamp: number }) {
   );
 }
 
-function Action({ item }: { item: ActionItem }) {
-  const urgency = URGENCY[item.urgency];
+interface CoachLine { id: string; icon: IconName; tone: ActionItem['urgency']; title: string; todo: string; link: string; note: string }
+
+/** The icon of the screen a line opens, so it looks like where it goes. */
+function iconOf(link: string): IconName {
+  const [tab = '', , part] = link.split('/');
+  return part === 'warnings' ? 'bell' : isTab(tab) ? SECTIONS[tab].icon : 'bell';
+}
+
+/** Where an item is dealt with: a warning, at the warnings on that account rather than the top of it. */
+const sourceOf = (item: ActionItem) => (/^(behaviour|habit):/.test(item.id) ? warningsOf(item.link) : item.link);
+const noteOf = (item: ActionItem) => `${URGENCY[item.urgency]}${item.at && item.urgency !== 'soon' ? ` · ${timeAgo(item.at)}` : ''}`;
+const lineOf = (item: ActionItem): CoachLine => {
+  const link = sourceOf(item);
+  return { id: item.id, icon: iconOf(link), tone: item.urgency, title: item.title, todo: item.todo, link, note: noteOf(item) };
+};
+
+function open(link: string) {
+  const [tab, target] = link.split('/');
+  // Already on this screen: go down to it.
+  if (tab === 'overview' && target && showOps(target)) return;
+  goOps(link);
+}
+
+/** The one to do first, with why. All of it is the button. */
+function FirstThing({ item }: { item: ActionItem }) {
+  const link = sourceOf(item);
   return (
-    <li className={`ac__item ac__item--${item.urgency}`}>
-      <div className="ac__item-main">
-        <span className="ac__chip">{urgency.icon} {urgency.label}{item.at && item.urgency !== 'soon' ? ` · waiting ${timeAgo(item.at)}` : ''}</span>
-        <strong className="ac__title">{item.title}</strong>
-        <p className="ac__what">{item.what}</p>
-        <p className="ac__do"><span aria-hidden="true">👉 </span><b>What to do:</b> {item.todo}</p>
-      </div>
-      <button type="button" className="btn btn--sm ac__go" onClick={() => goOps(item.link)}>
-        {item.button} <Icon name="right" size={14} />
-      </button>
-    </li>
+    <button type="button" className={`ac__first ac__tone--${item.urgency}`} onClick={() => open(link)}>
+      <span className="ac__icon" aria-hidden="true"><Icon name={iconOf(link)} size={20} /></span>
+      <span className="ac__firsttext">
+        <span className="ac__note">{noteOf(item)}</span>
+        <strong>{item.title}</strong>
+        <span className="ac__what">{item.what}</span>
+        <span><b>What to do:</b> {item.todo}</span>
+      </span>
+      <span className="btn btn--sm ac__go">{item.button} <Icon name="right" size={14} /></span>
+    </button>
+  );
+}
+
+function Lines({ title, lines }: { title: string; lines: CoachLine[] }) {
+  const [all, setAll] = useState(false);
+  return (
+    <div className="ac__group">
+      <h3>{title}</h3>
+      <ul className="ac__lines">
+        {(all ? lines : lines.slice(0, SHORT)).map((line) => (
+          <li key={line.id}>
+            <button type="button" className={`ac__line ac__tone--${line.tone}`} onClick={() => open(line.link)}>
+              <span className="ac__icon" aria-hidden="true"><Icon name={line.icon} size={16} /></span>
+              <span className="ac__linetext">
+                <span className="ac__note">{line.note}</span>
+                <strong>{line.title}</strong>
+                <span className="ac__what">{line.todo}</span>
+              </span>
+              <Icon name="right" size={16} />
+            </button>
+          </li>
+        ))}
+      </ul>
+      {lines.length > SHORT && (
+        <button type="button" className="opsdash__link" onClick={() => setAll((now) => !now)}>{all ? 'Show fewer' : `Show all ${lines.length}`}</button>
+      )}
+    </div>
   );
 }
 

@@ -12,7 +12,7 @@ import type { getRepository } from './data/index.js';
 import { mapLimit } from './data/lot-view.js';
 import { loadFeeIndex, loadPricing } from './billing.js';
 import { notify } from './functions/notify.js';
-import { bumpOpsStat, resolveOpsAlerts } from './ops-inbox.js';
+import { bumpOpsStat, noteWarningSent, resolveOpsAlerts } from './ops-inbox.js';
 
 /**
  * Warning signs, checked when something that counts happens: a payment claim
@@ -198,8 +198,9 @@ export async function checkBehaviour(
         if (fresh <= 0) continue;
         const limit = behaviourLimit(settings, kind);
         const days = kind === 'unreturned_refunds' ? settings.refundOverdueDays : settings.windowDays;
-        await notify(repository, [userId], { kind: 'behaviour_warning', ...warningNotice(kind, fresh, counts[kind], limit, days) });
-        await bumpOpsStat(repository, 'warnings', new Date(now));
+        const notice = warningNotice(kind, fresh, counts[kind], limit, days);
+        await notify(repository, [userId], { kind: 'behaviour_warning', ...notice });
+        await noteWarningSent(repository, userId, notice, new Date(now));
         if (counts[kind] >= limit) {
           const label = BEHAVIOUR_LABELS[kind].label;
           await notifyOperators(repository, {
