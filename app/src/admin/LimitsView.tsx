@@ -102,7 +102,7 @@ export function LimitsView() {
       <div className="card card--pad stack">
         <h2>Buying and selling</h2>
         <p className="field__hint" style={{ margin: 0 }}>The person is warned each time. At the limit, they wait under People for your decision.</p>
-        <div className="limits__grid">
+        <div className="warnlimits__grid">
           {SIGNS.map(([key, label]) => (
             <label key={key} className="field"><span>{label}</span>
               <NumberBox value={draft.behaviour[key]} onChange={(next) => change({ behaviour: { ...draft.behaviour, [key]: next } })} /></label>
@@ -113,18 +113,18 @@ export function LimitsView() {
       <div className="card card--pad stack">
         <h2>Social, forwarders and artists</h2>
         <p className="field__hint" style={{ margin: 0 }}>How many times it happens before the person is warned, and before your team is told. Set 0 to turn one off.</p>
-        <div className="limits">
-          <div className="limits__row limits__row--head" aria-hidden="true"><span>What happens</span><span>Over (days)</span><span>Warn at</span><span>Tell team at</span></div>
+        <div className="warnlimits">
+          <div className="warnlimits__row warnlimits__row--head" aria-hidden="true"><span>What happens</span><span>Over (days)</span><span>Warn at</span><span>Tell team at</span></div>
           {/* The run of ratings has its own numbers below. */}
           {HABIT_KINDS.filter((kind) => kind !== 'review_burst').map((kind) => {
             const row = draft.limits.habits[kind];
             return (
-              <div key={kind} className="limits__row" role="group" aria-label={HABITS[kind].label}>
+              <div key={kind} className="warnlimits__row" role="group" aria-label={HABITS[kind].label}>
                 <span><b>{HABITS[kind].label}</b><small className="faint" style={{ display: 'block' }}>{HABITS[kind].hint}</small></span>
                 <label><span>Over (days)</span><NumberBox max={HABIT_DAYS_MAX} value={row.days} onChange={(days) => setHabit(kind, { days })} /></label>
-                {row.warnAt === null ? <span className="limits__never">Not warned</span>
+                {row.warnAt === null ? <span className="warnlimits__never">Not warned</span>
                   : <label><span>Warn at</span><NumberBox max={HABIT_TIMES_MAX} value={row.warnAt} onChange={(warnAt) => setHabit(kind, { warnAt })} /></label>}
-                {row.alertAt === null ? <span className="limits__never">Team not told</span>
+                {row.alertAt === null ? <span className="warnlimits__never">Team not told</span>
                   : <label><span>Tell team at</span><NumberBox max={HABIT_TIMES_MAX} value={row.alertAt} onChange={(alertAt) => setHabit(kind, { alertAt })} /></label>}
               </div>
             );
@@ -136,7 +136,7 @@ export function LimitsView() {
         <div key={group.title} className="card card--pad stack">
           <h2>{group.title}</h2>
           <p className="field__hint" style={{ margin: 0 }}>{group.hint}</p>
-          <div className="limits__grid">
+          <div className="warnlimits__grid">
             {group.fields.map(([key, label]) => (
               <label key={key} className="field"><span>{label}</span>
                 <NumberBox value={draft.limits[key]} onChange={(next) => change({ limits: { ...draft.limits, [key]: next } })} /></label>
