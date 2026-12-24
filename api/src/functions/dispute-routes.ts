@@ -8,7 +8,7 @@ import type {
 import {
   DECISION_SANCTIONS, DISPUTE_SUBJECT_LABELS, MAX_ROUNDS, bothAgreed, communityActionsFor, currentRound, decisionOverdue, escalationOpen, releaseOverdue,
   holdsMoney, inDays, isClosed, isParty, offerFromManager, reasonsFor, roundsOf, standingDecision, subjectPartition,
-  PARCEL_CUSTOMER_REASONS, PARCEL_STORE_REASONS, settlementLine, settlementOptions, subjectIsContent,
+  PARCEL_CUSTOMER_REASONS, PARCEL_STORE_REASONS, settlementLine, settlementNext, settlementOptions, subjectIsContent,
 } from '../../../shared/disputes.js';
 import { REASON_MIN, REPORT_TARGETS, type ReportTarget } from '../../../shared/moderation.js';
 import { actionsFor, isStopped, sideOf } from '../../../shared/orders.js';
@@ -652,6 +652,8 @@ async function read(request: HttpRequest, _context: InvocationContext) {
     role,
     actions: communityActionsFor(dispute, user.id, undefined, order),
     overdue: decisionOverdue(currentRound(dispute)),
+    /** When the current round moves to another manager by itself. */
+    reassignAt: currentRound(dispute) ? inDays(settings.reassignGraceDays, new Date(currentRound(dispute)!.decideBy)) : null,
     standing: standingDecision(dispute),
     escalation: {
       open: escalationOpen(dispute),
@@ -852,7 +854,8 @@ async function accept(request: HttpRequest, _context: InvocationContext) {
       : 'Nothing is left to give back on this order now. Propose a new settlement.');
   }
   const now = new Date().toISOString();
-  const line = settlementLine(proposed, options.held, order ? sellerRef(await repository.getUserById(order.sellerId)).name : 'the shop');
+  const shopName = order ? sellerRef(await repository.getUserById(order.sellerId)).name : 'the shop';
+  const line = settlementLine(proposed, options.held, shopName);
   const terms = [proposed.kind ? line : '', proposed.terms ?? proposed.note ?? ''].filter(Boolean).join('. ');
 
   // The manager's proposal needs both of them. The first to take it is
@@ -885,6 +888,9 @@ async function accept(request: HttpRequest, _context: InvocationContext) {
   dispute.resolutionNote = 'Both sides agreed a settlement.';
   dispute.result = { how: 'settled', winnerId: null, loserId: null, favour: null, finalRound: null, terms, at: now };
   dispute.messages = [...dispute.messages, message(user.id, voiceOf(dispute, order, user.id), 'Accepted the settlement.', [])];
+  // Said in the chat, where all three read it: who does what now.
+  const next = settlementNext(proposed, options.held, shopName).replace('Once accepted, ', '');
+  if (next) dispute.messages = [...dispute.messages, message('system', 'company', `Settled. ${capital(next)}`, [])];
 
   if (order && holdsMoney(dispute) && order.hold.state === 'disputed') {
     const held = order.hold.amountMinor;

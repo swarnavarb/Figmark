@@ -387,13 +387,16 @@ export async function notifyOperators(
   await addOpsAlert(repository, draft);
 }
 
+/** "in 2 days", for how long an operator has before the system reassigns. */
+const graceWords = (days: number) => (days <= 0 ? 'now' : days === 1 ? 'in a day' : `in ${days} days`);
+
 /* ── The clock ───────────────────────────────────────────────────────────── */
 
 /**
  * Brings a dispute up to date with the clock before anybody reads or acts on it.
  *
  * Three things happen on their own. A manager past their deadline is reported
- * to the operators; a day later, if no operator has reassigned the round,
+ * to the operators; `reassignGraceDays` later, if no operator has reassigned the round,
  * it goes to another available manager. A decision both parties agreed with,
  * whose escalation window has closed, or which no further round could change
  * becomes final, and its consequences run.
@@ -407,8 +410,7 @@ export async function bringUpToDate(repository: Repo, dispute: Dispute, now = ne
   if (roundsOf(dispute).length === 0) {
     const manager = await pickManager(repository, [dispute.raisedBy, dispute.againstUserId]);
     if (manager) {
-      const settings = await marketSettings(repository);
-      const round = newRound(1, manager, 'system', settings, null, null);
+      const round = newRound(1, manager, 'system', await marketSettings(repository), null, null);
       if (dispute.status === 'under_mediation') dispute.status = 'in_discussion';
       dispute.rounds = [round];
       dispute.managerIds = [manager.id];
@@ -418,8 +420,9 @@ export async function bringUpToDate(repository: Repo, dispute: Dispute, now = ne
   }
 
   const round = currentRound(dispute);
+  const settings = await marketSettings(repository);
   if (round && !round.decision) {
-    const due = tightenedDecideBy(round, await marketSettings(repository));
+    const due = tightenedDecideBy(round, settings);
     if (due !== round.decideBy) {
       round.decideBy = due;
       dispute.updatedAt = now.toISOString();
@@ -429,14 +432,14 @@ export async function bringUpToDate(repository: Repo, dispute: Dispute, now = ne
   // A manager whose appointment was taken away, or who was suspended, does not
   // keep the round until the grace days run out: it moves now.
   const gone = round && !round.decision && !isManager(await repository.getUserById(round.managerId));
-  if (round && (gone || autoReassignDue(round, now))) {
+  if (round && (gone || autoReassignDue(round, settings.reassignGraceDays, now))) {
     const next = await pickManagerFor(repository, dispute);
     if (next) {
       await reassignRound(repository, dispute, next, 'system', gone ? 'gone' : 'late');
       changed = true;
     }
   }
-  // Past the deadline: the operators hear about it once, and have a day to
+  // Past the deadline: the operators hear about it once, and have the grace days to
   // reassign it themselves before the system does.
   const late = currentRound(dispute);
   if (late && decisionOverdue(late, now) && !late.adminNotifiedAt) {
@@ -444,7 +447,7 @@ export async function bringUpToDate(repository: Repo, dispute: Dispute, now = ne
     dispute.updatedAt = now.toISOString();
     await notifyOperators(repository, {
       title: `${late.managerName} has not decided a dispute in time`,
-      body: `Round ${late.n} was due ${late.decideBy.slice(0, 10)}. Reassign it, or it moves to another manager in a day.`,
+      body: `Round ${late.n} was due ${late.decideBy.slice(0, 10)}. Reassign it, or it moves to another manager ${graceWords(settings.reassignGraceDays)}.`,
       kind: 'dispute',
       link: 'disputes',
     });
@@ -598,7 +601,7 @@ async function assignRelease(
     managerId: to.id,
     managerName: managerName(to),
     assignedAt: now.toISOString(),
-    dueBy: inDays(settings.decisionDays, now),
+    dueBy: inDays(settings.releaseDays, now),
     adminNotifiedAt: null,
     reassigned: previous && by
       ? [...(previous.reassigned ?? []), { fromId: previous.managerId, fromName: previous.managerName, at: now.toISOString(), by }]
@@ -636,7 +639,7 @@ export async function reassignRelease(repository: Repo, dispute: Dispute, to: Us
  * Once a result is agreed - both parties and the manager's decision, or a
  * settlement the parties made - the money is released by a community
  * manager, never on its own. The responsible manager is given the release
- * with the decision deadline; missed, the operators are told; a day later
+ * with `releaseDays` to do it; missed, the operators are told; the grace days later
  * it moves to another active manager.
  */
 export async function bringReleaseUpToDate(repository: Repo, dispute: Dispute, now = new Date()): Promise<Dispute> {
@@ -646,6 +649,7 @@ export async function bringReleaseUpToDate(repository: Repo, dispute: Dispute, n
   const parties = [dispute.raisedBy, dispute.againstUserId];
   let changed = false;
 
+  const settings = await marketSettings(repository);
   const duty = dispute.releaseDuty ?? null;
   if (!duty) {
     const responsible = releaserOf(dispute);
@@ -655,14 +659,14 @@ export async function bringReleaseUpToDate(repository: Repo, dispute: Dispute, n
     await assignRelease(repository, dispute, manager, null, now);
     changed = true;
   } else {
-    const due = inDays((await marketSettings(repository)).decisionDays, new Date(duty.assignedAt));
+    const due = inDays(settings.releaseDays, new Date(duty.assignedAt));
     if (Date.parse(due) < Date.parse(duty.dueBy)) {
       duty.dueBy = due;
       dispute.updatedAt = now.toISOString();
       changed = true;
     }
     const gone = !isManager(await repository.getUserById(duty.managerId));
-    if (gone || releaseReassignDue(duty, now)) {
+    if (gone || releaseReassignDue(duty, settings.reassignGraceDays, now)) {
       const next = await pickManager(repository, [...parties, duty.managerId]);
       if (next) {
         await assignRelease(repository, dispute, next, 'system', now);
@@ -675,7 +679,7 @@ export async function bringReleaseUpToDate(repository: Repo, dispute: Dispute, n
       dispute.updatedAt = now.toISOString();
       await notifyOperators(repository, {
         title: `${current.managerName} has not released a held payment in time`,
-        body: `It was due ${current.dueBy.slice(0, 10)}. Reassign it, or it moves to another manager in a day.`,
+        body: `It was due ${current.dueBy.slice(0, 10)}. Reassign it, or it moves to another manager ${graceWords(settings.reassignGraceDays)}.`,
         kind: 'dispute',
         link: 'disputes',
       });

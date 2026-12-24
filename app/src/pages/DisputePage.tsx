@@ -4,7 +4,7 @@ import { BackLink } from '../components/ScrollManager';
 import { ManagerMark } from '../components/ManagerBadge';
 import { DISPUTE_REASON_LABELS } from '@shared/enums';
 import {
-  DISPUTE_SUBJECT_LABELS, DISPUTE_TOPIC_LABELS, MAX_ROUNDS, REQUESTABLE_SANCTIONS, disputeStatusLabel, sanctionLabel, settlementLine,
+  DISPUTE_SUBJECT_LABELS, DISPUTE_TOPIC_LABELS, MAX_ROUNDS, REQUESTABLE_SANCTIONS, disputeStatusLabel, sanctionLabel, settlementLine, settlementNext,
 } from '@shared/disputes';
 import type { DisputeRound, DisputeSanction, DisputeSanctionKind } from '@shared/models';
 import { orderMoney } from '@shared/payments';
@@ -129,8 +129,10 @@ export function DisputePage() {
         )}
         {data.overdue && !dispute.resolvedAt && (
           <p className="notice notice--warn" style={{ margin: 0 }}>
-            The community manager is past their deadline. Figmark has been asked to reassign it, and if nobody does
-            within a day it moves to another manager automatically.
+            The community manager is past their deadline.
+            {data.reassignAt && Date.parse(data.reassignAt) > Date.now()
+              ? ` If Figmark does not reassign it first, it moves to another manager automatically on ${formatDateOrdinal(data.reassignAt)}.`
+              : ' It moves to another manager as soon as one is free.'}
           </p>
         )}
         <Rounds rounds={rounds} currency={data.currency} nameOf={nameOf} parties={parties} closed={Boolean(dispute.resolvedAt)} />
@@ -144,6 +146,7 @@ export function DisputePage() {
         const taken = offer.acceptedBy ?? [];
         const line = settlementLine(offer, data.purchase?.settle.held ?? false, parties.seller?.name ?? 'the shop');
         const written = offer.terms || offer.note;
+        const next = settlementNext(offer, data.purchase?.settle.held ?? false, parties.seller?.name ?? 'the shop');
         const mineOffer = offer.fromUserId === me || (role === 'manager' && offer.fromUserId === current?.managerId);
         return (
           <div className="card card--pad stack dchat__offer">
@@ -153,6 +156,7 @@ export function DisputePage() {
                 : `${nameOf(offer.fromUserId)} offered to settle`}
             </span>
             {line && <b>{line}</b>}
+            {next && <p className="notice notice--info" style={{ margin: 0 }}>{next}</p>}
             {written && <p className="muted" style={{ margin: 0 }}>{written}</p>}
             {fromManager && (
               <p className="faint" style={{ margin: 0 }}>
@@ -166,7 +170,7 @@ export function DisputePage() {
             </p>
             {data.actions.includes('accept_settlement') && (
               <AcceptButton id={dispute.id} offerId={offer.id} onDone={load} needsBoth={fromManager && taken.length === 0}
-                summary={[line, written].filter(Boolean).join('. ').replace(/\.$/, '') || 'the terms above'} />
+                summary={[line, written].filter(Boolean).join('. ').replace(/\.$/, '') || 'the terms above'} next={next} />
             )}
           </div>
         );
@@ -355,7 +359,9 @@ function Rounds({ rounds, currency, nameOf, parties, closed = false }: {
   );
 }
 
-function AcceptButton({ id, offerId, summary, onDone, needsBoth = false }: {
+function AcceptButton({ id, offerId, summary, next, onDone, needsBoth = false }: {
+  /** What happens once it is accepted, and who does it. */
+  next: string;
   id: string; offerId?: string; summary: string; onDone: () => Promise<void>;
   /** The manager's proposal, not yet taken by the other party: accepting does not end it yet. */
   needsBoth?: boolean;
@@ -370,9 +376,9 @@ function AcceptButton({ id, offerId, summary, onDone, needsBoth = false }: {
         onClick={() => void (async () => {
           const sure = await confirm({
             title: 'Accept this settlement?',
-            body: needsBoth
+            body: (next ? `${next} ` : '') + (needsBoth
               ? `${summary}. It settles as soon as the other party accepts too. Nobody wins or loses, and it cannot be undone.`
-              : `It ends the dispute now: ${summary}. Nobody wins or loses, and it cannot be undone.`,
+              : `It ends the dispute now: ${summary}. Nobody wins or loses, and it cannot be undone.`),
             action: needsBoth ? 'Accept' : 'Accept and settle',
           });
           if (!sure) return;

@@ -1638,6 +1638,8 @@ export interface DisputeView {
   actions: CommunityAction[];
   /** The manager on the current round is past their deadline. */
   overdue: boolean;
+  /** When the current round moves to another manager by itself. */
+  reassignAt: string | null;
   standing: { favour: DisputeDecision['favour']; finalRound: number; decision: DisputeDecision } | null;
   escalation: { open: boolean; nextRound: number | null; feeMinor: number | null; by: string | null };
   holdsMoney: boolean;

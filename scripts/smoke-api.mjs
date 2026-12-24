@@ -13041,6 +13041,7 @@ await check('store credit the manager proposed is in the wallet only once both s
   assert.equal(((await repository_user(buyer.id)).storeCredits ?? []).length, 0, 'the shop has not agreed yet');
   const taken = await acceptDispute(req({ headers: auth, params: { id }, body }), ctx);
   assert.equal(taken.jsonBody.dispute.result.how, 'settled', JSON.stringify(taken.jsonBody));
+  assert.match(taken.jsonBody.dispute.messages.at(-1).body, /added to the buyer's wallet automatically/, 'said to all three');
   const credits = (await repository_user(buyer.id)).storeCredits;
   assert.deepEqual(credits.map((entry) => [entry.amountMinor, entry.expiresAt]), [[5_000, null]]);
   const view = (await readDispute(req({ headers: manager, params: { id } }), ctx)).jsonBody;
@@ -13097,6 +13098,15 @@ await check('a round moves by itself three days after a manager is given it, the
   };
   const early = await held(2.9);
   assert.equal(early.read.managerId, early.holder, 'still theirs just before three days');
+  // The wait is the admin's to change, and takes effect on open rounds.
+  await saveSettings(req({ headers: auth, body: { reassignGraceDays: 2 } }), ctx);
+  const waiting = await held(3.5);
+  assert.equal(waiting.read.managerId, waiting.holder, 'a longer wait is honoured');
+  const back = await saveSettings(req({ headers: auth, body: { reassignGraceDays: 1 } }), ctx);
+  assert.deepEqual([back.jsonBody.decisionDays, back.jsonBody.reassignGraceDays], [2, 1]);
+  const five = await saveSettings(req({ headers: auth, body: { decisionDays: 5 } }), ctx);
+  assert.equal(five.jsonBody.decisionDays, 5, 'five days chosen now is kept');
+  await saveSettings(req({ headers: auth, body: { decisionDays: 2 } }), ctx);
   const late = await held(3.01);
   assert.notEqual(late.read.managerId, late.holder, 'moved at three days');
 });

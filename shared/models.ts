@@ -3153,7 +3153,7 @@ export interface DisputeRound {
   assignedAt: string;
   /** How the manager came to have it. */
   assignedBy: 'raiser' | 'protection' | 'system' | 'admin';
-  /** When their decision is due. Past it, an operator is asked; a day later the system reassigns. */
+  /** When their decision is due. Past it, an operator is asked; the grace days later the system reassigns. */
   decideBy: string;
   /** Who paid for this round: the raiser, the escalating party, or nobody on a protected purchase's first round. */
   payment: FeePayment | null;
@@ -3188,7 +3188,7 @@ export interface DisputeAgreement {
 
 /**
  * The community manager's last step on held money: releasing it as agreed.
- * Missed, the operators are told at `dueBy`; a day later it moves to
+ * Missed, the operators are told at `dueBy`; the grace days later it moves to
  * another active manager - the same clock a round's decision runs on.
  */
 export interface ReleaseDuty {

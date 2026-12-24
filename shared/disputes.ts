@@ -79,8 +79,6 @@ export function reasonsFor(side: OrderSide): readonly DisputeReason[] {
  */
 
 export const MAX_ROUNDS = 3;
-/** Days past a manager's deadline before the system reassigns, if no operator did. */
-export const REASSIGN_GRACE_DAYS = 1;
 
 const DAY_MS = 86_400_000;
 
@@ -288,10 +286,10 @@ export function decisionOverdue(round: Pick<DisputeRound, 'decideBy' | 'decision
   return Boolean(round && !round.decision && new Date(round.decideBy).getTime() <= now.getTime());
 }
 
-/** The grace day past the deadline with no operator acting: the system reassigns. */
-export function autoReassignDue(round: Pick<DisputeRound, 'decideBy' | 'decision'> | null, now = new Date()): boolean {
+/** The grace days (`reassignGraceDays`) past the deadline with no operator acting: the system reassigns. */
+export function autoReassignDue(round: Pick<DisputeRound, 'decideBy' | 'decision'> | null, graceDays: number, now = new Date()): boolean {
   return Boolean(round && !round.decision
-    && new Date(round.decideBy).getTime() + REASSIGN_GRACE_DAYS * DAY_MS <= now.getTime());
+    && new Date(round.decideBy).getTime() + graceDays * DAY_MS <= now.getTime());
 }
 
 /**
@@ -314,9 +312,9 @@ export function releaseOverdue(duty: Pick<ReleaseDuty, 'dueBy'> | null | undefin
   return Boolean(duty && new Date(duty.dueBy).getTime() <= now.getTime());
 }
 
-/** The grace day past the release deadline with no operator acting: another manager takes it. */
-export function releaseReassignDue(duty: Pick<ReleaseDuty, 'dueBy'> | null | undefined, now = new Date()): boolean {
-  return Boolean(duty && new Date(duty.dueBy).getTime() + REASSIGN_GRACE_DAYS * DAY_MS <= now.getTime());
+/** The same grace days past the release deadline with no operator acting: another manager takes it. */
+export function releaseReassignDue(duty: Pick<ReleaseDuty, 'dueBy'> | null | undefined, graceDays: number, now = new Date()): boolean {
+  return Boolean(duty && new Date(duty.dueBy).getTime() + graceDays * DAY_MS <= now.getTime());
 }
 
 /** Whether a settlement on the table came from the manager, and so needs both parties to take it. */
@@ -533,12 +531,25 @@ export function settlementLine(
     case 'refund': return held
       ? `${amount} back to the buyer from the payment Figmark holds${back}`
       : `${amount} refund, sent by ${shop} to the buyer's UPI or bank${back}`;
-    case 'store_credit': return `${amount} store credit at ${shop}${kept}${back}`;
+    case 'store_credit': return `${amount} store credit from ${shop}, added to the buyer's wallet automatically${kept}${back}`;
     case 'replacement': return `${shop} sends a replacement${kept}${back}`;
     case 'other': return held ? 'No money back. The held payment goes to the shop' : '';
     // From before there was a choice.
     default: return held ? `${amount} back to the buyer, the rest to the seller` : '';
   }
+}
+
+/** What happens once it is accepted, and who has to do it: said to both sides before they agree, and again after. */
+export function settlementNext(offer: Pick<DisputeOffer, 'kind'>, held: boolean, shop: string): string {
+  if (offer.kind === 'store_credit') {
+    return `Once accepted, the credit is added to the buyer's wallet automatically on behalf of ${shop}. ${shop} sends nothing, and it never expires.`;
+  }
+  if (offer.kind === 'refund') {
+    return held
+      ? 'Once accepted, the community manager releases it from the payment Figmark holds.'
+      : `Once accepted, ${shop} sends the refund directly to the buyer, with a screenshot. The buyer then confirms it was received.`;
+  }
+  return '';
 }
 
 /** The synthetic partition a dispute about something other than an order lives in. */

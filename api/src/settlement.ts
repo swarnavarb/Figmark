@@ -132,7 +132,11 @@ export async function carryOutSettlement(repository: Repo, dispute: Dispute, off
   if (offer.kind === 'store_credit' && amount > 0) {
     await notify(repository, [order.buyerId], {
       kind: 'store_gift', title: `${rupees(amount)} store credit from ${shop} is in your wallet`,
-      body: `Agreed in the dispute about ${order.itemName}. It comes off your next order there.`, link: '/wallet?tab=gifts',
+      body: `Agreed in the dispute about ${order.itemName}. It comes off your next order there, and never expires.`, link: '/wallet?tab=gifts',
+    });
+    await notify(repository, [order.sellerId], {
+      kind: 'store_gift', title: `${rupees(amount)} store credit was added to the buyer's wallet`,
+      body: `Done automatically for you, as agreed on ${order.itemName}. You have nothing to send.`, link: `/order/${order.id}`,
     });
   }
 }

@@ -1,6 +1,6 @@
 import { useState } from 'react';
 import { Link } from 'react-router-dom';
-import { settlementLine, type DisputePurchase, type MoneyBack } from '@shared/disputes';
+import { settlementLine, settlementNext, type DisputePurchase, type MoneyBack } from '@shared/disputes';
 import { PAYMENT_METHOD_LABELS } from '@shared/payments';
 import type { SettlementKind } from '@shared/models';
 import type { DisputeView } from '../api';
@@ -122,8 +122,8 @@ const KIND_LABEL: Record<SettlementKind, string> = {
 /** What each choice does, in this dispute's terms. */
 function kindHint(kind: SettlementKind, held: boolean): string {
   switch (kind) {
-    case 'refund': return held ? 'Out of the payment Figmark holds. The rest goes to the shop.' : 'Back to the buyer\'s UPI or bank. The shop sends it.';
-    case 'store_credit': return held ? 'In the buyer\'s wallet at once. The held payment goes to the shop.' : 'In the buyer\'s wallet at once, to spend at this shop.';
+    case 'refund': return held ? 'Out of the payment Figmark holds. The rest goes to the shop.' : 'The shop sends it to the buyer\'s UPI or bank. The buyer confirms it was received.';
+    case 'store_credit': return held ? 'Added to the buyer\'s wallet automatically. The held payment goes to the shop.' : 'Added to the buyer\'s wallet automatically. The shop sends nothing.';
     case 'replacement': return held ? 'The shop sends another or the missing part. The held payment goes to the shop.' : 'The shop sends another, or the missing part.';
     case 'other': return held ? 'The held payment goes to the shop.' : 'Say what you both do. No money moves here.';
   }
@@ -193,6 +193,7 @@ export function SettleForm({ view, busy, onSend, onCancel }: {
         <textarea rows={2} maxLength={500} value={terms} onChange={(event) => setTerms(event.target.value)}
           placeholder={kind === 'replacement' ? 'A new left arm, sent by Friday.' : priced ? 'For the chipped paint.' : 'What each side agrees to do.'} />
       </label>
+      {priced && <p className="notice notice--info" style={{ margin: 0 }}>{settlementNext({ kind }, settle.held, shop)}</p>}
       <p className="faint" style={{ margin: 0 }}>{line && `${line}. `}{others} to accept. Then it is settled: nobody wins or loses.</p>
       <div className="row">
         <button type="submit" className="btn" disabled={busy !== null || !ready}>{busy === 'offer' ? 'Sending…' : 'Propose'}</button>

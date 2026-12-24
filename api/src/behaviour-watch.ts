@@ -540,7 +540,7 @@ export async function appealBehaviour(
   }, settings);
   const appeal: BehaviourAppeal = {
     text, at, attachments,
-    managerId: manager.id, managerName: managerName(manager), decideBy: inDays(settings.decisionDays, now),
+    managerId: manager.id, managerName: managerName(manager), decideBy: inDays(settings.appealDays, now),
     feeMinor: payment.amountMinor, gatewayRef: payment.gatewayRef,
   };
   await repository.updateUser({ ...user, behaviour: { ...base, appeals, appeal }, updatedAt: at });
