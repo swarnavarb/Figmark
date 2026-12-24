@@ -15,7 +15,7 @@ J wants, deals & extras · K edge cases & abuse.
 
 - **A1 Guest presses Buy.** Signed-out person opens `/listing/lst_my_cards`, taps Buy now. → A sign-in wall opens over the page ("You stay on this page"); closing it leaves them on the listing; no order created.
 - **A2 Guest opens private pages.** `/purchases`, `/order/<any>`, `/sell`, `/wallet`. → Sign-in prompt, no data leaks, no crash.
-- **A3 New account cannot trade.** `nisha` creates an account (name, WhatsApp number, email, password, 18+ box), verifies email with the on-screen code. Tries Buy now and Sell. → Buying is refused with a clear way to finish verification; Sell offers "Save draft and verify", not Publish. Nothing half-created.
+- **A3 New account cannot trade.** `nisha` creates an account (name, email, password, 18+ box), verifies email with the on-screen code. Tries Buy now and Sell. → Buying is refused with a clear way to finish verification; Sell offers "Save draft and verify", not Publish. Nothing half-created.
 - **A4 Draft survives verification nag.** As `nisha`, fill the sell form, "Save draft and verify", come back to Sell. → The draft is still there.
 - **A5 Own listing.** `arjun` opens his own listing. → No Buy now; shows "Edit, quantity or delete" and Bump.
 - **A6 Sign-in form checks.** Wrong password, unknown email, phone instead of email (`+919812345678`). → Clear error, no lockout surprises, phone login works.

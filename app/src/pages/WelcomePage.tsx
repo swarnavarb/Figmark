@@ -8,7 +8,7 @@ import { useSession } from '../session';
 import { haptic } from '../haptics';
 import { ApiRequestError, api, type VerificationStatus } from '../api';
 import { hasOnboarded, markOnboarded, readWelcomeStep, saveWelcomeStep } from '../onboarding';
-import { AadhaarCard, AadhaarStep, EmailStep, WhatsAppStep } from '../welcome/steps';
+import { AadhaarCard, AadhaarStep, DetailsFields, EmailStep, WhatsAppStep, firstDetails } from '../welcome/steps';
 import { Field, StepShell, TickMark } from '../welcome/parts';
 import { SignInCard } from './AuthPage';
 import { WelcomeStory } from './WelcomeStory';
@@ -149,6 +149,7 @@ function ProfileStep({ status, onDone }: { status: VerificationStatus; onDone: (
   const [hereTo, setHereTo] = useState<SignupAbout['hereTo']>(['buy']);
   const [interests, setInterests] = useState<string[]>([]);
   const [pincode, setPincode] = useState('');
+  const [details, setDetails] = useState(() => firstDetails(status));
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
@@ -160,7 +161,7 @@ function ProfileStep({ status, onDone }: { status: VerificationStatus; onDone: (
     try {
       const wanted = username.trim() || mine;
       const name = wanted !== mine ? (await api.setUsername(wanted)).username : mine;
-      await api.saveAbout({ hereTo, interests, pincode });
+      await api.saveAbout({ hereTo, interests, pincode, ...details });
       haptic('success');
       onDone({ username: name, hereTo });
     } catch (err) {
@@ -184,6 +185,7 @@ function ProfileStep({ status, onDone }: { status: VerificationStatus; onDone: (
               onChange={(e) => setUsername(e.target.value.toLowerCase().replace(/[^a-z0-9_.]/g, '').slice(0, 30))} />
           </div>
         </Field>
+        <DetailsFields value={details} onChange={setDetails} fromAadhaar={status.aadhaar !== null} />
         <fieldset className="welgroup">
           <legend>I'm here to</legend>
           <div className="welchips">

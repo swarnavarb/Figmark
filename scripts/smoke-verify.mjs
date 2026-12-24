@@ -98,12 +98,15 @@ function whatsappDelivery(from, text, secret = 'test-app-secret') {
   return req({ raw, headers: { 'x-hub-signature-256': signature } });
 }
 
+/** A new account, with `phone` typed in but not verified, as accounts made before sign-up stopped asking have. */
 async function newAccount(name, phone) {
   const made = await signup(req({
-    body: { acceptTerms: true, displayName: name, email: `${name.toLowerCase().replace(/\W/g, '')}@verify.example`, phone, password: 'longenough1' },
+    body: { acceptTerms: true, displayName: name, email: `${name.toLowerCase().replace(/\W/g, '')}@verify.example`, password: 'longenough1' },
   }), ctx);
   assert.equal(made.status, 201, JSON.stringify(made.jsonBody));
-  return { id: made.jsonBody.user.id, made, headers: { authorization: `Bearer ${made.jsonBody.token}` } };
+  const who = { id: made.jsonBody.user.id, made, headers: { authorization: `Bearer ${made.jsonBody.token}` } };
+  if (phone) assert.equal((await phoneNumber(req({ headers: who.headers, body: { phone } }), ctx)).status, 200);
+  return who;
 }
 
 const statusOf = async (who) => (await status(req({ method: 'GET', headers: who.headers }), ctx)).jsonBody;
@@ -114,19 +117,25 @@ console.log('sign-up and email');
 
 const priya = await newAccount('Priya', '+91 98765 43210');
 
-await check('sign-up verifies nothing, and stores the phone in one canonical form', async () => {
+await check('sign-up verifies nothing, and a number typed later is stored in one canonical form', async () => {
   const user = priya.made.jsonBody.user;
-  assert.equal(user.phone, '+919876543210');
+  assert.equal((await repository.getUserById(priya.id)).phone, '+919876543210');
   assert.equal(user.verification.phone, 'unverified');
   assert.equal(user.verification.email, 'pending');
   assert.equal(user.capabilities.canBuy, false);
   assert.equal(user.capabilities.canSell, false);
 });
 
-await check('sign-up refuses a number that is not an Indian mobile', async () => {
-  const bad = await signup(req({ body: { acceptTerms: true, displayName: 'Abroad', email: 'abroad@verify.example', phone: '+1 415 555 0100', password: 'longenough1' } }), ctx);
+await check('sign-up takes no number, so nobody can hold one that is not theirs', async () => {
+  const made = await signup(req({ body: { acceptTerms: true, displayName: 'Typed', email: 'typed@verify.example', phone: '9800011122', password: 'longenough1' } }), ctx);
+  assert.equal(made.status, 201);
+  assert.equal((await repository.getUserById(made.jsonBody.user.id)).phone, null);
+  assert.equal(await repository.getUserByIdentifier('+919800011122'), null);
+});
+
+await check('a number typed later must be an Indian mobile', async () => {
+  const bad = await phoneNumber(req({ headers: priya.headers, body: { phone: '+1 415 555 0100' } }), ctx);
   assert.equal(bad.status, 400);
-  assert.match(bad.jsonBody.message, /Aadhaar/);
 });
 
 await check('an unverified account cannot buy, and is told how to fix it', async () => {
@@ -192,7 +201,9 @@ await check('a delivery not signed with the app secret is refused unread', async
 });
 
 await check("the code sent from a number on somebody else's account does not verify, and says why", async () => {
-  await newAccount('Holder', '9811111111');
+  const holder = await newAccount('Holder', '9811111111');
+  const theirs = await phoneStart(req({ headers: holder.headers }), ctx);
+  assert.deepEqual((await webhook(whatsappDelivery('919811111111', theirs.jsonBody.message), ctx)).jsonBody.results, ['verified']);
   const other = await webhook(whatsappDelivery('919811111111', phoneMessage), ctx);
   assert.equal(other.status, 200);
   assert.deepEqual(other.jsonBody.results, ['refused']);
@@ -438,6 +449,27 @@ await check('the number the message came from replaces the one typed at sign-up,
   assert.equal(now.phone, '+919844455567');
   assert.equal((await repository.getUserByIdentifier('+919844455567')).id, typo.id);
   assert.equal(await repository.getUserByIdentifier('+919844455566'), null);
+});
+
+await check('a number only typed on another account goes to whoever proves it on WhatsApp', async () => {
+  const typed = await newAccount('Typed First', '9866677788');
+  const owner = await newAccount('Real Owner');
+  const started = await phoneStart(req({ headers: owner.headers }), ctx);
+  const sent = await webhook(whatsappDelivery('919866677788', started.jsonBody.message), ctx);
+  assert.deepEqual(sent.jsonBody.results, ['verified']);
+  assert.equal((await repository.getUserByIdentifier('+919866677788')).id, owner.id);
+  assert.equal((await statusOf(typed)).phone, null);
+});
+
+await check('an account with no number gets the one its WhatsApp message came from', async () => {
+  const fresh = await newAccount('Fresh');
+  assert.equal((await statusOf(fresh)).phone, null);
+  const started = await phoneStart(req({ headers: fresh.headers }), ctx);
+  const sent = await webhook(whatsappDelivery('919855566677', started.jsonBody.message), ctx);
+  assert.deepEqual(sent.jsonBody.results, ['verified']);
+  assert.equal((await statusOf(fresh)).phone, '+919855566677');
+  const signedIn = await login(req({ body: { identifier: '98555 66677', password: 'longenough1' } }), ctx);
+  assert.equal(signedIn.status, 200);
 });
 
 /* ── Operators ─────────────────────────────────────────────────────────── */

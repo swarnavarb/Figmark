@@ -116,8 +116,17 @@ export interface SignupAbout {
   interests: string[];
   /** Their first delivery address starts from it. */
   pincode: string | null;
+  /**
+   * What they say about themselves, YYYY-MM-DD. Filled in from the Aadhaar and
+   * theirs to change; what UIDAI signed stays on `AadhaarProof`, untouched.
+   */
+  dob?: string | null;
+  gender?: Gender | null;
   at: string;
 }
+
+export const GENDERS = ['female', 'male', 'transgender', 'other'] as const;
+export type Gender = (typeof GENDERS)[number];
 
 export interface VerificationProofs {
   /** A code sent to the address was typed back. */

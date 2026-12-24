@@ -1,5 +1,5 @@
 import { createHash, createHmac, randomInt, timingSafeEqual } from 'node:crypto';
-import type { BusinessIdKind, BusinessRegistration, ReviewRequest, ReviewStep, User, VerificationState } from '../../../shared/models.js';
+import type { BusinessIdKind, BusinessRegistration, Gender, ReviewRequest, ReviewStep, User, VerificationState } from '../../../shared/models.js';
 import { deriveCapabilities } from '../../../shared/capabilities.js';
 import {
   BUSINESS_IDS, cleanBusinessId, fullyVerified, maskMobile, mobileDigits, normalizeIndianMobile, verifiedChecks, type VerifiedChecks,
@@ -55,6 +55,8 @@ export interface VerificationStatus {
   phoneChallenge: { expiresAt: string; error: string | null } | null;
   emailCodePending: boolean;
   aadhaar: { name: string; dob: string; gender: string; last4: string; at: string } | null;
+  /** Their own date of birth and gender, as last saved; null until then. */
+  details: { dob: string | null; gender: Gender | null };
   /** Which pieces this deployment can actually run. */
   ready: { email: boolean; whatsapp: boolean; aadhaar: boolean };
   /** A manual review the person asked for and no operator has decided yet. */
@@ -81,6 +83,7 @@ export function statusOf(user: User): VerificationStatus {
     phoneChallenge: phone ? { expiresAt: phone.expiresAt, error: phone.error ?? null } : null,
     emailCodePending: Boolean(user.challenges?.email && Date.parse(user.challenges.email.expiresAt) > Date.now()),
     aadhaar: aadhaar ? { name: aadhaar.name, dob: aadhaar.dob, gender: aadhaar.gender, last4: aadhaar.last4, at: aadhaar.at } : null,
+    details: { dob: user.about?.dob ?? null, gender: user.about?.gender ?? null },
     ready: {
       email: config.verification.email !== null || devCodesAllowed(),
       whatsapp: config.verification.whatsapp !== null,
@@ -480,8 +483,8 @@ export function inboundMessages(body: unknown): InboundMessage[] {
  *
  * WhatsApp has already proved the sender holds that number, so a message
  * carrying a live code for an account verifies the number it came from. That
- * number becomes the account's, whatever was typed at sign-up, unless another
- * account has it. What went wrong is said on the screen they are waiting on;
+ * number becomes the account's, whatever was typed before, unless another
+ * account has verified it. What went wrong is said on the screen they are waiting on;
  * nothing is sent back in the chat, because WhatsApp charges for replies.
  */
 export async function handleWhatsAppMessage(repository: Repository, message: InboundMessage): Promise<'verified' | 'ignored' | 'refused'> {
@@ -506,6 +509,9 @@ export async function handleWhatsAppMessage(repository: Repository, message: Inb
   if (!sender) return refuse('only Indian mobile numbers (+91) can be verified, because Aadhaar carries an Indian mobile.');
   // Older accounts kept the number as typed (spaces, no +91), so compare canonical forms.
   if (sender !== normalizeIndianMobile(user.phone)) {
+    // Typed in on another account but never proved there: it belongs to whoever just proved it.
+    const holder = await repository.getUserByIdentifier(sender);
+    if (holder && holder.id !== user.id && !verifiedChecks(holder).phone) await repository.dropPhone(holder);
     try {
       await changePhone(repository, user, sender);
     } catch (err) {

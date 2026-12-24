@@ -52,6 +52,7 @@ const buyer = { id: made.jsonBody.user.id, headers: { authorization: `Bearer ${m
 const session = await login(req({ body: { identifier: DEMO_EMAIL, password: DEMO_PASSWORD } }), ctx);
 const shop = { id: session.jsonBody.user.id, headers: { authorization: `Bearer ${session.jsonBody.token}` } };
 const repository = await getRepository();
+await repository.changePhone(await repository.getUserById(buyer.id), '+919000071234');
 const home = (over = {}) => ({
   label: 'Home', name: 'Asha Rao', phone: '+919000071234', line1: '12 Lake Road', locality: 'Indiranagar',
   city: 'Bengaluru', state: 'Karnataka', pincode: '560038', ...over,
