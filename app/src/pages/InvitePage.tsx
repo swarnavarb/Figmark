@@ -76,7 +76,7 @@ export function InvitePage() {
         <p>
           {seller
             ? 'Run your pre-orders here: order manifests, tracking your buyers can see, and people who share your items for a commission.'
-            : 'Pre-orders from verified import resellers, and reviews only real buyers can leave. You collect cards and level up as you shop.'}
+            : 'Pre-orders from verified import resellers, with reviews from real orders marked Verified. You collect cards and level up as you shop.'}
         </p>
         <div className="invp__acts">
           {user ? (

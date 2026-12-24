@@ -233,7 +233,7 @@ async function metaFor(repository: Repo, origin: string, url: URL): Promise<Meta
         }
       : {
           title: `${name} invited you to Figmark`,
-          description: 'Pre-orders from import resellers, Buyer Protection on payments (Upcoming) and reviews only real buyers can leave. Every seller verifies their identity before they can sell.',
+          description: 'Pre-orders from import resellers, Buyer Protection on payments (Upcoming) and reviews from real orders marked Verified. Every seller verifies their identity before they can sell.',
           image: inviteCardUrl(origin, first, false, inviter), large: true, fallback: `/?i=${encodeURIComponent(first)}`, ...CARD_TAGS,
         };
   }
