@@ -83,7 +83,7 @@ const FEATURES: { title: string; text: string; motion: string; upcoming?: boolea
   },
   {
     title: 'Honest reviews', motion: 'twinkle',
-    text: 'Only from delivered orders',
+    text: 'Order reviews marked Verified',
     icon: <svg viewBox="0 0 24 24" width="22" height="22" {...stroke}><path className="fmfeat__star" d="m12 3 2.7 5.6 6.1.9-4.4 4.3 1 6.1L12 17l-5.4 2.9 1-6.1-4.4-4.3 6.1-.9L12 3Z" /></svg>,
   },
   {

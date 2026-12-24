@@ -72,7 +72,7 @@ const PAGES: Page[] = [
     title: 'You can’t see the seller. You can see they’re verified.',
     sky: '#1D45D1',
     gains: [
-      { who: 'buy', label: 'Buying', text: 'The blue tick means email, WhatsApp and Aadhaar are all checked. Only finished orders can leave a review.' },
+      { who: 'buy', label: 'Buying', text: 'The blue tick means email, WhatsApp and Aadhaar are all checked. Reviews from finished orders are marked Verified.' },
       { who: 'sell', label: 'Selling', text: 'Earn your own tick, and new buyers can trust you from the first order.' },
     ],
     labels: (
