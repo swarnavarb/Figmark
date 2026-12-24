@@ -91,7 +91,7 @@ export function TrustBadge({ score, tier }: { score: number; tier?: string }) {
   return (
     <span className={`badge badge--${tone}`} title={`Trust score ${score} of 100`}>
       <Icon name="star" size={11} /> {score}
-      {tier === 'pro' && ' · Pro'}
+      {tier === 'pro' && ' · Business'}
     </span>
   );
 }

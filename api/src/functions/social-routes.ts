@@ -48,7 +48,7 @@ import {
   COMPARE_DEFAULTS, COMPARE_LABEL_MAX, RATING_LABELS, isBlur, isCompareKind, isPollStyle,
   type DebatePrize, type PollStyle, type PostBlur, type PostCompare, type PostQuestion, type VoterReward,
 } from '../../../shared/social.js';
-import { verifiedChecks } from '../../../shared/verification.js';
+import { sellerTierOf, verifiedChecks } from '../../../shared/verification.js';
 import { badgeIdOf, badgePagePath, gameAudience, gameWhat, isDue, milestone, payContest, payDebate, payGuess, settlePlay } from '../play.js';
 import {
   REFERRAL_DEFAULT_PER_PERSON, REFERRAL_LEADERS, REFERRAL_MAX_HOURS, REFERRAL_MAX_PER_PERSON, REFERRAL_MAX_SHARERS, REFERRAL_MIN_HOURS,
@@ -1848,7 +1848,7 @@ async function channels(request: HttpRequest, _context: InvocationContext) {
       name: seller.sellerProfile?.storefrontName ?? seller.displayName,
       handle: seller.sellerProfile?.username ?? seller.username ?? null,
       photoUrl: seller.sellerProfile?.photoUrl ?? null,
-      tier: seller.sellerProfile?.tier ?? null,
+      tier: seller.sellerProfile ? sellerTierOf(seller) : null,
       pro: isProActive(seller.pro),
       bio: seller.sellerProfile?.bio ?? '',
       followerCount: seller.sellerProfile?.followerCount ?? 0,
@@ -2021,7 +2021,7 @@ async function channelThread(request: HttpRequest, _context: InvocationContext) 
           handle: seller!.sellerProfile!.username ?? seller!.username ?? null,
           description: seller!.sellerProfile!.bio ?? '',
           photoUrl: seller!.sellerProfile!.photoUrl ?? null,
-          tier: seller!.sellerProfile!.tier ?? null,
+          tier: sellerTierOf(seller!),
           pro: isProActive(seller!.pro),
           followerCount: seller!.sellerProfile!.followerCount ?? 0,
           following,
@@ -3742,7 +3742,7 @@ async function search(request: HttpRequest, _context: InvocationContext) {
       bio: owner.sellerProfile!.bio ?? '',
       photoUrl: owner.sellerProfile!.photoUrl ?? null,
       followerCount: owner.sellerProfile!.followerCount ?? 0,
-      tier: owner.sellerProfile!.tier ?? null,
+      tier: sellerTierOf(owner),
       pro: isProActive(owner.pro),
       following: following.has(owner.id),
       mine: can(owner, user.id, 'posts'),

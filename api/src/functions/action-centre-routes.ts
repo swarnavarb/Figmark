@@ -152,7 +152,7 @@ async function actionCentre(request: HttpRequest, context: InvocationContext) {
   const since = new Date(now - CHART_DAYS * DAY_MS).toISOString();
 
   const [
-    reviewIndex, disputes, actions, reports, dnaOpen, owners, verifyAsks, cancels, email, ledger, signups,
+    reviewIndex, disputes, actions, reports, dnaOpen, owners, verifyAsks, businessAsks, cancels, email, ledger, signups,
     warningsSent, alertsRaised, decisions, people, inbox,
   ] = await Promise.all([
     settle(context, 'warnings', () => loadReviewIndex(repository)),
@@ -163,6 +163,7 @@ async function actionCentre(request: HttpRequest, context: InvocationContext) {
       .map((row) => row.data as DnaReport | null).filter((report): report is DnaReport => report?.status === 'open')),
     settle(context, 'stores', () => repository.listServiceStoreOwners()),
     settle(context, 'verify', () => repository.listReviewRequests()),
+    settle(context, 'business', () => repository.listBusinessRequests()),
     settle(context, 'cancels', () => cancelReport(repository, now)),
     settle(context, 'email', () => emailUsage(repository)),
     settle(context, 'ledger', () => loadLedger(repository)),
@@ -310,6 +311,19 @@ async function actionCentre(request: HttpRequest, context: InvocationContext) {
       link: `users/${person.id}/rights`,
       button: 'Open',
       at: person.reviewRequest?.at ?? null,
+    });
+  }
+
+  for (const person of (businessAsks ?? []).slice(0, 10)) {
+    items.push({
+      id: `business:${person.id}`,
+      urgency: 'today',
+      title: `${person.displayName} asked to be a verified business`,
+      what: `${person.verification.business?.legalName ?? 'Their business'} is waiting for its registration to be checked.`,
+      todo: 'Look the number up in its public register, then approve it or say why not.',
+      link: `users/${person.id}/business`,
+      button: 'Check',
+      at: person.verification.business?.askedAt ?? null,
     });
   }
 

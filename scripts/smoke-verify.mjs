@@ -30,10 +30,10 @@ const {
   verifyStatusRoute: status, verifyEmailSendRoute: emailSend, verifyEmailConfirmRoute: emailConfirm,
   verifyPhoneStartRoute: phoneStart, verifyPhoneNumberRoute: phoneNumber, verifyAadhaarRoute: aadhaar,
   whatsappWebhookRoute: webhook, verifyEmailChangeRoute: emailChange, verifyEmailChangeConfirmRoute: emailChangeConfirm,
-  verifyReviewRoute: review,
+  verifyReviewRoute: review, verifyBusinessRoute: business,
 } = await import(new URL('verify-routes.js', fns));
 const { createOrderRoute: createOrder } = await import(new URL('catalog-routes.js', fns));
-const { adminRightsRoute: rights, adminUsersRoute: adminUsers, adminReviewsRoute: adminReviews } = await import(new URL('admin-routes.js', fns));
+const { adminRightsRoute: rights, adminUsersRoute: adminUsers, adminReviewsRoute: adminReviews, adminBusinessRequestsRoute: businessQueue, adminBusinessRoute: decideBusiness } = await import(new URL('admin-routes.js', fns));
 const { publicProfileRoute: publicProfile } = await import(new URL('message-routes.js', fns));
 await useFixtures();
 const { getRepository } = await import(new URL('api/src/data/index.js', dist));
@@ -509,6 +509,62 @@ await check('turning one down passes the reason on', async () => {
 await check('a fully verified account has nothing to review', async () => {
   const done = await review(req({ headers: priya.headers, body: { stuckOn: 'aadhaar', note: 'Just checking this out' } }), ctx);
   assert.equal(done.status, 409);
+});
+
+/* ── Registered business: the green tick ───────────────────────────────── */
+console.log('\nregistered business');
+
+const DETAILS = { legalName: 'Priya Imports', idKind: 'gstin', idNumber: '29abcde1234f1z5', address: '12 MG Road, Bengaluru 560001' };
+const sendBusiness = (who, body) => business(req({ headers: who.headers, body }), ctx);
+const decide = (who, body, headers = operator) => decideBusiness(req({ headers, params: { id: who.id }, body }), ctx);
+const { sellerTierOf } = await import(new URL('shared/verification.js', dist));
+const tierOf = async (who) => sellerTierOf(await repository.getUserById(who.id));
+
+await check('it needs the person verified first, and a number that looks right', async () => {
+  assert.equal((await sendBusiness(meera, DETAILS)).status, 409);
+  for (const wrong of [{ idNumber: '1234' }, { idKind: 'toString' }, { legalName: '' }, { address: 'x' }]) {
+    assert.equal((await sendBusiness(priya, { ...DETAILS, ...wrong })).status, 400, JSON.stringify(wrong));
+  }
+  assert.equal(await tierOf(priya), 'verified', 'the blue tick stands on the three checks alone');
+});
+
+let askedAt;
+await check('sending it waits for an operator and gives nothing yet', async () => {
+  const sent = await sendBusiness(priya, DETAILS);
+  assert.equal(sent.status, 200, JSON.stringify(sent.jsonBody));
+  assert.equal(sent.jsonBody.status.business.status, 'pending');
+  assert.equal(sent.jsonBody.status.business.idNumber, '29ABCDE1234F1Z5');
+  assert.equal(await tierOf(priya), 'verified');
+  const queue = (await businessQueue(req({ method: 'GET', headers: operator }), ctx)).jsonBody.users;
+  askedAt = queue.find((row) => row.id === priya.id).business.askedAt;
+});
+
+await check('only an operator decides, on the details they read', async () => {
+  assert.equal((await decide(priya, { approve: true, askedAt }, priya.headers)).status, 403);
+  assert.equal((await businessQueue(req({ method: 'GET', headers: priya.headers }), ctx)).status, 403);
+  assert.equal((await decide(priya, { approve: true, askedAt: 'earlier' })).status, 409);
+  assert.equal((await decide(priya, { approve: false, askedAt })).status, 400, 'turning down needs a note');
+});
+
+await check('approving gives the green tick, and the operator is not named to the person', async () => {
+  assert.equal((await decide(priya, { approve: true, askedAt })).status, 200);
+  assert.equal(await tierOf(priya), 'pro');
+  const seen = (await statusOf(priya)).business;
+  assert.equal(seen.status, 'verified');
+  assert.ok(!('decidedBy' in seen));
+});
+
+await check('it goes with a lost check, with new details, and when taken back', async () => {
+  const row = await repository.getUserById(priya.id);
+  assert.equal(sellerTierOf({ verification: { ...row.verification, phone: 'unverified' } }), 'unverified');
+  assert.equal((await decide(priya, { approve: false, note: 'GSTIN cancelled', askedAt })).status, 200);
+  assert.equal(await tierOf(priya), 'verified');
+  const [notice] = await repository.listNotifications(priya.id, 5);
+  assert.match(notice.body, /GSTIN cancelled/);
+  await sendBusiness(priya, DETAILS);
+  assert.equal(await tierOf(priya), 'verified');
+  const gone = await sendBusiness(priya, { withdraw: true });
+  assert.equal(gone.jsonBody.status.business, null);
 });
 
 /* ── The session key ───────────────────────────────────────────────────── */

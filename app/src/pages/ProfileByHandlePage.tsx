@@ -207,7 +207,7 @@ function Storefront({ data, isMe, onFollow, reload, onPulse }: {
           <div className="phead__name">
             <h1 title={data.displayName} className={data.displayName.length > 18 ? 'phead__title--long' : undefined}>{data.isStore ? shortName(data.displayName) : data.displayName}
               {/* Tick then Pro, kept together so they wrap as one after the last word. */}
-              <span className="phead__marks"><VerifiedTick checks={data.verified} />{data.isStore && data.pro && <ProBadge size="sm" />}</span>
+              <span className="phead__marks"><VerifiedTick checks={data.verified} business={data.isStore && data.tier === 'pro'} />{data.isStore && data.pro && <ProBadge size="sm" />}</span>
             </h1>
             <span className="phead__line">
               <span className="phead__handle">@{data.handle}</span>

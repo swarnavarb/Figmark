@@ -1,3 +1,4 @@
+import type { BusinessRegistration, VerificationState } from '@shared/models';
 import type { StatsView as CoachStatsView } from '@shared/coach-log';
 import type { AnswerView } from '@shared/coach-learn';
 import type { CancelFlag, CancelSettings, CancelStats, FeeStatement, Pricing, ProState, ProVoucher } from '@shared/billing';
@@ -75,6 +76,8 @@ export interface AdminUserRow {
   tradeOverride: TradeOverride | null;
   /** Asked for a manual review of their verification, and still waiting. */
   reviewRequest: ReviewRequest | null;
+  /** A business registration they sent, and where it stands. */
+  business: (BusinessRegistration & { status: VerificationState['businessRegistration'] }) | null;
 }
 
 export interface EmailProviderUsage {
@@ -332,6 +335,11 @@ export const admin = {
   emailUsage: () => request<{ providers: EmailProviderUsage[] }>('/ops/email-usage'),
   /** People who cannot finish verifying and asked an operator to look, oldest first. */
   reviews: () => request<{ users: AdminUserRow[] }>('/ops/reviews'),
+  /** Business registrations waiting to be checked, oldest first. */
+  businessRequests: () => request<{ users: AdminUserRow[] }>('/ops/business-requests'),
+  /** Approve a registration (the green tick) or turn it down with a note they are sent. */
+  decideBusiness: (id: string, body: { approve: boolean; note: string; askedAt: string }) =>
+    post<{ user: AdminUserRow }>(`/ops/users/${encodeURIComponent(id)}/business`, body),
   /** People over a warning-sign limit waiting for a decision, longest waiting first. */
   behaviourReviews: () => request<{ users: (AdminUserRow & { waitingSince: string | null })[] }>('/ops/behaviour-reviews'),
   /** Decide what follows someone's warning signs; anything but no action sends them the note. */

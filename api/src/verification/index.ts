@@ -1,8 +1,8 @@
 import { createHash, createHmac, randomInt, timingSafeEqual } from 'node:crypto';
-import type { ReviewRequest, ReviewStep, User } from '../../../shared/models.js';
+import type { BusinessIdKind, BusinessRegistration, ReviewRequest, ReviewStep, User, VerificationState } from '../../../shared/models.js';
 import { deriveCapabilities } from '../../../shared/capabilities.js';
 import {
-  fullyVerified, maskMobile, mobileDigits, normalizeIndianMobile, verifiedChecks, type VerifiedChecks,
+  BUSINESS_IDS, cleanBusinessId, fullyVerified, maskMobile, mobileDigits, normalizeIndianMobile, verifiedChecks, type VerifiedChecks,
 } from '../../../shared/verification.js';
 import { config } from '../config.js';
 import { EmailUnavailableError, sendEmail } from './email-providers.js';
@@ -59,6 +59,8 @@ export interface VerificationStatus {
   ready: { email: boolean; whatsapp: boolean; aadhaar: boolean };
   /** A manual review the person asked for and no operator has decided yet. */
   review: ReviewRequest | null;
+  /** The business registration they sent, if any, and where it stands. */
+  business: (Omit<BusinessRegistration, 'decidedBy'> & { status: VerificationState['businessRegistration'] }) | null;
   /**
    * What the account may do now, and whether that is an operator's decision
    * rather than its checks - so the page can say "an operator let you sell"
@@ -68,6 +70,7 @@ export interface VerificationStatus {
 }
 
 export function statusOf(user: User): VerificationStatus {
+  const { decidedBy: _operator, ...business } = user.verification.business ?? { decidedBy: null };
   const phone = user.challenges?.phone;
   const aadhaar = user.verification.proofs?.aadhaar;
   const capabilities = deriveCapabilities(user);
@@ -84,6 +87,7 @@ export function statusOf(user: User): VerificationStatus {
       aadhaar: aadhaarReady(),
     },
     review: user.reviewRequest ?? null,
+    business: 'legalName' in business ? { ...business, status: user.verification.businessRegistration } : null,
     access: {
       canBuy: capabilities.canBuy,
       canSell: capabilities.canSell,
@@ -121,6 +125,47 @@ export async function requestReview(repository: Repository, user: User, stuckOn:
     throw new VerificationError(400, 'note_required', 'Say in a line what is stopping you, so an operator knows what to check.');
   }
   user.reviewRequest = { stuckOn: stuckOn as ReviewStep, note: text.slice(0, REVIEW_NOTE_MAX), at: now() };
+  user.updatedAt = now();
+  await repository.updateUser(user);
+}
+
+/**
+ * A shop run by a registered business sends its registration to be checked.
+ *
+ * Only on top of the person's own checks: the green tick says all of them. An
+ * operator looks the number up in its public register and decides. Sending new
+ * details puts them back in the queue, and a tick given for the old ones goes.
+ */
+export async function requestBusiness(repository: Repository, user: User, body: Record<string, unknown>): Promise<void> {
+  if (!fullyVerified(user)) {
+    throw new VerificationError(409, 'verify_first', 'Verify your email, WhatsApp number and Aadhaar first.');
+  }
+  const words = (value: unknown, max: number) => (typeof value === 'string' ? value.trim().replace(/\s+/g, ' ').slice(0, max) : '');
+  const legalName = words(body.legalName, 120);
+  const address = words(body.address, 300);
+  if (legalName.length < 3) throw new VerificationError(400, 'name_required', 'Enter the business name as it is registered.');
+  if (typeof body.idKind !== 'string' || !Object.hasOwn(BUSINESS_IDS, body.idKind)) {
+    throw new VerificationError(400, 'invalid_id_kind', 'Choose which registration number you have.');
+  }
+  const idKind = body.idKind as BusinessIdKind;
+  const idNumber = cleanBusinessId(idKind, typeof body.idNumber === 'string' ? body.idNumber : '');
+  if (!idNumber) {
+    throw new VerificationError(400, 'invalid_id', `That does not look like a ${BUSINESS_IDS[idKind].label}. It should look like ${BUSINESS_IDS[idKind].example}.`);
+  }
+  if (address.length < 10) throw new VerificationError(400, 'address_required', 'Enter the registered address of the business.');
+  user.verification = {
+    ...user.verification,
+    businessRegistration: 'pending',
+    business: { legalName, idKind, idNumber, address, askedAt: now(), decidedAt: null, decidedBy: null, note: null },
+  };
+  user.updatedAt = now();
+  await repository.updateUser(user);
+}
+
+/** Takes the registration off the account, and with it the green tick. */
+export async function withdrawBusiness(repository: Repository, user: User): Promise<void> {
+  if (!user.verification.business) return;
+  user.verification = { ...user.verification, businessRegistration: 'unverified', business: null };
   user.updatedAt = now();
   await repository.updateUser(user);
 }

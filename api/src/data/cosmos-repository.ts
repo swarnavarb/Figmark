@@ -508,7 +508,7 @@ export class CosmosRepository implements Repository {
     if (ids.length === 0) return [];
     const { resources } = await this.container('users')
       .items.query<SellerCardSource>({
-        query: 'SELECT c.id, c.displayName, c.createdAt, c.sellerProfile, c.sellerTrust, c.pro FROM c WHERE ARRAY_CONTAINS(@ids, c.id)',
+        query: 'SELECT c.id, c.displayName, c.createdAt, c.sellerProfile, c.sellerTrust, c.pro, c.verification FROM c WHERE ARRAY_CONTAINS(@ids, c.id)',
         parameters: [{ name: '@ids', value: [...ids] }],
       })
       .fetchAll();
@@ -1095,6 +1095,13 @@ export class CosmosRepository implements Repository {
       .items.query<User>({ query: 'SELECT * FROM c WHERE IS_DEFINED(c.reviewRequest) AND NOT IS_NULL(c.reviewRequest)' })
       .fetchAll();
     return resources.sort((a, b) => (a.reviewRequest?.at ?? '').localeCompare(b.reviewRequest?.at ?? ''));
+  }
+
+  async listBusinessRequests(): Promise<User[]> {
+    const { resources } = await this.container('users')
+      .items.query<User>({ query: "SELECT * FROM c WHERE c.verification.businessRegistration = 'pending'" })
+      .fetchAll();
+    return resources.sort((a, b) => (a.verification.business?.askedAt ?? '').localeCompare(b.verification.business?.askedAt ?? ''));
   }
 
   async findStoreBySlug(kind: StoreKind, slug: string): Promise<User | null> {

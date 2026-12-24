@@ -26,13 +26,20 @@ export const VERIFICATION_STATUSES = ['unverified', 'pending', 'verified', 'reje
 export type VerificationStatus = (typeof VERIFICATION_STATUSES)[number];
 
 /**
- * Seller trust tiers. Gates listing ability, lot caps and search placement.
- *  - unverified: cannot list
- *  - verified:   phone + govt ID + address confirmed, bank/UPI matched to ID holder
- *  - pro:        business registration + buying-agent proof + refundable deposit
+ * What has been checked about a shop, worked out from its owner's checks by
+ * `sellerTierOf` (shared/verification.ts), never stored.
+ *  - unverified: not all checks passed
+ *  - verified:   Aadhaar and mobile number checked - the blue tick
+ *  - pro:        a registered business as well, checked by an operator - the
+ *                green tick. Not the Pro subscription.
  */
 export const SELLER_TIERS = ['unverified', 'verified', 'pro'] as const;
 export type SellerTier = (typeof SELLER_TIERS)[number];
+
+/** Each tier as people read it. */
+export const SELLER_TIER_LABELS: Record<SellerTier, string> = {
+  unverified: 'Not verified', verified: 'Verified', pro: 'Verified business',
+};
 
 /** Condition grading, carried over from the AxisTwelve manifest model. */
 export const CONDITION_TAGS = ['MISB', 'MIB', 'BIB', 'LOOSE'] as const;

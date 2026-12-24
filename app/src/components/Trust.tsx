@@ -3,6 +3,7 @@ import { Link } from 'react-router-dom';
 import { useSession } from '../session';
 import { LevelChip, Modal } from './ui';
 import { BlueTick } from './BlueTick';
+import { BUSINESS_TICK } from './businessTick';
 import '../styles/Trust.css';
 
 /**
@@ -28,19 +29,19 @@ export function ShieldCheck({ size = 14 }: { size?: number }) {
   );
 }
 
-const TICK_NOTES: Record<string, { label: string; note: string }> = {
-  verified: { label: 'Verified seller', note: 'Verified seller: ID, phone and bank have been checked.' },
-  pro: { label: 'Verified business', note: 'Verified business: a registered business, with a deposit held.' },
+const TICK_NOTES: Record<string, { label: string; note: string; business?: boolean }> = {
+  verified: { label: 'Verified seller', note: 'Verified seller: Aadhaar and mobile number have been checked.' },
+  pro: BUSINESS_TICK,
 };
 
 /**
- * The blue tick beside a shop's name, for a shop whose identity has been
- * checked. Nothing otherwise. A tap says what it stands for.
+ * The tick beside a shop's name: blue once its owner's identity has been
+ * checked, green for a registered business as well. Nothing otherwise. A tap says what it stands for.
  */
 export function SellerTick({ tier, size = 16 }: { tier?: string | null; size?: number }) {
   const what = tier ? TICK_NOTES[tier] : undefined;
   if (!what) return null;
-  return <BlueTick size={size} label={what.label} note={what.note} />;
+  return <BlueTick size={size} {...what} />;
 }
 
 /**
@@ -130,9 +131,10 @@ const SEALS: { label: string; upcoming?: boolean; points: ReactNode[]; more: { t
   {
     label: 'Verified users',
     points: [
-      <><b>Sellers</b> have their Aadhaar and mobile number checked before they can sell.</>,
-      <><b>Buyers</b> have their mobile number checked before they can buy. They are asked for their Aadhaar too, but can buy without it.</>,
-      <><b>Not checked:</b> business registration. Anyone can sell on Figmark, not only registered businesses.</>,
+      <><b>Sellers</b> have their Aadhaar and mobile number checked before they can sell, and get a <b>blue tick</b>.</>,
+      <><b>Registered businesses</b> can also send us their registration details. Once we have checked them, their shop gets a <b>green tick</b>.</>,
+      <><b>Buyers</b> have their mobile number checked before they can buy. They get a <b>blue tick</b> when their Aadhaar is verified too.</>,
+      <>Anyone can sell on Figmark, not only registered businesses. A shop without a green tick has not had a business registration checked.</>,
       <>A check tells you who the person is. It does not guarantee an item or an order, so read the reviews before you pay.</>,
     ],
     more: { to: '/learn?tab=buy#safety', text: 'How to buy safely' },
@@ -140,9 +142,8 @@ const SEALS: { label: string; upcoming?: boolean; points: ReactNode[]; more: { t
   {
     label: 'Reviews from real orders',
     points: [
-      <>Only the buyer and the seller of an order can review each other.</>,
-      <>Reviews open once the order is complete.</>,
-      <>Each person can leave one review per order.</>,
+      <>The buyer and the seller of a completed order can review each other, once per order. These reviews are marked <b>Verified</b>.</>,
+      <>People can also review a shop or a person directly, without an order. These are listed separately and are <b>not</b> marked Verified.</>,
     ],
     more: { to: '/learn?tab=orders#reviews', text: 'How reviews work' },
   },
