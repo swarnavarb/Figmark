@@ -47,6 +47,43 @@ export function goOps(path: string): void {
   window.dispatchEvent(new Event(CHANGED));
 }
 
+/** What the address points at inside a tab ("#disputes/dsp_1"), if anything. */
+export function useOpsTarget(): string | null {
+  const { path } = useOpsPath();
+  return path.split('/')[1] || null;
+}
+
+/** An account's warnings and the decision on them, from the account's own path. */
+export const warningsOf = (link: string): string => (/^users\/[^/]+$/.test(link) ? `${link}/warnings` : link);
+
+/** Bring the row or panel with id `ops-<target>` into view and mark it, once `ready`. */
+export function useOpsFocus(target: string | null | undefined, ready: boolean): void {
+  useEffect(() => {
+    if (!target || !ready) return;
+    const show = () => showOps(target);
+    // Again once what loads above it has settled, unless the operator has moved on by then.
+    const timers = [window.setTimeout(show, 60), window.setTimeout(show, 800)];
+    const stop = () => timers.forEach((timer) => window.clearTimeout(timer));
+    window.addEventListener('wheel', stop, { passive: true });
+    window.addEventListener('touchstart', stop, { passive: true });
+    window.addEventListener('keydown', stop);
+    return () => {
+      stop();
+      window.removeEventListener('wheel', stop);
+      window.removeEventListener('touchstart', stop);
+      window.removeEventListener('keydown', stop);
+    };
+  }, [target, ready]);
+}
+
+/** Scroll to one marked place on the screen; false when it is not on it. */
+export function showOps(target: string): boolean {
+  const found = document.getElementById(`ops-${target}`);
+  found?.classList.add('ops-found');
+  found?.scrollIntoView({ block: 'start' });
+  return Boolean(found);
+}
+
 /** One step back: the screen before, or `fallback` when this visit started here. */
 export function backOps(fallback: string): void {
   if (depth() > 0) {

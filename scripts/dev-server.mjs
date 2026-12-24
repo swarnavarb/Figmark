@@ -103,7 +103,7 @@ const { pushKeyRoute, pushSubscribeRoute, pushUnsubscribeRoute, pushTestRoute } 
 const { deviceReportRoute, deviceFiguresRoute } = await import(new URL('device-routes.js', apiRoot));
 const { opsOverviewRoute } = await import(new URL('overview-routes.js', apiRoot));
 const {
-  opsActionCentreRoute, opsInboxRoute, opsInboxReadRoute, opsUserHistoryRoute, opsUserChatsRoute, opsUserChatRoute,
+  opsActionCentreRoute, opsInboxRoute, opsInboxReadRoute, opsInboxDoneRoute, opsWarningsRoute, opsUserHistoryRoute, opsUserChatsRoute, opsUserChatRoute,
 } = await import(new URL('action-centre-routes.js', apiRoot));
 const { notificationsRoute, notificationsReadRoute, notificationSettingsRoute, notificationSettingsSaveRoute } =
   await import(new URL('notification-routes.js', apiRoot));
@@ -699,6 +699,8 @@ const routes = [
   ['GET', '/api/ops/action-centre', opsActionCentreRoute],
   ['GET', '/api/ops/inbox', opsInboxRoute],
   ['POST', '/api/ops/inbox/read', opsInboxReadRoute],
+  ['POST', '/api/ops/inbox/done', opsInboxDoneRoute],
+  ['GET', '/api/ops/warnings', opsWarningsRoute],
   ['GET', '/api/ops/users/:id/history', opsUserHistoryRoute],
   ['GET', '/api/ops/users/:id/chats', opsUserChatsRoute],
   ['GET', '/api/ops/users/:id/chats/:thread', opsUserChatRoute],

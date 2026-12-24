@@ -1,3 +1,4 @@
+import type { HabitKind } from '../../shared/habits.js';
 import { disputeDueSoon } from '../../shared/deadlines.js';
 import { addOpsAlert, type OpsAlertKind } from './ops-inbox.js';
 import { randomUUID } from 'node:crypto';
@@ -382,7 +383,7 @@ export async function reassignRound(
  */
 export async function notifyOperators(
   repository: Repo,
-  draft: { title: string; body: string; link: string; kind?: OpsAlertKind; habit?: boolean },
+  draft: { title: string; body: string; link: string; kind?: OpsAlertKind; habit?: boolean; habitKind?: HabitKind },
 ): Promise<void> {
   // The console's own inbox, never the operators' personal notifications.
   await addOpsAlert(repository, draft);

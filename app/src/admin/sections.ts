@@ -10,7 +10,7 @@ import type { OverviewQueues } from '@shared/overview';
 
 export type Tab =
   | 'overview' | 'users' | 'stores' | 'disputes' | 'approvals' | 'payments' | 'reports'
-  | 'devices' | 'photos' | 'routes' | 'challenge' | 'settings' | 'learn' | 'audit' | 'pricing' | 'pro' | 'fees' | 'cancels' | 'limits' | 'coach' | 'dna' | 'photodna' | 'scan' | 'places';
+  | 'devices' | 'photos' | 'routes' | 'challenge' | 'settings' | 'learn' | 'audit' | 'pricing' | 'pro' | 'fees' | 'cancels' | 'warnings' | 'coach' | 'dna' | 'photodna' | 'scan' | 'places';
 
 export interface Section {
   tab: Tab;
@@ -25,16 +25,16 @@ export const GROUPS: { title: string | null; sections: Section[] }[] = [
   {
     title: 'People',
     sections: [
-      { tab: 'users', label: 'People and stores', icon: 'users', queue: 'warningsOpen' },
+      { tab: 'users', label: 'People and stores', icon: 'users' },
       { tab: 'stores', label: 'Service stores', icon: 'box', queue: 'storesPending' },
     ],
   },
   {
     title: 'Cases',
     sections: [
+      { tab: 'warnings', label: 'Warnings', icon: 'bell', queue: 'warningsOpen' },
       { tab: 'disputes', label: 'Disputes', icon: 'forum', queue: 'disputesOpen' },
       { tab: 'approvals', label: 'Approvals', icon: 'check', queue: 'actionsPending' },
-      { tab: 'limits', label: 'Warning limits', icon: 'bell' },
       { tab: 'reports', label: 'Reports', icon: 'megaphone', queue: 'reportsOpen' },
       { tab: 'dna', label: 'Product DNA', icon: 'dna', queue: 'dnaReportsOpen' },
       { tab: 'photodna', label: 'Photo DNA checks', icon: 'image', queue: 'photoDnaDoubts' },
