@@ -12,7 +12,7 @@ import { SkelRows } from '../components/PageSkeletons';
  * watches here is the clock: a manager past their deadline - to decide a
  * round, or to release a held payment once the result is agreed - comes
  * first, to be reassigned. Operators are notified at the deadline; if nobody
- * reassigns it within two days, the system does, to whoever is available.
+ * reassigns it within a day, the system does, to whoever is available.
  * Everything else is here to be read.
  */
 export function DisputesView() {

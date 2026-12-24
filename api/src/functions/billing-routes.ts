@@ -305,9 +305,9 @@ async function startTrial(request: HttpRequest, _context: InvocationContext) {
 /* ── Paying or crediting anybody ─────────────────────────────────────────── */
 
 const GIFTS_PREFIX = 'store-gifts-';
-const GIFTS_IN_PREFIX = 'gifts-in-';
+export const GIFTS_IN_PREFIX = 'gifts-in-';
 
-async function loadGifts(repository: Repo, id: string): Promise<StoreGift[]> {
+export async function loadGifts(repository: Repo, id: string): Promise<StoreGift[]> {
   const saved = await repository.getSiteContent(id);
   const list = (saved?.data as { gifts?: StoreGift[] } | undefined)?.gifts;
   return Array.isArray(list) ? list : [];
