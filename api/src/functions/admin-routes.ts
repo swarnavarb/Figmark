@@ -14,6 +14,7 @@ import {
   pickManagerFor, reassignRelease, reassignRound,
 } from '../community.js';
 import { notify } from './notify.js';
+import { habitRows } from '../habits.js';
 import { behaviourFor, decideBehaviour, loadReviewIndex } from '../behaviour-watch.js';
 import { BEHAVIOUR_DECISIONS, needsReview, type BehaviourDecision } from '../../../shared/behaviour.js';
 import { error, handler, json } from './http.js';
@@ -275,7 +276,7 @@ async function userDetail(request: HttpRequest, _context: InvocationContext) {
     // What stands between this account and deletion, if anything.
     blockers: await deletionBlockers(id, repository),
     // Warning signs counted now, against the operators' limits.
-    behaviour: (await behaviourFor(repository, id)).rows,
+    behaviour: [...(await behaviourFor(repository, id)).rows, ...await habitRows(repository, id)],
   });
 }
 

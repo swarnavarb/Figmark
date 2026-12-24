@@ -3904,6 +3904,8 @@ export const api = {
     post<{ acceptance: string }>(`/service-stores/forwarder/${encodeURIComponent(ownerId)}/respond`, body),
   artistAct: (ownerId: string, orderId: string, body: { action: ArtistJobAction; quoteMinor?: number; days?: number; note?: string; photos?: string[]; courier?: string; awb?: string }) =>
     post<ArtistJobRow>(`/service-stores/artist/${encodeURIComponent(ownerId)}/jobs/${encodeURIComponent(orderId)}`, body),
+  confirmPiece: (ownerId: string, pieceId: string) =>
+    post<StoreConsole>(`/service-stores/artist/${encodeURIComponent(ownerId)}/pieces/${encodeURIComponent(pieceId)}/mine`, {}),
   storePage: (kind: StoreKind, slug: string) =>
     request<StorePageView>(`/service-store/${kind}/${encodeURIComponent(slug)}`),
   submitServiceRequest: (kind: StoreKind, ownerId: string, body: {

@@ -63,6 +63,7 @@ const CATEGORY_OF: Record<NotificationKind, NotificationCategory> = {
   followed: 'social',
 
   review_received: 'reviews',
+  friendly_tip: 'reviews',
   content_report_settled: 'reviews',
 
   want_answered: 'drops',
@@ -99,6 +100,7 @@ const CATEGORY_OF: Record<NotificationKind, NotificationCategory> = {
   order_delivered: 'orders',
   order_not_received: 'orders',
   order_closing: 'orders',
+  order_due: 'orders',
   address_check: 'orders',
   order_received: 'orders',
   order_placed: 'orders',
@@ -112,6 +114,8 @@ const CATEGORY_OF: Record<NotificationKind, NotificationCategory> = {
   coach_brief: 'orders',
 
   payment_reminder: 'payments',
+  refund_due: 'payments',
+  dispute_due: 'payments',
   payment_claimed: 'payments',
   payment_received: 'payments',
   payment_released: 'payments',

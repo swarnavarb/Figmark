@@ -1477,6 +1477,14 @@ function StoreEditor({ kind, console, onSaved }: { kind: StoreKind; console: Sto
     }
   }
 
+  /** Saved on its own, and only that piece's mark changes: anything else being edited stays as it is. */
+  async function confirmPiece(pieceId: string) {
+    const next = await api.confirmPiece(console.ownerId, pieceId);
+    onSaved(next);
+    const copyCheck = next.store.portfolio?.find((piece) => piece.id === pieceId)?.copyCheck;
+    setDraft((now) => ({ ...now, portfolio: now.portfolio?.map((piece) => (piece.id === pieceId ? { ...piece, copyCheck } : piece)) }));
+  }
+
   return (
     <div className="sc-editor">
       <nav className="sc-editor__nav" aria-label="Store sections">
@@ -1490,7 +1498,7 @@ function StoreEditor({ kind, console, onSaved }: { kind: StoreKind; console: Sto
         <div className="sa-card__head"><h2>{current.label}</h2>
           {console.status === 'approved' && <span className="muted">Changes go live the moment you save.</span>}
         </div>
-        {current.render({ kind, draft, set, uploads })}
+        {current.render({ kind, draft, set, uploads, confirmPiece })}
         {error && <ErrorNotice message={error} />}
         {console.status === 'approved' && gaps.length > 0 && <p className="faint">A live store still needs: {gaps.join(', ')}.</p>}
         <div className="sc-savebar">

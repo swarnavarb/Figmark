@@ -1,3 +1,4 @@
+import type { DueTold } from './deadlines.js';
 import type { ShopBan } from './shop-bans.js';
 import type { ServiceGrowthState } from './service-growth.js';
 import type { ShopOrderStatus } from './shop-status.js';
@@ -1107,6 +1108,8 @@ export interface PortfolioPiece {
   heldFor?: string | null;
   /** Set when a ready piece's payment is confirmed: it is gone. */
   soldAt?: string | null;
+  /** The photo looks like one somebody else put on Figmark: when it was noticed, and when the artist said it is their own. */
+  copyCheck?: { at: string; confirmedAt: string | null } | null;
 }
 
 /**
@@ -2368,6 +2371,8 @@ export interface Order extends BaseDocument {
   closeExtraDays?: number;
   /** The last "closes in N days" reminder sent to the buyer, so it goes once a day. */
   closeRemindedAt?: string | null;
+  /** What was said about the date it was promised by: a reminder before, and once when late. */
+  dueTold?: DueTold | null;
   /**
    * When each physical checkpoint was ticked for this one item.
    *
@@ -2562,6 +2567,8 @@ export interface OrderReversal {
   buyerRespondedAt: string | null;
   /** Set once the buyer raises a dispute over a reversal they say never arrived. */
   disputeRaisedAt: string | null;
+  /** The last "still owed" reminder sent to the seller, as days since it was called off. */
+  remindedDay?: number | null;
 }
 
 /**
@@ -2655,6 +2662,8 @@ export interface ArtistJob {
   /** Pictures of the finished work. */
   photos: string[];
   shipment: { courier: string; awb: string; at: string } | null;
+  /** What was said about the finish date. */
+  dueTold?: DueTold | null;
   history: ArtistJobEvent[];
   createdAt: string;
   updatedAt: string;
@@ -3009,6 +3018,8 @@ export interface Dispute extends BaseDocument {
   offer: DisputeOffer | null;
   /** The other side's SLA. Missing it escalates to the company, never auto-decides. */
   respondByAt: string | null;
+  /** The reply deadline the other side was last reminded of, a day before it. */
+  respondRemindedFor?: string | null;
   escalatedAt: string | null;
   resolution: DisputeResolution | null;
   resolutionNote: string | null;
@@ -3143,6 +3154,8 @@ export interface DisputeRound {
   decision: DisputeDecision | null;
   /** When the operators were told this round's manager missed their deadline. */
   adminNotifiedAt?: string | null;
+  /** The deadline the manager was last reminded of, a day before it. */
+  remindedFor?: string | null;
   /** Managers this round was taken from because they did not decide in time. */
   reassigned?: { fromId: string; fromName: string; at: string; by: 'admin' | 'system' }[];
 }
@@ -3801,7 +3814,15 @@ export type NotificationKind =
   /** A shop stocked what you voted for, and you may buy it before anybody else. */
   | 'first_dibs'
   /** A live drop you set a reminder for starts within minutes. */
-  | 'drop_soon';
+  | 'drop_soon'
+  /** An order is close to the date it was promised by, or past it. */
+  | 'order_due'
+  /** A refund still not sent, before it counts against the seller. */
+  | 'refund_due'
+  /** A dispute deadline a day away: to whoever must reply or decide. */
+  | 'dispute_due'
+  /** A friendly word about reviews or reports. Never a warning. */
+  | 'friendly_tip';
 
 /**
  * A run of channel posts that sells things, on a timer the shop sets.

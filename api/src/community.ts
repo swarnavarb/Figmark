@@ -1,3 +1,4 @@
+import { disputeDueSoon } from '../../shared/deadlines.js';
 import { addOpsAlert, type OpsAlertKind } from './ops-inbox.js';
 import { randomUUID } from 'node:crypto';
 import {
@@ -381,11 +382,14 @@ export async function reassignRound(
  */
 export async function notifyOperators(
   repository: Repo,
-  draft: { title: string; body: string; link: string; kind?: OpsAlertKind },
+  draft: { title: string; body: string; link: string; kind?: OpsAlertKind; habit?: boolean },
 ): Promise<void> {
   // The console's own inbox, never the operators' personal notifications.
   await addOpsAlert(repository, draft);
 }
+
+/** A deadline as a person reads it: "24 Dec, 6:00 pm". */
+const dueWords = (iso: string) => new Date(iso).toLocaleString('en-IN', { day: 'numeric', month: 'short', hour: 'numeric', minute: '2-digit', timeZone: 'Asia/Kolkata' });
 
 /* ── The clock ───────────────────────────────────────────────────────────── */
 
@@ -427,6 +431,31 @@ export async function bringUpToDate(repository: Repo, dispute: Dispute, now = ne
       await reassignRound(repository, dispute, next, 'system', gone ? 'gone' : 'late');
       changed = true;
     }
+  }
+  // A day before a deadline, whoever must act is reminded once. Named by the
+  // deadline, so two readers arriving together write one notice.
+  if (dispute.status === 'awaiting_response' && dispute.respondRemindedFor !== dispute.respondByAt
+    && disputeDueSoon(dispute.respondByAt, dispute.createdAt, now.getTime())) {
+    dispute.respondRemindedFor = dispute.respondByAt;
+    changed = true;
+    await notify(repository, [dispute.againstUserId], {
+      kind: 'dispute_due',
+      title: `Reply to your dispute by ${dueWords(dispute.respondByAt!)}`,
+      body: 'After that it can be decided without your side. Say what happened and add any photos or proof.',
+      link: `/dispute/${dispute.id}`,
+    }, { key: `respond_${dispute.id}_${Date.parse(dispute.respondByAt!)}` });
+  }
+  const deciding = currentRound(dispute);
+  if (deciding && !deciding.decision && deciding.remindedFor !== deciding.decideBy
+    && disputeDueSoon(deciding.decideBy, deciding.assignedAt, now.getTime())) {
+    deciding.remindedFor = deciding.decideBy;
+    changed = true;
+    await notify(repository, [deciding.managerId], {
+      kind: 'dispute_due',
+      title: `Decide this dispute by ${dueWords(deciding.decideBy)}`,
+      body: 'Both sides are waiting on you. After that, Figmark is told and it can move to another manager.',
+      link: `/dispute/${dispute.id}`,
+    }, { key: `decide_${dispute.id}_${deciding.n}_${Date.parse(deciding.decideBy)}` });
   }
   // Past the deadline: the operators hear about it once, and have two days to
   // reassign it themselves before the system does.
@@ -552,6 +581,11 @@ export async function finalizeDecided(repository: Repo, dispute: Dispute): Promi
   // here; everything against the person waits for an admin.
   await carryOut(repository, saved, standing.decision.sanctions.filter((entry) => entry.kind !== 'remove_content'), finalRound);
   const sorted = await settleSubject(repository, dispute, finalRound.managerId, finalRound.managerName);
+  // Raised about somebody's words, and turned down.
+  if (dispute.subjectRef && subjectIsContent(dispute.subjectRef.type) && loserId === dispute.raisedBy) {
+    const { noteHabit } = await import('./habits.js');
+    await noteHabit(repository, loserId, { kind: 'rejected_reports', ref: dispute.id });
+  }
 
   await notify(repository, [dispute.raisedBy, dispute.againstUserId], {
     kind: 'dispute_settled',
@@ -801,6 +835,8 @@ async function removeForGood(repository: Repo, dispute: Dispute, byId: string, b
   }
   await applySanction(repository, dispute, { kind: 'remove_content', targetUserId: subject.ownerId, message: '' }, byName, byId, { hold: Boolean(hold) });
   dispute.subjectState = 'taken_down';
+  const { noteHabit } = await import('./habits.js');
+  await noteHabit(repository, subject.ownerId, { kind: 'removed_content', ref: subject.id });
 }
 
 /**

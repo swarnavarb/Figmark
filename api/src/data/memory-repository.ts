@@ -867,6 +867,12 @@ export class MemoryRepository implements Repository {
   }
   private serviceWrites = 0;
 
+  async listStudioWorkInHand(): Promise<ServiceRequest[]> {
+    return [...this.serviceWork.values()]
+      .filter((doc): doc is ServiceRequest => doc.type === 'request' && doc.kind === 'artist' && ['paid', 'received', 'in_progress'].includes(doc.status) && (doc.turnaroundDays ?? 0) > 0)
+      .map((doc) => structuredClone(doc));
+  }
+
   async listLapsedPieceHolds(nowIso: string, madeBeforeIso: string, limit: number): Promise<ServiceRequest[]> {
     return [...this.serviceWork.values()]
       .filter((doc): doc is ServiceRequest => doc.type === 'request' && doc.work === 'piece' && doc.status === 'accepted' && !doc.payment
@@ -1048,6 +1054,14 @@ export class MemoryRepository implements Repository {
 
   async listReviewsForOrder(orderId: string): Promise<Review[]> {
     return [...this.reviews.values()].filter((review) => review.orderId === orderId);
+  }
+
+  async listReviewsByAuthor(authorId: string): Promise<Review[]> {
+    return [...this.reviews.values()].filter((review) => review.authorId === authorId);
+  }
+
+  async listStoreReviewsByAuthor(authorId: string): Promise<StoreReview[]> {
+    return [...this.storeReviews.values()].filter((review) => review.authorId === authorId);
   }
 
   async createReview(review: Review): Promise<Review> {
@@ -1298,6 +1312,19 @@ export class MemoryRepository implements Repository {
   async listOrdersAwaitingBuyerWord(): Promise<Order[]> {
     return [...this.orders.values()].filter((order) => isPlaced(order) && (order.status === 'shipped' || order.status === 'delivered') && !order.receivedAt
       && (order.hold.state === 'held' || (order.hold.state === 'none' && !order.trustCountedAt)));
+  }
+
+  async listOrdersAwaitingDelivery(): Promise<Order[]> {
+    return [...this.orders.values()].filter((order) => isPlaced(order) && order.deliveryEta && !order.receivedAt && !order.completedAt
+      && ['confirmed', 'in_fulfilment', 'shipped'].includes(order.status));
+  }
+
+  async listOrdersOwingRefund(): Promise<Order[]> {
+    return [...this.orders.values()].filter((order) => order.status === 'payment_reversal_pending');
+  }
+
+  async listOrdersWithStudioWork(): Promise<Order[]> {
+    return [...this.orders.values()].filter((order) => order.artistJob?.status === 'working');
   }
 
   async listPosts(channelId: string, limit = 50): Promise<Post[]> {

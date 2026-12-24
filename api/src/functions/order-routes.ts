@@ -1,3 +1,4 @@
+import { tipReviewer } from '../habits.js';
 import { releasePieces } from '../../../shared/pieces.js';
 import { reviewTextProblem, cleanReviewText } from '../../../shared/review-text.js';
 import { shopRefusal } from '../../../shared/shop-status.js';
@@ -625,6 +626,7 @@ async function review(request: HttpRequest, _context: InvocationContext) {
 
   await rescore(written.subjectId, repository);
   await announceReview(order, written, repository);
+  if (side === 'buyer') await tipReviewer(repository, user.id, rating);
 
   return json(201, { review: written });
 }
@@ -673,6 +675,7 @@ async function editReview(request: HttpRequest, _context: InvocationContext) {
   mine.updatedAt = mine.editedAt;
   await repository.updateReview(mine);
   await rescore(mine.subjectId, repository);
+  if (mine.direction === 'buyer_to_seller') await tipReviewer(repository, user.id, rating);
   return json(200, { review: mine });
 }
 
