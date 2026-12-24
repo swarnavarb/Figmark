@@ -1,5 +1,7 @@
-import { api, warmReads } from './api';
+import { FEED_PAGE, api, warmReads } from './api';
 import { viewSourceFor } from './cameFrom';
+import { remembered as rememberedVoice } from './components/SocialVoice';
+import { hasVisit } from './discoverVisit';
 import { AFFILIATE_PARAM } from '@shared/affiliate';
 
 /**
@@ -142,6 +144,8 @@ export function warmPage(path: string, search = ''): Promise<unknown> {
   // that page already has its answers.
   if (found[1] === 'feed' && !search && !(booted && location.pathname === '/')) warmShopReads();
   if (found[1] === 'discover' && !(booted && location.pathname.startsWith('/discover'))) warmDiscoverReads();
+  // Social's feed the same way, for the tab itself: a room or a post under it asks for its own.
+  if (path === '/social' && !new URLSearchParams(search).get('view') && !(booted && location.pathname === '/social')) warmSocialReads();
   // An item opened straight from a link or a refresh: its read leaves now,
   // beside the session's, rather than once the session, then the page's code,
   // have both come back. Only on the first screen - in the app, where the
@@ -230,6 +234,8 @@ function warmShopReads(): void {
  * reader's, and who is signed in is not known yet, so it is left to the page.
  */
 function warmDiscoverReads(): void {
+  // Left a moment ago: it draws from where it was, and asks nothing yet.
+  if (hasVisit()) return;
   let interests = false;
   try {
     interests = (window.localStorage.getItem('figmark.discover.interests') ?? '[]') !== '[]';
@@ -237,6 +243,19 @@ function warmDiscoverReads(): void {
     // No storage: nothing stored either.
   }
   warmReads(interests ? [api.discoverLists] : [() => api.discoverStream(), api.discoverLists]);
+}
+
+/**
+ * What Social asks for as it draws, in the voice last chosen on this device.
+ * Members only: a guest gets the locked page, and would only be refused.
+ */
+function warmSocialReads(): void {
+  try {
+    if (window.localStorage.getItem('figmark:member') !== '1') return;
+  } catch {
+    return;
+  }
+  warmReads([() => api.socialFollowing({ as: rememberedVoice(), kind: null, limit: FEED_PAGE }), () => api.communityNotices(null)]);
 }
 
 /** The six tabs' screens, the places a thumb goes next. */

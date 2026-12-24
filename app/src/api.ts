@@ -3519,6 +3519,23 @@ export function announceFollow(key: string, following: boolean): void {
   window.dispatchEvent(new CustomEvent<FollowEventDetail>(FOLLOW_EVENT, { detail: { key, following } }));
 }
 
+export interface FollowingQuery { as?: string | null; before?: string | null; kind?: FollowingKind | null; limit?: number }
+export interface FollowingPage { posts: PostCard[]; next: string | null; lastVisit?: string | null }
+
+/** Posts per page of Social's feed: enough to fill a phone twice, small enough to arrive at once. */
+export const FEED_PAGE = 12;
+
+/** Social's feed at this voice, kind and page: what api.socialFollowing asks, and what lastRead finds it under. */
+export function followingPath(options: FollowingQuery): string {
+  const query = new URLSearchParams();
+  if (options.as) query.set('as', options.as);
+  if (options.before) query.set('before', options.before);
+  if (options.kind) query.set('kind', options.kind);
+  if (options.limit) query.set('limit', String(options.limit));
+  const tail = query.toString();
+  return `/social/following${tail ? `?${tail}` : ''}`;
+}
+
 export const api = {
   /* Shipping details */
   addresses: () => request<AddressBook>('/me/addresses'),
@@ -4520,15 +4537,7 @@ export const api = {
    * page at a time. `kind` cuts it to one kind of post on the server, so a
    * filter finds older posts too, not only the ones already loaded.
    */
-  socialFollowing: (options: { as?: string | null; before?: string | null; kind?: FollowingKind | null; limit?: number } = {}) => {
-    const query = new URLSearchParams();
-    if (options.as) query.set('as', options.as);
-    if (options.before) query.set('before', options.before);
-    if (options.kind) query.set('kind', options.kind);
-    if (options.limit) query.set('limit', String(options.limit));
-    const tail = query.toString();
-    return request<{ posts: PostCard[]; next: string | null; lastVisit?: string | null }>(`/social/following${tail ? `?${tail}` : ''}`);
-  },
+  socialFollowing: (options: FollowingQuery = {}) => request<FollowingPage>(followingPath(options)),
   /** The public side, ranked: debates, conversations that took off, and collection flexes. */
   discover: (page = 0, options: { interests?: string[] } = {}) => {
     const query = new URLSearchParams();
@@ -4549,6 +4558,8 @@ export const api = {
   },
   /** The lists and rails alone - the tabs, the topics, the hunts - read beside the stream. */
   discoverLists: () => request<DiscoverResponse>('/social/discover?lists=1'),
+  /** The hunts this person could answer, alone: the column beside Social on a wide screen. */
+  discoverHunts: () => request<{ wants: WantRow[] }>('/social/discover?hunts=1'),
   /** The next page of the endless stream, from the cursor the last page gave. */
   discoverMore: (cursor: string) => request<DiscoverStreamPage>(`/social/discover?cursor=${encodeURIComponent(cursor)}`),
   shareable: (as: string) => request<{ listings: ShareableListing[] }>(`/social/shareable${voice(as)}`),
