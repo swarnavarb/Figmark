@@ -158,8 +158,8 @@ export interface VerificationConfig {
   email: { from: string; fromName: string; providers: EmailProviderConfig[] } | null;
   /**
    * WhatsApp Cloud API. People message `businessNumber`; Meta posts each message
-   * to the webhook, signed with `appSecret`. The access token is only for the
-   * optional "you're verified" reply.
+   * to the webhook, signed with `appSecret`. Verifying a
+   * number sends nothing back; the access token is only for shipment updates.
    */
   whatsapp: {
     businessNumber: string;
