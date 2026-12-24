@@ -15358,6 +15358,13 @@ await check('Discover pages on, carries rising posts, topics and the rails, and 
   assert.ok(guest.rising.every((card) => !card.social.mine));
 });
 
+await check('the hunts are read alone for the column beside Social, the same as on Discover', async () => {
+  const whole = (await discover(req({ headers: auth, query: { lists: '1' } }), ctx)).jsonBody;
+  const alone = (await discover(req({ headers: auth, query: { hunts: '1' } }), ctx)).jsonBody;
+  assert.deepEqual(alone, { wants: whole.wants });
+  assert.equal((await discover(req({ query: { hunts: '1' } }), ctx)).status, 200, 'for a guest too');
+});
+
 await check('the item tagged for sale on a shelf is spotted on Discover', async () => {
   const body = (await discover(req({ headers: auth }), ctx)).jsonBody;
   const tagged = flexPost.flex.hotspots.find((spot) => spot.listingId)?.listingId;

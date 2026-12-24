@@ -1,3 +1,4 @@
+import { forgetCards } from './cardMemory';
 import { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 import type { AuthUser, GoogleAuthRequest, GoogleAuthResponse, SignupResponse } from '@shared/contracts';
 import { disablePush } from './push';
@@ -103,6 +104,9 @@ export function SessionProvider({ children }: { children: ReactNode }) {
       // Storage refused: every visit opens on the guest's.
     }
   }, [user, loading]);
+  // What one account did to the posts on this device is not the next one's.
+  const userId = user?.id ?? null;
+  useEffect(() => () => forgetCards(), [userId]);
   const userRef = useRef<AuthUser | null>(null);
   userRef.current = user;
   const loadingRef = useRef(true);
