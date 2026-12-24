@@ -138,7 +138,7 @@ export function StudioPage({ data, following, followers, onFollow, error, onRelo
             ) : (
               <span className="badge badge--warn">Queue full — not taking new commissions</span>
             )}
-            <span className="faint">{stats.commissions > 0 ? `${stats.commissions} finished here` : 'Every step tracked'} · rated by real buyers only</span>
+            <span className="faint">{stats.commissions > 0 ? `${stats.commissions} finished here` : 'Every step tracked'} · order reviews marked Verified</span>
           </div>
         </div>
         <ol className="atl-steps">
