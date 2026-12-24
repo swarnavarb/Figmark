@@ -432,10 +432,11 @@ export async function bringUpToDate(repository: Repo, dispute: Dispute, now = ne
       changed = true;
     }
   }
-  // A day before a deadline, whoever must act is reminded once. Named by the
+  const { disputeHours } = (await loadPricing(repository)).limits;
+  // Shortly before a deadline, whoever must act is reminded once. Named by the
   // deadline, so two readers arriving together write one notice.
   if (dispute.status === 'awaiting_response' && dispute.respondRemindedFor !== dispute.respondByAt
-    && disputeDueSoon(dispute.respondByAt, dispute.createdAt, now.getTime())) {
+    && disputeDueSoon(dispute.respondByAt, dispute.createdAt, now.getTime(), disputeHours)) {
     dispute.respondRemindedFor = dispute.respondByAt;
     changed = true;
     await notify(repository, [dispute.againstUserId], {
@@ -447,7 +448,7 @@ export async function bringUpToDate(repository: Repo, dispute: Dispute, now = ne
   }
   const deciding = currentRound(dispute);
   if (deciding && !deciding.decision && deciding.remindedFor !== deciding.decideBy
-    && disputeDueSoon(deciding.decideBy, deciding.assignedAt, now.getTime())) {
+    && disputeDueSoon(deciding.decideBy, deciding.assignedAt, now.getTime(), disputeHours)) {
     deciding.remindedFor = deciding.decideBy;
     changed = true;
     await notify(repository, [deciding.managerId], {

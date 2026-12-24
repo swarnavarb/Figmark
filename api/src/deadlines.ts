@@ -40,14 +40,15 @@ function put(rows: Map<string, { audience: string[]; drafts: NoticeDraft[] }>, k
   rows.set(key, row);
 }
 
-/** Orders near or past the day they were promised by: the shop two days before, both sides once late. */
+/** Orders near or past the day they were promised by: the shop shortly before, both sides once late. */
 export async function sweepDueOrders(repository: Repo, now = Date.now()): Promise<number> {
   const soon = new Map<string, { audience: string[]; drafts: NoticeDraft[] }>();
   const lateShop: typeof soon = new Map();
   const lateBuyer: typeof soon = new Map();
+  const { limits } = await loadPricing(repository);
   let told = 0;
   for (const order of await repository.listOrdersAwaitingDelivery()) {
-    const owed = orderDueStage(order, now);
+    const owed = orderDueStage(order, now, limits.orderDueDays);
     if (!owed) continue;
     try {
       await repository.updateOrder({ ...order, dueTold: toldStage(order.dueTold, owed.due, owed.stage, new Date(now).toISOString()) });
@@ -83,14 +84,14 @@ export async function sweepDueOrders(repository: Repo, now = Date.now()): Promis
   return told;
 }
 
-/** Refunds not sent yet: midway to counting as a warning sign, and the day before. */
+/** Refunds not sent yet: early on, and just before they count as a warning sign. */
 export async function sweepRefundReminders(repository: Repo, now = Date.now()): Promise<number> {
-  const { behaviour } = await loadPricing(repository);
+  const { behaviour, limits } = await loadPricing(repository);
   let told = 0;
   for (const order of await repository.listOrdersOwingRefund()) {
     const reversal = order.reversal;
     if (!reversal || reversal.reversedAt) continue;
-    const stage = refundReminderDue(reversal.initiatedAt, reversal.remindedDay, behaviour.refundOverdueDays, now);
+    const stage = refundReminderDue(reversal.initiatedAt, reversal.remindedDay, behaviour.refundOverdueDays, now, limits);
     // Part of it may have been sent or spent already: only what is left is owed.
     const credit = (order.credits ?? []).find((entry) => entry.origin === 'cancelled');
     if (credit?.status === 'refund_pending') continue;
@@ -117,6 +118,7 @@ export async function sweepRefundReminders(repository: Repo, now = Date.now()): 
 /** Studio work near or past the finish date it was quoted with. */
 export async function sweepStudioWork(repository: Repo, now = Date.now()): Promise<number> {
   const at = new Date(now).toISOString();
+  const { workDueDays } = (await loadPricing(repository)).limits;
   let told = 0;
   const say = async (stage: 'soon' | 'late', due: string, what: string, studio: { name: string; crew: string[]; link: string }, customer: { id: string | null; name: string; link: string; kind: NoticeDraft['kind'] }) => {
     told += 1;
@@ -136,7 +138,7 @@ export async function sweepStudioWork(repository: Repo, now = Date.now()): Promi
   };
 
   for (const row of await repository.listStudioWorkInHand()) {
-    const owed = workDueStage(requestWorkStart(row), row.turnaroundDays, row.dueTold, now);
+    const owed = workDueStage(requestWorkStart(row), row.turnaroundDays, row.dueTold, now, workDueDays);
     if (!owed) continue;
     const next: ServiceRequest = { ...row, dueTold: toldStage(row.dueTold, owed.due, owed.stage, at) };
     try {
@@ -153,7 +155,7 @@ export async function sweepStudioWork(repository: Repo, now = Date.now()): Promi
 
   for (const order of await repository.listOrdersWithStudioWork()) {
     const job = order.artistJob!;
-    const owed = workDueStage(jobWorkStart(job), job.turnaroundDays, job.dueTold, now);
+    const owed = workDueStage(jobWorkStart(job), job.turnaroundDays, job.dueTold, now, workDueDays);
     if (!owed) continue;
     try {
       await repository.updateOrder({ ...order, artistJob: { ...job, dueTold: toldStage(job.dueTold, owed.due, owed.stage, at) } });
