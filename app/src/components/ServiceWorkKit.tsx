@@ -639,6 +639,7 @@ export function BillCard({ bill }: { bill: RequestBill }) {
             <span key={`${line.label}-${index}`} className="svk-estimate__line"><span>{line.label}</span><b>{line.minor === 0 ? 'Free' : formatMoney(line.minor)}</b></span>
           ))}
           <span className="svk-estimate__total"><span>To pay</span><b>{formatMoney(bill.totalMinor)}</b></span>
+          {bill.overPct ? <span className="faint svk-estimate__note">{bill.overPct}% above the estimate shown at booking</span> : null}
           {bill.note && <span className="faint svk-estimate__note">“{bill.note}” — {bill.byName}</span>}
         </div>
       </div>

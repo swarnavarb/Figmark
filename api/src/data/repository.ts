@@ -334,6 +334,8 @@ export interface Repository {
    */
   saveServiceWork<T extends ServiceWorkDoc>(doc: T): Promise<T>;
   /** Artworks reserved for a buyer whose time to pay has run out. */
+  /** Requests a studio has in hand and gave a number of days for. */
+  listStudioWorkInHand(): Promise<ServiceRequest[]>;
   listLapsedPieceHolds(nowIso: string, madeBeforeIso: string, limit: number): Promise<ServiceRequest[]>;
   deleteServiceWork(storeId: string, id: string): Promise<void>;
   /** Every request one customer has made, across stores. */
@@ -434,6 +436,10 @@ export interface Repository {
   saveStoreReview(review: StoreReview): Promise<StoreReview>;
   /** Both sides' reviews of one order — at most two, and usually fewer. */
   listReviewsForOrder(orderId: string): Promise<Review[]>;
+  /** Every trade review one person wrote. */
+  listReviewsByAuthor(authorId: string): Promise<Review[]>;
+  /** Every page review one person wrote. */
+  listStoreReviewsByAuthor(authorId: string): Promise<StoreReview[]>;
   createReview(review: Review): Promise<Review>;
   updateReview(review: Review): Promise<Review>;
 
@@ -600,6 +606,12 @@ export interface Repository {
   listOrdersForSeller(sellerId: string): Promise<Order[]>;
   /** Every delivered order still waiting on its buyer's word - held money, or nothing held and not confirmed - for the closing reminders. */
   listOrdersAwaitingBuyerWord(): Promise<Order[]>;
+  /** Placed orders with a promised delivery date that have not reached the buyer: for the due-date reminders. */
+  listOrdersAwaitingDelivery(): Promise<Order[]>;
+  /** Called-off orders whose money has not gone back. */
+  listOrdersOwingRefund(): Promise<Order[]>;
+  /** Orders with a commission the studio is working on. */
+  listOrdersWithStudioWork(): Promise<Order[]>;
   /**
    * The same orders, as only the fields totals and to-do counts read - none
    * of the timeline, photos or shipment that make an order heavy. For screens

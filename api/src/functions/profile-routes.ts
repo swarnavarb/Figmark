@@ -1,3 +1,4 @@
+import { tipReviewer } from '../habits.js';
 import { randomUUID } from 'node:crypto';
 import { reviewTextProblem, cleanReviewText } from '../../../shared/review-text.js';
 import { app, type HttpRequest, type InvocationContext } from '@azure/functions';
@@ -250,6 +251,7 @@ async function writePageReview(request: HttpRequest, _context: InvocationContext
   // News to the page it was left on - said as which page, since one account
   // can have both, and with the stars, since that is what they will ask first.
   const who = actorName(review.authorName, review.authorHandle);
+  if (side === 'store') await tipReviewer(repository, user.id, rating);
   const store = side === 'store' ? subject.sellerProfile!.storefrontName : null;
   const handle = side === 'store' ? subject.sellerProfile!.username : subject.username;
   await notify(repository, [subject.id], {

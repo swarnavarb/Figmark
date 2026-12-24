@@ -95,8 +95,8 @@ function oneEach(rows: readonly AppNotification[]): AppNotification[] {
  */
 const ASKS = new Set<string>(['preorder_offer', 'preorder_decide', 'behaviour_warning', 'behaviour_review', 'payment_reminder', 'ready_to_dispatch']);
 
-/** Kinds read in full in the bell: a warning's what-to-do and what-can-follow is the point of it. */
-const WHOLE = new Set<string>(['behaviour_warning', 'behaviour_review']);
+/** Kinds read in full in the bell: a warning's or a deadline's what-to-do and what-can-follow is the point of it. */
+const WHOLE = new Set<string>(['behaviour_warning', 'behaviour_review', 'order_due', 'refund_due', 'dispute_due', 'friendly_tip']);
 
 /** Warnings about the person's own behaviour: drawn to alarm, never to blend in. */
 const WARNINGS = new Set<string>(['behaviour_warning']);

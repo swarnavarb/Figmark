@@ -82,7 +82,7 @@ async function actionCentre(request: HttpRequest, context: InvocationContext) {
 
   const [
     reviewIndex, disputes, actions, reports, dnaOpen, owners, verifyAsks, cancels, email, ledger, signups,
-    warningsSent, alertsRaised, decisions, people,
+    warningsSent, alertsRaised, decisions, people, inbox,
   ] = await Promise.all([
     settle(context, 'warnings', () => loadReviewIndex(repository)),
     settle(context, 'disputes', () => repository.listDisputes()),
@@ -100,6 +100,7 @@ async function actionCentre(request: HttpRequest, context: InvocationContext) {
     settle(context, 'alerts', () => dailyOpsStat(repository, 'alerts', CHART_DAYS, now)),
     settle(context, 'decisions', () => dailyOpsStat(repository, 'decisions', CHART_DAYS, now)),
     settle(context, 'people', async () => (await repository.pageUsers({ limit: 1 })).total),
+    settle(context, 'inbox', () => loadOpsInbox(repository)),
   ]);
 
   const items: ActionItem[] = [];
@@ -144,6 +145,18 @@ async function actionCentre(request: HttpRequest, context: InvocationContext) {
         at: reviewIndex[user.id]?.at ?? null,
       });
     }
+  }
+
+  // Habits in Social, freight, studios and reviews (habits.ts), one entry per account, newest first.
+  const watched = new Set(items.map((item) => item.link));
+  for (const alert of (inbox ?? []).filter((row) => row.habit && !row.doneAt)) {
+    if (watched.has(alert.link)) continue;
+    watched.add(alert.link);
+    items.push({
+      id: `habit:${alert.id}`, urgency: 'today', title: alert.title, what: alert.body,
+      todo: 'Open their account and look at what happened, then choose. It may be innocent, and they may not have been told.',
+      link: alert.link, button: 'Look into it', at: alert.at,
+    });
   }
 
   // Disputes: late managers first, then held payments waiting to be released, then the rest.

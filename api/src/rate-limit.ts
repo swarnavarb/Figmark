@@ -153,6 +153,8 @@ export async function limited(
 /** Count one `action` by `userId`, or the refusal to send back. */
 export async function tooFast(userId: string, action: Action, now = Date.now()): Promise<ReturnType<typeof error> | null> {
   const wait = await limited(userId, action, { now });
+  // Loaded only when somebody is refused: habits.ts reaches most of the API, and this file is under all of it.
+  if (wait) await import('./habits.js').then(async ({ noteTooFast }) => noteTooFast(await getRepository(), userId, action, now)).catch(() => undefined);
   return wait ? error(429, 'slow_down', `That is a lot in a short time. Try again in ${wait}.`) : null;
 }
 

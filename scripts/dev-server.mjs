@@ -139,7 +139,7 @@ const {
 } = await import(new URL('service-routes.js', apiRoot));
 const {
   myServicesRoute, myServiceStoresRoute, rateStoreRoute, storeInsightsRoute, serviceSearchRoute, applyStoreRoute, storeConsoleRoute, saveStoreRoute, storeTeamRoute, storeWorkRoute,
-  respondLotRoute, artistActRoute, storePageRoute, opsDemoStoresRoute, lotForwarderOptionsRoute, bookForwarderRoute,
+  respondLotRoute, artistActRoute, confirmPieceRoute, storePageRoute, opsDemoStoresRoute, lotForwarderOptionsRoute, bookForwarderRoute,
   orderServicesRoute, setInsuranceRoute, commissionRoute, commissionActRoute, crewLotRoute, opsStoresRoute, opsReviewRoute,
 } = await import(new URL('store-routes.js', apiRoot));
 const {
@@ -624,6 +624,7 @@ const routes = [
   ['GET', '/api/me/crew/:sellerId/:lotId', crewLotRoute],
   ['POST', '/api/service-stores/forwarder/:ownerId/respond', respondLotRoute],
   ['POST', '/api/service-stores/artist/:ownerId/jobs/:orderId', artistActRoute],
+  ['POST', '/api/service-stores/artist/:ownerId/pieces/:pieceId/mine', confirmPieceRoute],
   ['GET', '/api/service-stores/:kind/:ownerId', storeConsoleRoute],
   ['POST', '/api/service-stores/:kind/:ownerId/save', saveStoreRoute],
   ['POST', '/api/service-stores/:kind/:ownerId/team', storeTeamRoute],

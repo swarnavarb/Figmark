@@ -1,3 +1,4 @@
+import type { DueTold } from './deadlines.js';
 import { CONFIRM_PROMPT_AFTER_DAYS, NOT_RECEIVED_MAX } from './orders.js';
 import type { FeeTerms } from './billing.js';
 import type {
@@ -799,6 +800,8 @@ export interface RequestBill {
   photoUrls: string[];
   lines: { label: string; minor: number }[];
   totalMinor: number;
+  /** How far above the estimate shown at booking it came out, in percent, when that is worth saying. */
+  overPct?: number | null;
   note: string;
   at: string;
   byName: string;
@@ -911,6 +914,8 @@ export interface ServiceRequest {
   quoteMinor: number | null;
   quoteNote: string;
   turnaroundDays: number | null;
+  /** What was said about the finish date. */
+  dueTold?: DueTold | null;
   status: RequestStatus;
   assigneeId: string | null;
   assigneeName: string | null;
@@ -1407,10 +1412,10 @@ export function pieceState(piece: Pick<PortfolioPiece, 'availability' | 'priceMi
 }
 
 /** A piece as the public page shows it: never who it is held for. */
-export type PublicPiece = Omit<PortfolioPiece, 'heldFor'> & { state: PieceState };
+export type PublicPiece = Omit<PortfolioPiece, 'heldFor' | 'copyCheck'> & { state: PieceState };
 
 export function publicPiece(piece: PortfolioPiece): PublicPiece {
-  const { heldFor: _held, ...rest } = piece;
+  const { heldFor: _held, copyCheck: _check, ...rest } = piece;
   return { ...rest, title: piece.title || piece.caption, state: pieceState(piece) };
 }
 
