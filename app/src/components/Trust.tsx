@@ -1,7 +1,7 @@
-import type { ReactNode } from 'react';
+import { useState, type ReactNode } from 'react';
 import { Link } from 'react-router-dom';
 import { useSession } from '../session';
-import { LevelChip } from './ui';
+import { LevelChip, Modal } from './ui';
 import { BlueTick } from './BlueTick';
 import '../styles/Trust.css';
 
@@ -121,6 +121,70 @@ export function WelcomePanel() {
   );
 }
 
+/**
+ * The footer's seals, and what each one does and does not promise. Selling
+ * needs Aadhaar; buyers are asked for it at sign-up but can skip it (see
+ * @shared/verification), so the first says which checks apply to whom.
+ */
+const SEALS: { label: string; upcoming?: boolean; points: ReactNode[]; more: { to: string; text: string } }[] = [
+  {
+    label: 'Verified users',
+    points: [
+      <><b>Sellers</b> have their Aadhaar and mobile number checked before they can sell.</>,
+      <><b>Buyers</b> have their mobile number checked before they can buy. They are asked for their Aadhaar too, but can buy without it.</>,
+      <><b>Not checked:</b> business registration. Anyone can sell on Figmark, not only registered businesses.</>,
+      <>A check tells you who the person is. It does not guarantee an item or an order, so read the reviews before you pay.</>,
+    ],
+    more: { to: '/learn?tab=buy#safety', text: 'How to buy safely' },
+  },
+  {
+    label: 'Reviews from real orders',
+    points: [
+      <>Only the buyer and the seller of an order can review each other.</>,
+      <>Reviews open once the order is complete.</>,
+      <>Each person can leave one review per order.</>,
+    ],
+    more: { to: '/learn?tab=orders#reviews', text: 'How reviews work' },
+  },
+  {
+    label: 'Buyer Protection', upcoming: true,
+    points: [
+      <><b>Not available yet.</b> Today you pay the seller directly. Figmark does not hold that money and cannot make the seller return it.</>,
+      <>Once it opens, Figmark will hold your payment until you confirm the item arrived.</>,
+      <>If something goes wrong, the money can come back to you.</>,
+      <>There will be a small fee, shown before you pay.</>,
+    ],
+    more: { to: PROTECTION_HELP, text: 'Direct payment and Buyer Protection' },
+  },
+];
+
+/** The seals as buttons: a tap opens what that one means. */
+function FooterSeals() {
+  const [open, setOpen] = useState<(typeof SEALS)[number] | null>(null);
+  const close = () => setOpen(null);
+  return (
+    <>
+      <ul className="sitefoot__seals">
+        {SEALS.map((seal) => (
+          <li key={seal.label}>
+            <button type="button" aria-haspopup="dialog" onClick={() => setOpen(seal)}>
+              <ShieldCheck size={14} /> {seal.label} {seal.upcoming && <em>{UPCOMING}</em>}
+            </button>
+          </li>
+        ))}
+      </ul>
+      {open && (
+        <Modal title={open.upcoming ? `${open.label} ${UPCOMING}` : open.label} onClose={close}>
+          <ul className="sealinfo">
+            {open.points.map((point, index) => <li key={index}>{point}</li>)}
+          </ul>
+          <Link className="sealinfo__more" to={open.more.to} onClick={close}>{open.more.text}</Link>
+        </Modal>
+      )}
+    </>
+  );
+}
+
 /** The bottom of every marketplace page: who runs this, and how to reach them. */
 export function SiteFooter() {
   const year = new Date().getFullYear();
@@ -134,11 +198,7 @@ export function SiteFooter() {
             <span className="brand__name">Figmark</span>
           </Link>
           <p className="sitefoot__tag">Import pre-orders, bought together, from sellers you can check.</p>
-          <ul className="sitefoot__seals">
-            <li><ShieldCheck size={14} /> Verified sellers</li>
-            <li><ShieldCheck size={14} /> Reviews from real orders</li>
-            <li><ShieldCheck size={14} /> Buyer Protection <em>{UPCOMING}</em></li>
-          </ul>
+          <FooterSeals />
           <a className="sitefoot__mail" href={`mailto:${SUPPORT_EMAIL}`}>
             <span>Questions? Write to us</span>
             <b>{SUPPORT_EMAIL}</b>

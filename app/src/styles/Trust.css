@@ -137,15 +137,23 @@
 .sitefoot__brand .brand__mark { width: 36px; height: 36px; border-radius: 10px; }
 .sitefoot__tag { margin: 0; max-width: 34ch; color: var(--text); font-size: var(--t-md); line-height: 1.45; letter-spacing: -0.01em; }
 .sitefoot__seals { list-style: none; margin: 0; padding: 0; display: flex; flex-wrap: wrap; gap: 8px; }
-.sitefoot__seals li {
+.sitefoot__seals button {
   display: inline-flex; align-items: center; gap: 6px;
-  padding: 6px 11px; border-radius: 999px;
+  min-height: 36px; padding: 6px 12px; border-radius: 999px;
+  font-family: inherit; cursor: pointer;
+  transition: background var(--dur-2) var(--ease), border-color var(--dur-2) var(--ease);
   font-size: var(--t-xs); font-weight: 600; color: var(--text);
   background: rgba(255, 255, 255, 0.04);
   border: 1px solid rgba(255, 255, 255, 0.09);
 }
+.sitefoot__seals button:active { background: rgba(255, 255, 255, 0.1); }
+@media (hover: hover) { .sitefoot__seals button:hover { background: rgba(255, 255, 255, 0.08); border-color: rgba(255, 255, 255, 0.18); } }
 .sitefoot__seals svg { color: var(--ok); }
 .sitefoot__seals em { font-style: normal; color: var(--text-faint); font-weight: 500; }
+/* What a seal means, in the dialog it opens. */
+.sealinfo { margin: 0; padding-left: 18px; display: grid; gap: 10px; color: var(--text-dim); font-size: var(--t-base); line-height: 1.5; }
+.sealinfo b { color: var(--text); }
+.sealinfo__more { display: inline-flex; align-items: center; min-height: 44px; margin-top: 8px; font-weight: 600; }
 .sitefoot__mail {
   display: inline-grid; gap: 2px; width: fit-content;
   padding: 12px 16px; border-radius: 14px;
