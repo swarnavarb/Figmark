@@ -706,7 +706,9 @@ function BehaviourPanel({ rows, user, onChanged }: {
       <dl style={{ margin: 0 }}>
         {rows.map((row) => (
           <div key={row.kind} className="kv">
-            <dt title={row.hint}>{row.label}</dt>
+            <dt title={row.hint}>{row.label}
+              {row.count >= row.limit && <span className="field__hint" style={{ display: 'block' }}>{row.hint}</span>}
+            </dt>
             <dd>
               <b style={row.count >= row.limit ? { color: 'var(--danger, #e5484d)' } : undefined}>{row.count}</b>
               <span className="faint"> / limit {row.limit}</span>
@@ -715,7 +717,8 @@ function BehaviourPanel({ rows, user, onChanged }: {
         ))}
       </dl>
       <p className="field__hint" style={{ margin: 0 }}>
-        Counted over the window set under Pricing. They were warned each time; you were told when they crossed a limit.
+        Shop orders are counted over the window set under Pricing, and they were warned each time. Rows that name their own days
+        cover social, freight and studios. Possible fraud is told to you only.
       </p>
       {review && (
         <p className="faint" style={{ margin: 0 }}>
@@ -750,7 +753,7 @@ function BehaviourPanel({ rows, user, onChanged }: {
           {user.behaviourAppeal && user.warnings.length === 0 ? 'Waiting for your decision on their appeal.' : 'Over a limit and waiting for your decision.'}
         </p>
       )}
-      {(user.needsReview || user.warnings.length > 0 || Boolean(user.tradeOverride)) && (
+      {(over > 0 || user.needsReview || user.warnings.length > 0 || Boolean(user.tradeOverride)) && (
         <div className="stack" style={{ gap: 8 }}>
           <span className="card__title">What happens next</span>
           <div role="radiogroup" aria-label="What happens next" className="stack" style={{ gap: 6 }}>

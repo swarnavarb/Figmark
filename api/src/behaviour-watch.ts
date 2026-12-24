@@ -373,6 +373,23 @@ async function tellHoldsBought(repository: Repo, userId: string, item?: string):
   if (counts.unpaid_orders === 0) await readWarnings(repository, userId, 'unpaid_orders');
 }
 
+/** What an artwork set aside is kept under, beside the items shops set aside. */
+export const pieceHoldId = (pieceId: string) => `piece:${pieceId}`;
+
+/** A buyer paid a studio for an artwork that ran out on them before: that no longer counts. Never throws. */
+export async function settlePieceHolds(repository: Repo, userId: string, pieceId: string, title: string): Promise<void> {
+  try {
+    const user = await repository.getUserById(userId);
+    const mine = (hold: UnpaidHold) => hold.listingId === pieceHoldId(pieceId) && !hold.boughtAt;
+    if (!user || !(user.unpaidHolds ?? []).some(mine)) return;
+    const boughtAt = new Date().toISOString();
+    await repository.updateUser({ ...user, unpaidHolds: (user.unpaidHolds ?? []).map((hold) => (mine(hold) ? { ...hold, boughtAt } : hold)) });
+    await tellHoldsBought(repository, userId, title);
+  } catch (err) {
+    console.error('Could not clear an unpaid artwork after a purchase:', err);
+  }
+}
+
 /** One person's own look back, at most this often per instance: opening the bell is not worth a read every time. */
 const CATCH_UP_EVERY_MS = 60 * 60_000;
 const caughtUp = new Map<string, number>();

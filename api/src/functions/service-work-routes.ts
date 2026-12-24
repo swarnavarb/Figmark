@@ -1,3 +1,6 @@
+import { BILL_FAR_PCT, BILL_TELL_PCT, overEstimatePct } from '../../../shared/habits.js';
+import { noteUnpaidHolds, pieceHoldId, settlePieceHolds } from '../behaviour-watch.js';
+import { forgetHabit, noteHabit, tipReviewer } from '../habits.js';
 import { randomUUID } from 'node:crypto';
 import { reviewTextProblem, cleanReviewText } from '../../../shared/review-text.js';
 import { app, type HttpRequest, type InvocationContext } from '@azure/functions';
@@ -287,6 +290,7 @@ async function submitRequest(request: HttpRequest, _context: InvocationContext) 
       kind: 'service_store', title: `Tracking number ${bookedAwb} was used before · ${doc.customerName}`,
       body: `It is already on ${doc.awbRepeat.numbers.join(', ')}. Check the box before you receive it.`, link: consoleLink(doc),
     }, { except: user.id });
+    await reusedTracking(repository, doc);
     await notify(repository, [user.id], {
       kind: 'service_store', title: 'That tracking number was used before',
       body: `${bookedAwb} is already on another parcel at ${store.companyName}. Check you typed it right; they have been told too.`, link: customerLink(doc),
@@ -301,6 +305,9 @@ export function awbOn(row: Pick<ServiceRequest, 'inbound' | 'fields' | 'answers'
 }
 
 /** How a request is named in a message: a parcel by its tracking number, never by an internal number. */
+/** A parcel given a tracking number already on another: counted once for the parcel. */
+const reusedTracking = (repository: Repo, doc: ServiceRequest) => noteHabit(repository, doc.customerId, { kind: 'reused_tracking', ref: doc.id, link: customerLink(doc) });
+
 function refOf(row: ServiceRequest): string {
   if (row.kind !== 'forwarder') return row.number;
   const awb = awbOn(row);
@@ -613,6 +620,11 @@ async function actOnRequest(request: HttpRequest, _context: InvocationContext) {
   // is saved: a move that loses a race must leave nothing behind it.
   const after: (() => Promise<unknown>)[] = [];
   let undo: (() => Promise<unknown>) | null = null;
+  // A payment the store says never came, counted by customer until it is confirmed.
+  const denied = (part = '') => noteHabit(repository, owner.id, {
+    kind: 'store_denied_payments', ref: part ? `${doc.id}:${part}` : doc.id, who: doc.customerId ?? doc.id, link: consoleLink(doc),
+    detail: `The store is ${store.companyName}; the latest is ${doc.number}.`,
+  });
   const label = (status: ServiceRequest['status']) => statusLabel({ kind, status, billing: doc.billing }).label;
   const rupees = (minor: number) => `₹${(minor / 100).toLocaleString('en-IN', { minimumFractionDigits: minor % 100 ? 2 : 0, maximumFractionDigits: 2 })}`;
 
@@ -690,6 +702,7 @@ async function actOnRequest(request: HttpRequest, _context: InvocationContext) {
     }
     case 'reject_payment': {
       const said = doc.payment!;
+      after.push(() => denied());
       // Store credit taken for it goes back: the customer pays the whole amount again.
       if (said.creditMinor && doc.customerId) {
         after.push(() => unspendStoreCredit(repository, doc.customerId!, creditStoreId(kind, doc.ownerId), said.creditSpendId ?? doc.id));
@@ -705,6 +718,7 @@ async function actOnRequest(request: HttpRequest, _context: InvocationContext) {
     }
     case 'reject_cover': {
       const said = doc.coverPayment!;
+      after.push(() => denied('cover'));
       doc.coverPayment = null;
       told = {
         to: 'customer', title: `Cover payment not received · ${refOf(doc)}`,
@@ -713,6 +727,7 @@ async function actOnRequest(request: HttpRequest, _context: InvocationContext) {
       break;
     }
     case 'confirm_payment': {
+      after.push(() => forgetHabit(repository, owner.id, 'store_denied_payments', doc.id));
       const paidNow = { ...doc.payment!, confirmedAt: now, confirmedBy: user.id };
       if (paidNow.amountMinor < requestLeftMinor(doc)) {
         // Part of it: counted, and the rest is still owed before anything moves.
@@ -727,7 +742,10 @@ async function actOnRequest(request: HttpRequest, _context: InvocationContext) {
       doc.payment = paidNow;
       doc.status = 'paid';
       // A ready piece is sold the moment its money is in.
-      if (doc.work === 'piece') after.push(() => settlePiece(repository, owner.id, doc, 'sold'));
+      if (doc.work === 'piece') {
+        after.push(() => settlePiece(repository, owner.id, doc, 'sold'));
+        if (doc.customerId && doc.piece) after.push(() => settlePieceHolds(repository, doc.customerId!, doc.piece!.id, doc.piece!.title));
+      }
       told = {
         to: 'customer', title: `Payment confirmed · ${refOf(doc)}`,
         body: doc.work === 'piece' ? `${store.companyName} will pack it and send the tracking number.`
@@ -747,6 +765,7 @@ async function actOnRequest(request: HttpRequest, _context: InvocationContext) {
       doc.awbRepeat = earlier.length > 0 ? { numbers: earlier.map((row) => row.number).slice(0, 5), at: now } : null;
       told = { to: 'store', title: `${doc.customerName} sent ${refOf(doc)} to your warehouse`, body: [doc.inbound.courier, doc.inbound.awb].filter(Boolean).join(' ') || 'No tracking number given.' };
       if (doc.awbRepeat) {
+        after.push(() => reusedTracking(repository, doc));
         told = { ...told, title: `Tracking number ${awb} was used before · ${doc.customerName}`, body: `It is already on ${doc.awbRepeat.numbers.join(', ')}. Check the box before you receive it.` };
         if (doc.customerId) {
           after.push(() => notify(repository, [doc.customerId], {
@@ -769,13 +788,23 @@ async function actOnRequest(request: HttpRequest, _context: InvocationContext) {
         .map((row) => ({ label: text(row?.label, 60), minor: Math.max(-100_000_000, Math.min(100_000_000, Math.round(Number(row?.minor) || 0))) }))
         .filter((row) => row.label && row.minor);
       const priced = billFor(doc, weightKg, box, added);
-      doc.bill = { weightKg, box, ...priced, photoUrls, note, at: now, byName, quote: billQuote(doc) };
+      // Cover paid up front was in the estimate but is not on the bill.
+      const upfront = doc.coverDue === 'upfront' && doc.coverPayment ? doc.plan?.premiumMinor ?? 0 : 0;
+      // Booked without a weight, the estimate was only the minimum: nothing fair to compare with.
+      const guessed = Boolean(answerFor<number>(doc.fields, doc.answers, 'weight')) || Boolean(answerFor<Dimensions>(doc.fields, doc.answers, 'dimensions'));
+      const over = guessed ? overEstimatePct(doc.estimateMinor, priced.totalMinor + upfront) : null;
+      const overPct = over !== null && over >= BILL_TELL_PCT ? over : null;
+      if (over !== null && over >= BILL_FAR_PCT) {
+        after.push(() => noteHabit(repository, owner.id, { kind: 'bill_over_estimate', ref: doc.id, who: doc.customerId ?? doc.id, link: consoleLink(doc) }));
+      } else after.push(() => forgetHabit(repository, owner.id, 'bill_over_estimate', doc.id));
+      doc.bill = { weightKg, box, ...priced, overPct, photoUrls, note, at: now, byName, quote: billQuote(doc) };
       doc.chargeableKg = priced.chargeableKg;
       doc.status = 'billed';
       const where = deliveryOf(doc);
       told = {
         to: 'customer', title: `${capFirst(refOf(doc))} arrived · ${rupees(priced.totalMinor)} to pay`,
         body: `Weighed ${weightKg} kg${priced.by !== 'actual' ? ` (billed ${priced.chargeableKg} kg ${priced.by})` : ''}. `
+          + (overPct ? `That is ${overPct}% above the ${rupees(doc.estimateMinor)} estimate; ask them why before you pay if it looks wrong. ` : '')
           + (where
             ? `Delivering to: ${addressLine(where)}. Need it somewhere else? Change it before you pay.`
             : 'No delivery address yet - add it when you pay.'),
@@ -792,6 +821,7 @@ async function actOnRequest(request: HttpRequest, _context: InvocationContext) {
       break;
     }
     case 'confirm_cover':
+      after.push(() => forgetHabit(repository, owner.id, 'store_denied_payments', `${doc.id}:cover`));
       doc.coverPayment = { ...doc.coverPayment!, confirmedAt: now, confirmedBy: user.id };
       told = { to: 'customer', title: `Cover confirmed · ${refOf(doc)}`, body: 'Your parcel is covered.' };
       break;
@@ -848,6 +878,7 @@ async function actOnRequest(request: HttpRequest, _context: InvocationContext) {
       doc.notReceived = [...(doc.notReceived ?? []), { at: now, daysSinceDispatch: days }];
       doc.closeExtraDays = (doc.closeExtraDays ?? 0) + NOT_RECEIVED_EXTRA_DAYS;
       doc.receiptAskedAt = now;
+      after.push(() => noteHabit(repository, owner.id, { kind: 'parcels_not_received', ref: doc.id, who: doc.customerId ?? doc.id, detail: `The store is ${store.companyName}; the latest is ${doc.number}.` }));
       const closes = parcelClosesAt(doc);
       told = {
         to: 'store', title: `${doc.customerName} has not received ${refOf(doc)} yet`,
@@ -869,6 +900,7 @@ async function actOnRequest(request: HttpRequest, _context: InvocationContext) {
       if (reviewPhotos === null) return error(400, 'invalid_review', `Up to ${REVIEW_PHOTO_MAX} photos, uploaded here.`);
       doc.review = { stars, text: cleanReviewText(String(input.text), 1000), at: now, ...(reviewPhotos.length ? { photoUrls: reviewPhotos } : {}) };
       after.push(() => claimPhotos(reviewPhotos, `service_review:${doc.id}`));
+      after.push(() => tipReviewer(repository, user.id, stars));
       forgetPageStats(kind, owner.id);
       told = { to: 'store', title: `${stars}★ for ${refOf(doc)}`, body: doc.review.text || `${doc.customerName} rated it.` };
       break;
@@ -1386,6 +1418,12 @@ export async function sweepLapsedPieces(repository: Repo): Promise<number> {
       throw err;
     }
     await settlePiece(repository, row.ownerId, row, 'release');
+    // Set aside and not paid for, like a shop's item: it counts towards the same warning sign.
+    if (row.customerId && row.piece) {
+      await noteUnpaidHolds(repository, [{
+        buyerId: row.customerId, orderId: row.id, at: now.toISOString(), listingId: pieceHoldId(row.piece.id), sellerId: row.ownerId, title: row.piece.title,
+      }]);
+    }
     await notify(repository, [row.customerId], {
       kind: 'service_store', title: `${row.title} is back on sale`,
       body: `It was reserved for you, but ${row.storeName} did not get a payment in time. You can buy it again while it is there.`, link: customerLink(row),

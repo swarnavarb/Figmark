@@ -915,6 +915,27 @@ export class CosmosRepository implements Repository {
     return resources;
   }
 
+  // Cross-partition, but bounded by what one person wrote, and read only after they leave a low rating.
+  async listReviewsByAuthor(authorId: string): Promise<Review[]> {
+    const { resources } = await this.container('reviews')
+      .items.query<Review>({
+        query: 'SELECT * FROM c WHERE c.authorId = @authorId',
+        parameters: [{ name: '@authorId', value: authorId }],
+      })
+      .fetchAll();
+    return resources;
+  }
+
+  async listStoreReviewsByAuthor(authorId: string): Promise<StoreReview[]> {
+    const { resources } = await this.container('storeReviews')
+      .items.query<StoreReview>({
+        query: 'SELECT * FROM c WHERE c.authorId = @authorId',
+        parameters: [{ name: '@authorId', value: authorId }],
+      })
+      .fetchAll();
+    return resources;
+  }
+
   async createReview(review: Review): Promise<Review> {
     const { resource } = await this.container('reviews').items.create(review);
     return resource ?? review;
@@ -1428,6 +1449,15 @@ export class CosmosRepository implements Repository {
     return resources;
   }
 
+  async listStudioWorkInHand(): Promise<ServiceRequest[]> {
+    const { resources } = await this.container('serviceWork')
+      .items.query<ServiceRequest>({
+        query: "SELECT * FROM c WHERE c.type = 'request' AND c.kind = 'artist' AND c.status IN ('paid', 'received', 'in_progress') AND c.turnaroundDays > 0",
+      })
+      .fetchAll();
+    return resources;
+  }
+
   async listLapsedPieceHolds(nowIso: string, madeBeforeIso: string, limit: number): Promise<ServiceRequest[]> {
     // Cross-partition, but only artworks reserved and not paid for in time.
     const { resources } = await this.container('serviceWork')
@@ -1862,6 +1892,35 @@ export class CosmosRepository implements Repository {
       })
       .fetchAll();
     return resources.filter(isPlaced);
+  }
+
+  // Cross-partition, once a day, over orders still on their way.
+  async listOrdersAwaitingDelivery(): Promise<Order[]> {
+    const { resources } = await this.container('orders')
+      .items.query<Order>({
+        query: "SELECT * FROM c WHERE c.status IN ('confirmed', 'in_fulfilment', 'shipped') AND IS_OBJECT(c.deliveryEta)"
+          + " AND (NOT IS_DEFINED(c.receivedAt) OR IS_NULL(c.receivedAt)) AND (NOT IS_DEFINED(c.completedAt) OR IS_NULL(c.completedAt))",
+      })
+      .fetchAll();
+    return resources.filter(isPlaced);
+  }
+
+  async listOrdersOwingRefund(): Promise<Order[]> {
+    const { resources } = await this.container('orders')
+      .items.query<Order>({
+        query: "SELECT * FROM c WHERE c.status = 'payment_reversal_pending'",
+      })
+      .fetchAll();
+    return resources;
+  }
+
+  async listOrdersWithStudioWork(): Promise<Order[]> {
+    const { resources } = await this.container('orders')
+      .items.query<Order>({
+        query: "SELECT * FROM c WHERE c.artistJob.status = 'working'",
+      })
+      .fetchAll();
+    return resources;
   }
 
   async listPosts(channelId: string, limit = 50): Promise<Post[]> {

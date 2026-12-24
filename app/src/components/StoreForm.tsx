@@ -33,6 +33,8 @@ export interface SectionProps {
   kind: StoreKind;
   draft: StoreDraft;
   set: (patch: Partial<StoreDraft>) => void;
+  /** Says a portfolio piece asked about is the studio's own work. Only on a store that exists. */
+  confirmPiece?: (pieceId: string) => Promise<void>;
   /**
    * The page's held uploads, so a logo or cover picked and never sent is
    * deleted again. Owned by the page, not the step: the wizard drops a step
@@ -675,7 +677,9 @@ export function MenuSection({ draft, set }: SectionProps) {
   );
 }
 
-export function PortfolioSection({ draft, set, uploads }: SectionProps) {
+export function PortfolioSection({ draft, set, uploads, confirmPiece }: SectionProps) {
+  const [confirming, setConfirming] = useState<string | null>(null);
+  const [confirmError, setConfirmError] = useState<string | null>(null);
   const pieces = draft.portfolio ?? [];
   const [link, setLink] = useState('');
   const [caption, setCaption] = useState('');
@@ -708,6 +712,7 @@ export function PortfolioSection({ draft, set, uploads }: SectionProps) {
           }}>Add</button>
         </div>
       </div>
+      {confirmError && <p className="notice notice--error" role="alert">{confirmError}</p>}
       {pieces.map((piece, index) => (
         <div key={piece.id} className="sf-piece">
           <Picture url={piece.url} label={piece.title || piece.caption || 'Piece'} className="sk-pic sf-piece__pic" />
@@ -737,6 +742,18 @@ export function PortfolioSection({ draft, set, uploads }: SectionProps) {
               <input value={piece.caption} maxLength={120} onChange={(e) => update(piece.id, { caption: e.target.value })} placeholder="One line about it" /></label>
             {piece.soldAt && <span className="faint">Sold {new Date(piece.soldAt).toLocaleDateString('en-IN', { day: 'numeric', month: 'short' })}. Set it to Ready again if you have another.</span>}
             {piece.heldFor && <span className="faint">Reserved — someone is paying for it. It is sold once you confirm their payment.</span>}
+            {piece.copyCheck && !piece.copyCheck.confirmedAt && (
+              <div className="notice notice--warn sf-piece__check">
+                <span><b>Is this your own work?</b> The photo looks like one somebody else put on Figmark. If it is not yours, please remove it.</span>
+                {confirmPiece && (
+                  <button type="button" className="btn btn--sm" disabled={confirming === piece.id} onClick={() => {
+                    setConfirming(piece.id);
+                    setConfirmError(null);
+                    confirmPiece(piece.id).catch((err) => setConfirmError(err instanceof Error ? err.message : 'That did not save.')).finally(() => setConfirming(null));
+                  }}>It is my work</button>
+                )}
+              </div>
+            )}
             {piece.availability === 'ready' && !piece.priceMinor && <span className="field__error">A ready piece needs a price, or it shows as not available.</span>}
             <div className="row">
               <button type="button" className="btn btn--quiet btn--sm" disabled={index === 0} onClick={() => move(index, -1)} aria-label="Move up"><Icon name="up" size={14} /></button>

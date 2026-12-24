@@ -1,3 +1,4 @@
+import { noteHabit } from '../habits.js';
 import { termsFor } from '../billing.js';
 import { defaultAddress, shipToFrom } from '../../../shared/shipping.js';
 import { shopRefusal } from '../../../shared/shop-status.js';
@@ -409,6 +410,10 @@ export async function placeOrder(
   // The affiliate who brought the buyer hears it the moment it is a sale.
   if (order.affiliate) {
     await creditAffiliate(repository, order);
+    // One buyer again and again through one link may be a second account: for the operators to look at.
+    await noteHabit(repository, order.affiliate.referrerId, {
+      kind: 'referral_pair', ref: order.id, who: order.buyerId, detail: `The buyer is account ${order.buyerId}; the latest order is ${order.id}.`,
+    });
     await notify(repository, [order.affiliate.referrerId], {
       kind: 'order_placed',
       title: `Your link made a sale — ${rupees(affiliateCommissionMinor(order))} commission`,

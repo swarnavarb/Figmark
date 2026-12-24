@@ -1,3 +1,5 @@
+import { copiedPieces } from '../copied-photo.js';
+import { noteHabit, tipReviewer, watchPageRatings } from '../habits.js';
 import { isProActive } from '../../../shared/billing.js';
 import { reviewTextProblem, cleanReviewText } from '../../../shared/review-text.js';
 import { randomUUID } from 'node:crypto';
@@ -216,6 +218,8 @@ function readPortfolio(input: unknown, previous: PortfolioPiece[] = []): Portfol
       // Who it is held for and when it sold are the orders' to say, not the form's.
       heldFor: was?.heldFor ?? null,
       soldAt: availability === 'ready' ? (was?.soldAt ?? null) : null,
+      // Asked about once per photo: a new photo is a new question.
+      ...(was?.copyCheck && was.url === pieceUrl(raw.url) ? { copyCheck: was.copyCheck } : {}),
     };
   }).filter((piece) => piece.url);
 }
@@ -455,8 +459,10 @@ async function apply(request: HttpRequest, _context: InvocationContext) {
       { at: now, by: user.id, status: 'pending', note: status ? 'Sent back for review.' : 'Application sent.' },
     ],
   };
+  const before = account.artistProfile?.portfolio ?? [];
   setStore(account, kind, store);
   account.updatedAt = now;
+  if (kind === 'artist') await askAboutCopies(repository, account, before);
   const saved = await repository.updateUser(account);
 
   // Into the console's alert bell, pointing at this one application. One open
@@ -548,11 +554,57 @@ async function saveStore(request: HttpRequest, _context: InvocationContext) {
   const naming = await claimStoreHandle(repository, owner, kind, store, input.username, false);
   if (naming) return naming;
   if (store.handle !== storeOf(owner, kind)?.handle) forgetPageStats(kind, owner.id);
+  const before = owner.artistProfile?.portfolio ?? [];
   setStore(owner, kind, store);
   owner.updatedAt = new Date().toISOString();
+  if (kind === 'artist') await askAboutCopies(repository, owner, before);
   const saved = await repository.updateUser(owner);
   return json(200, consoleView(saved, kind, user.id));
 }
+
+/**
+ * New portfolio photos that somebody else already put on Figmark: marked on
+ * the piece (before the account is saved), the artist asked whether it is
+ * theirs, and the operators told. The piece stays up meanwhile.
+ */
+async function askAboutCopies(repository: Repo, owner: User, before: PortfolioPiece[]): Promise<void> {
+  try {
+    const profile = owner.artistProfile!;
+    const found = await copiedPieces(repository, owner, before, profile.portfolio);
+    if (found.length === 0) return;
+    const at = new Date().toISOString();
+    const ids = new Set(found.map((piece) => piece.id));
+    profile.portfolio = profile.portfolio.map((piece) => (ids.has(piece.id) ? { ...piece, copyCheck: { at, confirmedAt: null } } : piece));
+    const names = found.map((piece) => piece.title || piece.caption || 'a new piece').slice(0, 3).join(', ');
+    await notify(repository, [owner.id], {
+      kind: 'service_store',
+      title: `Is this your own work? ${names}`,
+      body: 'The photo matches one already on Figmark. If you made it, tap "It is my work" in your portfolio. If not, please remove it.',
+      link: `/services/store/artist/${owner.id}?tab=store`,
+    });
+    for (const piece of found) {
+      await noteHabit(repository, owner.id, { kind: 'portfolio_copies', ref: `${piece.id}:${piece.url}`, detail: `The studio is ${profile.companyName}; the piece is "${piece.title || piece.caption || 'untitled'}".` });
+    }
+  } catch (err) {
+    console.error('Could not check a portfolio for copied photos:', err);
+  }
+}
+
+/** POST /api/service-stores/artist/{ownerId}/pieces/{pieceId}/mine - the artist says a piece asked about is their own work. */
+async function confirmPiece(request: HttpRequest, _context: InvocationContext) {
+  const found = await storeFor(request, 'store', 'artist');
+  if (found.refusal) return found.refusal;
+  const { owner, repository, user } = found;
+  const profile = owner.artistProfile!;
+  const piece = (profile.portfolio ?? []).find((row) => row.id === request.params.pieceId);
+  if (!piece?.copyCheck) return error(404, 'nothing_asked', 'Nothing was asked about that piece.');
+  const now = new Date().toISOString();
+  profile.portfolio = profile.portfolio.map((row) => (row.id === piece.id ? { ...row, copyCheck: { ...row.copyCheck!, confirmedAt: now } } : row));
+  owner.updatedAt = now;
+  const saved = await repository.updateUser(owner);
+  return json(200, consoleView(saved, 'artist', user.id));
+}
+export const confirmPieceRoute = handler(confirmPiece);
 
 /** POST /api/service-stores/{kind}/{ownerId}/team - add, change or remove a member. */
 async function storeTeam(request: HttpRequest, _context: InvocationContext) {
@@ -1039,6 +1091,8 @@ async function rateStore(request: HttpRequest, _context: InvocationContext) {
     body: text.slice(0, 140),
     link: `/services/${kind}/${store.directorySlug}?tab=reviews`,
   });
+  await tipReviewer(repository, user.id, stars);
+  await watchPageRatings(repository, { ownerId: owner.id, subjectId, name: store.companyName });
   return json(existing ? 200 : 201, { review: { stars, text, photoUrls }, updated: Boolean(existing) });
 }
 export const rateStoreRoute = handler(rateStore);
@@ -1903,6 +1957,7 @@ app.http('svc-store-save', { ...anon, methods: ['POST'], route: 'service-stores/
 app.http('svc-store-team', { ...anon, methods: ['POST'], route: 'service-stores/{kind}/{ownerId}/team', handler: storeTeamRoute });
 app.http('svc-store-work', { ...anon, methods: ['GET'], route: 'service-stores/{kind}/{ownerId}/work', handler: storeWorkRoute });
 app.http('svc-store-respond', { ...anon, methods: ['POST'], route: 'service-stores/forwarder/{ownerId}/respond', handler: respondLotRoute });
+app.http('svc-store-piece-mine', { ...anon, methods: ['POST'], route: 'service-stores/artist/{ownerId}/pieces/{pieceId}/mine', handler: confirmPieceRoute });
 app.http('svc-store-job', { ...anon, methods: ['POST'], route: 'service-stores/artist/{ownerId}/jobs/{orderId}', handler: artistActRoute });
 app.http('svc-store-page', { ...anon, methods: ['GET'], route: 'service-store/{kind}/{slug}', handler: storePageRoute });
 app.http('lot-forwarders', { ...anon, methods: ['GET'], route: 'lots/{id}/forwarders', handler: lotForwarderOptionsRoute });

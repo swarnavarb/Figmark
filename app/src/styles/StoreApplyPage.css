@@ -141,6 +141,8 @@
 .sf-piece { display: grid; grid-template-columns: 96px minmax(0, 1fr); gap: 14px; padding: 12px; border: 1px solid var(--border); border-radius: var(--r-lg); background: var(--surface-2); }
 .sf-piece__pic { width: 96px; }
 .sf-piece__fields { display: grid; gap: 10px; }
+.sf-piece__check { display: flex; flex-wrap: wrap; align-items: center; gap: 10px; margin: 0; }
+.sf-piece__check > span { flex: 1 1 220px; }
 @media (max-width: 560px) { .sf-piece { grid-template-columns: 1fr; } .sf-piece__pic { width: 100%; max-width: 220px; } }
 
 /* One way to pay, in the payments editor: a card per UPI app or bank account. */

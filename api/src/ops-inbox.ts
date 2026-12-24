@@ -21,6 +21,8 @@ export interface OpsAlert {
   body: string;
   /** Where in the console to act, as a hash path ("users/usr_1"). */
   link: string;
+  /** About a habit (shared/habits.ts): the action centre asks for a decision until one is made. */
+  habit?: boolean;
   at: string;
   /** Operators who have read it. */
   readBy: string[];
@@ -41,13 +43,13 @@ export async function loadOpsInbox(repository: Repo): Promise<OpsAlert[]> {
 
 /** Raise an alert for every operator. Never throws. */
 export async function addOpsAlert(
-  repository: Repo, draft: { kind?: OpsAlertKind; title: string; body: string; link: string }, now = new Date(),
+  repository: Repo, draft: { kind?: OpsAlertKind; title: string; body: string; link: string; habit?: boolean }, now = new Date(),
 ): Promise<void> {
   try {
     const at = now.toISOString();
     const alert: OpsAlert = {
       id: `opsa_${randomUUID()}`, kind: draft.kind ?? 'other', title: draft.title.slice(0, 200),
-      body: draft.body.slice(0, 600), link: draft.link, at, readBy: [],
+      body: draft.body.slice(0, 600), link: draft.link, ...(draft.habit ? { habit: true } : {}), at, readBy: [],
     };
     await repository.mutateSiteContent(INBOX_ID, (current) => {
       const items = (current?.data as { items?: OpsAlert[] } | undefined)?.items ?? [];
