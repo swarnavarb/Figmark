@@ -133,11 +133,6 @@
 
 /* Phone and OTP */
 .welphone { display: flex; gap: 8px; }
-.welphone__cc {
-  display: inline-flex; align-items: center; padding: 0 12px; min-height: 48px; flex: none;
-  border: 1px solid var(--border-strong); border-radius: var(--r-md); background: var(--surface);
-  font-weight: var(--w-semi);
-}
 .welphone__input { letter-spacing: 0.04em; }
 .welotp { position: relative; display: grid; grid-template-columns: repeat(6, 1fr); gap: 8px; cursor: text; }
 .welotp__input { position: absolute; inset: 0; opacity: 0; width: 100%; font-size: var(--t-md); caret-color: transparent; }
