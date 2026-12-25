@@ -93,14 +93,22 @@ confirmed. There is no client secret and no redirect address. The account then
 gets the same session as a password sign-in, two-factor included.
 
 - A Google account is matched by its ID (`User.googleSub`), never by email alone.
-  An existing account with the same email is linked only when Google runs that
-  mailbox and the account had already confirmed the email; otherwise its owner
-  signs in with the password first.
+  An existing account with the same email is linked when Google runs that
+  mailbox. If the account never confirmed the email, its password, two-factor
+  and open sessions are cleared first, as anybody could have made it. If it was
+  proved by phone or Aadhaar instead, or Google does not run the mailbox, the
+  person is sent to support.
 - A new person confirms their name and the Terms, then goes through WhatsApp,
   Aadhaar and a few profile questions (`app/src/welcome/`). `/verify` uses the
   same steps. Every step can be left for later.
 - `GOOGLE_CLIENT_ID` turns it on, per environment, with no rebuild. It is public.
-  Unset, the button is hidden and sign-in is email and password.
+  **Set, Google is the only way in**: the password form is gone and the password
+  routes answer 403 `google_only`. Unset, sign-in is email and password, so a
+  site is never left with no way in; unsetting it is also the way back.
+- Deleting the account, changing its email and two-factor ask for a Google
+  sign-in made in the last 10 minutes, to the same account, in place of a password.
+- Before setting it on a site with password accounts: each needs a Google account
+  with the same email, operators included.
 
 Setting it up needs no domain. In the [Google Cloud console](https://console.cloud.google.com/auth/clients):
 

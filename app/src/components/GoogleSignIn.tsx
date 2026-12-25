@@ -14,7 +14,7 @@ import { Icon } from './ui';
  * shown the name and email Google gave, agrees to the Terms, and only then
  * does an account exist.
  */
-export function GoogleSignIn({ clientId, onUsePassword }: { clientId: string; onUsePassword: () => void }) {
+export function GoogleSignIn({ clientId }: { clientId: string }) {
   const { withGoogle } = useSession();
   const toast = useToast();
   const slot = useRef<HTMLDivElement>(null);
@@ -108,11 +108,10 @@ export function GoogleSignIn({ clientId, onUsePassword }: { clientId: string; on
   return (
     <div className="welgoogle">
       {failed
-        ? <p className="welerror" role="alert">Google's button did not load here. Some apps' built-in browsers block it: open Figmark in Chrome or Safari, or use your email.</p>
+        ? <p className="welerror" role="alert">Google's button did not load here. Some apps' built-in browsers block it: open Figmark in Chrome or Safari.</p>
         : <div ref={slot} className="welgoogle__gsi" aria-busy={busy} />}
       {error && <p className="welerror" role="alert">{error}</p>}
       <p className="welfine">New or returning, it is the same button. We only get your name and email.</p>
-      <button type="button" className="welbtn welbtn--quiet" onClick={onUsePassword}>Use email and password instead</button>
     </div>
   );
 }

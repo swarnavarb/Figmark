@@ -178,7 +178,7 @@ const START: LearnTab = {
       title: 'Get ready to buy',
       body: 'You must be 18 or older. To buy, you need to confirm your email and your WhatsApp number. It takes about two minutes.',
       steps: [
-        step('Make an account', 'Tap **Log in** and create an account with your name, WhatsApp number, email and a password.'),
+        step('Make an account', 'Tap **Log in**, then **Continue with Google**. Check your name and agree to the Terms.'),
         step('Confirm your email', 'Open the [Verification page](/verify). We email you a 6-digit code. Type it in.', '/learn/start-verify.jpg', 'The three checks. Buyers need only the first two.'),
         step('Confirm your WhatsApp number', 'Tap the button and send us the message that opens in WhatsApp. That shows the number is yours.'),
         step('Add your address', 'Open [Shipping details](/shipping) and add where parcels should go. You can save up to five addresses.'),
@@ -646,7 +646,7 @@ const HELP: LearnTab = {
     {
       id: 'account',
       title: 'Keep your account safe',
-      body: 'Open your account menu and tap **Settings**.\n\n- **Two-factor sign-in**: asks for a code from an app when you sign in. We suggest that you turn it on.\n- **Password**: when you change it, all your other devices are signed out.\n- **Lost your phone?** Tap **Sign out**, then **Sign out from everywhere**.\n- **Notifications**: choose what reaches your phone, and turn on quiet hours at night.\n- **Text size**: make the words bigger under **Display**.\n- **Your data**: download everything we hold about you, or delete your account. Deleting cannot be undone.',
+      body: 'Open your account menu and tap **Settings**.\n\n- **Two-factor sign-in**: asks for a code from an app when you sign in. We suggest that you turn it on.\n- **Lost your phone?** Tap **Sign out**, then **Sign out from everywhere**.\n- **Notifications**: choose what reaches your phone, and turn on quiet hours at night.\n- **Text size**: make the words bigger under **Display**.\n- **Your data**: download everything we hold about you, or delete your account. Deleting cannot be undone.',
       steps: [],
     },
     {
