@@ -660,8 +660,8 @@ await check('two-factor: set up with a code, then sign-in asks for one, once eac
   const at = { ip: '198.51.100.81' };
   const first = await auth.login({ identifier: who, password: DEMO_PASSWORD }, at);
   const me = await auth.getCurrentUser(cookieFor(first.token));
-  await assert.rejects(auth.startMfaSetup(me.id, 'wrong'), { code: 'wrong_password' });
-  const { secret, uri } = await auth.startMfaSetup(me.id, DEMO_PASSWORD);
+  await assert.rejects(auth.startMfaSetup(me.id, { password: 'wrong' }), { code: 'wrong_password' });
+  const { secret, uri } = await auth.startMfaSetup(me.id, { password: DEMO_PASSWORD });
   assert.match(uri, /^otpauth:\/\/totp\/Figmark/);
   await assert.rejects(auth.enableMfa(me.id, '000000'), { code: 'wrong_code' });
   const { recoveryCodes } = await auth.enableMfa(me.id, codeAt(secret, stepAt(Date.now())));
@@ -681,7 +681,7 @@ await check('two-factor: set up with a code, then sign-in asks for one, once eac
   const { devCode } = await auth.requestPasswordReset(who);
   await assert.rejects(auth.resetPassword({ identifier: who, code: devCode, password: 'a-new-passphrase-55' }, at), { code: 'mfa_required' });
   // Off again, with the password and a code.
-  await auth.disableMfa(me.id, DEMO_PASSWORD, recoveryCodes[1]);
+  await auth.disableMfa(me.id, { password: DEMO_PASSWORD }, recoveryCodes[1]);
   await auth.login({ identifier: who, password: DEMO_PASSWORD }, at);
 });
 

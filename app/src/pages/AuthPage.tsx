@@ -54,21 +54,14 @@ export function AuthModal({ reason, mode = 'signup', onClose }: { reason: string
 }
 
 /**
- * The way in, wherever it is shown: Google where this deployment has it, with
- * email and password a tap behind; just the form where it does not.
+ * The way in, wherever it is shown: Google, and nothing else, where this
+ * deployment has it; the email and password form only where it does not.
  */
 export function SignInCard({ initialMode = 'signin' }: { initialMode?: Mode }) {
   const { googleClientId } = useSession();
-  const [byPassword, setByPassword] = useState(false);
   // Until the server has said, neither: a form that turns into a button is worse than a beat of nothing.
   if (googleClientId === undefined) return <div className="auth__wait" role="status" aria-label="Loading" />;
-  if (googleClientId && !byPassword) return <GoogleSignIn clientId={googleClientId} onUsePassword={() => setByPassword(true)} />;
-  return (
-    <>
-      <AuthCard initialMode={googleClientId ? 'signin' : initialMode} />
-      {googleClientId && <button type="button" className="welbtn welbtn--quiet" onClick={() => setByPassword(false)}>Use Google instead</button>}
-    </>
-  );
+  return googleClientId ? <GoogleSignIn clientId={googleClientId} /> : <AuthCard initialMode={initialMode} />;
 }
 
 function AuthCard({ initialMode = 'signin' }: { initialMode?: Mode }) {

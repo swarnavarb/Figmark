@@ -34,7 +34,7 @@ import {
   inspectSessionToken,
 } from './tokens.js';
 import type { AuthService, ClientContext } from './types.js';
-import type { GoogleIdentity } from './google.js';
+import { verifyGoogleToken, type GoogleIdentity } from './google.js';
 import { googleIdentifier } from '../data/memory-repository.js';
 import { forget, limited } from '../rate-limit.js';
 import { hashRecovery, matchStep, newRecoveryCodes, newSecret, otpauthUri } from './totp.js';
@@ -47,6 +47,12 @@ interface Resolution {
   /** The account as read; null when the answer came from the token's snapshot. */
   record?: User | null;
 }
+
+/** What an account's owner gives to confirm it is them: see `confirmOwner`. */
+export interface OwnerProof { password?: unknown; credential?: unknown }
+
+/** How old a Google sign-in may be and still confirm something. */
+const CONFIRM_WITHIN_MS = 10 * 60_000;
 
 /**
  * The password provider: username + password against the accounts in the store.
@@ -353,9 +359,8 @@ export class MockAuthProvider implements AuthService {
    * Signs in with Google, or answers null when nobody has this Google account.
    *
    * Found by Google's own id for the person first. Failing that, by email -
-   * but an account that never confirmed that email is not opened: anybody
-   * could have typed it in, set a password and left the account waiting for
-   * its real owner to walk into.
+   * but an account that never confirmed that email could have been made by
+   * anybody, so whatever they set on it to get back in is taken off first.
    */
   async googleSignIn(who: GoogleIdentity, otp: string | undefined, client: ClientContext = {}): Promise<LoginResponse | null> {
     this.requireSigningKey();
@@ -364,12 +369,17 @@ export class MockAuthProvider implements AuthService {
     if (!user) return null;
     if (!linked) {
       if (user.googleSub) {
-        throw new AuthError(409, 'google_other_account', 'This email signs in with a different Google account. Use that one, or your password.');
+        throw new AuthError(409, 'google_other_account', 'This email signs in with a different Google account. Use that one.');
       }
-      if (!who.ownsMailbox || user.verification.proofs?.email?.address?.toLowerCase() !== who.email) {
-        throw new AuthError(409, 'google_password_first',
-          'You already have a Figmark account with this email. Sign in with your password this time and confirm your email with the code we send.');
+      const proofs = user.verification.proofs;
+      const confirmed = proofs?.email?.address?.toLowerCase() === who.email;
+      // A person proved on it by another check may only have mistyped their email.
+      if (!who.ownsMailbox || (!confirmed && (proofs?.phone || proofs?.aadhaar))) {
+        throw new AuthError(409, 'google_needs_support',
+          `There is already a Figmark account with this email, and we cannot tell from Google alone that it is yours. Write to support@figmark.in and we will help.`);
       }
+      if (user.suspended) throw AuthError.suspended();
+      if (!confirmed) this.handOver(user, who.email);
     }
     if (user.suspended) throw AuthError.suspended();
 
@@ -389,6 +399,16 @@ export class MockAuthProvider implements AuthService {
       throw new AuthError(409, 'google_other_account', 'That Google account already belongs to another Figmark account.');
     }
     return this.sessionFor(user);
+  }
+
+  /** Gives an account to the owner of its email: any password, two-factor and open session on it end. Saved with the link. */
+  private handOver(user: User, email: string): void {
+    const at = new Date().toISOString();
+    user.passwordHash = null;
+    user.mfa = null;
+    user.challenges = null;
+    user.sessionsValidAfter = at;
+    user.verification = { ...user.verification, email: 'verified', proofs: { ...user.verification.proofs, email: { address: email, at } } };
   }
 
   /** Makes an account from a Google sign-in: no password. */
@@ -453,6 +473,28 @@ export class MockAuthProvider implements AuthService {
     await this.logout(request);
   }
 
+  /**
+   * Asks again who this is, before something a session left open must not do
+   * alone: a fresh Google sign-in to the same account where Google is on, the
+   * password where it is not. Throws when it is not them.
+   */
+  async confirmOwner(userId: string, proof: OwnerProof): Promise<void> {
+    if (!config.googleClientId) {
+      if (!(await this.passwordMatches(userId, String(proof.password ?? '')))) {
+        throw new AuthError(403, 'wrong_password', 'That is not your password.');
+      }
+      return;
+    }
+    const who = await verifyGoogleToken(proof.credential);
+    if (Date.now() - who.issuedAt > CONFIRM_WITHIN_MS) {
+      throw new AuthError(403, 'google_expired', 'That took too long. Confirm with Google again.');
+    }
+    const user = await this.repository.getUserById(userId);
+    if (!user?.googleSub || user.googleSub !== who.sub) {
+      throw new AuthError(403, 'wrong_google_account', 'That is not the Google account you sign in to Figmark with.');
+    }
+  }
+
   /** Whether this is the account's password, for an action that asks for it again. */
   async passwordMatches(userId: string, password: string): Promise<boolean> {
     if (!password || password.length > PASSWORD_MAX_LENGTH) return false;
@@ -483,10 +525,10 @@ export class MockAuthProvider implements AuthService {
   }
 
   /** Starts setting up two-factor: a fresh key, held until a code from it comes back. */
-  async startMfaSetup(userId: string, password: string): Promise<{ secret: string; uri: string }> {
+  async startMfaSetup(userId: string, proof: OwnerProof): Promise<{ secret: string; uri: string }> {
     const user = await this.repository.getUserById(userId);
     if (!user) throw AuthError.accountMissing();
-    if (!(await this.passwordMatches(userId, password))) throw new AuthError(403, 'wrong_password', 'That is not your password.');
+    await this.confirmOwner(userId, proof);
     if (mfaOn(user)) throw new AuthError(409, 'mfa_on', 'Two-factor sign-in is already on.');
     const secret = newSecret();
     user.mfa = { secret: null, enabledAt: null, lastStep: null, recovery: [], ...user.mfa, pending: { secret, createdAt: new Date().toISOString() } };
@@ -513,12 +555,12 @@ export class MockAuthProvider implements AuthService {
     return { recoveryCodes };
   }
 
-  /** Turns two-factor off, with the password and a current code (or a recovery code). */
-  async disableMfa(userId: string, password: string, code: string): Promise<void> {
+  /** Turns two-factor off, with the owner confirmed and a current code (or a recovery code). */
+  async disableMfa(userId: string, proof: OwnerProof, code: string): Promise<void> {
     const user = await this.repository.getUserById(userId);
     if (!user) throw AuthError.accountMissing();
     if (!mfaOn(user)) return;
-    if (!(await this.passwordMatches(userId, password))) throw new AuthError(403, 'wrong_password', 'That is not your password.');
+    await this.confirmOwner(userId, proof);
     if (!(await this.spendSecondFactor(user, code))) throw new AuthError(400, 'wrong_code', 'That code is not right.');
     user.mfa = null;
     await this.repository.updateUser(user);

@@ -75,9 +75,9 @@ async function emailConfirm(request: HttpRequest) {
 }
 
 /**
- * POST /api/verify/email/change - { email, password }: a code to the new address.
+ * POST /api/verify/email/change - { email, credential or password }: a code to the new address.
  *
- * The password is asked again, so a session left open somewhere cannot move
+ * Who it is is asked again, so a session left open somewhere cannot move
  * the account to an inbox somebody else holds - and with it every reset code.
  */
 async function emailChangeStart(request: HttpRequest) {
@@ -96,9 +96,7 @@ async function emailChangeStart(request: HttpRequest) {
   if (!(auth instanceof MockAuthProvider)) {
     throw new VerificationError(501, 'not_implemented', 'Your email is managed by the identity provider. Change it there.');
   }
-  if (!(await auth.passwordMatches(user.id, String(body.password ?? '')))) {
-    throw new VerificationError(403, 'wrong_password', 'That is not your password.');
-  }
+  await auth.confirmOwner(user.id, body);
   const repository = await getRepository();
   const holder = await repository.getUserByIdentifier(address);
   if (holder && holder.id !== user.id) {

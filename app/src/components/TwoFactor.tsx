@@ -1,6 +1,7 @@
 import { useState, type FormEvent } from 'react';
-import { ApiRequestError, api } from '../api';
+import { ApiRequestError, api, type OwnerProof } from '../api';
 import { NeedsPassword } from './AccountSettings';
+import { ConfirmGoogle } from './ConfirmGoogle';
 import { ErrorNotice } from './ui';
 import { useSession } from '../session';
 
@@ -10,7 +11,7 @@ import { useSession } from '../session';
  * offer to everybody else.
  */
 export function TwoFactorSettings() {
-  const { user, refresh } = useSession();
+  const { user, refresh, googleClientId } = useSession();
   const [password, setPassword] = useState('');
   const [setup, setSetup] = useState<{ secret: string; uri: string; qr: string } | null>(null);
   const [code, setCode] = useState('');
@@ -22,12 +23,11 @@ export function TwoFactorSettings() {
 
   const fail = (err: unknown, fallback: string) => setError(err instanceof ApiRequestError ? err.message : fallback);
 
-  async function start(event: FormEvent) {
-    event.preventDefault();
+  async function start(proof: OwnerProof) {
     setBusy(true);
     setError(null);
     try {
-      const started = await api.startMfaSetup(password);
+      const started = await api.startMfaSetup(proof);
       // Loaded only here: nobody else needs a QR encoder.
       const { default: qrcode } = await import('qrcode-generator');
       const qr = qrcode(0, 'M');
@@ -59,12 +59,11 @@ export function TwoFactorSettings() {
     }
   }
 
-  async function disable(event: FormEvent) {
-    event.preventDefault();
+  async function disable(proof: OwnerProof) {
     setBusy(true);
     setError(null);
     try {
-      await api.disableMfa(password, code);
+      await api.disableMfa(proof, code);
       setTurningOff(false);
       setPassword('');
       setCode('');
@@ -108,26 +107,38 @@ export function TwoFactorSettings() {
       )}
 
       {!recovery && user.mfaEnabled && turningOff && (
-        <form className="form" onSubmit={disable}>
-          <label className="field">
+        <form className="form" onSubmit={(event) => { event.preventDefault(); if (!googleClientId) void disable({ password }); }}>
+          {!googleClientId && <label className="field">
             <span>Your password</span>
             <input type="password" value={password} onChange={(e) => setPassword(e.target.value)} autoComplete="current-password" required />
-          </label>
+          </label>}
           <label className="field">
             <span>A code from your app, or a recovery code</span>
             <input value={code} onChange={(e) => setCode(e.target.value.slice(0, 16))} autoComplete="one-time-code" required />
           </label>
           {error && <ErrorNotice message={error} />}
           <div className="row" style={{ flexWrap: 'wrap' }}>
-            <button type="submit" className="btn btn--danger" disabled={busy}>Turn off two-factor</button>
+            {googleClientId
+              ? <ConfirmGoogle clientId={googleClientId} label="Turn off two-factor" danger disabled={busy || !code.trim()} onCredential={(credential) => void disable({ credential })} />
+              : <button type="submit" className="btn btn--danger" disabled={busy}>Turn off two-factor</button>}
             <button type="button" className="btn btn--quiet" onClick={() => { setTurningOff(false); setError(null); }}>Keep it on</button>
           </div>
         </form>
       )}
 
-      {!recovery && !user.mfaEnabled && !setup && !user.hasPassword && <NeedsPassword to="turn on two-factor sign-in" />}
-      {!recovery && !user.mfaEnabled && !setup && user.hasPassword && (
-        <form className="form" onSubmit={start}>
+      {!recovery && !user.mfaEnabled && !setup && !googleClientId && !user.hasPassword && <NeedsPassword to="turn on two-factor sign-in" />}
+      {!recovery && !user.mfaEnabled && !setup && googleClientId && (
+        <div className="stack">
+          <p className="faint" style={{ margin: 0 }}>
+            Signing in will also ask for a code from an authenticator app (Google Authenticator, Microsoft
+            Authenticator, 1Password and the like), so getting into your Google account is not enough.
+          </p>
+          {error && <ErrorNotice message={error} />}
+          <ConfirmGoogle clientId={googleClientId} label={busy ? 'Please wait…' : 'Set up two-factor'} disabled={busy} onCredential={(credential) => void start({ credential })} />
+        </div>
+      )}
+      {!recovery && !user.mfaEnabled && !setup && !googleClientId && user.hasPassword && (
+        <form className="form" onSubmit={(event) => { event.preventDefault(); void start({ password }); }}>
           <p className="faint" style={{ margin: 0 }}>
             Signing in will also ask for a code from an authenticator app (Google Authenticator, Microsoft
             Authenticator, 1Password and the like), so a stolen password is not enough.

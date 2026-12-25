@@ -2954,6 +2954,9 @@ export type PageSide = 'store' | 'person';
 /** `reserved`: out of stock while the shop checks a buyer's "I paid" - not sold yet. */
 export type ShelfState = 'active' | 'reserved' | 'sold' | 'expired';
 
+/** Confirms it is the account's owner: a fresh Google sign-in, or the password where Google is not set up. */
+export type OwnerProof = { credential: string } | { password: string };
+
 /** Where each check stands for the signed-in account, and what this server can run. */
 export interface VerificationStatus {
   checks: VerifiedChecks;
@@ -3636,9 +3639,9 @@ export const api = {
   verifyStatus: () => send<VerificationStatus>('/verify/status'),
   sendEmailCode: () => post<{ sentTo: string; devCode?: string; status: VerificationStatus }>('/verify/email/send'),
   confirmEmailCode: (code: string) => post<{ status: VerificationStatus }>('/verify/email/confirm', { code }),
-  /** Sends a code to a new address; the password is asked again. */
-  startEmailChange: (email: string, password: string) =>
-    post<{ sentTo: string; devCode?: string; status: VerificationStatus }>('/verify/email/change', { email, password }),
+  /** Sends a code to a new address; who it is is asked again. */
+  startEmailChange: (email: string, proof: OwnerProof) =>
+    post<{ sentTo: string; devCode?: string; status: VerificationStatus }>('/verify/email/change', { email, ...proof }),
   confirmEmailChange: (code: string) => post<{ status: VerificationStatus }>('/verify/email/change/confirm', { code }),
   startWhatsApp: () =>
     post<{ link: string; message: string; businessNumber: string; expiresAt: string; status: VerificationStatus }>('/verify/phone/start'),
@@ -3657,11 +3660,11 @@ export const api = {
   /** Ends every session this account has, on every device - this one too. */
   logoutAll: () => post<{ ok: true }>('/auth/logout-all'),
 
-  /** Two-factor sign-in: a new key to add to an authenticator app (password asked again). */
-  startMfaSetup: (password: string) => post<{ secret: string; uri: string }>('/me/mfa/setup', { password }),
+  /** Two-factor sign-in: a new key to add to an authenticator app (who it is is asked again). */
+  startMfaSetup: (proof: OwnerProof) => post<{ secret: string; uri: string }>('/me/mfa/setup', proof),
   /** The first code from the new key turns it on; the recovery codes come back once. */
   enableMfa: (code: string) => post<{ recoveryCodes: string[] }>('/me/mfa/enable', { code }),
-  disableMfa: (password: string, code: string) => post<{ ok: true }>('/me/mfa/disable', { password, code }),
+  disableMfa: (proof: OwnerProof, code: string) => post<{ ok: true }>('/me/mfa/disable', { ...proof, code }),
 
   /** Changes the password, given the current one. Other devices are signed out; this one stays in. */
   changePassword: (password: string, newPassword: string) => post<{ ok: true }>('/me/password', { password, newPassword }),
@@ -3669,9 +3672,9 @@ export const api = {
   /** The address that downloads everything this account holds, as one JSON file. */
   exportUrl: '/api/me/export',
 
-  /** Deletes this account and what it made, asked with its password. Refused while money or a dispute is open. */
-  deleteAccount: (password: string) =>
-    post<{ deleted: { user: string; listings: number; lots: number; posts: number } }>('/me/delete', { password }),
+  /** Deletes this account and what it made, once they confirm it is them. Refused while money or a dispute is open. */
+  deleteAccount: (proof: OwnerProof) =>
+    post<{ deleted: { user: string; listings: number; lots: number; posts: number } }>('/me/delete', proof),
 
   feed: (params: Record<string, string | undefined>) => request<FeedResponse>(feedPath(params)),
 
