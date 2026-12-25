@@ -2938,6 +2938,10 @@ a.ins__name:hover, a.ins__who:hover { color: var(--accent-text); }
 .psk-scroll { overflow: hidden; }
 .psk-scroll > * { flex: none; }
 .psk-card { display: grid; gap: var(--s3); align-content: start; }
+/* Fills the room HeldOpen keeps; waits a beat, so a shop already read never flashes it. */
+.psk-shoptop { flex: 1 1 0; min-height: 0; margin-bottom: var(--s4); overflow: hidden; animation: shoptop-in 160ms ease-out 140ms both; }
+@keyframes shoptop-in { from { opacity: 0; } }
+.psk-shoptop__head { color: var(--text-dim); font-size: var(--t-sm); font-weight: 600; }
 .psk-hero { display: grid; gap: var(--s3); align-content: start; background: var(--surface); }
 .psk-head { display: flex; align-items: flex-start; justify-content: space-between; gap: var(--s3); }
 .psk-kv { display: grid; gap: 18px; }

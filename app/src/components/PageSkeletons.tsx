@@ -1,5 +1,6 @@
 import type { CSSProperties, ReactNode } from 'react';
 import { BackBar } from './ScrollManager';
+import { Spinner } from './Spinner';
 import { brandHueFor } from '../format';
 
 /**
@@ -301,6 +302,19 @@ export function SkelFaces({ n = 3, size = 30 }: { n?: number; size?: number }) {
 /** Rows of a list, for a list that is loading. */
 export function SkelRows({ n = 3 }: { n?: number }) {
   return <div role="status" aria-label="Loading"><Rows n={n} /></div>;
+}
+
+/**
+ * The top of the Sell tab while the shop's coach is read: a card that fills
+ * whatever room is held for it, its rows cut off where the room ends.
+ */
+export function SkelShopTop() {
+  return (
+    <div className="card card--pad psk-card psk-shoptop" role="status">
+      <span className="psk-row psk-shoptop__head"><span aria-hidden="true"><Spinner size={18} /></span> Loading your shop…</span>
+      <Rows n={5} />
+    </div>
+  );
 }
 
 /**

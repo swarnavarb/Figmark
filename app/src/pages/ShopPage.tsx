@@ -17,7 +17,7 @@ import type { StoreAccess } from '@shared/stores';
 import { ApiRequestError, api, type PostCard, type SellDashboard as SellDashboardData } from '../api';
 import { EmptyState, Icon, type IconName, PageError } from '../components/ui';
 import { PageLoading } from '../components/Feedback';
-import { SkelInline } from '../components/PageSkeletons';
+import { SkelInline, SkelShopTop } from '../components/PageSkeletons';
 import { formatCount, formatMoney } from '../format';
 import { useSession } from '../session';
 import { CalcIcon } from '../components/CalcIcon';
@@ -497,7 +497,8 @@ function ShopConsole({ store, onChanged, justOpened = false }: { store: StoreAcc
         )}
       </header>
 
-      <HeldOpen name={`shop-top:${active === 'items' ? 'full' : 'slim'}`} first={!coachShown ? 0 : active === 'items' ? 440 : 122}>
+      <HeldOpen name={`shop-top:${active === 'items' ? 'full' : 'slim'}`} first={!coachShown ? 0 : active === 'items' ? 440 : 122}
+        waiting={<SkelShopTop />}>
         {!coachOpen && <NeedsYou store={store} todo={data?.todo ?? null} section={active} onGo={setSection} />}
 
         {/* What needs the shop, what to do next and when, with a button into the tool for each. */}
