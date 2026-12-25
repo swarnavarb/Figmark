@@ -266,7 +266,10 @@ export interface User extends BaseDocument {
   email: string;
   /** E.164, unique where present. The other sign-in identifier. */
   phone: string | null;
+  /** The name other people see: the first name alone when `fullName` is set. */
   displayName: string;
+  /** The whole name, kept only while "Show only my first name" is on. For them and operators; never public. */
+  fullName?: string | null;
   /**
    * The handle this account is addressed by, at `/<username>`.
    *

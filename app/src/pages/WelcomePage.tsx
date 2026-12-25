@@ -1,3 +1,4 @@
+import { fullNameOf } from '../../../shared/names';
 import { useCallback, useEffect, useMemo, useState, type FormEvent } from 'react';
 import { Navigate, useNavigate } from 'react-router-dom';
 import type { SignupAbout } from '@shared/models';
@@ -149,7 +150,7 @@ function ProfileStep({ status, onDone }: { status: VerificationStatus; onDone: (
   const [hereTo, setHereTo] = useState<SignupAbout['hereTo']>(['buy']);
   const [interests, setInterests] = useState<string[]>([]);
   const [pincode, setPincode] = useState('');
-  const [details, setDetails] = useState<Details>({ name: user?.displayName ?? '', dob: status.details.dob ?? '', gender: status.details.gender });
+  const [details, setDetails] = useState<Details>({ name: user ? fullNameOf(user) : '', dob: status.details.dob ?? '', gender: status.details.gender });
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
 

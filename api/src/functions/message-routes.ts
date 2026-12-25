@@ -313,7 +313,12 @@ async function thread(request: HttpRequest, _context: InvocationContext) {
   // Every voice the caller has, so the thread can offer a switch rather than
   // making them go back to the inbox to change who is speaking.
   return json(200, {
-    us, them, handles: mine, threadId, messages: await withLiveItems(messages, repository),
+    us, them, handles: mine, threadId,
+    // Under the names the two go by now, not the ones they had when they wrote.
+    messages: (await withLiveItems(messages, repository)).map((message) => {
+      const from = message.from.handle === them.handle ? them : message.from.handle === us.handle ? us : null;
+      return from ? { ...message, from: { ...message.from, displayName: from.displayName } } : message;
+    }),
     /** Whether there is more to page back to. */
     more: !since && page.length === THREAD_PAGE,
     /** The oldest message to you that you had not read, and how many there were. */

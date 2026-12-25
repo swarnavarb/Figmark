@@ -1,3 +1,5 @@
+import { renameEverywhere } from '../public-name.js';
+import { fullNameOf } from '../../../shared/names.js';
 import { app, type HttpRequest, type HttpResponseInit, type InvocationContext } from '@azure/functions';
 import type { User } from '../../../shared/models.js';
 import { getAuthService } from '../auth/index.js';
@@ -141,7 +143,11 @@ async function aadhaar(request: HttpRequest) {
   const slow = await tooFast(user.id, 'verify_aadhaar');
   if (slow) return slow;
   const body = await readJson(request);
-  await verifyAadhaar(await getRepository(), user, String(body.qr ?? ''), body.consent === true);
+  const repository = await getRepository();
+  const before = [user.displayName, fullNameOf(user)];
+  await verifyAadhaar(repository, user, String(body.qr ?? ''), body.consent === true);
+  // Verified either way: an old post still under the name typed before is no reason to say it failed.
+  await renameEverywhere(repository, user, before).catch((err: unknown) => console.error('Renaming old posts failed.', err));
   return json(200, { status: statusOf(user) });
 }
 
