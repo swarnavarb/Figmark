@@ -30,6 +30,7 @@ export function FollowSuggestions({ title = 'People to follow', people = false, 
   const [followed, setFollowed] = useState<ReadonlySet<string>>(new Set());
   const toast = useToast();
   const story = useStory('stage');
+  const curtain = useCurtain();
 
   useEffect(() => {
     let live = true;
@@ -75,10 +76,15 @@ export function FollowSuggestions({ title = 'People to follow', people = false, 
       <StoryTag>Chapter · The cast</StoryTag>
       <h2 className="fsug__title"><Icon name="users" size={15} /> {title}</h2>
       {people ? (
-        <div className="fcast__stage">
-          {/* The front curtain: down until the band is first seen, then it
-              rises and rolls up under the heading, where it stays. */}
-          <span className="fcast__curtain" aria-hidden="true"><i><b /></i></span>
+        <div ref={curtain.ref} className={`fcast__stage ${curtain.className}`}>
+          {/* The front curtain: down until the cast is properly in view, then
+              it rolls up from its hem to under the heading, where it stays. */}
+          <span className="fcast__curtain" aria-hidden="true">
+            <span className="fcast__sheet">
+              <span className="fcast__cloth"><i /></span>
+              <span className="fcast__roll"><i /></span>
+            </span>
+          </span>
           <div className="fsug__row story__row">
             {rows.map((row) => (
               <CastCard key={row.followKey} row={row} busy={busy === row.followKey} following={followed.has(row.followKey)}
@@ -111,6 +117,28 @@ export function FollowSuggestions({ title = 'People to follow', people = false, 
       {error && <p className="spost__error" role="alert">{error}</p>}
     </section>
   );
+}
+
+/**
+ * The front curtain's cue. It waits for a good part of the cast to be on
+ * screen, not just the band's top edge, so the roll-up is there to be seen.
+ * Without an observer it is never lowered.
+ */
+function useCurtain(): { ref: (node: HTMLElement | null) => void; className: string } {
+  const [node, setNode] = useState<HTMLElement | null>(null);
+  const [state, setState] = useState<'up' | 'down' | 'rolling'>('up');
+  useEffect(() => {
+    if (!node || typeof IntersectionObserver === 'undefined') return;
+    setState('down');
+    const watch = new IntersectionObserver((entries) => {
+      if (!entries.some((entry) => entry.isIntersecting)) return;
+      setState('rolling');
+      watch.disconnect();
+    }, { threshold: 0.4 });
+    watch.observe(node);
+    return () => watch.disconnect();
+  }, [node]);
+  return { ref: setNode, className: state === 'down' ? 'is-down' : state === 'rolling' ? 'is-rolling' : '' };
 }
 
 /** The face, name and reason - opening their page when they have an address. */

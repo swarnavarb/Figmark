@@ -9675,7 +9675,6 @@ button.wincard { width: 100%; font: inherit; text-align: left; cursor: pointer; 
 }
 @keyframes story-focus { from { opacity: 0; transform: scale(0.94); } }
 @keyframes sc-haze { from { transform: translateX(-4%); opacity: 0.7; } to { transform: translateX(4%); opacity: 1; } }
-@keyframes sc-billow { from { transform: skewX(-1.5deg); } to { transform: skewX(1.5deg); } }
 @keyframes sc-flicker { 0%, 100% { opacity: 0.85; } 40% { opacity: 0.6; } 70% { opacity: 1; } }
 
 /* ── The quest: a treasure map ────────────────────────────────────────── */
