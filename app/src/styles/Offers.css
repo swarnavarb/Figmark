@@ -63,3 +63,6 @@
   color: var(--text-dim); font: inherit; font-size: var(--t-sm); font-weight: 700; cursor: pointer;
 }
 .offr-cap__opt.is-on { border-color: var(--accent); color: var(--text); box-shadow: 0 0 0 3px var(--accent-soft); }
+
+/* When shipping is paid, said beside what it costs. */
+.offr-ship__when, .offr-sum__when { margin: 0; color: var(--text-dim); font-size: var(--t-xs); }

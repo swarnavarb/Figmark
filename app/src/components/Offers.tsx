@@ -5,6 +5,7 @@ import {
   offerSummary, offerTerms, type AppliedOffer, type ListingOffer, type OfferKind, type OfferScope, type OfferValue,
   type WholesaleTier, FREE_SHIPPING_TAKEN, starterOffer, offersInOrder, givesFreeShipping, shippingOfferClash,
   NOT_ON_PRE_ORDER, PRE_ORDER_REFUSES, STACKS_ON_WHOLESALE, preOrderOfferClash,
+  SHIPPING_LATER,
 } from '@shared/offers';
 import { formatMoney } from '../format';
 import { InfoTip } from './InfoTip';
@@ -39,6 +40,7 @@ export function ShippingLine({ shippingMinor, offers, currency, bands = null }: 
         {free ? 'Free shipping' : byQty ? `+ shipping: ${byQtyText}` : `+ ${formatMoney(shippingMinor!, currency)} shipping per item`}
       </span>
       {!free && ways.map((line) => <span key={line} className="offr-ship__way">{line}</span>)}
+      {!free && <span className="offr-ship__when">{SHIPPING_LATER}</span>}
     </div>
   );
 }
@@ -365,14 +367,16 @@ export function OfferEditor({ offers, onChange, priceMinor, shippingMinor, preOr
  * price above it, and an order with neither shipping nor an offer reads as a
  * single line, the way it always did.
  */
-export function PriceBreakdown({ goodsMinor, shippingMinor = 0, discountMinor = 0, applied = [], rules = [], totalMinor, currency, prepaySavingMinor = 0, loyalty = [], onTerms, quantity = 1, ifFills = null, pieces = null }: {
-  goodsMinor: number; shippingMinor?: number; discountMinor?: number; applied?: AppliedOffer[]; rules?: ListingOffer[];
+export function PriceBreakdown({ goodsMinor, shippingMinor = 0, discountMinor = 0, applied = [], rules = [], totalMinor, currency, prepaySavingMinor = 0, loyalty = [], onTerms, quantity = 1, ifFills = null, pieces = null, shippingLater = false }: {
+  goodsMinor: number; shippingMinor?: number;
+  /** Shipping is still to come: shown under the total, not inside it. */
+  shippingLater?: boolean; discountMinor?: number; applied?: AppliedOffer[]; rules?: ListingOffer[];
   /** How many: the item line reads "₹1,000 × 2 = ₹2,000", and a money-off line the same way. */
   quantity?: number;
   /** Several items picked from one listing: each is listed with its own price in place of one item line. */
   pieces?: readonly { id: string; title: string; priceMinor: number }[] | null;
   /** A pre-order's saving still to come if it fills: what comes off, and the total then. */
-  ifFills?: { savedMinor: number; totalMinor: number } | null;
+  ifFills?: { savedMinor: number; totalMinor: number; freeShipping?: boolean } | null;
   totalMinor: number; currency: string;
   /** Shown as a saving line when the buyer is paying everything. */
   prepaySavingMinor?: number;
@@ -386,6 +390,7 @@ export function PriceBreakdown({ goodsMinor, shippingMinor = 0, discountMinor = 
   const times = (minor: number) => (q > 1 && minor % q === 0 ? `${formatMoney(minor / q, currency)} × ${q} = ` : '');
   if (plain) return <div className="kv"><dt>{q > 1 ? `Item × ${q}` : 'Item'}</dt><dd>{times(totalMinor)}{formatMoney(totalMinor, currency)}</dd></div>;
   const shippingSaved = applied.filter((offer) => offer.savedMinor > 0 && shippingMinor === 0 && /shipping/i.test(offer.label));
+  const later = shippingLater && shippingMinor > 0;
   const listed = pieces && pieces.length > 1 && q === 1 ? pieces : null;
   return (
     <div className="offr-sum">
@@ -402,7 +407,7 @@ export function PriceBreakdown({ goodsMinor, shippingMinor = 0, discountMinor = 
         <div className="offr-sum__row"><span>{q > 1 ? `Items × ${q}` : 'Item'}</span><span>{times(goodsMinor)}{formatMoney(goodsMinor, currency)}</span></div>
       )}
       {/* An offer that made shipping free says so on its own line: no second "Shipping: Free" above it. */}
-      {shippingSaved.length === 0 && (
+      {shippingSaved.length === 0 && !later && (
         <div className="offr-sum__row">
           <span>Shipping</span>
           <span>{shippingMinor === 0 ? 'Free' : formatMoney(shippingMinor, currency)}</span>
@@ -422,12 +427,19 @@ export function PriceBreakdown({ goodsMinor, shippingMinor = 0, discountMinor = 
       {prepaySavingMinor > 0 && (
         <div className="offr-sum__row offr-sum__row--off"><span>Pay-in-full offer</span><span>−{formatMoney(prepaySavingMinor, currency)}</span></div>
       )}
-      <div className="offr-sum__row offr-sum__row--total"><span>Total</span><span>{formatMoney(totalMinor - prepaySavingMinor, currency)}</span></div>
+      <div className="offr-sum__row offr-sum__row--total"><span>{later ? 'Total before shipping' : 'Total'}</span><span>{formatMoney(totalMinor - prepaySavingMinor, currency)}</span></div>
       {ifFills && ifFills.savedMinor > 0 && (
         <div className="offr-sum__row offr-sum__row--fills">
           <span>If it fills: {times(ifFills.savedMinor)}−{formatMoney(ifFills.savedMinor, currency)}</span>
           <span>{formatMoney(ifFills.totalMinor - prepaySavingMinor, currency)}</span>
         </div>
+      )}
+      {ifFills?.freeShipping && <div className="offr-sum__row offr-sum__row--fills"><span>If it fills: shipping is free</span></div>}
+      {later && (
+        <>
+          <div className="offr-sum__row"><span>Shipping, paid later</span><span>{formatMoney(shippingMinor, currency)}</span></div>
+          <p className="offr-sum__when">{SHIPPING_LATER}</p>
+        </>
       )}
       {onTerms ? null : <OfferTermsNote offers={rules} priceMinor={goodsMinor} currency={currency} />}
     </div>

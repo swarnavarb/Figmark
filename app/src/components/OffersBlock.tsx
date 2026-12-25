@@ -263,7 +263,7 @@ export function CheckoutDeals({ order, quote, payingFull, onRepriced, fill = nul
   const hasMore = rules.length > 0 || loyalty !== null;
   return (
     <div className={hasMore || quote.loyalty ? 'ckdeals' : undefined}>
-      <PriceBreakdown goodsMinor={quote.goodsMinor ?? quote.itemMinor} shippingMinor={quote.shippingMinor}
+      <PriceBreakdown goodsMinor={quote.goodsMinor ?? quote.itemMinor} shippingMinor={quote.shippingMinor} shippingLater={quote.shippingLater}
         discountMinor={quote.offerDiscountMinor} applied={quote.appliedOffers} rules={rules}
         totalMinor={quote.itemMinor} currency={quote.currency} loyalty={quote.loyaltyApplied} quantity={order.quantity} pieces={order.pieces}
         ifFills={fill ? (() => {
@@ -271,7 +271,7 @@ export function CheckoutDeals({ order, quote, payingFull, onRepriced, fill = nul
             unitPriceMinor: order.unitPriceMinor, quantity: order.quantity, shippingPerItemMinor: order.shipPerItemMinor,
             shippingBands: order.shipBands, offers: rules, booked: fill.joined, lockedOfferIds: order.lockedOfferIds, paidInFull: payingFull,
           }, fill.threshold);
-          return more ? { savedMinor: more.savedMinor, totalMinor: quote.itemMinor - more.savedMinor } : null;
+          return more ? { savedMinor: more.savedMinor, totalMinor: quote.itemMinor - more.savedMinor, freeShipping: more.freeShipping } : null;
         })() : null}
         prepaySavingMinor={payingFull ? quote.prepaySavingMinor : 0} onTerms={hasMore ? () => setOpen(true) : undefined} />
       {quote.loyalty && <CheckoutLoyalty orderId={order.id} loyalty={quote.loyalty} onChanged={onRepriced} />}

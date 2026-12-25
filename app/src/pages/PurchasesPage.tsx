@@ -344,7 +344,9 @@ function ItemNeed({ item, onPayMore }: { item: Item; onPayMore: () => void }) {
   if (item.canPayMore) {
     return (
       <button type="button" className="itemneed itemneed--pay" onClick={onPayMore}>
-        💳 Pay the balance · {formatMoney(item.outstandingMinor, item.currency)} left
+        {item.shippingOwedMinor
+          ? <>📦 Pay {formatMoney(item.shippingOwedMinor, item.currency)} shipping</>
+          : <>💳 Pay the balance · {formatMoney(item.outstandingMinor, item.currency)} left</>}
       </button>
     );
   }

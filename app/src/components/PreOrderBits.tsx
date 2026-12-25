@@ -111,7 +111,7 @@ export function PreStatusLine({ pre, mode, placesLeft, own }: {
  */
 export function PriceMath({ price, quantity, unitMinor, currency, fills, spot, fillAt }: {
   price: LinePrice; quantity: number; unitMinor: number; currency: string;
-  fills: { savedMinor: number; totalMinor: number } | null;
+  fills: { savedMinor: number; totalMinor: number; freeShipping?: boolean } | null;
   /** A pre-order: the unit is a spot. */
   spot: boolean;
   /** How many spots filling takes, to say what "fills" means. */
@@ -126,12 +126,17 @@ export function PriceMath({ price, quantity, unitMinor, currency, fills, spot, f
       {price.applied.filter((offer) => offer.perk !== 'shipping').map((offer) => (
         <div key={offer.offerId} className="pmath__row pmath__row--off"><span>{offer.label}</span><span>−{per(offer.savedMinor)}−{money(offer.savedMinor)}</span></div>
       ))}
-      <div className="pmath__row">
-        <span>Shipping{quantity > 1 ? ` for ${quantity}` : ''}</span>
-        <span>{price.shippingMinor === 0 ? 'Free' : money(price.shippingMinor)}</span>
+      {price.shippingMinor === 0 && <div className="pmath__row"><span>Shipping</span><span>Free</span></div>}
+      <div className="pmath__row pmath__row--total">
+        <span>{price.shippingMinor === 0 ? 'Total' : 'Total before shipping'}</span><span>{money(price.totalMinor)}</span>
       </div>
-      <div className="pmath__row pmath__row--total"><span>Total</span><span>{money(price.totalMinor)}</span></div>
-      {fills && (
+      {price.shippingMinor > 0 && (
+        <div className="pmath__row">
+          <span>Shipping{quantity > 1 ? ` for ${quantity}` : ''}, paid later</span><span>{money(price.shippingMinor)}</span>
+        </div>
+      )}
+      {fills?.freeShipping && <div className="pmath__row pmath__row--fills"><span>If {fillAt ? `all ${fillAt} book` : 'it fills'}: shipping is free</span></div>}
+      {fills && fills.savedMinor > 0 && (
         <div className="pmath__row pmath__row--fills">
           <span>If {fillAt ? `all ${fillAt} book` : 'it fills'}: −{per(fills.savedMinor)}−{money(fills.savedMinor)}</span>
           <span>{money(fills.totalMinor)}</span>

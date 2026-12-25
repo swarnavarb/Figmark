@@ -1,6 +1,6 @@
 import type { ReactNode } from 'react';
 import type { Order, OrderShipment } from '@shared/models';
-import type { OrderAction } from '@shared/orders';
+import { shippingOwedMinor, shippingToComeMinor, type OrderAction } from '@shared/orders';
 import { keptCreditMinor, orderMoney } from '@shared/payments';
 import { trackingSearchUrl } from '@shared/tracking-links';
 import { formatMoney } from '../format';
@@ -38,6 +38,9 @@ export interface StatusFacts {
   /** What the seller wrote when they said it never arrived. */
   claimDeniedReason?: string | null;
   outstandingMinor: number;
+  /** What is due, when only shipping is left to pay; and shipping that is still to be asked for. */
+  shippingOwedMinor?: number;
+  shippingToComeMinor?: number;
   currency: string;
   dispatched: boolean;
   shipment: OrderShipment | null;
@@ -76,6 +79,8 @@ export function factsFromOrder(order: Order, actions: readonly OrderAction[]): S
     claimDenied: order.paymentClaim?.decision === 'denied' && order.paymentStatus !== 'paid',
     claimDeniedReason: order.paymentClaim?.decision === 'denied' ? order.paymentClaim.decidedReason ?? null : null,
     outstandingMinor: orderMoney(order).outstandingMinor,
+    shippingOwedMinor: shippingOwedMinor(order),
+    shippingToComeMinor: shippingToComeMinor(order),
     currency: order.currency,
     dispatched: Boolean(order.checkpoints?.dispatched) || order.status === 'shipped',
     shipment: order.shipment ?? null,
@@ -94,6 +99,12 @@ export function factsFromOrder(order: Order, actions: readonly OrderAction[]): S
 function courierLine(shipment: OrderShipment | null): string | undefined {
   if (!shipment) return undefined;
   return [shipment.courier, shipment.awb && `AWB ${shipment.awb}`].filter(Boolean).join(' · ') || undefined;
+}
+
+/** Shipping still to come, said where the money is. */
+function shippingNote(f: StatusFacts): string {
+  return (f.shippingToComeMinor ?? 0) > 0
+    ? ` ${formatMoney(f.shippingToComeMinor!, f.currency)} shipping is asked for once it is ready to send.` : '';
 }
 
 /** The way it ended, when it did not end with the buyer holding it. */
@@ -205,13 +216,19 @@ export function buyerStatus(f: StatusFacts): StatusLine {
       ? { tone: 'urgent', icon: '💳', title: 'Pay to book your spot', note: 'Nothing is booked until the seller has your payment.' }
       : { tone: 'urgent', icon: '💳', title: 'Payment needed', note: 'Pay to confirm your order.' };
   }
+  if (f.paymentStatus === 'partially_paid' && (f.shippingOwedMinor ?? 0) > 0) {
+    return {
+      tone: 'urgent', icon: '📦', title: `Ready to send — pay ${formatMoney(f.shippingOwedMinor!, f.currency)} shipping`,
+      note: 'The seller has your item. Pay the shipping so they can send it to you.',
+    };
+  }
   if (f.paymentStatus === 'partially_paid') {
     if (f.preOrder?.stage === 'filling') {
       return { tone: 'sent', icon: '🎟', title: `Deposit paid — spot booked · ${formatMoney(f.outstandingMinor, f.currency)} later`, note: 'Pay the rest once it goes ahead. If it does not, your deposit comes back in full.' };
     }
     return {
       tone: 'sent', icon: '💳', title: `Advance paid · ${formatMoney(f.outstandingMinor, f.currency)} left`,
-      note: 'The seller has your advance. Pay the rest any time.',
+      note: `The seller has your advance. Pay the rest any time.${shippingNote(f)}`,
     };
   }
   if (f.paymentStatus === 'paid') {
@@ -224,7 +241,7 @@ export function buyerStatus(f: StatusFacts): StatusLine {
     if (f.preOrder?.stage === 'deciding') {
       return { tone: 'wait', icon: '⏳', title: 'Paid — the seller is deciding', note: 'It came up short. If the seller does not go ahead, you are refunded in full.' };
     }
-    return { tone: 'ok', icon: '✅', title: 'Paid — the seller has your payment', note: f.inHand ? 'They are getting it ready to ship.' : 'They are getting it on its way to you.' };
+    return { tone: 'ok', icon: '✅', title: 'Paid — the seller has your payment', note: `${f.inHand ? 'They are getting it ready to ship.' : 'They are getting it on its way to you.'}${shippingNote(f)}` };
   }
   return { tone: 'wait', icon: '⏳', title: 'Waiting for the seller' };
 }
@@ -274,6 +291,12 @@ export function sellerStatus(f: StatusFacts & { claimOpen: boolean }): StatusLin
   if (f.dispatched) {
     return { tone: 'info', icon: '🚚', title: 'Dispatched', note: courierLine(f.shipment) ?? (f.inHand ? 'Add the courier and AWB so the customer can track it.' : undefined) };
   }
+  if (f.paymentStatus === 'partially_paid' && (f.shippingOwedMinor ?? 0) > 0) {
+    return {
+      tone: 'sent', icon: '📦', title: `Goods paid · ${formatMoney(f.shippingOwedMinor!, f.currency)} shipping due`,
+      note: 'The customer has been asked to pay it. Send it once they have.',
+    };
+  }
   if (f.paymentStatus === 'partially_paid') {
     return { tone: 'sent', icon: '💳', title: `${f.preOrder ? 'Deposit' : 'Advance'} received · ${formatMoney(f.outstandingMinor, f.currency)} still due`, note: f.preOrder?.stage === 'filling' ? 'The spot is booked. Order from your supplier once the pre-order fills.' : undefined };
   }
@@ -289,7 +312,12 @@ export function sellerStatus(f: StatusFacts & { claimOpen: boolean }): StatusLin
     }
     return {
       tone: 'ok', icon: '✅', title: 'Payment received — ship it!',
-      note: f.inHand ? 'Mark it dispatched and add the courier and AWB.' : undefined,
+      note: f.inHand
+        ? (f.shippingToComeMinor ?? 0) > 0
+          ? `Pack it first: the customer is then asked for the ${formatMoney(f.shippingToComeMinor!, f.currency)} shipping.`
+          : 'Mark it dispatched and add the courier and AWB.'
+        : (f.shippingToComeMinor ?? 0) > 0
+          ? `The customer is asked for the ${formatMoney(f.shippingToComeMinor!, f.currency)} shipping once you receive it.` : undefined,
     };
   }
   /* Nothing paid yet and no answer owed: say what it is waiting on. */
