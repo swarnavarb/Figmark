@@ -8127,24 +8127,28 @@ body:has(.undobar) .toasts { bottom: calc(var(--tabbar-h) + 17px + 96px); }
  */
 .topstrip {
   position: fixed; top: 0; left: 0; right: 0; z-index: calc(var(--z-float) + 1);
-  /* Safari passes over a bar 10px tall or less, so it is 6px taller than what
-     shows; the clip keeps the rest off the header's logo and icons. */
-  height: calc(var(--strip-h) + 6px);
-  clip-path: inset(0 0 6px 0);
+  /* Safari passes over a bar 10px tall or less, and looks for one 4 to 8px
+     down, so this is a whole 16px box, never clipped: a clip-path cuts it out
+     of Safari's hit test too. Safari reads the declared colour, not the paint,
+     so background-clip: text keeps the box from covering the header's logo
+     and icons, and the inset shadow draws the few pixels that do show. */
+  height: calc(env(safe-area-inset-top, 0px) + 16px);
+  -webkit-background-clip: text; background-clip: text;
+  box-shadow: inset 0 var(--strip-h) 0 rgb(var(--top-rgb));
+  pointer-events: none;
   /* A plain rgb(), never color-mix() or a gradient: iOS reads this value
      straight from the style (see below), and only a resolved colour counts. */
   background-color: rgb(var(--top-rgb));
 }
 :root:has(.roombar--forum) .topstrip { --top-rgb: 198 39 203; }
 /*
- * What Safari looks for: the fixed or sticky box WebKit hit-tests 4px inside
- * the top edge (LocalFrameView::fixedContainerEdges), at least 90% of the
- * width and more than 10px tall, with a plain resolved background-color and
- * no backdrop-filter up its ancestry. Safari paints its bar in that colour;
- * without one it lays its own blur there. The strip reaches 6px below the
- * clock so the probe finds it wherever it measures from, while staying above
- * the header's logo and icons. (The home-screen app no longer draws under the
- * clock at all - see the status-bar-style tag in index.html.)
+ * What Safari looks for: the fixed or sticky box it hit-tests just inside the
+ * top edge (LocalFrameView::fixedContainerEdges; pointer-events does not
+ * matter), at least 90% of the width and more than 10px tall, with a plain
+ * resolved background-color and no backdrop-filter up its ancestry. Without
+ * one it paints its bar in the page's dark background. (The home-screen app no
+ * longer draws under the clock at all - see the status-bar-style tag in
+ * index.html.)
  */
 
 /* ── Pull to refresh (home-screen copy only) ──────────────────────────────── */
