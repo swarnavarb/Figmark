@@ -30,6 +30,13 @@
 /* Home opens on its own first screen (vite.first-screen.ts), so no logo before it. */
 [data-first] .boot { display: block; overflow: hidden; place-content: normal; justify-items: normal; }
 [data-first] .boot > .fmload, [data-first] .boot > .boot__word { display: none; }
+/* Not pinned, unlike the logo's screen, and no second strip or pinned header
+   inside it: Safari can hold on to the colour of a full-screen pinned layer
+   after it has gone, which left the bar under the clock dark on Home alone.
+   Nothing scrolls until the app is under it, so it looks the same. */
+[data-first] .boot { position: absolute; inset: 0 0 auto; height: 100vh; height: 100dvh; }
+[data-first] .boot__page .topstrip { display: none; }
+[data-first] .boot__page .nav { position: relative; }
 html:not([data-first]) .boot__page { display: none; }
 /* Somebody signed in has no welcome and no "Log in". */
 /* Both greetings are drawn (WelcomePanel in Trust.tsx): the one for this browser shows. */
