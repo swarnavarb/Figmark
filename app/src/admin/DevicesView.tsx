@@ -66,7 +66,7 @@ export function DevicesView() {
 
       <div className="card card--pad stack">
         <h2>By device</h2>
-        <div className="table-scroll">
+        <div className="table-scroll" role="region" aria-label="By device" tabIndex={0}>
           <table className="devstats__table">
             <thead>
               <tr>
@@ -92,7 +92,7 @@ export function DevicesView() {
 
       <div className="card card--pad stack">
         <h2>By browser</h2>
-        <div className="table-scroll">
+        <div className="table-scroll" role="region" aria-label="By browser" tabIndex={0}>
           <table className="devstats__table">
             <thead>
               <tr>

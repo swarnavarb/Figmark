@@ -65,6 +65,10 @@
       "rewrite": "/api/og"
     },
     {
+      "route": "/sitemap.xml",
+      "rewrite": "/api/sitemap"
+    },
+    {
       "route": "/*",
       "headers": {
         "Cache-Control": "no-cache"

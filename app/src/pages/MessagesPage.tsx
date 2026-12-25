@@ -983,8 +983,8 @@ function DirectMessage({ message, thread, handle, startsRun, onReply, onJump, on
         {startsRun && !mine && message.from.isStore && (
           <span className="cmsg__who">{message.from.displayName}<span className="cmsg__role">{message.from.service ? (message.from.service.kind === 'forwarder' ? 'Forwarder' : 'Studio') : 'Shop'}</span></span>
         )}
-        <div className="cmsg__bubble" role="button" tabIndex={0} aria-expanded={open}
-          aria-label="Message. Press and hold for actions" {...press}
+        <div className="cmsg__bubble" role="group" tabIndex={0}
+          aria-label="Message. Press Enter, or press and hold, for actions" {...press}
           onDoubleClick={() => void react('love')}
           onKeyDown={(event) => (event.key === 'Enter' || event.key === 'ContextMenu') && setOpen(!open)}>
           {message.replyTo && (

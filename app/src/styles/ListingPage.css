@@ -53,7 +53,7 @@
 .buyfact__text small {
   font-size: var(--t-2xs); font-weight: var(--w-semi); letter-spacing: 0.06em; text-transform: uppercase; color: var(--text-faint);
 }
-.buyfact__text b { font-size: var(--t-md); font-weight: var(--w-bold); color: var(--text); white-space: nowrap; }
+.buyfact__text b { font-size: var(--t-md); font-weight: var(--w-bold); color: var(--text); overflow-wrap: anywhere; }
 .buyfact__text em { font-style: normal; font-size: var(--t-2xs); color: var(--text-dim); }
 .buybox__acts { display: flex; gap: var(--s2); }
 .qtystep {

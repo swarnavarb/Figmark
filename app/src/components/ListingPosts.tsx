@@ -228,8 +228,8 @@ function Post({ post, listingId, sellerId, canAct, mine, reply, onReact, onReply
     <div ref={box} className={`post post--menu${reply ? ' post--reply' : ''}${post.authorId === sellerId ? ' post--seller' : ''}${open ? ' is-open' : ''}`}>
       <Avatar name={post.author.name} size={reply ? 28 : 34} />
       <div className="post__col">
-        <div className="post__bubble" role="button" tabIndex={0} aria-expanded={open}
-          aria-label="Post. Press and hold to react or reply" {...press}
+        <div className="post__bubble" role="group" tabIndex={0}
+          aria-label="Post. Press Enter, or press and hold, to react or reply" {...press}
           onDoubleClick={() => canAct && choose('love')}
           onKeyDown={(event) => canAct && (event.key === 'Enter' || event.key === 'ContextMenu') && setOpen(!open)}>
           <div className="post__head">

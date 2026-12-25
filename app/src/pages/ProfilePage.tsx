@@ -420,7 +420,7 @@ export function ProfilePage() {
                 {(tab === 'sales' ? data.sales : data.orders).map((order) => (
                   <tr key={order.id}>
                     <td>
-                      <Link to={`/order/${order.id}`} style={{ color: 'var(--accent)', fontWeight: 550 }}>
+                      <Link to={`/order/${order.id}`} style={{ color: 'var(--accent-text)', fontWeight: 550 }}>
                         {order.itemName}
                       </Link>
                     </td>

@@ -888,6 +888,8 @@ async function orderTracking(request: HttpRequest, _context: InvocationContext) 
   if (stored.buyerId !== user.id && stored.sellerId !== user.id) {
     throw AuthError.forbidden('That order is not yours.');
   }
+  // Until the buyer pays or books, it is their checkout, not the seller's order (as `ownOrder` says).
+  if (stored.placedAt === null && stored.sellerId === user.id) return error(404, 'not_found', 'No such order.');
   // A dispatch the seller can still take back has not happened yet for the buyer.
   const order = stored.sellerId === user.id ? stored : asBuyerSees(stored);
 
@@ -1022,6 +1024,12 @@ async function orderTracking(request: HttpRequest, _context: InvocationContext) 
     box: order.parcelId ? { id: order.parcelId, orders: boxMates } : null,
     /** For the shop: this is the first order it was ever paid for. */
     firstSale,
+    /**
+     * The address can no longer change. Said on its own because the buyer is not
+     * told of a dispatch while it can still be undone, yet the parcel is
+     * already addressed - so the screen must not offer a change that is refused.
+     */
+    addressLocked: Boolean(stored.checkpoints?.dispatched || stored.checkpoints?.delivered || stored.completedAt || stored.shipment?.awb),
     stages: stagesFor(order),
     currentStage: furthestStage(order),
     preLot: {

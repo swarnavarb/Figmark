@@ -96,8 +96,8 @@ a checkout is invisible to the seller until the buyer pays, claims, books or
 pays an advance; a claimed direct payment waits on the seller's "Did this
 payment arrive?"; reject is only before acceptance, cancel only after;
 cancelling a paid order starts a payment reversal; confirming delivery is the
-buyer's alone; reviews need a completed order and stay hidden until both sides
-write (or 14 days); Buyer Protection pricing shows but paying into it is
+buyer's alone; reviews need a completed order and show at once, without waiting for the
+other side's; Buyer Protection pricing shows but paying into it is
 intentionally disabled ("Work in progress") - report that as expected, not a bug.
 When unsure whether something is a bug or a rule, read the shared module
 **after** the scenario (never mid-run to steer the test) and say which.

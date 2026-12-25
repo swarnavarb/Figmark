@@ -56,6 +56,7 @@ import './functions/report-routes.js';
 import './functions/affiliate-routes.js';
 import './functions/share-routes.js';
 import './functions/og-routes.js';
+import './functions/sitemap-routes.js';
 import './functions/shop-tag-routes.js';
 import './functions/feed-routes.js';
 import './functions/saved-store-routes.js';

@@ -71,6 +71,11 @@ function originOf(request: HttpRequest, original: URL | null): string {
   return trustedOrigin(claimedOrigin(request, original), config.publicOrigins);
 }
 
+/** This site's own address, for a page that has to name it in full. */
+export function siteOrigin(request: HttpRequest): string {
+  return originOf(request, originalUrl(request));
+}
+
 /** Where the request says it was sent - every part of it the caller's to type. */
 function claimedOrigin(request: HttpRequest, original: URL | null): string {
   if (original && original.origin !== RELATIVE) return original.origin;

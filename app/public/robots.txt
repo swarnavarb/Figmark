@@ -1,5 +1,6 @@
 # Figmark: people and search engines are welcome; bulk scrapers are not.
-# The API is for the app itself. Link previews (WhatsApp, Facebook, X,
+# The API is for the app itself, except what public pages are drawn from: a
+# search engine runs the app, and sees an empty page without them. Link previews (WhatsApp, Facebook, X,
 # Telegram, Slack, LinkedIn) still unfurl shared /r/, /i/ and /s/ links.
 
 User-agent: GPTBot
@@ -29,5 +30,24 @@ Disallow: /
 User-agent: *
 Disallow: /api/
 Disallow: /admin
+Allow: /api/bootstrap
+Allow: /api/dna/
+Allow: /api/feed
+Allow: /api/learn
+Allow: /api/listings/
 Allow: /api/og
+Allow: /api/service-search/
+Allow: /api/services
+Allow: /api/shop-tags/
+Allow: /api/shops/
+Allow: /api/sitemap
+Allow: /api/social/discover
+Allow: /api/social/posts/
+Allow: /api/social/shops/
+Allow: /api/social/topics/
+Allow: /api/u/
+Allow: /api/users/
 Crawl-delay: 10
+
+# The live site's address: change it when the site moves to its own domain.
+Sitemap: https://proud-flower-00cef0800.4.azurestaticapps.net/sitemap.xml

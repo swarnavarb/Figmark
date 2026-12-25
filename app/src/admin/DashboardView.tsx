@@ -115,10 +115,10 @@ function Signups({ people }: { people: OverviewPeople | null }) {
         <Figure value={big(people.new7d)} label="this week" />
         <Figure value={big(people.new1d)} label="today" />
       </div>
-      <div className="opsdash__bars" role="img"
+      <div className="opsdash__bars" role="group"
         aria-label={`New accounts per day over the last ${days.length} days: ${people.new30d} in all, at most ${peak} in one day.`}>
         {days.map((value, index) => (
-          <span key={index} className="opsdash__bar" tabIndex={0} data-tip={`${dateOf(index)} · ${value}`}
+          <span key={index} className="opsdash__bar" role="img" tabIndex={0} data-tip={`${dateOf(index)} · ${value}`}
             aria-label={`${dateOf(index)}: ${value}`}>
             <span className="opsdash__bar-fill" style={{ height: value === 0 ? undefined : `${Math.max(6, (value / max) * 100)}%` }} />
           </span>

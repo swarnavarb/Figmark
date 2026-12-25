@@ -207,7 +207,7 @@ export function VoicePicker({ size = 44, switchOnly = false, title = 'Post, reac
           </span>
         ) : (
           <>
-            <VoiceAvatar voice={voice} size={size} />
+            <span aria-hidden="true" style={{ display: 'contents' }}><VoiceAvatar voice={voice} size={size} /></span>
             <span className="voicepick__swap" aria-hidden="true"><Icon name="down" size={11} /></span>
           </>
         )}

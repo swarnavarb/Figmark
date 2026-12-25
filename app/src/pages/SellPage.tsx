@@ -854,7 +854,8 @@ function SellForm({ serverDraft, draftMissing }: {
         // the date it comes down.
         ...(preOrderMode && !deal
           ? { ...termsBody({ ...terms, quantityMode: 'multiple' }), expiresAt: closesAt }
-          : termsBody(terms)),
+          // Left empty, the box shows a 1, and that is what it means.
+          : termsBody({ ...terms, quantity: terms.quantity.trim() || '1' })),
         bundle: false,
         // A photo of several things: each piece priced, or a counted lot.
         ...(separately || asLot ? groupBody(group) : {}),
@@ -1142,7 +1143,7 @@ function SellForm({ serverDraft, draftMissing }: {
               {!(preOrderMode && !deal) && (
                 <div className="field">
                   <label htmlFor="sell-stock">In stock</label>
-                  <input id="sell-stock" type="number" inputMode="numeric" min="0" step="1"
+                  <input id="sell-stock" type="number" inputMode="numeric" min="1" step="1"
                     value={terms.quantityMode === 'multiple' ? '' : terms.quantity}
                     placeholder={terms.quantityMode === 'multiple' ? 'Not counted' : '1'}
                     disabled={terms.quantityMode === 'multiple'}
