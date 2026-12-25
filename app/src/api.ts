@@ -2965,7 +2965,7 @@ export interface VerificationStatus {
   phoneChallenge: { expiresAt: string; error: string | null } | null;
   emailCodePending: boolean;
   aadhaar: { name: string; dob: string; gender: string; last4: string; at: string } | null;
-  /** Their own date of birth and gender, as last saved. */
+  /** Date of birth and gender: typed, until the Aadhaar's replace them. */
   details: { dob: string | null; gender: Gender | null };
   ready: { email: boolean; whatsapp: boolean; aadhaar: boolean };
   /** A manual review asked for and not yet decided. */
@@ -4415,7 +4415,7 @@ export const api = {
     post<{ review: PageReview }>(`/users/${encodeURIComponent(userId)}/page-reviews/new`, body),
   saveProfile: (body: { bio?: string; photoUrl?: string; coverUrl?: string; tags?: string[] }) =>
     post<{ profile: { bio: string; photoUrl: string | null; coverUrl: string | null; tags: string[] } }>('/me/profile', body),
-  saveAbout: (body: Partial<Pick<SignupAbout, 'hereTo' | 'interests' | 'pincode' | 'dob' | 'gender'>>) => post<{ about: SignupAbout }>('/me/about', body),
+  saveAbout: (body: Partial<Pick<SignupAbout, 'hereTo' | 'interests' | 'pincode' | 'dob' | 'gender'>> & { name?: string }) => post<{ about: SignupAbout }>('/me/about', body),
   setUsername: (username: string) => post<{ username: string }>('/me/username', { username }),
 
   storefront: () =>

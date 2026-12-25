@@ -11,7 +11,7 @@ import { SuccessMoment } from '../components/SuccessMoment';
 import { haptic } from '../haptics';
 import { useNavigate } from 'react-router-dom';
 import { Progress, TickMeter } from '../welcome/parts';
-import { AadhaarCard, AadhaarStep, DetailsForm, EmailStep, WhatsAppStep } from '../welcome/steps';
+import { AadhaarCard, AadhaarStep, EmailStep, WhatsAppStep } from '../welcome/steps';
 
 /**
  * Verification: email, then WhatsApp, then Aadhaar, one at a time - the same
@@ -101,7 +101,6 @@ export function VerifyPage() {
           {step === 'aadhaar' && <AadhaarStep status={status} onChange={changed} />}
           {step === null && <TickMeter checks={checks} />}
           {status.aadhaar && checks.aadhaar && <AadhaarCard aadhaar={status.aadhaar} />}
-          {status.aadhaar && checks.aadhaar && <DetailsForm status={status} onChange={changed} />}
         </div>
       </section>
 

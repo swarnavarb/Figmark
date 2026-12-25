@@ -55,7 +55,7 @@ export interface VerificationStatus {
   phoneChallenge: { expiresAt: string; error: string | null } | null;
   emailCodePending: boolean;
   aadhaar: { name: string; dob: string; gender: string; last4: string; at: string } | null;
-  /** Their own date of birth and gender, as last saved; null until then. */
+  /** Date of birth and gender: typed, until the Aadhaar's replace them. */
   details: { dob: string | null; gender: Gender | null };
   /** Which pieces this deployment can actually run. */
   ready: { email: boolean; whatsapp: boolean; aadhaar: boolean };
@@ -533,6 +533,21 @@ export async function handleWhatsAppMessage(repository: Repository, message: Inb
 
 /* ── Aadhaar Secure QR ─────────────────────────────────────────────────── */
 
+const AADHAAR_GENDERS: Record<string, Gender> = { M: 'male', F: 'female', T: 'transgender' };
+
+/** The name, date of birth and gender on the account become the Aadhaar's, over anything typed before. */
+function fillFromAadhaar(user: User, qr: { name: string; dob: string; gender: string }): void {
+  const name = qr.name.trim().slice(0, 80);
+  if (name) user.displayName = name;
+  // Older cards carry only a year, which is no date to keep.
+  const day = /^(\d{2})[-/](\d{2})[-/](\d{4})$/.exec(qr.dob.trim());
+  user.about = {
+    ...(user.about ?? { hereTo: [], interests: [], pincode: null, at: now() }),
+    dob: day ? `${day[3]}-${day[2]}-${day[1]}` : null,
+    gender: AADHAAR_GENDERS[qr.gender.trim().toUpperCase()] ?? null,
+  };
+}
+
 /** Whether there is any UIDAI key to check a QR against. */
 function aadhaarReady(): boolean {
   return uidaiKeys(config.verification.aadhaarCertificate).length > 0;
@@ -591,6 +606,7 @@ export async function verifyAadhaar(repository: Repository, user: User, qrText: 
         },
       },
     };
+    fillFromAadhaar(user, qr);
     // All three passed on their own: a review asked for earlier has nothing left to decide.
     if (fullyVerified(user)) user.reviewRequest = null;
     user.updatedAt = now();
