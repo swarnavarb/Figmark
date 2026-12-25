@@ -17,6 +17,8 @@
   if (path.indexOf('/social/f/') === 0) tone[1] = '#C627CB';
   document.documentElement.setAttribute('data-tone', tone[0]);
   document.querySelector('meta[name="theme-color"]').content = tone[1];
+  // The strip over the loading screen (.boottop in loader.css).
+  document.documentElement.style.setProperty('--boot-top', tone[1]);
 })();
 
 // The reader's text size, before the first paint, so nothing reflows when the
