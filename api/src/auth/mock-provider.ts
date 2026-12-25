@@ -974,6 +974,7 @@ export function toAuthUser(user: User): AuthUser {
   return {
     id: user.id,
     displayName: user.displayName,
+    fullName: user.fullName ?? null,
     username: user.username ?? null,
     email: user.email,
     phone: user.phone,

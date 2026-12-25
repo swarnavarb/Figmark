@@ -25,6 +25,8 @@ import type {
 export interface AuthUser {
   id: string;
   displayName: string;
+  /** The whole name, when only the first is shown to others; null when `displayName` is it. */
+  fullName?: string | null;
   /**
    * This person's own handle - their page at `/username`, and the voice they
    * speak in. Null for accounts created before handles existed, which is why

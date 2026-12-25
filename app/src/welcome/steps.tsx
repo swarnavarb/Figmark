@@ -506,7 +506,7 @@ export function AadhaarCard({ aadhaar }: { aadhaar: NonNullable<VerificationStat
         <div><dt>Date of birth</dt><dd>{birthday(aadhaar.dob)}</dd></div>
         <div><dt>Gender</dt><dd>{GENDERS[aadhaar.gender] ?? aadhaar.gender}</dd></div>
       </dl>
-      <p className="welfine">These come from your Aadhaar and cannot be changed. Your name is public; only you see the rest. We never keep the full number, your address or your photo.</p>
+      <p className="welfine">These come from your Aadhaar and cannot be changed. Your name is public, or only your first name if you choose that in Settings; only you see the rest. We never keep the full number, your address or your photo.</p>
     </div>
   );
 }

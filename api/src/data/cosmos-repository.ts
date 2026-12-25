@@ -1082,7 +1082,7 @@ export class CosmosRepository implements Repository {
     const paging = { maxItemCount: options.limit, continuationToken: options.cursor ?? undefined };
     const page = search
       ? users.items.query<User>({
-        query: 'SELECT * FROM c WHERE CONTAINS(LOWER(c.displayName), @q) OR CONTAINS(LOWER(c.email), @q)'
+        query: 'SELECT * FROM c WHERE CONTAINS(LOWER(c.displayName), @q) OR CONTAINS(LOWER(c.fullName), @q) OR CONTAINS(LOWER(c.email), @q)'
           + ' OR CONTAINS(c.phone, @q) OR CONTAINS(LOWER(c.username), @q)'
           + ' OR CONTAINS(LOWER(c.sellerProfile.storefrontName), @q) ORDER BY c.createdAt DESC',
         parameters: [{ name: '@q', value: search }],
@@ -1693,6 +1693,18 @@ export class CosmosRepository implements Repository {
         parameters: [{ name: '@authorId', value: authorId }],
       })
       .fetchAll();
+    return resources;
+  }
+
+  async listPostsNaming(userId: string, postIds: readonly string[]): Promise<Post[]> {
+    const { resources } = await this.container('posts').items.query<Post>({
+      query: 'SELECT * FROM c WHERE EXISTS(SELECT VALUE r FROM r IN c.comments WHERE r.authorId = @userId)'
+        + ' OR EXISTS(SELECT VALUE r FROM r IN c.contest.entries WHERE r.userId = @userId)'
+        + ' OR EXISTS(SELECT VALUE r FROM r IN c.guess.guesses WHERE r.userId = @userId)'
+        + ' OR EXISTS(SELECT VALUE r FROM r IN c.referral.sharers WHERE r.userId = @userId)'
+        + ' OR ARRAY_CONTAINS(@postIds, c.replyTo.postId)',
+      parameters: [{ name: '@userId', value: userId }, { name: '@postIds', value: [...postIds] }],
+    }).fetchAll();
     return resources;
   }
 

@@ -1,3 +1,4 @@
+import { fullNameOf } from '../../../shared/names.js';
 import { app, type HttpRequest, type InvocationContext } from '@azure/functions';
 import type { ManagerRights, TradeRight, User } from '../../../shared/models.js';
 import { deriveCapabilities } from '../../../shared/capabilities.js';
@@ -57,7 +58,7 @@ function row(user: User) {
   const capabilities = deriveCapabilities(user);
   return {
     id: user.id,
-    displayName: user.displayName,
+    displayName: fullNameOf(user),
     username: user.username ?? null,
     email: user.email,
     phone: user.phone,

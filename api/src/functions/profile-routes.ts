@@ -1,3 +1,6 @@
+import { tooFast } from '../rate-limit.js';
+import { renameEverywhere } from '../public-name.js';
+import { firstNameOf, fullNameOf, setName, showFirstNameOnly } from '../../../shared/names.js';
 import { tipReviewer } from '../habits.js';
 import { randomUUID } from 'node:crypto';
 import { reviewTextProblem, cleanReviewText } from '../../../shared/review-text.js';
@@ -368,7 +371,7 @@ async function saveProfile(request: HttpRequest, _context: InvocationContext) {
   const record = await repository.getUserById(user.id);
   if (!record) return error(404, 'not_found', 'This account no longer exists.');
 
-  let body: { bio?: string; photoUrl?: string; coverUrl?: string; tags?: string[] };
+  let body: { bio?: string; photoUrl?: string; coverUrl?: string; tags?: string[]; firstNameOnly?: boolean };
   try {
     body = (await request.json()) as typeof body;
   } catch {
@@ -398,8 +401,18 @@ async function saveProfile(request: HttpRequest, _context: InvocationContext) {
       .slice(0, 6);
   }
 
+  // Every name old posts may be under, so asking again finishes one that stopped halfway.
+  const before = [record.displayName, fullNameOf(record), firstNameOf(fullNameOf(record))];
+  const renaming = typeof body.firstNameOnly === 'boolean';
+  if (renaming) {
+    const slow = await tooFast(user.id, 'feedpref');
+    if (slow) return slow;
+    showFirstNameOnly(record, body.firstNameOnly === true);
+  }
+
   record.updatedAt = new Date().toISOString();
   const saved = await repository.updateUser(record);
+  if (renaming) await renameEverywhere(repository, saved, before);
   return json(200, {
     profile: { bio: saved.bio ?? '', photoUrl: saved.photoUrl ?? null, coverUrl: saved.coverUrl ?? null, tags: saved.tags ?? [] },
   });
@@ -447,7 +460,8 @@ async function saveAbout(request: HttpRequest, _context: InvocationContext) {
   if (dob && !isBirthDate(dob)) return error(400, 'invalid_dob', 'Enter a real date of birth.');
   const gender = GENDERS.find((entry) => entry === body.gender) ?? null;
 
-  if (name) record.displayName = name;
+  const before = [record.displayName, fullNameOf(record)];
+  if (name) setName(record, name);
   const was = record.about;
   const now = new Date().toISOString();
   record.about = {
@@ -460,6 +474,7 @@ async function saveAbout(request: HttpRequest, _context: InvocationContext) {
   };
   record.updatedAt = now;
   await repository.updateUser(record);
+  if (name) await renameEverywhere(repository, record, before).catch((err: unknown) => console.error('Renaming old posts failed.', err));
   return json(200, { about: record.about });
 }
 
