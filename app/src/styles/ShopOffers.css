@@ -16,7 +16,7 @@
   margin: 0; font-size: var(--t-sm); color: var(--text-dim);
 }
 .shopoffr__rule b { color: var(--text); }
-.shopoffr__link { margin-left: auto; border: 0; background: none; padding: 0; color: var(--accent); font: inherit; font-weight: 700; cursor: pointer; }
+.shopoffr__link { margin-left: auto; border: 0; background: none; padding: 0; color: var(--accent-text); font: inherit; font-weight: 700; cursor: pointer; }
 .shopoffr__tabs { display: flex; gap: var(--s2); }
 .shopoffr__tabs button {
   border: 1px solid var(--border); background: var(--surface); color: var(--text-dim); border-radius: 999px;

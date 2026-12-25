@@ -107,6 +107,24 @@ check('shared links answer with their preview, not the bare app', () => {
   }
 });
 
+check('search engines can read what public pages are drawn from', () => {
+  // The app draws every page from the API, so a crawler refused the API sees
+  // "Could not connect" where the item should be. The robots meta that keeps
+  // a test site out of search needs /api/bootstrap read as well.
+  const rules = readFileSync(new URL('../app/public/robots.txt', import.meta.url), 'utf8').split('User-agent: *')[1] ?? '';
+  const paths = (word) => [...rules.matchAll(new RegExp(`^${word}: (\\S+)$`, 'gm'))].map((match) => match[1]);
+  const longest = (list, path) => Math.max(-1, ...list.filter((prefix) => path.startsWith(prefix)).map((prefix) => prefix.length));
+  const open = (path) => longest(paths('Allow'), path) >= longest(paths('Disallow'), path);
+  for (const path of ['/', '/listing/x', '/api/bootstrap', '/api/feed', '/api/listings/x', '/api/listings/x/similar', '/api/u/x', '/api/social/discover']) {
+    assert.ok(open(path), `${path} must be readable`);
+  }
+  for (const path of ['/admin', '/api/me', '/api/orders/x', '/api/ops/users', '/api/auth/login']) {
+    assert.ok(!open(path), `${path} must stay closed`);
+  }
+  const route = (config.routes ?? []).find((entry) => entry.route === '/sitemap.xml');
+  assert.equal(route?.rewrite, '/api/sitemap');
+});
+
 check('the service worker is always fetched fresh', () => {
   // Browsers look for a new service worker on every visit, but a cached
   // sw.js would keep the old one running for as long as the cache says -

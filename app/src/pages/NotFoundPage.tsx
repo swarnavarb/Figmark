@@ -1,6 +1,7 @@
 import { Link, useLocation } from 'react-router-dom';
 import { BackLink } from '../components/ScrollManager';
 import { EmptyState, Icon } from '../components/ui';
+import { useNoIndex } from '../components/PageTitle';
 
 /**
  * An address the app has no screen for.
@@ -11,6 +12,7 @@ import { EmptyState, Icon } from '../components/ui';
  */
 export function NotFoundPage() {
   const { pathname } = useLocation();
+  useNoIndex();
   return (
     <main className="page">
       <BackLink to="/" title="Page not found" />

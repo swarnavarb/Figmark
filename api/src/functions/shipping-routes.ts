@@ -3,6 +3,7 @@ import { randomUUID } from 'node:crypto';
 import { app, type HttpRequest, type InvocationContext } from '@azure/functions';
 import type { Order, User } from '../../../shared/models.js';
 import { isStopped } from '../../../shared/orders.js';
+import { asBuyerSees } from '../../../shared/fulfilment.js';
 import { GONE_STATUSES } from '../../../shared/customers.js';
 import {
   ADDRESS_ASK_GAP_MS, MAX_ADDRESSES, TOGETHER_OFFER_KINDS, addressAskOpensAt, cleanAddress, defaultAddress, orderPlaces, shipToFrom, shortPlace,
@@ -141,7 +142,10 @@ async function orderShipTo(request: HttpRequest, _context: InvocationContext) {
   if (order.buyerId !== person.id) return error(403, 'forbidden', 'Only the buyer chooses where an order goes.');
   if (isStopped(order.status) || order.managerClosure) return error(409, 'closed', 'This order is closed.');
   if (order.checkpoints?.dispatched || order.checkpoints?.delivered || order.completedAt || order.shipment?.awb) {
-    return error(409, 'dispatched', 'This order has already been dispatched, so its address cannot change. Message the shop.');
+    // A dispatch the shop can still undo is not one the buyer has been told of.
+    return asBuyerSees(order).checkpoints?.dispatched || order.checkpoints?.delivered || order.completedAt
+      ? error(409, 'dispatched', 'This order has already been dispatched, so its address cannot change. Message the shop.')
+      : error(409, 'packing', 'The shop is getting this order ready to send, so its address cannot change now. Message the shop.');
   }
   const body = await readBody(request);
   const address = (person.shippingAddresses ?? []).find((entry) => entry.id === body.addressId);

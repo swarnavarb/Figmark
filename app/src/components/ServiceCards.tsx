@@ -233,7 +233,7 @@ function LabelCard({ pick }: { pick: ForwarderPick }) {
   const { store, lanes } = pick;
   const lane = lanes[0];
   return (
-    <Link to={`/services/forwarder/${store.slug}`} className="svcard svlabel" aria-label={`${store.name}, freight forwarder`}>
+    <Link to={`/services/forwarder/${store.slug}`} className="svcard svlabel">
       <span className="svlabel__sheet">
         <span className="svlabel__head">
           <span>Forwarder</span>

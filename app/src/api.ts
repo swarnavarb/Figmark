@@ -986,6 +986,8 @@ export interface OrderTracking {
   sellerName: string;
   /** For the shop: this is the first order it was ever paid for. */
   firstSale?: boolean;
+  /** Too late to change where it goes, even while the buyer is not yet told it was sent. */
+  addressLocked?: boolean;
   /** The shop as a shared picture signs it. */
   sellerBadge?: { photoUrl: string | null; level: number; title: string; shop?: boolean } | null;
   trackingReference: string | null;

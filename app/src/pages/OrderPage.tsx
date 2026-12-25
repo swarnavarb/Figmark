@@ -413,7 +413,8 @@ export function OrderPage() {
         ? placed && <SellerShipTo order={order} name={state.counterparty.name} handle={state.counterparty.handle} onOpen={() => setCustomerOpen(true)} onDone={() => void load()} />
         : <ShipToPicker orderId={order.id} shipTo={order.shipTo} check={order.addressCheck ?? null} change={order.addressChange ?? null}
           offers={[...new Set((order.appliedOffers ?? []).filter((row) => TOGETHER_OFFER_KINDS.has(row.kind)).map((row) => row.label))]}
-          locked={shipLocked(order)} onChanged={() => void load()} />}
+          locked={shipLocked(order)} packing={Boolean(data.addressLocked) && !shipLocked(order)} chatHref={state.counterparty.handle ? `/messages/${encodeURIComponent(state.counterparty.handle)}` : null}
+          onChanged={() => void load()} />}
       {customerOpen && seller && (
         <CustomerPopup buyerId={order.buyerId} storeId={order.sellerId} name={state.counterparty.name}
           shipTo={order.shipTo} onClose={() => setCustomerOpen(false)} />

@@ -15,6 +15,7 @@ import { PageLoading } from '../components/Feedback';
 import { SuccessMoment, firstTime } from '../components/SuccessMoment';
 import { ServiceNudge } from '../components/ServiceCards';
 import { haptic } from '../haptics';
+import { useNoIndex } from '../components/PageTitle';
 import { BackLink } from '../components/ScrollManager';
 import { useSave } from '../components/useSave';
 import { Canopy, DetailBlocks, Gallery, Urgency } from '../components/ListingBlocks';
@@ -73,6 +74,7 @@ const TIER_NOTES: Record<string, string> = {
 
 /** An item that is gone: what is like it, and the shop it came from, instead of a dead end. */
 function MissingItem({ id }: { id: string }) {
+  useNoIndex();
   const [shop, setShop] = useState<{ handle: string; name: string } | null>(null);
   useEffect(() => {
     let live = true;

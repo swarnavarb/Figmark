@@ -160,7 +160,7 @@ export function BuyerLotBox({ group, onOpen }: { group: ItemGroup; onOpen: () =>
   }
 
   return (
-    <article role="button" tabIndex={0} aria-label={`Look inside ${lotTag(lot.name)}`}
+    <article role="button" tabIndex={0} title={`Look inside ${lotTag(lot.name)}`}
       className={`lotbox lotbox--buyer lotbox--${hueOfLot(lot.id)}${opening ? ' is-opening' : ''}`}
       onClick={open}
       onKeyDown={(event) => {

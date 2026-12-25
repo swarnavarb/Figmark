@@ -208,7 +208,7 @@ export function AddressText({ address, compact = false }: { address: ShippingAdd
  * Where this order goes, for the buyer: the address on it, and a way to send
  * it somewhere else until it is dispatched.
  */
-export function ShipToPicker({ orderId, shipTo, check = null, change = null, offers = [], locked, onChanged }: {
+export function ShipToPicker({ orderId, shipTo, check = null, change = null, offers = [], locked: closed, packing = false, chatHref = null, onChanged }: {
   orderId: string;
   shipTo: OrderShipTo | null | undefined;
   /** The shop asking whether this address can be shipped to, and the answer. */
@@ -219,8 +219,13 @@ export function ShipToPicker({ orderId, shipTo, check = null, change = null, off
   offers?: string[];
   /** Dispatched or closed: shown, not changed. */
   locked: boolean;
+  /** The shop has it packed to this address, but has not finished sending it: no change, and no word of a dispatch. */
+  packing?: boolean;
+  /** The conversation with the shop, when it has one. */
+  chatHref?: string | null;
   onChanged: (next: OrderShipTo | null) => void;
 }) {
+  const locked = closed || packing;
   const [book, setBook] = useState<AddressBook | null>(null);
   const [choosing, setChoosing] = useState(false);
   const [busy, setBusy] = useState(false);
@@ -335,12 +340,13 @@ export function ShipToPicker({ orderId, shipTo, check = null, change = null, off
         </p>
       )}
       {!shipTo && shown && !locked && <small className="muted">Your default address - it goes on the order when you pay.</small>}
-      {locked && shipTo && <small className="muted">Dispatched to this address.</small>}
+      {closed && shipTo && <small className="muted">Dispatched to this address.</small>}
+      {packing && !closed && <small className="muted">The shop is getting this ready to send, so the address can no longer change.</small>}
       {!locked && check?.confirmedAt && <small className="shipcheck shipcheck--ok"><Icon name="check" size={13} /> You confirmed this address for the shop.</small>}
       {!locked && pending && (
         <p className="shipreq" role="status">
           <Icon name="bell" size={14} />
-          <span>You asked the shop to send this to <b>{pending.shipTo.label}</b> ({shortPlace(pending.shipTo)}) {timeAgo(pending.requestedAt)}. It changes if they say yes - <Link to="/messages">see the chat</Link>.</span>
+          <span>You asked the shop to send this to <b>{pending.shipTo.label}</b> ({shortPlace(pending.shipTo)}) {timeAgo(pending.requestedAt)}. It changes if they say yes{chatHref && <> - <Link to={chatHref}>see the chat</Link></>}.</span>
         </p>
       )}
       {!locked && request?.status === 'declined' && request.decidedAt && (

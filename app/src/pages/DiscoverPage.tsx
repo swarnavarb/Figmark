@@ -1317,7 +1317,7 @@ function SpotlightDeck({ spots }: { spots: Spot[] }) {
             : undefined;
           return (
             <Link key={spot.id} to={spot.href} tabIndex={top ? 0 : -1} aria-hidden={!top}
-              aria-roledescription="slide" aria-label={top ? `${spot.kind}: ${spot.title}, ${current + 1} of ${count}` : undefined}
+              aria-roledescription="slide"
               className={`spotcard spotcard--${spot.tone}${isFlying ? ` is-flying is-flying--${flying!.way > 0 ? 'right' : 'left'}` : ''}`}
               data-depth={Math.min(depth, 3)} style={style} draggable={false}>
               {spot.photo

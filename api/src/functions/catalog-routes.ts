@@ -1170,6 +1170,12 @@ async function createListing(request: HttpRequest, _context: InvocationContext) 
 
   const title = body.title?.trim();
   if (!title) return error(400, 'invalid_listing', 'A title is required.');
+  // Refused rather than rounded: a shop that typed 0 or 1.5 meant something
+  // else, and a unit it does not have would be sold. "Multiple" keeps no count.
+  if (body.quantityAvailable != null && body.quantityMode !== 'multiple'
+    && !(Number.isInteger(body.quantityAvailable) && body.quantityAvailable >= 1)) {
+    return error(400, 'invalid_listing', 'Stock must be a whole number, 1 or more.');
+  }
 
   // Stocked because a poll asked: the voters get a head start.
   let dibs: { dibs: FirstDibs; optionId: string | null } | null = null;
@@ -2553,6 +2559,10 @@ async function editListing(request: HttpRequest, _context: InvocationContext) {
     ? Math.round(body.quantityAvailable) - Math.round(body.quantityWas ?? listing.quantityAvailable)
     : 0;
   if (!Number.isFinite(stockDelta)) return error(400, 'invalid_listing', 'Stock must be a number.');
+  // 0 is allowed here: that is how a shop takes the last ones off the shelf.
+  if (body.quantityAvailable != null && !(Number.isInteger(body.quantityAvailable) && body.quantityAvailable >= 0)) {
+    return error(400, 'invalid_listing', 'Stock must be a whole number, 0 or more.');
+  }
   // Photos already on the item stay; a new one must be this shop's own upload.
   const photos = Array.isArray(body.photos)
     ? await sellerPhotos(body.photos, { sellerId: listing.sellerId, actorId: user.id, kept: listing.photos, repository, listingId: listing.id })

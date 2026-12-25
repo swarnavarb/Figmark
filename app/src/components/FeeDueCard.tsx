@@ -72,7 +72,7 @@ export function FeeDueLine({ view, onOpen, noun = 'shop', coach = 'shop coach' }
   return (
     <li className={`coachglance__item feeline feeline--${f.tone}`}>
       <button type="button" className="coachglance__row" onClick={onOpen}
-        aria-label={`Platform fees: ${f.short}. Open the ${coach} to see more`}>
+        aria-label={`${f.overdue ? 'Overdue' : 'Fees due'} ${f.short}. Platform fees - open the ${coach} to see more`}>
         <span className="coachglance__icon feeline__bell" aria-hidden="true"><Icon name="bell" size={12} /></span>
         <small>{f.overdue ? 'Overdue' : 'Fees due'}</small>
         <b>{f.short}</b>
