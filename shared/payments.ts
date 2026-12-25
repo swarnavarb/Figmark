@@ -140,7 +140,7 @@ export interface OrderMoney {
   refundedMinor: number;
 }
 
-type MoneyShape = Pick<Order, 'unitPriceMinor' | 'quantity' | 'paymentStatus' | 'payments' | 'credits'> & Partial<Pick<Order, 'addOns' | 'closure'>>;
+type MoneyShape = Pick<Order, 'unitPriceMinor' | 'quantity' | 'paymentStatus' | 'payments' | 'credits'> & Partial<Pick<Order, 'addOns' | 'closure' | 'shippingMinor' | 'shippingLater' | 'shippingDueAt' | 'offerDiscountMinor' | 'loyaltyOffMinor'>>;
 
 /**
  * What an order is worth, what has come in and what is left.

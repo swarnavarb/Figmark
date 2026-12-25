@@ -275,13 +275,13 @@ export const capital = (text: string) => text.charAt(0).toUpperCase() + text.sli
  * `track` folds a lot's updates into one row per buyer while unread, showing
  * the latest: five steps in an afternoon is one thing to look at, not five.
  */
-export async function notifyBuyers(
+export async function notifyBuyers<T extends Pick<Order, 'id' | 'buyerId' | 'sellerId' | 'itemName'>>(
   repository: Repo,
-  orders: readonly Pick<Order, 'id' | 'buyerId' | 'sellerId' | 'itemName'>[],
-  make: (what: { items: string; shop: string }) => { kind: NotificationKind; title: string; body: string },
-  options: { except?: string; notBefore?: string; undoId?: string; track?: string; link?: string } = {},
+  orders: readonly T[],
+  make: (what: { items: string; shop: string; orders: readonly T[] }) => { kind: NotificationKind; title: string; body: string },
+  options: { except?: string; notBefore?: string; undoId?: string; track?: string; link?: string; key?: string } = {},
 ): Promise<void> {
-  const byBuyer = new Map<string, typeof orders[number][]>();
+  const byBuyer = new Map<string, T[]>();
   for (const order of orders) byBuyer.set(order.buyerId, [...(byBuyer.get(order.buyerId) ?? []), order]);
   if (byBuyer.size === 0) return;
   const first = orders[0]!;
@@ -291,11 +291,11 @@ export async function notifyBuyers(
   const crowd = byBuyer.size > 1;
   await mapLimit([...byBuyer.entries()], 8, ([buyerId, theirs]) => {
     const items = theirs.length === 1 ? gistOf(theirs[0]!.itemName, 'your item', 40) : `your ${theirs.length} items`;
-    const draft = make({ items, shop: names.shop });
+    const draft = make({ items, shop: names.shop, orders: theirs });
     return notify(repository, [buyerId], {
       ...draft,
       link: options.link ?? (theirs.length === 1 ? `/order/${encodeURIComponent(theirs[0]!.id)}` : '/me?tab=purchases'),
       ...(options.track ? { group: { key: `track:${options.track}`, actor: names.shop, title: () => draft.title } } : {}),
-    }, { except: options.except, notBefore: options.notBefore, undoId: options.undoId, pushLater: crowd });
+    }, { except: options.except, notBefore: options.notBefore, undoId: options.undoId, pushLater: crowd, key: options.key });
   });
 }

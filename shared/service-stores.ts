@@ -212,20 +212,27 @@ export function goodsMinor(order: Pick<Order, 'unitPriceMinor' | 'quantity'>): n
   return order.unitPriceMinor * order.quantity;
 }
 
+/** Shipping this order will be charged once the shop can send it, and is not charged yet. */
+export function shippingNotYetDueMinor(order: Partial<Pick<Order, 'shippingMinor' | 'shippingLater' | 'shippingDueAt'>>): number {
+  return order.shippingLater && !order.shippingDueAt ? order.shippingMinor ?? 0 : 0;
+}
+
 /**
  * What the buyer owes on this order: the goods and any cover they opted into.
  *
  * Cover is collected with the order, through whichever way the order is paid -
  * held by Figmark or sent direct - so it rides every rule the order already
  * has (advance, balance, refund) instead of starting a second ledger. The shop
- * settles it with the forwarder alongside the freight bill.
+ * settles it with the forwarder alongside the freight bill. Shipping joins the
+ * total only once it is due (see `shippingNotYetDueMinor`).
  */
 export function orderTotalMinor(
-  order: Pick<Order, 'unitPriceMinor' | 'quantity' | 'addOns'> & Partial<Pick<Order, 'shippingMinor' | 'offerDiscountMinor' | 'loyaltyOffMinor'>>,
+  order: Pick<Order, 'unitPriceMinor' | 'quantity' | 'addOns'>
+    & Partial<Pick<Order, 'shippingMinor' | 'shippingLater' | 'shippingDueAt' | 'offerDiscountMinor' | 'loyaltyOffMinor'>>,
 ): number {
   return Math.max(
     0,
-    goodsMinor(order) - (order.offerDiscountMinor ?? 0) - (order.loyaltyOffMinor ?? 0) + (order.shippingMinor ?? 0)
+    goodsMinor(order) - (order.offerDiscountMinor ?? 0) - (order.loyaltyOffMinor ?? 0) + (order.shippingMinor ?? 0) - shippingNotYetDueMinor(order)
       + liveAddOns(order).reduce((sum, addOn) => sum + addOn.premiumMinor, 0),
   );
 }

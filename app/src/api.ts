@@ -1115,11 +1115,13 @@ export interface PriceChange {
 }
 
 export interface Checkout {
-  /** What is owed for everything on this order: the goods, plus shipping, less what offers took off. */
+  /** What is owed for everything on this order now: the goods, less what offers took off, plus shipping unless it is paid later. */
   itemMinor: number;
   /** The seller's price for the goods alone. Shipping and offers are shown beside it, never inside it. */
   goodsMinor?: number;
   shippingMinor?: number;
+  /** Shipping is not in the total: it is asked for once the shop can send the item. */
+  shippingLater?: boolean;
   offerDiscountMinor?: number;
   appliedOffers?: AppliedOffer[];
   /** The offers this order is under, with their terms. */
@@ -1299,6 +1301,10 @@ export interface SaleRow {
   paidMinor: number;
   outstandingMinor: number;
   creditMinor: number;
+  /** Shipping still to be charged, once this can be sent. */
+  shippingToComeMinor?: number;
+  /** What is due, when only shipping is left to pay. */
+  shippingOwedMinor?: number;
 }
 
 /** One buyer's extra payment, with the orders of theirs it could still go towards. */
@@ -2704,6 +2710,10 @@ export interface ItemGroup {
     photo: string | null;
     method: PaymentMethod;
     canPayMore: boolean;
+    /** Shipping still to be asked for, once the shop can send it. */
+    shippingToComeMinor?: number;
+    /** What is due, when only shipping is left to pay. */
+    shippingOwedMinor?: number;
     /** False while the buyer has pressed Buy but not yet paid or booked. */
     placed: boolean;
     /** A cart item that can no longer be bought as it stands, and why. */

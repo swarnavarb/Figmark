@@ -2,7 +2,7 @@ import type { MoneyBack, DisputePurchase } from '../../shared/disputes.js';
 import { settlementOptions } from '../../shared/disputes.js';
 import type { Dispute, Listing, Order } from '../../shared/models.js';
 import { PAYMENT_KIND_LABELS, REFUND_ORIGIN_LABELS, creditLeft, methodOf, orderMoney } from '../../shared/payments.js';
-import { goodsMinor, liveAddOns } from '../../shared/service-stores.js';
+import { goodsMinor, liveAddOns, shippingNotYetDueMinor } from '../../shared/service-stores.js';
 import type { getRepository } from './data/index.js';
 import { GIFTS_IN_PREFIX, loadGifts } from './functions/billing-routes.js';
 import { claimForList } from './storage/proofs.js';
@@ -72,7 +72,7 @@ export async function disputePurchase(repository: Repo, dispute: Dispute, order:
     { label: order.quantity > 1 ? `Items (${order.quantity})` : 'Item', amountMinor: goodsMinor(order) },
     { label: 'Offers', amountMinor: -(order.offerDiscountMinor ?? 0) },
     { label: 'Loyalty', amountMinor: -(order.loyaltyOffMinor ?? 0) },
-    { label: 'Shipping', amountMinor: order.shippingMinor ?? 0 },
+    { label: 'Shipping', amountMinor: (order.shippingMinor ?? 0) - shippingNotYetDueMinor(order) },
     ...liveAddOns(order).map((addOn) => ({ label: addOn.planName, amountMinor: addOn.premiumMinor })),
   ].filter((line, index) => index === 0 || line.amountMinor !== 0);
 

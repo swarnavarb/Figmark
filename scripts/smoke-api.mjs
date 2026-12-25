@@ -6011,7 +6011,8 @@ await check('shipping can be one charge, or a figure for 1, 2, 3 or more', async
   const buyer = await newBuyer('Band Buyer');
   for (const [quantity, shipping] of [[1, 10_000], [2, 15_000], [5, 18_000]]) {
     const order = await orderUnpaid(buyer, made.jsonBody.listing.id, quantity);
-    assert.equal(orderMoney(order).totalMinor, 50_000 * quantity + shipping, `${quantity} ships for ${shipping}`);
+    assert.equal(order.shippingMinor, shipping, `${quantity} ships for ${shipping}`);
+    assert.equal(orderMoney(order).totalMinor, 50_000 * quantity, 'and it is not charged at checkout');
     await discardCheckout(req({ headers: buyer.headers, params: { id: order.id } }), ctx);
   }
   // Leave the catalog as it was: later checks count what the feed shows.
@@ -14161,7 +14162,7 @@ await check('step photos: who sees them, the buyer’s timeline and notices, and
     assert.equal(added[0].photo.url, first.url, 'showing the photo');
     assert.equal(added[0].step, undefined, 'filed where the tracking has got to, not under a step of its own');
   }
-  assert.ok((await bell()).some((row) => row.kind === 'lot_moved' && row.body.includes('with a photo')),
+  assert.ok((await bell()).some((row) => /has received/.test(row.title) && row.body.includes('with a photo')),
     'the buyer is told of the step, and that it came with a photo - one notice, not two');
 
   // A photo for the crew only: not on the buyer's tracking, nothing told.
@@ -16575,7 +16576,7 @@ await check('shipping is charged per item and shown apart from the price', async
   const order = made.jsonBody.order;
   assert.equal(order.unitPriceMinor, 100_000);
   assert.equal(order.shippingMinor, 16_000);
-  assert.equal(orderMoney(order).totalMinor, 216_000);
+  assert.equal(orderMoney(order).totalMinor, 200_000, 'charged once the shop can send it, not at checkout');
 });
 
 await check('free shipping on 2 in a lot: waits for the lot, then the price drops and both sides are told', async () => {
@@ -16595,8 +16596,8 @@ await check('free shipping on 2 in a lot: waits for the lot, then the price drop
   assert.equal((await repo.getOrder(two.id)).shippingMinor, 0);
   assert.equal(after.appliedOffers[0].kind, 'free_shipping');
   const told = (await noticesFor(buyer.id)).filter((row) => row.kind === 'offer_applied');
-  assert.ok(told.length >= 1, 'the buyer is told the price dropped');
-  assert.match(told[0].title, /cheaper/);
+  assert.ok(told.length >= 1, 'the buyer is told shipping is free now');
+  assert.match(told[0].title, /shipping on .* will be free/);
   const sellerTold = (await noticesFor(session.jsonBody.user.id)).filter((row) => row.kind === 'offer_applied');
   assert.ok(sellerTold.length >= 1, 'and so is the shop');
 
@@ -16622,8 +16623,8 @@ await check('calling one item off takes the offer away from the other, and says 
   assert.equal(cancelled.status, 200, JSON.stringify(cancelled.jsonBody));
   assert.equal((await repo.getOrder(one.id)).shippingMinor, 8_000, 'shipping is charged again on the one that is left');
   const told = (await noticesFor(buyer.id)).filter((row) => row.kind === 'offer_changed');
-  assert.ok(told.length >= 1, 'the buyer is told the price went up');
-  assert.match(told[0].title, /went up/);
+  assert.ok(told.length >= 1, 'the buyer is told shipping is back');
+  assert.match(told[0].title, /Shipping on .* will be ₹80/);
 });
 
 await check('discounts, wholesale and early bird price the order the checkout shows', async () => {

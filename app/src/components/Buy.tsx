@@ -330,7 +330,7 @@ export function TermsFields({ value, onChange, preOrder = false, onShowPreOrder,
           : value.shipping === 'free' ? 'Free shipping.'
           : value.shippingMode === 'flat' ? `One charge of ₹${value.shippingFee || '—'}, however many they buy.`
           : value.shippingMode === 'by_quantity' ? `By quantity: ${value.shippingBands.map((band, i) => `${i + 1}${i === value.shippingBands.length - 1 ? '+' : ''} → ₹${band || '—'}`).join(' · ')}.`
-          : `Shipping ₹${value.shippingFee || '—'} per item, shown beside the price - never added to it.`}>
+          : `Shipping ₹${value.shippingFee || '—'} per item, shown beside the price. Buyers pay it once you have the item and can send it, not at checkout.`}>
         <OptionTiles label="Shipping inside India" value={value.shipping} onChange={(shipping) => set({ shipping })}
           options={[
             { id: 'free', icon: '🎁', title: 'Free shipping' },

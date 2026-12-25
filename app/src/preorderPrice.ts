@@ -22,6 +22,7 @@ export interface LineInput {
 export interface LinePrice {
   goodsMinor: number;
   discountMinor: number;
+  /** What shipping will come to. Paid later, so it is no part of the total. */
   shippingMinor: number;
   totalMinor: number;
   applied: AppliedOffer[];
@@ -46,7 +47,7 @@ export function priceLine(input: LineInput): LinePrice {
     goodsMinor,
     discountMinor: pricing.discountMinor,
     shippingMinor: pricing.shippingMinor,
-    totalMinor: goodsMinor - pricing.discountMinor + pricing.shippingMinor,
+    totalMinor: goodsMinor - pricing.discountMinor,
     applied: pricing.applied,
   };
 }
@@ -54,11 +55,12 @@ export function priceLine(input: LineInput): LinePrice {
 /**
  * For a pre-order still filling: how much more comes off once it fills (a
  * group-buy reward, or the price step reached at the threshold), and the total
- * then. Null when filling changes nothing.
+ * then, and whether shipping becomes free. Null when filling changes nothing.
  */
-export function ifItFills(input: LineInput, threshold: number): { savedMinor: number; totalMinor: number } | null {
+export function ifItFills(input: LineInput, threshold: number): { savedMinor: number; totalMinor: number; freeShipping: boolean } | null {
   const now = priceLine(input);
   const then = priceLine({ ...input, filled: true, booked: Math.max(input.booked ?? 0, threshold) });
   const savedMinor = now.totalMinor - then.totalMinor;
-  return savedMinor > 0 ? { savedMinor, totalMinor: then.totalMinor } : null;
+  const freeShipping = now.shippingMinor > 0 && then.shippingMinor === 0;
+  return savedMinor > 0 || freeShipping ? { savedMinor: Math.max(0, savedMinor), totalMinor: then.totalMinor, freeShipping } : null;
 }

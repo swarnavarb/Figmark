@@ -6,7 +6,7 @@ import { awaitingLot, inLot, isDirect, lotIsDone } from '../../../shared/fulfilm
 import { currentStepOf, itemStepOn, lotEndIndex, lotNo, lotNumberFrom, lotOffset, renderStepText, routeOf, type RouteStep, ticksOf } from '../../../shared/routes.js';
 import { cardButtons, holdsLotBack, ladderBeforeLot, pressTagsOf, serialButtons, withLastMile, withReceivedAs } from '../../../shared/buttons.js';
 import { accessFor, can, managerEntry, type StoreAccess } from '../../../shared/stores.js';
-import { actionsFor, buyerSettled, countsAsSale, disputeSubjects, isCancelledLike, isPlaced, isStopped, unitsAwaitingCheck } from '../../../shared/orders.js';
+import { actionsFor, buyerSettled, countsAsSale, disputeSubjects, isCancelledLike, isPlaced, isStopped, shippingOwedMinor, shippingToComeMinor, unitsAwaitingCheck } from '../../../shared/orders.js';
 import { creditIsLive, creditLeft, expiresSoon, isExpired, isLowStock, keptCreditMinor, orderMoney, upiProblem } from '../../../shared/payments.js';
 import { orderTotalMinor } from '../../../shared/service-stores.js';
 import { payoutsOf } from '../../../shared/payouts.js';
@@ -445,6 +445,9 @@ async function sales(request: HttpRequest, _context: InvocationContext) {
       paidMinor,
       outstandingMinor,
       creditMinor,
+      /** Shipping still to be charged, once this can be sent, and what is due when only shipping is. */
+      shippingToComeMinor: shippingToComeMinor(order),
+      shippingOwedMinor: shippingOwedMinor(order),
       id: order.id,
       listingId: order.listingId,
       itemName: order.itemName,

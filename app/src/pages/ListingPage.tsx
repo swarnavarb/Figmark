@@ -380,7 +380,7 @@ export function ListingPage() {
       toast(roster.mine?.waitlisted ? `You are on the waitlist, #${roster.mine.waitlisted}.` : 'You left the waitlist.', 'ok');
     });
   const waitlistLabel = onWaitlist ? `On the waitlist · #${onWaitlist}` : 'Join the waitlist';
-  // The money, as the server will work it out: price × quantity, the offer, shipping, and - while it fills - what filling saves.
+  // The money, as the server will work it out: price × quantity, the offer, and - while it fills - what filling saves. Shipping is paid later, so it is shown but not added.
   const linePrice = priceLine({
     unitPriceMinor: Math.max(100, listing.priceMinor - linkOff), quantity: qty,
     shippingPerItemMinor: listing.shippingMinor, shippingBands: listing.shippingBands, offers: listing.offers,
