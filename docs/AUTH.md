@@ -101,6 +101,10 @@ gets the same session as a password sign-in, two-factor included.
 - A new person confirms their name and the Terms, then goes through WhatsApp,
   Aadhaar and a few profile questions (`app/src/welcome/`). `/verify` uses the
   same steps. Every step can be left for later.
+- A first visit to `/` opens the welcome tour; "Just browse" leaves it for Home.
+  Anybody who has signed in on that browser never gets it: signed out, they land
+  on Home with "Welcome back" (`app/src/onboarding.ts`). Links to an item or a
+  shop always open directly.
 - `GOOGLE_CLIENT_ID` turns it on, per environment, with no rebuild. It is public.
   **Set, Google is the only way in**: the password form is gone and the password
   routes answer 403 `google_only`. Unset, sign-in is email and password, so a

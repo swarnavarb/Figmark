@@ -4,6 +4,7 @@ import { useSession } from '../session';
 import { LevelChip, Modal } from './ui';
 import { BlueTick } from './BlueTick';
 import { BUSINESS_TICK } from './businessTick';
+import { isReturning } from '../onboarding';
 import '../styles/Trust.css';
 
 /**
@@ -67,58 +68,36 @@ export function ProtectedNote() {
   );
 }
 
-const stroke = { fill: 'none', stroke: 'currentColor', strokeWidth: 2, strokeLinecap: 'round', strokeLinejoin: 'round' } as const;
-
-/** What Figmark offers, one tile each. `motion` names the icon's own small loop. */
-const FEATURES: { title: string; text: string; motion: string; upcoming?: boolean; icon: ReactNode }[] = [
-  {
-    title: 'ID-checked sellers', motion: 'check',
-    text: 'No anonymous shops',
-    icon: <svg viewBox="0 0 24 24" width="22" height="22" {...stroke}><path d="M12 3 4.5 6v5.5c0 4.6 3.2 8.4 7.5 9.5 4.3-1.1 7.5-4.9 7.5-9.5V6L12 3Z" /><path className="fmfeat__draw" d="m8.8 12.2 2.2 2.2 4.3-4.6" /></svg>,
-  },
-  {
-    title: 'Track every step', motion: 'ride',
-    text: 'From overseas to your door',
-    icon: <svg viewBox="0 0 24 24" width="22" height="22" {...stroke}><g className="fmfeat__mover"><path d="M3 7h11v9H3zM14 10h4l3 3v3h-7" /><circle cx="7" cy="17.5" r="1.8" /><circle cx="17" cy="17.5" r="1.8" /></g></svg>,
-  },
-  {
-    title: 'Honest reviews', motion: 'twinkle',
-    text: 'Order reviews marked Verified',
-    icon: <svg viewBox="0 0 24 24" width="22" height="22" {...stroke}><path className="fmfeat__star" d="m12 3 2.7 5.6 6.1.9-4.4 4.3 1 6.1L12 17l-5.4 2.9 1-6.1-4.4-4.3 6.1-.9L12 3Z" /></svg>,
-  },
-  {
-    title: 'Buyer Protection', motion: 'lock', upcoming: true,
-    text: 'Paid out only when it arrives',
-    icon: <svg viewBox="0 0 24 24" width="22" height="22" {...stroke}><rect x="5" y="11" width="14" height="10" rx="2" /><path className="fmfeat__shackle" d="M8 11V8a4 4 0 0 1 8 0v3" /><path d="M12 15v2" /></svg>,
-  },
-];
+/** The way in from Home, for a guest: joining, or getting back to an account they had here. */
+const GREETINGS = {
+  new: { title: 'New to Figmark?', text: 'Every seller is ID-checked.', button: 'Join free', mode: 'signup' },
+  back: { title: 'Welcome back', text: 'Log in to see your orders and saved items.', button: 'Log in', mode: 'signin' },
+} as const;
 
 /**
- * For someone who has never been here: what Figmark is, in one line, and
- * the one way in.
+ * One slim line at the top of a guest's Home. What Figmark is has the welcome
+ * tour (pages/WelcomeStory.tsx); by here they have seen it or skipped it.
  */
 export function WelcomePanel() {
   const { user, promptAuth } = useSession();
   if (user) return null;
+  // The build draws both, and the page shows the right one before the app is here (public/boot/loader.css).
+  const shown = typeof window === 'undefined' ? (['new', 'back'] as const) : [isReturning() ? 'back' : 'new'] as const;
   return (
-    <section className="fmintro" aria-labelledby="fmintro-title">
-      <div className="fmintro__copy">
-        <h2 id="fmintro-title" className="fmintro__title">The Social Marketplace for your precious hobbies</h2>
-      </div>
-      <ul className="fmintro__feats">
-        {FEATURES.map((feature, index) => (
-          <li key={feature.title} className={`fmfeat fmfeat--${feature.motion}`} style={{ ['--i' as string]: index }}>
-            <span className="fmfeat__icon" aria-hidden="true">{feature.icon}</span>
-            <span className="fmfeat__words">
-              <b className="fmfeat__title">{feature.title}</b>
-              <span className="fmfeat__text">{feature.upcoming && <em className="fmfeat__soon">Upcoming</em>}{feature.text}</span>
-            </span>
-          </li>
-        ))}
-      </ul>
-      {/* "Log in", as in the header, but a newcomer is the one reading this: it opens on sign-up. */}
-      <button type="button" className="btn fmintro__cta" onClick={() => promptAuth(undefined, 'signup')}>Log in</button>
-    </section>
+    <>
+      {shown.map((who) => {
+        const { title, text, button, mode } = GREETINGS[who];
+        return (
+          <section key={who} className={`fmintro ${who === 'back' ? 'fmintro--back' : 'fmintro--new'}`} aria-label={title}>
+            <div className="fmintro__copy">
+              <h2 className="fmintro__title">{title}</h2>
+              <p className="fmintro__text">{text}</p>
+            </div>
+            <button type="button" className="btn fmintro__cta" onClick={() => promptAuth(undefined, mode)}>{button}</button>
+          </section>
+        );
+      })}
+    </>
   );
 }
 
