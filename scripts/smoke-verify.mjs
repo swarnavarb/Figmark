@@ -32,6 +32,7 @@ const {
   whatsappWebhookRoute: webhook, verifyEmailChangeRoute: emailChange, verifyEmailChangeConfirmRoute: emailChangeConfirm,
   verifyReviewRoute: review, verifyBusinessRoute: business,
 } = await import(new URL('verify-routes.js', fns));
+const { saveAboutRoute: saveAbout } = await import(new URL('profile-routes.js', fns));
 const { createOrderRoute: createOrder } = await import(new URL('catalog-routes.js', fns));
 const { adminRightsRoute: rights, adminUsersRoute: adminUsers, adminReviewsRoute: adminReviews, adminBusinessRequestsRoute: businessQueue, adminBusinessRoute: decideBusiness } = await import(new URL('admin-routes.js', fns));
 const { publicProfileRoute: publicProfile } = await import(new URL('message-routes.js', fns));
@@ -317,6 +318,15 @@ await check('the matching Aadhaar verifies, keeping only name, birth date, gende
   const ok = await aadhaar(req({ headers: priya.headers, body: { qr: secureQr({ mobile: '9876543210' }), consent: true } }), ctx);
   assert.equal(ok.status, 200, JSON.stringify(ok.jsonBody));
   assert.equal(ok.jsonBody.status.checks.aadhaar, true);
+  const row = await repository.getUserById(priya.id);
+  assert.equal(row.displayName, 'Priya Nair', "the Aadhaar's name replaces the one typed");
+  assert.equal(row.about.dob, '1990-02-01');
+  assert.equal(row.about.gender, 'female');
+  for (const body of [{ name: 'Somebody Else' }, { dob: '1999-01-01' }, { gender: 'male' }]) {
+    const edit = await saveAbout(req({ headers: priya.headers, body }), ctx);
+    assert.equal(edit.jsonBody.error, 'from_aadhaar');
+  }
+  assert.equal((await saveAbout(req({ headers: priya.headers, body: { pincode: '411001' } }), ctx)).jsonBody.about.dob, '1990-02-01');
   const stored = (await repository.getUserById(priya.id)).verification.proofs.aadhaar;
   assert.deepEqual(Object.keys(stored).sort(), ['at', 'dob', 'gender', 'last4', 'mobile', 'mobileMatch', 'name', 'qrVersion', 'via']);
   assert.equal(stored.last4, '5678');

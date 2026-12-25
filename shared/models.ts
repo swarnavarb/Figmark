@@ -117,8 +117,8 @@ export interface SignupAbout {
   /** Their first delivery address starts from it. */
   pincode: string | null;
   /**
-   * What they say about themselves, YYYY-MM-DD. Filled in from the Aadhaar and
-   * theirs to change; what UIDAI signed stays on `AadhaarProof`, untouched.
+   * YYYY-MM-DD. What they say about themselves until their Aadhaar is
+   * verified; then the Aadhaar's own values, which they cannot change.
    */
   dob?: string | null;
   gender?: Gender | null;

@@ -19,8 +19,8 @@ before it is verified (Verification → Change); changing it resets the phone an
 Aadhaar checks.
 
 Kept from the Aadhaar: name, date of birth, gender, last 4 digits, the matched
-number and the date. The profile's date of birth and gender start from it and can be edited (`about.dob`,
-`about.gender`); the Aadhaar proof is not changed by that, and the consent box, the form and the privacy policy say so. Never the full number, address or photo. Consent is a
+number and the date. On verifying, the account's name (`displayName`), date of birth and gender (`about`) become
+the Aadhaar's, over anything typed before, and can no longer be edited (`from_aadhaar`). Never the full number, address or photo. Consent is a
 required checkbox.
 
 Code: `shared/verification.ts` (the rules), `api/src/verification/` (email,
