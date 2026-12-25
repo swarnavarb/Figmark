@@ -26,6 +26,13 @@
   pointer-events: none;
   background-color: var(--boot-top, #B6FF2E);
 }
+/* Safari on an iPhone will not take the acid green: see --top-rgb in styles.css. */
+@supports (-webkit-touch-callout: none) {
+  @media (display-mode: browser) {
+    /* !important: tone.js sets it on the element itself. */
+    :root[data-tone='buy'] { --boot-top: #669C08 !important; }
+  }
+}
 
 /* Home opens on its own first screen (vite.first-screen.ts), so no logo before it. */
 [data-first] .boot { display: block; overflow: hidden; place-content: normal; justify-items: normal; }
