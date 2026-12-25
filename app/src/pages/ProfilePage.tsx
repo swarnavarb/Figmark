@@ -6,7 +6,7 @@ import { actionsFor } from '@shared/orders';
 import { checkUsername, suggestUsername, USERNAME_PROBLEMS } from '@shared/handles';
 import { RestrictDialog } from '../components/RestrictDialog';
 import { BAN_SCOPE_LABELS, isFullBan } from '@shared/shop-bans';
-import { ApiRequestError, api, type SavedStoreCard, type ActivityResponse, type BlockedRow, type ShopBanRow, type CollectorPage, type FeedListing, type PostCard, type PublicProfile } from '../api';
+import { ApiRequestError, api, type OwnerProof, type SavedStoreCard, type ActivityResponse, type BlockedRow, type ShopBanRow, type CollectorPage, type FeedListing, type PostCard, type PublicProfile } from '../api';
 import { listingRarity } from '@shared/quest';
 import { LootCard } from './FeedPage';
 import { SkeletonText, useToast } from '../components/Feedback';
@@ -21,6 +21,7 @@ import { VerifiedChips } from '../components/VerifiedChips';
 import { EarnPill, earnOf } from '../components/EarnPill';
 import { PushCard } from '../components/PushControls';
 import { TwoFactorSettings } from '../components/TwoFactor';
+import { ConfirmGoogle } from '../components/ConfirmGoogle';
 import { EmailConfirm, NeedsPassword, PasswordSettings, PhoneNumberSettings, useVerifyStatus } from '../components/AccountSettings';
 import { PictureField, TagInput } from '../components/PageFields';
 import { useDraftUploads } from '../draft-uploads';
@@ -867,25 +868,24 @@ function RestrictedList() {
 }
 
 /**
- * Deleting the account, by its owner. The password is asked again, and the
+ * Deleting the account, by its owner. Who it is is asked again, and the
  * server refuses - saying why - while money is held on an order or a dispute
  * is open. Orders stay with the other side of each trade; listings, lots and
  * posts go.
  */
 function DeleteAccount() {
-  const { user, signOut } = useSession();
+  const { user, signOut, googleClientId } = useSession();
   const navigate = useNavigate();
   const [open, setOpen] = useState(false);
   const [password, setPassword] = useState('');
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
-  async function submit(event: FormEvent) {
-    event.preventDefault();
+  async function submit(proof: OwnerProof) {
     setBusy(true);
     setError(null);
     try {
-      await api.deleteAccount(password);
+      await api.deleteAccount(proof);
       await signOut().catch(() => undefined);
       navigate('/', { replace: true });
     } catch (err) {
@@ -914,8 +914,16 @@ function DeleteAccount() {
         <button type="button" className="btn btn--danger" style={{ justifySelf: 'start' }} onClick={() => setOpen(true)}>
           Delete my account…
         </button>
+      ) : googleClientId ? (
+        <div className="stack">
+          {error && <ErrorNotice message={error} />}
+          <ConfirmGoogle clientId={googleClientId} label={busy ? 'Deleting…' : 'Delete it for good'} danger disabled={busy} onCredential={(credential) => void submit({ credential })} />
+          <button type="button" className="btn btn--quiet" style={{ justifySelf: 'start' }} onClick={() => { setOpen(false); setError(null); }}>
+            Keep my account
+          </button>
+        </div>
       ) : !user?.hasPassword ? <NeedsPassword to="delete your account" /> : (
-        <form className="form" onSubmit={submit}>
+        <form className="form" onSubmit={(event) => { event.preventDefault(); void submit({ password }); }}>
           <label className="field">
             <span>Your password, to confirm</span>
             <input type="password" value={password} onChange={(e) => setPassword(e.target.value)}
@@ -942,7 +950,7 @@ function DeleteAccount() {
  * nothing changes until it comes back; the old address is told afterwards.
  */
 function EmailSettings({ verify }: { verify: ReturnType<typeof useVerifyStatus> }) {
-  const { user, refresh } = useSession();
+  const { user, refresh, googleClientId } = useSession();
   const [email, setEmail] = useState('');
   const [password, setPassword] = useState('');
   const [sentTo, setSentTo] = useState<string | null>(null);
@@ -952,13 +960,12 @@ function EmailSettings({ verify }: { verify: ReturnType<typeof useVerifyStatus> 
   const [error, setError] = useState<string | null>(null);
   if (!user) return null;
 
-  async function start(event: FormEvent) {
-    event.preventDefault();
+  async function start(proof: OwnerProof) {
     setBusy(true);
     setError(null);
     setFlash(null);
     try {
-      const result = await api.startEmailChange(email, password);
+      const result = await api.startEmailChange(email, proof);
       setSentTo(result.sentTo);
       setPassword('');
       if (result.devCode) setCode(result.devCode);
@@ -991,23 +998,28 @@ function EmailSettings({ verify }: { verify: ReturnType<typeof useVerifyStatus> 
   return (
     <section className="card card--pad stack" style={{ marginTop: 18, maxWidth: 560 }}>
       <span className="card__title">Your email</span>
-      <p className="faint" style={{ margin: 0 }}>Now <b>{user.email}</b>. Sign-in, reset codes and receipts go here.</p>
+      <p className="faint" style={{ margin: 0 }}>Now <b>{user.email}</b>. {googleClientId ? 'Receipts and updates go here. You still sign in with the same Google account if you change it.' : 'Sign-in, reset codes and receipts go here.'}</p>
       <EmailConfirm status={verify.status} onChanged={verify.setStatus} />
-      {sentTo === null && !user.hasPassword ? <NeedsPassword to="change your email" /> : sentTo === null ? (
-        <form className="form" onSubmit={start}>
+      {sentTo === null && !googleClientId && !user.hasPassword ? <NeedsPassword to="change your email" /> : sentTo === null ? (
+        <form className="form" onSubmit={(event) => { event.preventDefault(); if (!googleClientId) void start({ password }); }}>
           <label className="field">
             <span>New email</span>
             <input type="email" value={email} onChange={(e) => setEmail(e.target.value)} autoComplete="email" required />
           </label>
-          <label className="field">
+          {!googleClientId && <label className="field">
             <span>Your password, to confirm</span>
             <input type="password" value={password} onChange={(e) => setPassword(e.target.value)} autoComplete="current-password" required />
-          </label>
+          </label>}
           {flash && <p className="notice notice--ok">{flash}</p>}
           {error && <ErrorNotice message={error} />}
-          <button type="submit" className="btn" style={{ justifySelf: 'start' }} disabled={busy || !email || !password}>
-            {busy ? 'Sending…' : 'Send a code to it'}
-          </button>
+          {googleClientId ? (
+            <ConfirmGoogle clientId={googleClientId} label={busy ? 'Sending…' : 'Send a code to it'} disabled={busy || !/^\S+@\S+\.\S+$/.test(email.trim())}
+              onCredential={(credential) => void start({ credential })} />
+          ) : (
+            <button type="submit" className="btn" style={{ justifySelf: 'start' }} disabled={busy || !email || !password}>
+              {busy ? 'Sending…' : 'Send a code to it'}
+            </button>
+          )}
         </form>
       ) : (
         <form className="form" onSubmit={confirm}>

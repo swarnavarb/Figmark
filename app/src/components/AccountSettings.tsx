@@ -216,9 +216,10 @@ function SetPassword({ email }: { email: string }) {
   );
 }
 
-/** Changing the password: the current one, then the new one twice. */
+/** Changing the password: the current one, then the new one twice. Nothing where Google is the only way in. */
 export function PasswordSettings() {
-  const { user } = useSession();
+  const { user, googleClientId } = useSession();
+  if (googleClientId !== null) return null;
   return user && !user.hasPassword ? <SetPassword email={user.email} /> : <ChangePassword />;
 }
 

@@ -29,6 +29,8 @@ export interface GoogleIdentity {
    * ago, so it is not proof enough to open an existing account by itself.
    */
   ownsMailbox: boolean;
+  /** When Google signed it, in ms: a confirmation of something risky has to be fresh. */
+  issuedAt: number;
 }
 
 let cache: { keys: Map<string, KeyObject>; until: number; fetchedAt: number } | null = null;
@@ -95,6 +97,7 @@ export async function verifyGoogleToken(credential: unknown): Promise<GoogleIden
     sub: claims.sub,
     email,
     name: String(claims.name ?? '').trim().slice(0, 80),
+    issuedAt: typeof claims.iat === 'number' ? claims.iat * 1000 : 0,
     ownsMailbox: email.endsWith('@gmail.com') || (typeof claims.hd === 'string' && claims.hd !== ''),
   };
 }

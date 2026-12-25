@@ -29,11 +29,12 @@ globalThis.fetch = async (url, options) => {
 
 const dist = new URL('../api/dist/', import.meta.url);
 const fns = new URL('api/src/functions/', dist);
-const { googleAuthRoute, signupRoute, loginRoute, meRoute, resetStartRoute, resetConfirmRoute } = await import(new URL('auth-routes.js', fns));
-const { verifyStatusRoute, verifyPhoneNumberRoute } = await import(new URL('verify-routes.js', fns));
+const { googleAuthRoute, signupRoute, loginRoute, meRoute, resetStartRoute, resetConfirmRoute, changePasswordRoute, deleteMeRoute, mfaSetupRoute } = await import(new URL('auth-routes.js', fns));
+const { verifyStatusRoute, verifyPhoneNumberRoute, verifyEmailChangeRoute } = await import(new URL('verify-routes.js', fns));
 const { saveAboutRoute } = await import(new URL('profile-routes.js', fns));
 const { healthRoute } = await import(new URL('health.js', fns));
 await useFixtures();
+const { config } = await import(new URL('api/src/config.js', dist));
 const { getRepository } = await import(new URL('api/src/data/index.js', dist));
 const repository = await getRepository();
 
@@ -68,7 +69,10 @@ const refuses = async (credential, status, code) => {
   assert.equal(response.jsonBody.error, code);
 };
 const passwordAccount = async (email, phone) => {
+  // As one made before Google was switched on here.
+  config.googleClientId = null;
   const made = await call(signupRoute, { displayName: 'Dev Rao', email, phone, password: 'a long enough secret 91', acceptTerms: true });
+  config.googleClientId = CLIENT;
   assert.equal(made.status, 201, JSON.stringify(made.jsonBody));
   return repository.getUserById(made.jsonBody.user.id);
 };
@@ -164,15 +168,38 @@ await check('the welcome questions are kept, and tidied', async () => {
     assert.equal((await call(saveAboutRoute, { dob }, made.token)).status, 400);
   }
 });
-await check('no password opens it, and one can be set with an emailed code', async () => {
-  for (const password of ['', 'anything at all 9']) {
-    assert.equal((await call(loginRoute, { identifier: 'priya@gmail.com', password })).status, 401);
+await check('Google is the only way in: every password route is shut', async () => {
+  for (const [route, body] of [
+    [loginRoute, { identifier: fixtures.DEMO_EMAIL, password: fixtures.DEMO_PASSWORD }],
+    [signupRoute, { displayName: 'Sneaky', email: 'sneaky@example.com', password: 'a long enough secret 91', acceptTerms: true }],
+    [resetStartRoute, { identifier: 'priya@gmail.com' }],
+    [resetConfirmRoute, { identifier: 'priya@gmail.com', code: '123456', password: 'quiet harbour 47 lamps' }],
+    [changePasswordRoute, { password: '', newPassword: 'quiet harbour 47 lamps' }],
+  ]) {
+    const response = await call(route, body, made.token);
+    assert.equal(response.status, 403);
+    assert.equal(response.jsonBody.error, 'google_only');
   }
-  const { devCode } = (await call(resetStartRoute, { identifier: 'priya@gmail.com' })).jsonBody;
-  const set = await call(resetConfirmRoute, { identifier: 'priya@gmail.com', code: devCode, password: 'quiet harbour 47 lamps' });
-  assert.equal(set.status, 200, JSON.stringify(set.jsonBody));
-  assert.equal(set.jsonBody.user.hasPassword, true);
-  assert.equal((await call(googleAuthRoute, { credential: token(priya) })).jsonBody.user.id, made.user.id, 'Google still works');
+  assert.equal(await repository.getUserByIdentifier('sneaky@example.com'), null);
+});
+await check('something risky asks for Google again: the same account, and freshly', async () => {
+  const sub = (await repository.getUserById(made.user.id)).googleSub;
+  const mine = { ...person('priya@gmail.com'), sub };
+  const old = Math.floor(Date.now() / 1000) - 1200;
+  for (const [proof, code] of [
+    [{}, 'google_invalid'], [{ password: 'anything' }, 'google_invalid'],
+    [{ credential: token(person('priya@gmail.com')) }, 'wrong_google_account'],
+    [{ credential: token({ ...mine, iat: old }) }, 'google_expired'],
+  ]) {
+    for (const [route, more] of [[deleteMeRoute, {}], [mfaSetupRoute, {}], [verifyEmailChangeRoute, { email: 'moved@example.com' }]]) {
+      const response = await call(route, { ...proof, ...more }, made.token);
+      assert.equal(response.jsonBody.error, code, JSON.stringify(response.jsonBody));
+    }
+  }
+  const setup = await call(mfaSetupRoute, { credential: token(mine) }, made.token);
+  assert.equal(setup.status, 200, JSON.stringify(setup.jsonBody));
+  const moved = await call(verifyEmailChangeRoute, { credential: token(mine), email: 'moved@example.com' }, made.token);
+  assert.equal(moved.status, 200, JSON.stringify(moved.jsonBody));
 });
 await check('an address Google does not run is not taken as proved', async () => {
   const outside = person('meera@studio.example');
@@ -195,9 +222,28 @@ await check('a confirmed email opens it, and it keeps its password', async () =>
   // A second Google account carrying the same address is somebody else.
   await refuses(token(person('dev.rao@gmail.com')), 409, 'google_other_account');
 });
-await check('one waiting under an email nobody confirmed is not opened: it could be a trap', async () => {
-  await passwordAccount('target@gmail.com', '9811100002');
-  await refuses(token(person('target@gmail.com')), 409, 'google_password_first');
+await check('one waiting under an email nobody confirmed goes to its real owner, with nothing left to get back in by', async () => {
+  const trap = await passwordAccount('target@gmail.com', '9811100002');
+  trap.mfa = { secret: 'JBSWY3DPEHPK3PXP', enabledAt: new Date().toISOString(), lastStep: null, recovery: [], pending: null };
+  await repository.updateUser(trap);
+  const response = await call(googleAuthRoute, { credential: token(person('target@gmail.com')) });
+  assert.equal(response.jsonBody.status, 'signed_in', JSON.stringify(response.jsonBody));
+  assert.equal(response.jsonBody.user.id, trap.id);
+  const now = await repository.getUserById(trap.id);
+  assert.equal(now.passwordHash, null);
+  assert.equal(now.mfa, null);
+  assert.ok(now.sessionsValidAfter);
+  assert.equal(now.verification.email, 'verified');
+  const me = await call(meRoute, undefined, response.jsonBody.token, 'GET');
+  assert.equal(me.jsonBody.user?.id, trap.id, 'the new session works');
+});
+await check('one whose phone was proved, or an email Google does not run, goes to support instead', async () => {
+  const typo = await passwordAccount('typo@gmail.com', '9811100003');
+  typo.verification = { ...typo.verification, phone: 'verified', proofs: { phone: { number: '+919811100003', via: 'whatsapp', at: new Date().toISOString() } } };
+  await repository.updateUser(typo);
+  await refuses(token(person('typo@gmail.com')), 409, 'google_needs_support');
+  await passwordAccount('someone@yahoo.example', '9811100004');
+  await refuses(token(person('someone@yahoo.example')), 409, 'google_needs_support');
 });
 await check('a suspended account stays shut', async () => {
   const user = await repository.getUserByIdentifier('dev.rao@gmail.com');
@@ -219,8 +265,10 @@ await check('two-factor is still asked for', async () => {
   const wrong = await call(googleAuthRoute, { credential, otp: '000000' });
   assert.equal(wrong.jsonBody.error, 'mfa_invalid');
 });
-await check('the demo account is untouched by all this', async () => {
+await check('without a Google client ID, passwords still work, so nobody is locked out', async () => {
+  config.googleClientId = null;
   const response = await call(loginRoute, { identifier: fixtures.DEMO_EMAIL, password: fixtures.DEMO_PASSWORD });
+  config.googleClientId = CLIENT;
   assert.equal(response.status, 200);
 });
 
