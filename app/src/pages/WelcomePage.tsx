@@ -1,6 +1,6 @@
 import { fullNameOf } from '../../../shared/names';
 import { useCallback, useEffect, useMemo, useState, type FormEvent } from 'react';
-import { Navigate, useNavigate } from 'react-router-dom';
+import { Navigate, useLocation, useNavigate } from 'react-router-dom';
 import type { SignupAbout } from '@shared/models';
 import { suggestUsername } from '@shared/handles';
 import { Icon, type IconName } from '../components/ui';
@@ -22,7 +22,8 @@ import { WelcomeStory } from './WelcomeStory';
  * them - is a check on that account, so leaving halfway loses nothing: /verify
  * picks up the same steps later.
  *
- * Seen once, the story is skipped: coming back opens straight on sign-in.
+ * Seen once, the story is skipped: coming back opens straight on sign-in. Every
+ * screen before the account has a way out to the shop, which anybody can browse.
  */
 
 type Step = 'account' | 'email' | 'whatsapp' | 'aadhaar' | 'profile';
@@ -31,32 +32,55 @@ const listed = (steps: Step[]) => steps.map((id) => ({ id, label: LABELS[id] }))
 
 export function WelcomePage() {
   const { user, loading, newAccount, googleClientId } = useSession();
-  const [tour, setTour] = useState(() => !hasOnboarded());
+  const navigate = useNavigate();
+  // Somebody can ask for the tour again, from the sign-in popup.
+  const asked = (useLocation().state as { tour?: boolean } | null)?.tour === true;
+  const [tour, setTour] = useState(() => asked || !hasOnboarded());
   const [mode, setMode] = useState<'signin' | 'signup'>('signin');
   useEffect(() => { window.scrollTo(0, 0); }, [tour, user]);
 
   // The steps are for the account just made, here or before a reload; anybody else signed in is done.
   if (user && !newAccount && readWelcomeStep(user.id) === null) return <Navigate to="/" replace />;
 
+  const browse = () => { markOnboarded(); navigate('/', { replace: true }); };
+  const back = (
+    <button type="button" className="welbtn welbtn--ghost welbtn--sm" onClick={() => setTour(true)}>
+      <Icon name="left" size={16} /> See the tour
+    </button>
+  );
+  const icon = <span className="welhead__icon wel--violet"><span className="brand__mark welhead__mark" aria-hidden="true" /></span>;
+  const justBrowse = <button type="button" className="welbtn welbtn--quiet" onClick={browse}>Just browse</button>;
+
   return (
     <div className="wel" data-welcome>
       <div className="wel__aura" aria-hidden="true" />
       <div className="wel__frame">
         {user ? <JoinSteps /> : loading ? <PageLoading /> : tour ? (
-          <WelcomeStory onSignIn={(next) => { markOnboarded(); setMode(next); setTour(false); }} />
-        ) : (
-          <StepShell steps={listed(['account', 'whatsapp', 'aadhaar', 'profile'])} step="account" lead={(
-            <button type="button" className="welbtn welbtn--ghost welbtn--sm" onClick={() => setTour(true)}>
-              <Icon name="left" size={16} /> See the tour
-            </button>
-          )}>
+          <WelcomeStory onBrowse={browse} onSignIn={(next) => { markOnboarded(); setMode(next); setTour(false); }} />
+        ) : mode === 'signup' ? (
+          <StepShell steps={listed(['account', 'whatsapp', 'aadhaar', 'profile'])} step="account" lead={back}>
             <div className="welhead">
-              <span className="welhead__icon wel--violet"><span className="brand__mark welhead__mark" aria-hidden="true" /></span>
-              <h1>Sign in to Figmark</h1>
-              <p>{googleClientId ? 'New here or coming back, start with Google.' : 'New here? Create an account. It is free.'}</p>
+              {icon}
+              <h1>Join Figmark</h1>
+              <p>{googleClientId ? 'It is free. Start with Google.' : 'It is free. Create your account to start.'}</p>
             </div>
-            <SignInCard initialMode={mode} />
+            <SignInCard initialMode="signup" />
+            {justBrowse}
           </StepShell>
+        ) : (
+          // Coming back to an account: no steps, since theirs are done.
+          <section className="welstep">
+            <header className="welstep__bar">{back}</header>
+            <div className="welstep__body">
+              <div className="welhead">
+                {icon}
+                <h1>Welcome back</h1>
+                <p>Log in to pick up where you left off.</p>
+              </div>
+              <SignInCard initialMode="signin" />
+              {justBrowse}
+            </div>
+          </section>
         )}
       </div>
     </div>

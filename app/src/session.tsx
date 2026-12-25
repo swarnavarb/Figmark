@@ -4,6 +4,7 @@ import type { AuthUser, GoogleAuthRequest, GoogleAuthResponse, SignupResponse } 
 import { disablePush } from './push';
 import { api, setSessionRejectedHandler, setVerificationRequiredHandler } from './api';
 import { motionFollowsAccount } from './motion';
+import { rememberMember } from './onboarding';
 
 /**
  * The signed-in user, resolved once and shared.
@@ -96,13 +97,7 @@ export function SessionProvider({ children }: { children: ReactNode }) {
   }, []);
   // Which first screen the next visit opens on: a guest's or a member's (/boot/pages.js).
   useEffect(() => {
-    if (loading) return;
-    try {
-      if (user) localStorage.setItem('figmark:member', '1');
-      else localStorage.removeItem('figmark:member');
-    } catch {
-      // Storage refused: every visit opens on the guest's.
-    }
+    if (!loading) rememberMember(user !== null);
   }, [user, loading]);
   // What one account did to the posts on this device is not the next one's.
   const userId = user?.id ?? null;
