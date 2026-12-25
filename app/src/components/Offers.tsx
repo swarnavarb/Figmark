@@ -388,7 +388,7 @@ export function PriceBreakdown({ goodsMinor, shippingMinor = 0, discountMinor = 
   const plain = shippingMinor === 0 && discountMinor === 0 && applied.length === 0 && rules.length === 0 && prepaySavingMinor === 0 && loyalty.length === 0 && !ifFills;
   const q = Math.max(1, quantity);
   const times = (minor: number) => (q > 1 && minor % q === 0 ? `${formatMoney(minor / q, currency)} × ${q} = ` : '');
-  if (plain) return <div className="kv"><dt>{q > 1 ? `Item × ${q}` : 'Item'}</dt><dd>{times(totalMinor)}{formatMoney(totalMinor, currency)}</dd></div>;
+  if (plain) return <dl className="kv"><dt>{q > 1 ? `Item × ${q}` : 'Item'}</dt><dd>{times(totalMinor)}{formatMoney(totalMinor, currency)}</dd></dl>;
   const shippingSaved = applied.filter((offer) => offer.savedMinor > 0 && shippingMinor === 0 && /shipping/i.test(offer.label));
   const later = shippingLater && shippingMinor > 0;
   const listed = pieces && pieces.length > 1 && q === 1 ? pieces : null;

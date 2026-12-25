@@ -1,3 +1,4 @@
+import { useNoIndex } from '../components/PageTitle';
 import { CreditChip } from '../components/Billing';
 import { ProBadge } from '../components/ProBadge';
 import { PageLoading } from '../components/Feedback';
@@ -47,12 +48,16 @@ export function ProfileByHandlePage() {
   const navigate = useNavigate();
   const [data, setData] = useState<PublicProfile | null>(null);
   const [error, setError] = useState<string | null>(null);
+  /** Nobody is at this address, rather than the page failing to load. */
+  const [nobody, setNobody] = useState(false);
+  useNoIndex(nobody);
 
   useEffect(() => {
     if (!username) return;
     // A path that could never be a username is a wrong turn, not a lookup.
     // Only the shape: a handle claimed before its word was reserved still opens.
     const problem = handleShapeProblem(username);
+    setNobody(Boolean(problem));
     if (problem) {
       setError(`There is no page at /${username}. ${USERNAME_PROBLEMS[problem]}`);
       return;
@@ -67,7 +72,10 @@ export function ProfileByHandlePage() {
         rememberPageKind(username, page.isStore ? 'shop' : 'person');
         setData(page);
       })
-      .catch((err: unknown) => setError(err instanceof ApiRequestError ? err.message : 'Could not open that page.'));
+      .catch((err: unknown) => {
+        setNobody(err instanceof ApiRequestError && err.status === 404);
+        setError(err instanceof ApiRequestError ? err.message : 'Could not open that page.');
+      });
   // eslint-disable-next-line react-hooks/exhaustive-deps -- once per username
   }, [username]);
 

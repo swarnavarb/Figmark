@@ -124,12 +124,12 @@ export function SocialTop({ view, onView }: { view: SocialView; onView: (view: S
     return (
       <button key={entry.id} type="button" aria-pressed={view === entry.id}
         // The small row shows icons only, so the name is said here.
-        aria-label={waiting > 0 ? `${entry.label}, ${waiting} new` : entry.label}
+        aria-label={small ? (waiting > 0 ? `${entry.label} ${count(waiting)} new` : entry.label) : undefined}
         className={`soctab${small ? ' soctab--sm' : ''}${view === entry.id ? ' is-on' : ''}`}
         onClick={() => pick(entry.id)}>
         <Icon name={entry.icon} size={small ? 14 : 16} />
-        <span>{entry.label}</span>
-        {waiting > 0 && <span className="soctab__badge">{count(waiting)}</span>}
+        <span>{entry.label}</span>{' '}
+        {waiting > 0 && <span className="soctab__badge">{count(waiting)}<span className="sr-only"> new</span></span>}
       </button>
     );
   });

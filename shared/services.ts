@@ -245,7 +245,8 @@ export function hasArrived(
   lot: Pick<Lot, 'route' | 'currentStep' | 'stage'> | null | undefined,
 ): boolean {
   if (!lot) return true;
-  if (order.checkpoints?.india_received) return true;
+  // Sent on, or already with the buyer: it was there, whether or not anybody ticked it in.
+  if (order.checkpoints?.india_received || order.checkpoints?.dispatched || order.checkpoints?.delivered) return true;
   const received = routeOf(lot).steps.findIndex((step) => step.trigger === 'india_received');
   if (received >= 0) return (order.currentStep ?? currentStepOf(lot)) >= received;
   return currentStepOf(lot) >= lotEndIndex(routeOf(lot));

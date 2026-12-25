@@ -63,6 +63,17 @@ export function PageTitle() {
   const fallback = nameOf(pathname, search);
   const [bare, setBare] = useState(false);
 
+  // One address per page for search engines: `?tab=`, `?i=` and the rest are the same page.
+  useEffect(() => {
+    let link = document.head.querySelector<HTMLLinkElement>('link[rel="canonical"]');
+    if (!link) {
+      link = document.createElement('link');
+      link.rel = 'canonical';
+      document.head.appendChild(link);
+    }
+    link.href = `${window.location.origin}${pathname}`;
+  }, [pathname]);
+
   useEffect(() => {
     let timer = 0;
     const read = () => {
@@ -87,4 +98,19 @@ export function PageTitle() {
   }, [fallback, pathname]);
 
   return bare ? <h1 className="sr-only">{fallback}</h1> : null;
+}
+
+/**
+ * Keeps this screen out of search results while it shows. The site answers
+ * every address with 200, so "nothing here" has to be said in the page.
+ */
+export function useNoIndex(on = true) {
+  useEffect(() => {
+    if (!on) return;
+    const meta = document.createElement('meta');
+    meta.name = 'robots';
+    meta.content = 'noindex';
+    document.head.appendChild(meta);
+    return () => meta.remove();
+  }, [on]);
 }

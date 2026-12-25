@@ -2113,7 +2113,7 @@ function OrderRow({
           scrolled to this very order. */}
       {working && !row.inHand && (lotHref ? (
         <Link to={lotHref} state={{ focusOrder: row.id }} className="ocard__track ocard__track--update"
-          aria-label={`Update tracking for ${row.buyer.name} - opens the lot at this order`}>
+          title={`Opens the lot at ${row.buyer.name}'s order`}>
           <span className="ocard__track-icon" aria-hidden="true">📍</span>
           <span className="ocard__track-text">
             <b>Update tracking for customer</b>
@@ -2123,7 +2123,7 @@ function OrderRow({
         </Link>
       ) : (
         <button type="button" className="ocard__track ocard__track--file" disabled={busy} onClick={onFile}
-          aria-label="Add this order to a lot to enable tracking for its customer">
+          >
           <span className="ocard__track-icon" aria-hidden="true">📦</span>
           <span className="ocard__track-text">
             <b>Add to a lot</b>

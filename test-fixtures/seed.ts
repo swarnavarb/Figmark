@@ -1736,7 +1736,7 @@ export function seedPosts(): Post[] {
  * as, which is the same rule the catalog sellers follow.
  */
 const LOT_BUYERS: [string, string, string][] = [
-  ['usr_b_avradeep', 'Avradeep Biswas', '+919547760697'],
+  ['usr_b_avradeep', 'Avradeep Biswas', '+919000000101'],
   ['usr_b_nikhil', 'Nikhil Raghavan', '+919820114477'],
   ['usr_b_sana', 'Sana Qureshi', '+919867223311'],
   ['usr_b_rohit', 'Rohit Deshmukh', '+919845667788'],

@@ -431,6 +431,30 @@ await check('refuses sign-in with the reason, not "wrong password"', async () =>
   }
 });
 
+await check('a deletion the database refuses is said to have failed, and can be tried again', async () => {
+  const containers = populated();
+  const repository = repositoryOn(containers);
+  const victim = [...containers.get('users').values()].find((user) => user.username);
+  const open = repository.container;
+  let refuse = true;
+  repository.container = (name) => {
+    const real = open(name);
+    if (name !== 'users') return real;
+    return { ...real, item: (...at) => ({ ...real.item(...at), delete: async () => {
+      if (refuse) throw { code: 429, message: 'Request rate is large' };
+      return real.item(...at).delete();
+    } }) };
+  };
+  await assert.rejects(repository.deleteUser(victim.id), (error) => error.code === 429);
+  assert.ok(containers.get('users').has(victim.id), 'the account is still there to try again');
+  refuse = false;
+  await repository.deleteUser(victim.id);
+  assert.ok(!containers.get('users').has(victim.id));
+  assert.ok(![...containers.get('identifiers').values()].some((row) => row.userId === victim.id), 'its names are free again');
+  await repository.deleteUser(victim.id);
+  await repository.deletePost('nowhere', 'nothing');
+});
+
 /* A worker that started while the database was away ----------------------- */
 
 const { openOnce } = await import(new URL('api/src/data/index.js', base));

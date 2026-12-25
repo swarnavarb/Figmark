@@ -44,9 +44,9 @@ J wants, deals & extras · K edge cases & abuse.
 - **C1 Quantity stepper.** On a 3-stock item: minus disabled at 1, plus disabled at 3. Pre-order: no stepper.
 - **C2 Buy opens a checkout, not an order.** Buy now ×2. → `/order/<id>` "Not placed yet", total = 2 × price. As `arjun`: the order is **not** in his orders/notifications yet.
 - **C3 Walk away from checkout.** Cancel/discard the unplaced checkout; also simply leave and come back via Cart (`/cart`). → Discard removes it; abandoned one is resumable from Cart; stock not held forever.
-- **C4 Pay directly - with reference.** Choose "Buy directly from the seller", see Arjun's UPI and account name, tick "I have sent the payment", enter a reference, "Tell the seller I have paid". → Buyer: "Payment sent - waiting for the seller to confirm". Seller: notification + "Customer says they paid" + "Did this payment arrive?".
-- **C5 Pay directly - screenshot only.** Same with a screenshot and no reference. → Accepted ("one of these two is enough"); seller can open the picture.
-- **C6 Claim with nothing.** Tick sent, leave both empty. → "Tell the seller I have paid" stays disabled.
+- **C4 Pay directly - with reference.** Choose "Buy directly from the seller", see Arjun's UPI and account name, tick "I have sent the payment", add a screenshot and a reference, "Tell the seller I have paid". → Buyer: "Payment sent - waiting for the seller to confirm". Seller: notification + "Customer says they paid" + "Did this payment arrive?".
+- **C5 Pay directly - screenshot only.** Same with a screenshot and no reference. → Accepted (the screenshot is required, the reference is optional); seller can open the picture.
+- **C6 Claim without a screenshot.** Tick sent, leave both empty; then a reference only. → Both times "Tell the seller I have paid" stays disabled.
 - **C7 Buyer Protection.** Choose "Add Buyer Protection". → Fee shown, total = due + fee, "Work in progress" notice, Pay disabled. (Expected today - report only if the numbers or wording are wrong.)
 - **C8 Seller without payment details.** Buy from a seeded shop with no UPI (try several, e.g. Gadget Grid). → "Buy directly" disabled with the reason; no other way to pay is offered while Buyer Protection is in progress.
 - **C10 No Book option.** At any checkout (in-hand, import, pre-order). → Only "Buy directly" and "Add Buyer Protection" are offered; there is no Book button.
@@ -90,7 +90,7 @@ J wants, deals & extras · K edge cases & abuse.
 
 - **G1 Buyer confirms receipt.** On a shipped/delivered direct order: "📬 I received it". → Completed on both sides.
 - **G2 Seller cannot confirm for the buyer.** → No such control for Arjun anywhere.
-- **G3 Blind reviews.** Meera reviews first. → Arjun cannot read it until he writes his; after both, both visible; trust scores update.
+- **G3 Reviews show at once.** Meera reviews first. → Arjun can read it straight away, before writing his; trust scores update.
 - **G4 No review without completion.** On an unpaid or cancelled order → no review option.
 - **G5 Unboxing share.** Buyer shares an unboxing after delivery. → Works; no private data in the share card.
 

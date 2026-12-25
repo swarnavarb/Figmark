@@ -551,9 +551,9 @@ export function GlanceRow({ icon, tone, label, value, onOpen, action }: {
 }) {
   return (
     <li className={`coachglance__item coachglance__item--${tone}`}>
-      <button type="button" className="coachglance__row" onClick={onOpen} aria-label={`${label}: ${value}`}>
+      <button type="button" className="coachglance__row" onClick={onOpen}>
         <span className="coachglance__icon" aria-hidden="true"><Icon name={icon} size={12} /></span>
-        <small>{label}</small>
+        <small>{label}</small>{' '}
         <b>{value}</b>
         {!action && <Icon name="right" size={12} />}
       </button>

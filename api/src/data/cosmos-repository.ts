@@ -890,7 +890,7 @@ export class CosmosRepository implements Repository {
   }
 
   async deleteMessage(threadId: string, id: string): Promise<void> {
-    await this.container('messages').item(id, threadId).delete().catch(() => {});
+    await this.container('messages').item(id, threadId).delete().catch(ignoreMissing);
   }
 
   async updateMessage(message: Message): Promise<Message> {
@@ -1715,18 +1715,19 @@ export class CosmosRepository implements Repository {
     // deleted account locks that email or handle out of the marketplace for
     // good, which is a worse outcome than the deletion itself.
     for (const identifier of identifiersOf(user)) {
-      await this.container('identifiers').item(identifier, identifier).delete().catch(() => {});
+      await this.container('identifiers').item(identifier, identifier).delete().catch(ignoreMissing);
     }
     for (const handle of [user.username, user.sellerProfile?.username, user.forwarderProfile?.handle, user.artistProfile?.handle]) {
       if (!handle) continue;
       const key = handleKey(handle);
-      await this.container('identifiers').item(key, key).delete().catch(() => {});
-    }
-    await this.container('users').item(id, id).delete().catch(() => {});
-    for (const part of USER_PART_NAMES) {
-      await this.container('userParts').item(partId(id, part), id).delete().catch(() => {});
+      await this.container('identifiers').item(key, key).delete().catch(ignoreMissing);
     }
     await this.deleteBelongings(id);
+    for (const part of USER_PART_NAMES) {
+      await this.container('userParts').item(partId(id, part), id).delete().catch(ignoreMissing);
+    }
+    // Last, so a deletion that failed part-way still finds the account when it is tried again.
+    await this.container('users').item(id, id).delete().catch(ignoreMissing);
   }
 
   /**
@@ -1741,7 +1742,7 @@ export class CosmosRepository implements Repository {
     for (const like of await this.listLikesBy(userId)) await this.toggleLike(userId, like.listingId);
     // And each page or shop it followed counts one follower fewer.
     for (const follow of await this.listFollowsBy(userId)) {
-      await this.container('follows').item(follow.id, userId).delete().catch(() => {});
+      await this.container('follows').item(follow.id, userId).delete().catch(ignoreMissing);
       const person = isPersonFollow(follow.sellerId);
       const target = await this.getUserById(person ? follow.sellerId.slice(personFollowId('').length) : follow.sellerId);
       if (!target || (!person && !target.sellerProfile)) continue;
@@ -1759,7 +1760,7 @@ export class CosmosRepository implements Repository {
     for (const wantId of wants.resources) {
       await this.deleteMatching('wantOffers', { query: 'SELECT c.id, c.wantId AS pk FROM c' }, wantId);
       await this.deleteMatching('wantSeekers', { query: 'SELECT c.id, c.wantId AS pk FROM c' }, wantId);
-      await this.container('wants').item(wantId, userId).delete().catch(() => {});
+      await this.container('wants').item(wantId, userId).delete().catch(ignoreMissing);
     }
     await this.deleteMatching('storeReviews', { query: 'SELECT c.id, c.subjectId AS pk FROM c' }, userId);
   }
@@ -1785,7 +1786,7 @@ export class CosmosRepository implements Repository {
   }
 
   async deleteListing(sellerId: string, id: string): Promise<void> {
-    await this.container('listings').item(id, sellerId).delete().catch(() => {});
+    await this.container('listings').item(id, sellerId).delete().catch(ignoreMissing);
     // Its thread and its campaign have nothing left to hang from; the saves
     // pointing at it would only ever be skipped.
     await this.deleteMatching('comments', { query: 'SELECT c.id, c.listingId AS pk FROM c' }, id);
@@ -1799,15 +1800,15 @@ export class CosmosRepository implements Repository {
   async deletePost(channelId: string, id: string): Promise<void> {
     this.recentCache = null;
     this.recentNext = null;
-    await this.container('posts').item(id, channelId).delete().catch(() => {});
+    await this.container('posts').item(id, channelId).delete().catch(ignoreMissing);
   }
 
   async deleteLot(sellerId: string, id: string): Promise<void> {
-    await this.container('lots').item(id, sellerId).delete().catch(() => {});
+    await this.container('lots').item(id, sellerId).delete().catch(ignoreMissing);
   }
 
   async deleteReview(subjectId: string, id: string): Promise<void> {
-    await this.container('reviews').item(id, subjectId).delete().catch(() => {});
+    await this.container('reviews').item(id, subjectId).delete().catch(ignoreMissing);
   }
 
   async markThreadRead(threadId: string, handle: string): Promise<number> {
@@ -2950,6 +2951,14 @@ function isConflict(error: unknown): boolean {
 
 function isNotFound(error: unknown): boolean {
   return typeof error === 'object' && error !== null && (error as { code?: number }).code === 404;
+}
+
+/**
+ * For deletes: already gone is what was asked for; anything else is a delete
+ * that did not happen, and saying it did would leave somebody's data behind.
+ */
+function ignoreMissing(error: unknown): void {
+  if (!isNotFound(error)) throw error;
 }
 
 function describeError(error: unknown): string {

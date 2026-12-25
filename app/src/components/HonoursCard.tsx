@@ -44,8 +44,8 @@ export function HonoursCard({ level, title, progress, line, stickers, whose = 't
           <XpBar progress={progress} tone="gold" />
         </span>
         <button type="button" className="slevel__count" onClick={() => setShowcase(true)}
-          aria-label={`${earned} of ${stickers.length} honours earned. Open all honours`}>
-          <b>{earned}</b><small>of {stickers.length}<br />honours</small>
+          title="Open all honours">
+          <b>{earned}</b>{' '}<small>of {stickers.length}<br />honours</small>
         </button>
       </div>
       <h3 className="slevel__bartitle"><Glyph name="crown" size={14} /> Honours</h3>

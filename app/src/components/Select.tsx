@@ -107,7 +107,7 @@ export function Select({
       <button ref={button} type="button" id={id}
         className={`fmselect${className ? ` ${className}` : ''}${chosen && chosen.value !== '' ? '' : ' is-empty'}`}
         style={style} disabled={disabled} aria-haspopup="listbox" aria-expanded={open} aria-controls={open ? listId : undefined}
-        aria-label={ariaLabel}
+        aria-label={ariaLabel ? `${ariaLabel}: ${chosen?.label ?? ''}` : undefined}
         onClick={() => setOpen(true)} onKeyDown={onKeyDown}>
         <span className="fmselect__value">{chosen?.label ?? ''}</span>
         <Icon name="chevron" size={16} />

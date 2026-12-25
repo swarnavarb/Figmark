@@ -1631,6 +1631,7 @@ dl.kv { margin-block: 0; }
 }
 .tab:hover { color: var(--text); background: var(--surface-hover); }
 .tab.is-on { color: var(--ink-black); background: var(--chalk); box-shadow: none; }
+.tab.is-on .faint { color: inherit; opacity: 0.8; }
 .tab .faint { margin-left: 2px !important; font-size: var(--t-xs); }
 
 /* One look for a chosen tab, a chosen segment and a chosen tab in any other
@@ -5385,10 +5386,12 @@ html:has(.dmscreen), html:has(.dmscreen) body, html:has(.dmscreen) #root {
 .roombar--reveal {
   position: fixed; left: 0; right: 0; top: 0;
   transform: translateY(-110%);
-  transition: transform var(--dur-2) var(--ease);
+  /* Hidden, not only moved away: its buttons must not take keyboard focus off screen. */
+  visibility: hidden;
+  transition: transform var(--dur-2) var(--ease), visibility var(--dur-2);
   pointer-events: none;
 }
-.roombar--reveal.is-on { transform: translateY(0); pointer-events: auto; }
+.roombar--reveal.is-on { transform: translateY(0); visibility: visible; pointer-events: auto; }
 .chhero__back {
   justify-self: start;
   display: grid; place-items: center; width: 34px; height: 34px; margin: -6px 0 -4px -6px;
@@ -5698,7 +5701,7 @@ html:has(.shell--room), html:has(.shell--room) body { overscroll-behavior-y: non
   text-shadow: none;
 }
 .qribbon--legendary { background: var(--q-gold); color: var(--q-gold-ink); }
-.qribbon--epic { background: var(--q-epic); color: #fff; }
+.qribbon--epic { background: var(--q-epic); color: #14052B; }
 .qribbon--new { background: var(--lime); color: var(--lime-ink); }
 
 /* The condition, stamped on: one shape for "MISB" and for "New with tags"
@@ -10396,7 +10399,7 @@ html[data-motion='reduced'] .places__bar { animation: none; }
 @keyframes custpop-in { from { opacity: 0; transform: translateY(6px); } to { opacity: 1; transform: none; } }
 @keyframes custpop-shimmer { to { background-position: -200% 0; } }
 .places__tiles { display: grid; gap: var(--s2); grid-template-columns: repeat(auto-fit, minmax(140px, 1fr)); }
-.places__tile { display: grid; gap: 2px; padding: var(--s3); border-radius: var(--r-md); border: 1px solid var(--border); background: var(--surface); }
+.places__tile { display: grid; gap: 2px; min-width: 0; overflow-wrap: anywhere; padding: var(--s3); border-radius: var(--r-md); border: 1px solid var(--border); background: var(--surface); }
 .places__tile small { color: var(--text-dim); }
 .places__tile b { font-size: var(--t-lg); }
 /* The shop asking whether an address can be shipped to (OrderPage SellerShipTo, Shipping ShipToPicker). */
