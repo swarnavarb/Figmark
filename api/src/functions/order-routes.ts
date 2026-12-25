@@ -12,7 +12,7 @@ import {
   type Review, type SellerPaymentDetails, type User,
 } from '../../../shared/models.js';
 import {
-  PAYMENT_KIND_LABELS, advanceDueMinor, allocatePayment, hasAdvance, hasPaymentDetails, creditIsLive, creditLeft, methodOf, orderMoney, rupees,
+  PAYMENT_KIND_LABELS, advanceDueMinor, allocatePayment, hasAdvance, hasPaymentDetails, creditIsLive, creditLeft, methodOf, onlyCreditPaid, orderMoney, reversalCredit, rupees,
 } from '../../../shared/payments.js';
 import { orderTotalMinor } from '../../../shared/service-stores.js';
 import { applyLoyaltyOff, checkoutLoyalty } from '../loyalty.js';
@@ -28,7 +28,6 @@ import {
   protectionFeeMinor,
 
   disputeSubjects,
-  isCancelledLike,
   REVIEW_ASK_DAYS,
   NOT_RECEIVED_EXTRA_DAYS,
   NOT_RECEIVED_MAX,
@@ -49,7 +48,7 @@ import { asBuyerSees } from '../../../shared/fulfilment.js';
 import { DISPUTE_SUBJECT_LABELS, DISPUTE_TOPIC_LABELS, currentRound, reasonsFor } from '../../../shared/disputes.js';
 import { getAuthService } from '../auth/index.js';
 import { getRepository } from '../data/index.js';
-import { confirmReceived, settleDue } from '../delivery.js';
+import { confirmReceived, openDisputeOn, settleDue } from '../delivery.js';
 import { compressPhotoAsync } from '../storage/compress.js';
 import { autoReleaseDays, marketSettings } from '../settings.js';
 import { availableManagers, bringUpToDate, feeGst, managerName, pickManager, quoteFee, recordFee } from '../community.js';
@@ -62,7 +61,7 @@ import { freedSpots, sellerDecides, slipRefundOpen, preOrderMoneyMoved, reconcil
 import { releaseWindow } from '../../../shared/preorder.js';
 import { error, handler, json } from './http.js';
 import { simulatedMoneyRefused } from '../simulated-money.js';
-import { callOffOrder } from './call-off.js';
+import { addToReversal, callOffOrder } from './call-off.js';
 import { checkBehaviour, settleUnpaidHolds } from '../behaviour-watch.js';
 import { ownPhotoName, ownPhotos } from '../storage/index.js';
 import { dropPublicCopy, keepInlineProof, keepUploadedProof, orderProof } from '../storage/proofs.js';
@@ -859,7 +858,7 @@ async function orderState(request: HttpRequest, _context: InvocationContext) {
     /** Seller side: the same customer's other live orders in this lot. */
     lotmates,
     /** When it closes on its own while waiting on the buyer's word - null when nothing is counting down. */
-    closesAt: closesAt(order, releaseDays),
+    closesAt: await openDisputeOn(order, repository) ? null : closesAt(order, releaseDays),
     inCollection: side === 'buyer'
       ? Boolean(self?.collection?.some((item) => item.orderId === order.id))
       : false,
@@ -1137,7 +1136,8 @@ async function settleClaim(request: HttpRequest, _context: InvocationContext) {
   // put the item back on sale. Asked without a choice, it goes back on sale.
   // Past the last chance it always does: one buyer cannot hold an item with
   // claim after claim.
-  const firstMoney = order.status === 'pending_payment' && !order.accepted && (order.payments ?? []).length === 0;
+  // Credit the seller already held may cover part of it: that is not the buyer paying.
+  const firstMoney = order.status === 'pending_payment' && !order.accepted && onlyCreditPaid(order);
   const deniedBefore = (order.pastClaims ?? []).filter((past) => past.decision === 'denied').length;
   const lastChance = deniedBefore + 1 >= MAX_DENIED_CLAIMS;
   if (claim) {
@@ -1198,6 +1198,8 @@ async function settleClaim(request: HttpRequest, _context: InvocationContext) {
     note(order, `Seller says the payment has not arrived: ${reason}`, user.id);
     // Counted towards the buyer's warning signs, unless the order is paid after all.
     order.claimsDeniedAt = [...(order.claimsDeniedAt ?? []), now].slice(-20);
+    // A reversal may have been waiting on nothing but this answer.
+    finishReversalIfRefunded(order, null, now);
   }
 
   if (!body.accept && firstMoney && !wasCancelled && (body.keepWaiting !== true || lastChance)) {
@@ -1220,7 +1222,9 @@ async function settleClaim(request: HttpRequest, _context: InvocationContext) {
   // Called off while the claim waited: the money has arrived for an order that
   // is no longer happening, so it is owed straight back, on the Refunds list.
   let owedBack = 0;
-  if (body.accept && order.status !== 'payment_reversal_pending' && order.cancelReason && wasCancelled) {
+  if (body.accept && order.status === 'payment_reversal_pending') {
+    owedBack = addToReversal(order, claim?.amountMinor ?? 0, user.id);
+  } else if (body.accept && order.cancelReason && wasCancelled) {
     owedBack = callOffOrder(order, order.cancelReason, user.id, 'seller');
   }
 
@@ -1878,7 +1882,9 @@ async function myRefunds(request: HttpRequest, _context: InvocationContext) {
  */
 function finishReversalIfRefunded(order: Order, reference: string | null, at: string): void {
   if (order.status !== 'payment_reversal_pending') return;
-  const cancelled = (order.credits ?? []).find((credit) => credit.origin === 'cancelled');
+  // More the buyer says they sent is unanswered: if it arrived, it is owed back too.
+  if (order.paymentStatus === 'claimed') return;
+  const cancelled = reversalCredit(order);
   if (!cancelled || creditLeft(cancelled) > 0 || cancelled.status === 'refund_pending') return;
   order.status = 'cancelled_reversed';
   order.paymentStatus = 'refunded';
@@ -2000,7 +2006,9 @@ async function applyCredit(request: HttpRequest, _context: InvocationContext) {
   if (!target || target.sellerId !== source.sellerId || target.buyerId !== source.buyerId) {
     return error(404, 'not_found', 'That order is not one of this buyer\'s from your shop.');
   }
-  if (isCancelledLike(target.status) || target.paymentStatus === 'claimed') {
+  // Nor onto one being reversed, whose refund would not grow with it, nor an
+  // item still in the buyer's cart, which is not an order until they place it.
+  if (isStopped(target.status) || target.placedAt === null || target.paymentStatus === 'claimed') {
     return error(409, 'not_payable', `${target.itemName} cannot take a payment right now.`);
   }
   const owing = orderMoney(target).outstandingMinor;
@@ -2031,7 +2039,7 @@ async function applyCredit(request: HttpRequest, _context: InvocationContext) {
   note(source, `💰 ${rupees(amount)} of the refund moved to "${target.itemName}".`, user.id);
   // A cancelled order whose money has all gone somewhere - back, or onto
   // another order - has nothing left to reverse.
-  const cancelledLeft = (source.credits ?? []).find((entry) => entry.origin === 'cancelled');
+  const cancelledLeft = reversalCredit(source);
   if (source.status === 'payment_reversal_pending' && cancelledLeft && creditLeft(cancelledLeft) === 0
     && cancelledLeft.status !== 'refund_pending') {
     if (cancelledLeft.refundedMinor > 0) finishReversalIfRefunded(source, null, now);
@@ -2085,7 +2093,7 @@ async function holdCredit(request: HttpRequest, _context: InvocationContext) {
 
   // A cancelled order's money kept as credit is not reversed: the order ends
   // there, as it does when the money is moved onto another order.
-  const fromCancel = (order.credits ?? []).some((credit) => credit.origin === 'cancelled' && credit.status === 'held');
+  const fromCancel = reversalCredit(order)?.status === 'held';
   if (fromCancel && order.status === 'payment_reversal_pending') {
     order.status = 'cancelled';
     note(order, `Cancelled — ${rupees(total)} kept as credit for the buyer's future orders instead of being reversed.`, user.id);
@@ -2430,8 +2438,12 @@ async function releaseOrder(
   repository: Repo, order: Order, reason: string, actorId: string, now: string,
   told = `Seller could not serve this order: ${reason}`,
 ): Promise<void> {
+  // Kept credit a booking spent goes back to the buyer's balance with this
+  // seller; it was never money the buyer sent, so there is nothing to refund.
+  const claimed = order.paymentStatus === 'claimed';
+  await returnKeptCredit(repository, order, actorId);
   // Turning down an order the buyer already paid for counts as calling it off.
-  const wasPaid = order.paymentStatus === 'paid' || order.paymentStatus === 'claimed' || orderMoney(order).paidMinor > 0;
+  const wasPaid = claimed || order.paymentStatus === 'paid' || orderMoney(order).paidMinor > 0;
   if (wasPaid && actorId === order.sellerId) order.sellerCancelledAt = now;
   order.status = 'rejected';
   // Said back to the buyer on the order itself, not only in the timeline.
@@ -2443,9 +2455,6 @@ async function releaseOrder(
     order.paymentClaim.decidedAt = now;
     order.paymentClaim.decidedReason = reason;
   }
-  // Kept credit a booking spent goes back to the buyer's balance with this
-  // seller; it was never money the buyer sent, so there is nothing to refund.
-  await returnKeptCredit(repository, order, actorId);
   if (order.paymentStatus === 'paid' || order.paymentStatus === 'claimed') {
     order.paymentStatus = 'refunded';
   }
@@ -2768,19 +2777,21 @@ async function cancelOrder(request: HttpRequest, _context: InvocationContext) {
     link: `/order/${order.id}`,
   });
 
-  if (buyer && !buyer.reversalDetails) {
+  const needsDetails = Boolean(buyer && !buyer.reversalDetails);
+  if (needsDetails) {
     await notify(repository, [order.buyerId], {
       kind: 'reversal_details_needed',
       title: `Tell ${named.shop} where to send your ${rupees(owed)}`,
       body: `Add your payment reversal details so the refund for ${order.itemName} can go out.`,
       link: '/wallet?tab=details',
     });
-    if (seller) {
-      const text = (body.message ?? '').trim()
-        || `Your order for ${order.itemName} is being cancelled and your payment of ${rupees(owed)} `
-          + `will be reversed. Please update your Payment Reversal Details so we can send it back.`;
-      await systemMessage(repository, seller, buyer, text, order.sellerId);
-    }
+  }
+  // The seller's own words always reach the buyer, whether or not they still owe us their details.
+  if (buyer && seller) {
+    const text = (body.message ?? '').trim()
+      || `Your order for ${order.itemName} is being cancelled and your payment of ${rupees(owed)} will be reversed`
+        + (needsDetails ? '. Please update your Payment Reversal Details so we can send it back.' : `: ${reason}`);
+    await systemMessage(repository, seller, buyer, text, order.sellerId);
   }
 
   return json(200, { order, offered });
@@ -2982,12 +2993,17 @@ async function submitReversal(request: HttpRequest, _context: InvocationContext)
   const reversal = order.reversal as NonNullable<Order['reversal']>;
   // Whatever Refunds has not already sent back - a reversal finished here
   // after a part-refund there must not pay the first part twice.
-  const cancelled = (order.credits ?? []).find((credit) => credit.origin === 'cancelled');
+  const cancelled = reversalCredit(order);
   const owed = cancelled ? creditLeft(cancelled) : reversal.amountMinor;
   if (cancelled?.status === 'refund_pending') {
     return error(409, 'refund_pending', 'A refund on this order is waiting on the buyer. Let them answer first.');
   }
-  const amountMinor = Math.round(Number(body.amountMinor) || owed);
+  // The reversal closes the order as refunded, so it is always all of it; a
+  // part goes back from Refunds, which keeps count of what is left.
+  if (body.amountMinor !== undefined && body.amountMinor !== null && Number(body.amountMinor) !== owed) {
+    return error(400, 'wrong_amount', `${rupees(owed)} is owed back on this order. To send part of it, use Refunds.`);
+  }
+  const amountMinor = owed;
   const now = new Date().toISOString();
   if (cancelled) {
     order.credits = (order.credits ?? []).map((credit) => (credit.id !== cancelled.id ? credit : {

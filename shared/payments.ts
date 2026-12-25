@@ -253,6 +253,23 @@ export function keptCreditMinor(order: { credits?: CreditRecord[] | null }): num
     .reduce((sum, credit) => sum + creditLeft(credit), 0);
 }
 
+/**
+ * The money a call-off left owed: the one the reversal on the order is about.
+ * The latest, since a payment confirmed after an earlier one was dealt with
+ * (kept as credit, moved to another order) raises its own.
+ */
+export function reversalCredit<T extends Pick<CreditRecord, 'origin'>>(order: { credits?: T[] | null }): T | undefined {
+  return (order.credits ?? []).filter((credit) => credit.origin === 'cancelled').at(-1);
+}
+
+/**
+ * Still nothing the buyer sent: no payment at all, or only credit the seller
+ * already held. An order like this is kept alive by its claim alone.
+ */
+export function onlyCreditPaid(order: Pick<Order, 'payments'>): boolean {
+  return (order.payments ?? []).every((payment) => payment.kind === 'credit');
+}
+
 /** Still the seller's to decide about: return it, move it, or keep holding it. */
 export function creditIsLive(credit: Pick<CreditRecord, 'status'>): boolean {
   return credit.status === 'open' || credit.status === 'held';

@@ -41,7 +41,7 @@ import { Ladder } from '../components/Ladder';
 import { ReportButton } from '../components/ReportButton';
 import { ProofPicker } from '../components/ProofPicker';
 import { PaymentHistory } from '../components/MoneyParts';
-import { creditLeft, orderMoney } from '@shared/payments';
+import { creditLeft, onlyCreditPaid, orderMoney } from '@shared/payments';
 import { HOLD_MINUTES } from '@shared/stock-holds';
 import { ErrorNotice, Icon, LevelChip, Modal, PersonLink, PageError, useConfirm } from '../components/ui';
 import { ShipmentChip, StatusBanner, buyerStatus, factsFromOrder, sellerStatus } from '../components/OrderStatus';
@@ -1146,7 +1146,9 @@ function OrderActions({ state, onDone, onDealMoved, preOrder = null, cancelAsk =
                 🔒 Close the order
               </button>
             )}
-            {(actions.includes('submit_reversal') || actions.includes('request_reversal_details')) && !reversing && (
+            {/* A payment still to be answered on a cancelled order comes first: if it arrived, it goes back too. */}
+            {(actions.includes('submit_reversal') || actions.includes('request_reversal_details'))
+              && !(order.status === 'payment_reversal_pending' && actions.includes('settle_claim')) && !reversing && (
               <button className="btn btn--lg" onClick={() => setReversing(true)}>
                 ↩️ Payment reversal
               </button>
@@ -2279,7 +2281,7 @@ function SettleClaim({ order, busy, onAnswer, onCancel }: {
   const [reason, setReason] = useState('');
   // Nothing was ever paid on it: an unchecked "I paid" is all that holds the
   // item, so the seller decides whether the buyer gets another try.
-  const firstMoney = order.status === 'pending_payment' && !order.accepted && (order.payments ?? []).length === 0;
+  const firstMoney = order.status === 'pending_payment' && !order.accepted && onlyCreditPaid(order);
   const deniedBefore = (order.pastClaims ?? []).filter((past) => past.decision === 'denied').length;
   const [outcome, setOutcome] = useState<DenyOutcome>(defaultDenyOutcome(deniedBefore));
   const claim = order.paymentClaim;
