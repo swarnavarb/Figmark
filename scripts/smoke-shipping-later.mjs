@@ -223,10 +223,13 @@ await check('received while a payment waits on the shop: only what was sent is c
   assert.deepEqual([(await order(id)).paymentStatus, orderMoney(await order(id)).outstandingMinor], ['partially_paid', 8_000]);
 });
 
-await check('a route with no step for receiving asks at its last move, in that step\'s own words', async () => {
+await check('an older lot whose route has no step for receiving asks at its last move, in that step\'s own words', async () => {
   const buyer = await newBuyer();
   const id = await buy(buyer, await listing());
   const lotId = await lotOf([id], ROUTE_PRESETS.find((preset) => preset.id === 'procurement').steps);
+  // Made before every route had one: its copy lacks the step.
+  const old = await repository.getLot(seller.id, lotId);
+  await repository.updateLot({ ...old, route: { ...old.route, steps: old.route.steps.filter((step) => step.trigger !== 'india_received').map((step, position) => ({ ...step, position })) } });
   const { undo } = await travel(lotId);
   assert.equal((await told(buyer, /has received/)).length, 0);
   assert.match((await told(buyer, /Customs in/))[0].body, /₹80 shipping is now due/);

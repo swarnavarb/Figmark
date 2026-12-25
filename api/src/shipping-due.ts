@@ -2,7 +2,7 @@ import type { Lot, Order } from '../../shared/models.js';
 import { inLot } from '../../shared/fulfilment.js';
 import { isStopped } from '../../shared/orders.js';
 import { orderMoney, rupees } from '../../shared/payments.js';
-import { currentStepOf, lotEndIndex, routeOf } from '../../shared/routes.js';
+import { currentStepOf, lotEndIndex, routeOf, stepButtonLabel, stepTickKey } from '../../shared/routes.js';
 import { StaleWriteError } from './data/concurrency.js';
 import type { getRepository } from './data/index.js';
 import { mapLimit } from './data/lot-view.js';
@@ -29,6 +29,24 @@ export function lotReachedShop(lot: Pick<Lot, 'route' | 'currentStep' | 'stage'>
 /** Whether this route says when the shop received the goods. */
 export function namesReceiving(lot: Pick<Lot, 'route'>): boolean {
   return routeOf(lot).steps.some((step) => step.trigger === 'india_received');
+}
+
+/**
+ * What stops an item in a lot going past its "received" step: every item is
+ * received on its own before it is checked, packed or sent. Null when it may
+ * go on - received already, a step before that one, or an older lot whose
+ * route has no such step.
+ */
+export function receiveFirst(order: Order, lot: Lot | null, to: string | number): string | null {
+  if (!lot || !inLot(order)) return null;
+  const { steps } = routeOf(lot);
+  const received = steps.findIndex((step) => step.trigger === 'india_received');
+  if (received < 0) return null;
+  const at = typeof to === 'number' ? to : steps.findIndex((step) => stepTickKey(step) === to);
+  const later = at < 0 ? ['ready_to_dispatch', 'packed', 'dispatched', 'delivered'].includes(String(to)) : at > received;
+  if (!later || readyToSend(order, lot)) return null;
+  const vars = { origin: lot.originCountry, destination: lot.destinationCountry };
+  return `It has not been received yet. Press “${stepButtonLabel(steps[received]!, vars)}” on it first.`;
 }
 
 /** Whether the shop has this item in hand and can send it. */

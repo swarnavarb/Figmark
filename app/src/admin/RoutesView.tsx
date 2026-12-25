@@ -8,6 +8,8 @@ import {
   RENAMEABLE_KINDS, setButtonLibrary, type ButtonLibrary, type ButtonPlace, type LibraryButton,
 } from '@shared/route-buttons';
 import type { StepAssignee } from '@shared/routes';
+import { lockedStep } from '@shared/buttons';
+import { StepLock } from '../components/StepLock';
 import { RouteStudio } from '../pages/RouteStudioPage';
 import { ApiRequestError, admin } from './api';
 import { BackButton, backOps, goOps, useOpsPath } from './nav';
@@ -128,9 +130,10 @@ function Common({ data, onSaved }: { data: Library; onSaved: (steps: RouteStep[]
       {note && <p className="notice notice--info">{note}</p>}
       <span className="faint">{routePartsLine({ steps: data.common })}</span>
       <ol className="opscommon">
-        {data.common.map((step) => (
+        {data.common.map((step, index) => (
           <li key={step.id}>
             {renderButtonText(step.name, LANE)}
+            {lockedStep(data.common, index) && <>{' '}<StepLock why={lockedStep(data.common, index)!} /></>}
             {(step.trigger || step.custom) && <span className="opscommon__btn">⚡ button{step.assignee ? ` · you + ${step.assignee}` : ''}</span>}
           </li>
         ))}

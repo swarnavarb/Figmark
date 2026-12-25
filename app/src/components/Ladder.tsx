@@ -10,7 +10,9 @@ import {
 } from '@shared/routes';
 import { trackingSearchUrl } from '@shared/tracking-links';
 import { formatDateOrdinal } from '../format';
+import { lockedStep } from '@shared/buttons';
 import { Icon } from './Icon';
+import { StepLock } from './StepLock';
 import { StepMark, WaveLoader } from './ui';
 import { InfoTip } from './InfoTip';
 import { StepPhotoThumb } from './StepPhoto';
@@ -34,8 +36,10 @@ import '../styles/Ladder.css';
  */
 export function Ladder({
   steps, current, history, onMove, onNote, busy, whose, waitingFor, lotAction, noteView, vars, forwardExample,
-  leaveAt, leaveNote, preNote, actFor, lockFrom, zones, noLot = false, moveFrom = 0, moveUpTo, backTo, ended, brief = false, days, onMoveNext,
+  leaveAt, leaveNote, preNote, actFor, lockFrom, zones, noLot = false, moveFrom = 0, moveUpTo, backTo, ended, brief = false, days, onMoveNext, locks = false,
 }: {
+  /** Mark the steps no route can be without, for a seller reading a route. */
+  locks?: boolean;
   steps: RouteStep[];
   current: number;
   /** Everything recorded against this journey, oldest first. */
@@ -229,6 +233,7 @@ export function Ladder({
             <span className="ladder__body">
               <span className="ladder__name">
                 {renderStepText(step.name, vars ?? {})}
+                {locks && lockedStep(steps, index) && <>{' '}<StepLock why={lockedStep(steps, index)!} /></>}
                 {brief && step.description && (
                   <InfoTip label={`About ${renderStepText(step.name, vars ?? {})}`}>
                     {renderStepText(step.description, vars ?? {})}

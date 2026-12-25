@@ -11,7 +11,7 @@ type Repo = Awaited<ReturnType<typeof getRepository>>;
 export async function routeSamples(repository: Repo): Promise<SampleRoute[]> {
   const saved = await repository.getSiteContent(ROUTE_SAMPLES_ID);
   const list = (saved?.data as { samples?: unknown } | undefined)?.samples;
-  if (!Array.isArray(list)) return builtInSamples();
+  if (!Array.isArray(list)) return builtInSamples().map((sample) => ({ ...sample, steps: withButtons(sample.steps) }));
   return list.flatMap((entry) => {
     const cleaned = cleanSample(entry);
     return 'sample' in cleaned ? [cleaned.sample] : [];
@@ -22,7 +22,7 @@ export async function routeSamples(repository: Repo): Promise<SampleRoute[]> {
 export async function commonSteps(repository: Repo): Promise<RouteStep[]> {
   const saved = await repository.getSiteContent(ROUTE_COMMON_ID);
   const cleaned = cleanCommonSteps((saved?.data as { steps?: unknown } | undefined)?.steps);
-  return 'steps' in cleaned ? cleaned.steps : builtInCommonSteps();
+  return 'steps' in cleaned ? cleaned.steps : withButtons(builtInCommonSteps());
 }
 
 /** The common steps as the console sent them, held to the rules a shop's own route is. */
