@@ -204,7 +204,7 @@ export function PieceBoard({ src, pieces, title, onBuy, onCart, shippingMinor, o
             <span><b>{picked.size}</b> picked · <b>{formatMoney(total)}</b></span>
             {shippingMinor && shipFree ? <small className="pcs-board__free">🎁 Free shipping · offer</small>
               : shippingMinor ? (
-                <small>+ {formatMoney(shippingMinor)} shipping{nextFree ? ` · pick ${(nextFree.minItems ?? 2) - picked.size} more for free shipping` : ''}</small>
+                <small>+ {formatMoney(shippingMinor)} shipping, paid later{nextFree ? ` · pick ${(nextFree.minItems ?? 2) - picked.size} more for free shipping` : ''}</small>
               ) : null}
           </span>
           <span className="pcs-board__go">

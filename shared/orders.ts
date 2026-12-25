@@ -1,7 +1,7 @@
 import type { OrderStatus } from './enums.js';
 import type { DisputeTopic, Order, Review } from './models.js';
 import { onlyCreditPaid, orderMoney, rupees } from './payments.js';
-import { orderTotalMinor } from './service-stores.js';
+import { orderTotalMinor, shippingNotYetDueMinor } from './service-stores.js';
 
 /**
  * What may happen to an order, and who may do it.
@@ -394,13 +394,32 @@ export function isDispatched(order: Pick<Order, 'status'> & Partial<Pick<Order, 
  * any order whose figures were not read (nothing to say it is owed).
  */
 export function owedMinor(
-  order: Pick<Order, 'paymentStatus'> & Partial<Pick<Order, 'unitPriceMinor' | 'quantity' | 'addOns' | 'payments' | 'credits'>>,
+  order: Pick<Order, 'paymentStatus'> & Partial<Pick<Order, 'unitPriceMinor' | 'quantity' | 'addOns' | 'payments' | 'credits'
+    | 'shippingMinor' | 'shippingLater' | 'shippingDueAt' | 'offerDiscountMinor' | 'loyaltyOffMinor'>>,
 ): number {
   if (order.paymentStatus === 'paid' || order.unitPriceMinor === undefined || order.quantity === undefined) return 0;
   return orderMoney({
     unitPriceMinor: order.unitPriceMinor, quantity: order.quantity, addOns: order.addOns,
+    shippingMinor: order.shippingMinor, shippingLater: order.shippingLater, shippingDueAt: order.shippingDueAt,
+    offerDiscountMinor: order.offerDiscountMinor, loyaltyOffMinor: order.loyaltyOffMinor,
     paymentStatus: order.paymentStatus, payments: order.payments ?? [], credits: order.credits ?? [],
   }).outstandingMinor;
+}
+
+/** Shipping still to be asked for on an order that is going ahead. */
+export function shippingToComeMinor(
+  order: Pick<Order, 'status'> & Partial<Pick<Order, 'shippingMinor' | 'shippingLater' | 'shippingDueAt' | 'closure'>>,
+): number {
+  return isStopped(order.status) || order.closure ? 0 : shippingNotYetDueMinor(order);
+}
+
+/** What is owed, when shipping is all of it: the goods are paid for and only sending them is left to pay. */
+export function shippingOwedMinor(
+  order: Parameters<typeof orderMoney>[0] & Partial<Pick<Order, 'shippingMinor' | 'shippingLater' | 'shippingDueAt'>>,
+): number {
+  if (!order.shippingLater || !order.shippingDueAt) return 0;
+  const { paidMinor, outstandingMinor } = orderMoney(order);
+  return paidMinor > 0 && outstandingMinor <= (order.shippingMinor ?? 0) ? outstandingMinor : 0;
 }
 
 /**

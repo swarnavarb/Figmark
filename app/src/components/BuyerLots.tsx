@@ -64,7 +64,7 @@ export function PayChip({ item }: { item: BuyerItem }) {
   // from the buyer, so it must not read as owed.
   if (item.paymentStatus === 'claimed') return <span className="paychip paychip--info">⏳ Paid · seller confirming</span>;
   if (item.outstandingMinor > 0) {
-    return <span className="paychip paychip--due">💳 {formatMoney(item.outstandingMinor, item.currency)} due</span>;
+    return <span className="paychip paychip--due">💳 {formatMoney(item.outstandingMinor, item.currency)} {item.shippingOwedMinor ? 'shipping due' : 'due'}</span>;
   }
   if (item.paymentHeld) return <span className="paychip paychip--ok">🛡️ Paid · protected</span>;
   return <span className="paychip paychip--ok">✓ Paid</span>;
@@ -80,6 +80,8 @@ export function factsOf(item: BuyerItem): StatusFacts {
     canPay: item.canPay,
     claimDenied: item.claimDenied,
     outstandingMinor: item.outstandingMinor,
+    shippingOwedMinor: item.shippingOwedMinor,
+    shippingToComeMinor: item.shippingToComeMinor,
     currency: item.currency,
     dispatched: item.status === 'shipped' || Boolean(item.checkpoints.dispatched),
     shipment: item.shipment,

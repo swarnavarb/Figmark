@@ -296,7 +296,7 @@ await check('an unpaid cart item earns nothing, for a new order or one already p
   await cart(early, two);
   assert.equal((await order(first.id)).shippingMinor, 8_000, 'the cart beside it does not count');
   await pay(early, first.id);
-  assert.equal((await order(first.id)).payments[0].amountMinor, 108_000);
+  assert.equal((await order(first.id)).payments[0].amountMinor, 100_000, 'and only the item is paid for at checkout');
 
   const late = await newBuyer();
   const paid = await paidOrder(late, one);
@@ -305,11 +305,11 @@ await check('an unpaid cart item earns nothing, for a new order or one already p
   assert.equal(((await order(paid)).credits ?? []).length, 0, 'nothing is owed back for an item not bought');
   // The one in the cart does see the order already placed: it would be the second.
   assert.equal((await order(next.id)).shippingMinor, 0);
-  // Bought, the two earn the offer together, and the first one's shipping comes back.
+  // Bought, the two earn the offer together - and with no shipping charged yet, nothing has to come back.
   await pay(late, next.id);
   assert.equal((await order(paid)).shippingMinor, 0);
-  assert.deepEqual((await order(paid)).credits.map((credit) => [credit.origin, credit.status, credit.amountMinor]), [['offer', 'choosing', 8_000]]);
-  assert.equal((await chatOf(late, 'An offer lowered the price of "Deal one"')).length, 1, 'and they are asked how they want it');
+  assert.equal(((await order(paid)).credits ?? []).length, 0);
+  assert.equal((await chatOf(late, 'An offer lowered the price of "Deal one"')).length, 0, 'so they are not asked how they want it back');
 });
 
 /* ── A studio's requests ───────────────────────────────────────────────── */

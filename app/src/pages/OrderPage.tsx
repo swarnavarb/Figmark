@@ -7,7 +7,7 @@ import { DenyChoice, defaultDenyOutcome, lastDenyChance, type DenyOutcome } from
 import { SkelBlock } from '../components/PageSkeletons';
 import { daysAgainstPromise, dueBy, etaLabel, punctuality } from '@shared/delivery-eta';
 import { InfoTip } from '../components/InfoTip';
-import { liveAddOns, orderTotalMinor } from '@shared/service-stores';
+import { liveAddOns, orderTotalMinor, shippingNotYetDueMinor } from '@shared/service-stores';
 import { DirectDealNote, RaiseDisputeModal } from '../components/DisputeFlows';
 import { RestockChoice } from '../components/RestockChoice';
 import { FreedSpotChoice, spotFor } from '../components/FreedSpotChoice';
@@ -24,7 +24,7 @@ import { isDirect, isLotEvent } from '@shared/fulfilment';
 import {
   WAITING_FOR_A_LOT, laneFlags, lotNo, lotOffset, lotTag, WAITING_FOR_LOT, itemLeaveIndex, renderStepText, stepNameKey, stepTickKey,
 } from '@shared/routes';
-import { NOT_RECEIVED_EXTRA_DAYS, NOT_RECEIVED_MAX, awaitingBuyerConfirm, buyerSettled, daysLeft, daysSince, isOpenUnpaid, isStopped, nothingAtStake, disputeOpensAt, type DisputeSubject, type OrderSide } from '@shared/orders';
+import { NOT_RECEIVED_EXTRA_DAYS, NOT_RECEIVED_MAX, awaitingBuyerConfirm, buyerSettled, daysLeft, daysSince, isOpenUnpaid, isStopped, nothingAtStake, disputeOpensAt, shippingOwedMinor, type DisputeSubject, type OrderSide } from '@shared/orders';
 import { confirmAsk } from '../components/Ask';
 import { DueIcon } from '../components/ShipDialog';
 import { DISPUTE_TOPIC_LABELS, reasonsFor } from '@shared/disputes';
@@ -619,7 +619,7 @@ export function OrderPage() {
               </span>
             </div>
             {(order.shippingMinor !== undefined || (order.appliedOffers?.length ?? 0) > 0 || (order.offerRules?.length ?? 0) > 0 || (order.loyaltyOffMinor ?? 0) > 0) && (
-              <PriceBreakdown goodsMinor={order.unitPriceMinor * order.quantity} shippingMinor={order.shippingMinor} quantity={order.quantity} pieces={order.pieces}
+              <PriceBreakdown goodsMinor={order.unitPriceMinor * order.quantity} shippingMinor={order.shippingMinor} shippingLater={shippingNotYetDueMinor(order) > 0} quantity={order.quantity} pieces={order.pieces}
                 discountMinor={order.offerDiscountMinor} applied={order.appliedOffers} rules={order.offerRules}
                 loyalty={order.loyaltyApplied} totalMinor={orderTotalMinor(order)} currency={order.currency} />
             )}
@@ -642,7 +642,7 @@ export function OrderPage() {
               <div className="kv"><dt>Condition</dt><dd>{order.condition}</dd></div>
               <div className="kv">
                 <dt>Payment</dt>
-                <dd>{PAYMENT_WORD[order.paymentStatus] ?? order.paymentStatus}</dd>
+                <dd>{shippingOwedMinor(order) > 0 ? 'Goods paid, shipping due' : PAYMENT_WORD[order.paymentStatus] ?? order.paymentStatus}</dd>
               </div>
               <div className="kv"><dt>Buyer Protection</dt><dd>{HOLD_WORD[order.hold.state] ?? order.hold.state}</dd></div>
               {liveAddOns(order).map((addOn) => (
@@ -1119,7 +1119,9 @@ function OrderActions({ state, onDone, onDealMoved, preOrder = null, cancelAsk =
           <div className="row" style={{ flexWrap: 'wrap' }}>
             {actions.includes('pay_more') && (
               <Link to={`/purchases?pay=${encodeURIComponent(order.id)}`} className="btn btn--lg">
-                💳 Pay more · {formatMoney(orderMoney(order).outstandingMinor, order.currency)} left
+                {shippingOwedMinor(order) > 0
+                  ? <>📦 Pay {formatMoney(shippingOwedMinor(order), order.currency)} shipping</>
+                  : <>💳 Pay more · {formatMoney(orderMoney(order).outstandingMinor, order.currency)} left</>}
               </Link>
             )}
             {actions.includes('settle_claim') && !settling && (
@@ -1950,7 +1952,7 @@ function BuyPanel({ order, preOrder = null, busy, onDealMoved, onPaid }: {
       {plan === 'advance' && quote.advanceMinor != null && (
         <p className="block block--play buyway__adv">
           <b>Booking amount:</b> {quote.advanceFlatMinor ? formatMoney(quote.advanceMinor, quote.currency) : `${quote.advancePercent}%`} now, {formatMoney(quote.itemMinor - quote.advanceMinor, quote.currency)} later
-          from My Purchases — using the same payment method you pick here.
+          from My Purchases{quote.shippingLater && (quote.shippingMinor ?? 0) > 0 ? ', plus the shipping' : ''} — using the same payment method you pick here.
         </p>
       )}
 

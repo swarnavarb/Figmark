@@ -391,6 +391,8 @@ async function checkout(request: HttpRequest, _context: InvocationContext) {
     /** The seller's price for the goods, shipping and what offers took off - each shown on its own. */
     goodsMinor: order.unitPriceMinor * order.quantity,
     shippingMinor: order.shippingMinor ?? 0,
+    /** Shipping is not in the total: it is asked for once the shop can send the item. */
+    shippingLater: order.shippingLater === true && !order.shippingDueAt,
     offerDiscountMinor: order.offerDiscountMinor ?? 0,
     appliedOffers: order.appliedOffers ?? [],
     offerRules: order.offerRules ?? [],
