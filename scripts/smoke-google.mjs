@@ -160,7 +160,9 @@ await check('the welcome questions are kept, and tidied', async () => {
   assert.ok(at);
   assert.deepEqual(about, { hereTo: ['sell'], interests: ['Sneakers'], pincode: '411001', dob: null, gender: null });
   assert.equal((await call(saveAboutRoute, { pincode: '12' }, made.token)).status, 400);
-  const born = await call(saveAboutRoute, { dob: '1994-02-28', gender: 'female' }, made.token);
+  const born = await call(saveAboutRoute, { name: '  Priya N  ', dob: '1994-02-28', gender: 'female' }, made.token);
+  assert.equal((await repository.getUserById(made.user.id)).displayName, 'Priya N');
+  assert.equal((await call(saveAboutRoute, { name: ' ' }, made.token)).status, 400);
   assert.equal(born.jsonBody.about.dob, '1994-02-28');
   assert.equal(born.jsonBody.about.gender, 'female');
   assert.equal(born.jsonBody.about.pincode, '411001', 'what was left out is kept');

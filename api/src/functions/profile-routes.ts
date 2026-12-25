@@ -416,7 +416,8 @@ function isBirthDate(raw: string): boolean {
 
 /**
  * POST /api/me/about - the last welcome step: what they came for, what they
- * like, their PIN code, date of birth and gender. All optional, and one left
+ * like, their PIN code, name, date of birth and gender - the last three only
+ * until an Aadhaar is verified, whose values then stand. All optional, and one left
  * out keeps what was saved; interests shape Discover, and the PIN fills in
  * most of their first delivery address.
  */
@@ -427,7 +428,7 @@ async function saveAbout(request: HttpRequest, _context: InvocationContext) {
   const record = await repository.getUserById(user.id);
   if (!record) return error(404, 'not_found', 'This account no longer exists.');
 
-  let body: { hereTo?: unknown; interests?: unknown; pincode?: unknown; dob?: unknown; gender?: unknown };
+  let body: { hereTo?: unknown; interests?: unknown; pincode?: unknown; name?: unknown; dob?: unknown; gender?: unknown };
   try {
     body = (await request.json()) as typeof body;
   } catch {
@@ -436,10 +437,17 @@ async function saveAbout(request: HttpRequest, _context: InvocationContext) {
   const words = (value: unknown) => (Array.isArray(value) ? value.filter((item): item is string => typeof item === 'string') : []);
   const pincode = typeof body.pincode === 'string' ? body.pincode.trim() : '';
   if (pincode && !/^[1-9]\d{5}$/.test(pincode)) return error(400, 'invalid_pincode', 'A PIN code is 6 digits.');
+  const typed = body.name !== undefined || body.dob !== undefined || body.gender !== undefined;
+  if (typed && verifiedChecks(record).aadhaar) {
+    return error(409, 'from_aadhaar', 'Your name, date of birth and gender come from your Aadhaar and cannot be changed.');
+  }
+  const name = typeof body.name === 'string' ? body.name.trim().slice(0, 80) : '';
+  if (body.name !== undefined && name.length < 2) return error(400, 'invalid_name', 'Enter your name.');
   const dob = typeof body.dob === 'string' ? body.dob.trim() : '';
   if (dob && !isBirthDate(dob)) return error(400, 'invalid_dob', 'Enter a real date of birth.');
   const gender = GENDERS.find((entry) => entry === body.gender) ?? null;
 
+  if (name) record.displayName = name;
   const was = record.about;
   const now = new Date().toISOString();
   record.about = {
