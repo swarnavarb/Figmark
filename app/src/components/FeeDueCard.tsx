@@ -82,12 +82,13 @@ export function FeeDueLine({ view, onOpen, noun = 'shop', coach = 'shop coach' }
   );
 }
 
-/** The full block, inside the open coach. */
-export function FeeDueCard({ view, noun = 'shop' }: { view: FeesView | null; noun?: string }) {
+/** The full block, inside the open coach. `onlyDue` leaves it out when nothing is owed. */
+export function FeeDueCard({ view, noun = 'shop', onlyDue = false }: { view: FeesView | null; noun?: string; onlyDue?: boolean }) {
   if (!view) return null;
   const f = facts(view, noun);
   const sources = sourcesOf(view);
   if (!f) {
+    if (onlyDue) return null;
     return (
       <Link to="/fees" className="feedue feedue--calm" aria-label="Platform fees: nothing due">
         <span className="feedue__icon" aria-hidden="true"><Icon name="receipt" size={15} /></span>
