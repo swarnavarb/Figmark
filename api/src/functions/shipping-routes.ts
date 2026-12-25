@@ -1,3 +1,4 @@
+import { fullNameOf } from '../../../shared/names.js';
 import { randomUUID } from 'node:crypto';
 import { app, type HttpRequest, type InvocationContext } from '@azure/functions';
 import type { Order, User } from '../../../shared/models.js';
@@ -29,7 +30,7 @@ function bookView(person: User) {
     addresses: withOneDefault(person.shippingAddresses ?? []),
     max: MAX_ADDRESSES,
     // What a new address starts with: the account's own name and registered number.
-    registered: { name: person.displayName, phone: person.phone ?? '', pincode: person.about?.pincode ?? '' },
+    registered: { name: fullNameOf(person), phone: person.phone ?? '', pincode: person.about?.pincode ?? '' },
   };
 }
 

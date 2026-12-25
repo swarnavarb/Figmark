@@ -1169,8 +1169,10 @@ async function readChannel(request: HttpRequest, _context: InvocationContext) {
   const rights = viewer ? rightsIn(found.owner, found.kind, viewer.id) : [];
   if ((!isLive(found.store) || found.owner.suspended) && rights.length === 0) return error(404, 'not_found', 'No such store.');
   const messages = await repository.listServiceWork<ChannelMessage>(found.key, 'chat', 150);
+  const people = new Map((await repository.listUsersByIds([...new Set(messages.map((message) => message.authorId))])).map((person) => [person.id, person]));
   return json(200, {
-    messages: messages.reverse(),
+    messages: messages.reverse().map((message) => (message.voice === 'visitor'
+      ? { ...message, authorName: people.get(message.authorId)?.displayName ?? message.authorName } : message)),
     me: viewer ? {
       canSpeakAsCompany: rights.includes('voice'),
       isMember: rights.length > 0,

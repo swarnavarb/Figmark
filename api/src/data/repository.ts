@@ -507,6 +507,8 @@ export interface Repository {
   listManagers(): Promise<User[]>;
   /** Everything one account has made, for the admin's view of them. */
   listPostsByAuthor(authorId: string): Promise<Post[]>;
+  /** Posts that carry this person's name without being theirs: a comment, an entry, a guess, a sharer, a quote of `postIds`. */
+  listPostsNaming(userId: string, postIds: readonly string[]): Promise<Post[]>;
   deleteUser(id: string): Promise<void>;
   deleteListing(sellerId: string, id: string): Promise<void>;
   deletePost(channelId: string, id: string): Promise<void>;

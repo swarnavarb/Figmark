@@ -1,3 +1,4 @@
+import { fullNameOf } from '../../../shared/names.js';
 import { copiedPieces } from '../copied-photo.js';
 import { noteHabit, tipReviewer, watchPageRatings } from '../habits.js';
 import { isProActive } from '../../../shared/billing.js';
@@ -1842,7 +1843,7 @@ async function opsStores(request: HttpRequest, _context: InvocationContext) {
     if (!store) return [];
     return [{
       kind,
-      owner: { id: owner.id, displayName: owner.displayName, email: owner.email, phone: owner.phone, username: owner.username ?? null, createdAt: owner.createdAt, suspended: owner.suspended },
+      owner: { id: owner.id, displayName: fullNameOf(owner), email: owner.email, phone: owner.phone, username: owner.username ?? null, createdAt: owner.createdAt, suspended: owner.suspended },
       status: statusOf(store)!,
       submittedAt: store.application?.submittedAt ?? null,
       store: publicStore(owner, kind),

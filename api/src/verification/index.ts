@@ -1,3 +1,4 @@
+import { setName } from '../../../shared/names.js';
 import { createHash, createHmac, randomInt, timingSafeEqual } from 'node:crypto';
 import type { BusinessIdKind, BusinessRegistration, Gender, ReviewRequest, ReviewStep, User, VerificationState } from '../../../shared/models.js';
 import { deriveCapabilities } from '../../../shared/capabilities.js';
@@ -538,7 +539,7 @@ const AADHAAR_GENDERS: Record<string, Gender> = { M: 'male', F: 'female', T: 'tr
 /** The name, date of birth and gender on the account become the Aadhaar's, over anything typed before. */
 function fillFromAadhaar(user: User, qr: { name: string; dob: string; gender: string }): void {
   const name = qr.name.trim().slice(0, 80);
-  if (name) user.displayName = name;
+  if (name) setName(user, name);
   // Older cards carry only a year, which is no date to keep.
   const day = /^(\d{2})[-/](\d{2})[-/](\d{4})$/.exec(qr.dob.trim());
   user.about = {

@@ -1141,7 +1141,7 @@ export class MemoryRepository implements Repository {
     const search = (options.search ?? '').trim().toLowerCase();
     const all = await this.listAllUsers();
     const matching = search
-      ? all.filter((user) => [user.displayName, user.email, user.phone, user.username, user.sellerProfile?.storefrontName]
+      ? all.filter((user) => [user.displayName, user.fullName, user.email, user.phone, user.username, user.sellerProfile?.storefrontName]
         .some((field) => (field ?? '').toLowerCase().includes(search)))
       : all;
     const from = Math.max(0, Number(options.cursor) || 0);
@@ -1215,6 +1215,12 @@ export class MemoryRepository implements Repository {
     return [...this.posts.values()]
       .filter((post) => post.authorId === authorId)
       .sort((a, b) => b.createdAt.localeCompare(a.createdAt));
+  }
+
+  async listPostsNaming(userId: string, postIds: readonly string[]): Promise<Post[]> {
+    return [...this.posts.values()].filter((post) => post.comments?.some((row) => row.authorId === userId)
+      || post.contest?.entries.some((row) => row.userId === userId) || post.guess?.guesses.some((row) => row.userId === userId)
+      || post.referral?.sharers.some((row) => row.userId === userId) || (post.replyTo && postIds.includes(post.replyTo.postId)));
   }
 
   async deleteUser(id: string): Promise<void> {

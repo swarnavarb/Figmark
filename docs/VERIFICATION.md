@@ -20,7 +20,10 @@ Aadhaar checks.
 
 Kept from the Aadhaar: name, date of birth, gender, last 4 digits, the matched
 number and the date. On verifying, the account's name (`displayName`), date of birth and gender (`about`) become
-the Aadhaar's, over anything typed before, and can no longer be edited (`from_aadhaar`). Never the full number, address or photo. Consent is a
+the Aadhaar's, over anything typed before, and can no longer be edited (`from_aadhaar`).
+With "Show only my first name" on (Settings, off by default), `displayName` holds the first name
+and `fullName` the whole one, for the person and operators only; copies on old posts, comments,
+reviews and wants are rewritten (`api/src/public-name.ts`). Never the full number, address or photo. Consent is a
 required checkbox.
 
 Code: `shared/verification.ts` (the rules), `api/src/verification/` (email,

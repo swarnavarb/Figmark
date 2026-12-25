@@ -4413,7 +4413,7 @@ export const api = {
   /** The shop-wide rules, such as how long protected payments are held. */
   writePageReview: (userId: string, body: { rating: number; body: string; side: PageSide; photoUrls?: string[] }) =>
     post<{ review: PageReview }>(`/users/${encodeURIComponent(userId)}/page-reviews/new`, body),
-  saveProfile: (body: { bio?: string; photoUrl?: string; coverUrl?: string; tags?: string[] }) =>
+  saveProfile: (body: { bio?: string; photoUrl?: string; coverUrl?: string; tags?: string[]; firstNameOnly?: boolean }) =>
     post<{ profile: { bio: string; photoUrl: string | null; coverUrl: string | null; tags: string[] } }>('/me/profile', body),
   saveAbout: (body: Partial<Pick<SignupAbout, 'hereTo' | 'interests' | 'pincode' | 'dob' | 'gender'>> & { name?: string }) => post<{ about: SignupAbout }>('/me/about', body),
   setUsername: (username: string) => post<{ username: string }>('/me/username', { username }),

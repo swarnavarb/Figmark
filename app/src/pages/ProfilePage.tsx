@@ -1,3 +1,4 @@
+import { firstNameOf, fullNameOf } from '../../../shared/names';
 import { TEXT_SIZES, readTextSize, setTextSize, type TextSize } from '../textSize';
 import { useEffect, useState, type FormEvent } from 'react';
 import { Link, Navigate, useLocation, useNavigate, useSearchParams } from 'react-router-dom';
@@ -340,6 +341,7 @@ export function ProfilePage() {
           owner={user.username ? { handle: user.username, name: user.displayName, isStore: false } : null} />
       ) : tab === 'settings' ? (
         <>
+          <NameSettings />
           <MyPageSettings />
           <UsernameSettings />
           <EmailSettings verify={verify} />
@@ -487,6 +489,48 @@ function DisplaySettings() {
           </button>
         ))}
       </div>
+    </div>
+  );
+}
+
+/** Whether other people see the whole name or only the first. Saved as it is ticked. */
+function NameSettings() {
+  const { user, refresh } = useSession();
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+  if (!user) return null;
+  const on = user.fullName != null;
+  const name = fullNameOf(user);
+
+  async function change(next: boolean) {
+    setBusy(true);
+    setError(null);
+    try {
+      await api.saveProfile({ firstNameOnly: next });
+      await refresh();
+    } catch (err) {
+      setError(err instanceof ApiRequestError ? err.message : 'Could not save that. Try again.');
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  return (
+    <div className="card card--pad form" id="name" style={{ marginBottom: 16 }}>
+      <h2 style={{ margin: 0 }}>Your name</h2>
+      <p className="muted" style={{ margin: 0 }}>{name}</p>
+      <label style={{ display: 'flex', alignItems: 'center', gap: 10, minHeight: 44, cursor: 'pointer' }}>
+        <input type="checkbox" checked={on} disabled={busy} onChange={(e) => void change(e.target.checked)}
+          style={{ width: 20, height: 20, flex: 'none' }} />
+        <span>Show only my first name</span>
+      </label>
+      <p className="faint" style={{ margin: 0 }} role="status">
+        {busy ? 'Saving…' : <>Other people see <b>{on ? user.displayName : name}</b>{on ? '.' : `. Tick this and they see ${firstNameOf(name)}.`}</>}
+      </p>
+      <p className="faint" style={{ margin: 0 }}>
+        Your username and shop name stay as they are. A seller still sees the name on your delivery address.
+      </p>
+      {error && <p className="notice notice--error" role="alert" style={{ margin: 0 }}>{error}</p>}
     </div>
   );
 }
