@@ -956,6 +956,9 @@ export function requestActions(request: ActionInput, side: 'store' | 'customer')
     if ((request.paidParts?.length ?? 0) > 0 && (action === 'cancel' || action === 'decline' || action === 'quote')) return false;
     const claimed = Boolean(request.payment && !request.payment.confirmedAt);
     if (action === 'pay') return !claimed;
+    // Nor while the store checks money the customer says they sent. Paid only
+    // with the store's own credit, nothing was sent: cancelling gives it back.
+    if (action === 'cancel') return !claimed || (request.payment!.creditMinor ?? 0) >= request.payment!.amountMinor;
     if (action === 'confirm_payment' || action === 'reject_payment') return claimed;
     if (action === 'not_received') return (request.notReceived?.length ?? 0) < NOT_RECEIVED_MAX;
     if (action === 'deliver' && (request.billing === 'arrival' || request.work)) return !request.storeDeliveredAt;

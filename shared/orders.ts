@@ -1,6 +1,6 @@
 import type { OrderStatus } from './enums.js';
 import type { DisputeTopic, Order, Review } from './models.js';
-import { orderMoney, rupees } from './payments.js';
+import { onlyCreditPaid, orderMoney, rupees } from './payments.js';
 import { orderTotalMinor } from './service-stores.js';
 
 /**
@@ -249,7 +249,8 @@ export function actionsFor(
 
   // An advance leaves a balance, and the buyer pays it down in as many goes as
   // they like - always by the method they started with.
-  const live = order.status !== 'cancelled' && order.status !== 'refunded' && order.status !== 'rejected';
+  // Not on one called off: what was paid on it is on its way back.
+  const live = !isStopped(order.status);
   if (side === 'buyer' && live && !closed && order.paymentStatus === 'partially_paid') actions.push('pay_more');
 
   // Money paid over the balance is the buyer's, and only the seller holds it.
@@ -265,7 +266,8 @@ export function actionsFor(
   // by the seller, so it never sits in their list for good.
   const payments = order.payments ?? [];
   const unanswered = order.placedAt != null && order.status === 'pending_payment'
-    && order.paymentStatus === 'unpaid' && payments.length === 0 && !order.accepted
+    // Credit the seller already held is not the buyer paying: it goes back to them.
+    && (order.paymentStatus === 'unpaid' || order.paymentStatus === 'partially_paid') && onlyCreditPaid({ payments }) && !order.accepted
     // A claim the seller already said never arrived does not tie their hands:
     // they may put the item back on sale rather than wait on it for ever.
     && (!order.paymentClaim || order.paymentClaim.decision === 'denied');
@@ -283,7 +285,8 @@ export function actionsFor(
 
   // The reversal of a paid, cancelled order - one step at a time, and only
   // for the two people it concerns.
-  if (order.status === 'payment_reversal_pending' && side === 'seller') actions.push('submit_reversal');
+  // A payment still to be answered comes first: if it arrived, it is owed back as well.
+  if (order.status === 'payment_reversal_pending' && side === 'seller' && order.paymentStatus !== 'claimed') actions.push('submit_reversal');
 
   // Where the buyer's money goes back to. A seller about to refund anything -
   // a reversal, an overpayment, a refund of their own - may ask the buyer to

@@ -129,6 +129,8 @@ export async function noteFeeAccount(repository: Repo, ownerId: string, name: st
 /** Orders that never turned into money kept: called off, turned down, or given back. */
 const GONE: ReadonlySet<OrderStatus> = new Set<OrderStatus>([
   'cancelled', 'rejected', 'refunded', 'cancelled_reversed', 'payment_reversal_pending',
+  // A reversal the buyer says never came: still a sale that was called off.
+  'dispute_raised',
 ]);
 
 /** The fee line for one order, or null when it owes nothing (yet). */

@@ -888,11 +888,18 @@ async function actOnRequest(request: HttpRequest, _context: InvocationContext) {
       };
       break;
     }
-    case 'cancel':
+    case 'cancel': {
       doc.status = 'cancelled';
+      // Paid with store credit the store had not confirmed yet: it goes back.
+      const said = doc.payment;
+      if (said && !said.confirmedAt && said.creditMinor && doc.customerId) {
+        after.push(() => unspendStoreCredit(repository, doc.customerId!, creditStoreId(kind, doc.ownerId), said.creditSpendId ?? doc.id));
+        doc.payment = null;
+      }
       if (doc.work === 'piece') after.push(() => settlePiece(repository, owner.id, doc, 'release'));
       told = { to: 'store', title: `${doc.customerName} cancelled ${refOf(doc)}`, body: note || 'Nothing more to do.' };
       break;
+    }
     case 'review': {
       const stars = Math.round(Number(input.stars));
       if (!(stars >= 1 && stars <= 5)) return error(400, 'no_stars', 'Pick one to five stars.');

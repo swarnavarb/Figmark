@@ -12,7 +12,7 @@ import { ACTION_XP } from './quest.js';
 import type { OrderSide } from './orders.js';
 import type { Order, SettlementKind } from './models.js';
 import { rupees } from './money.js';
-import { creditLeft, orderMoney } from './payments.js';
+import { creditLeft, orderMoney, reversalCredit } from './payments.js';
 
 /**
  * How a contested order gets settled.
@@ -494,7 +494,7 @@ export interface SettlementOptions {
 export function lostReversalMinor(order: Pick<Order, 'reversal' | 'credits'>): number {
   const { reversal } = order;
   if (!reversal?.reversedAt || reversal.buyerResponse !== 'not_received' || reversal.redoneFor) return 0;
-  const cancelled = (order.credits ?? []).find((credit) => credit.origin === 'cancelled');
+  const cancelled = reversalCredit(order);
   return cancelled ? Math.min(reversal.amountMinor, cancelled.refundedMinor) : 0;
 }
 
