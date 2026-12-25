@@ -20,8 +20,10 @@
    it, from the first frame until the app's strip takes over. */
 .boottop {
   position: fixed; top: 0; left: 0; right: 0; z-index: 2147483001;
-  height: calc(env(safe-area-inset-top, 0px) + 12px);
-  clip-path: inset(0 0 6px 0);
+  height: calc(env(safe-area-inset-top, 0px) + 16px);
+  -webkit-background-clip: text; background-clip: text;
+  box-shadow: inset 0 calc(env(safe-area-inset-top, 0px) + 6px) 0 var(--boot-top, #B6FF2E);
+  pointer-events: none;
   background-color: var(--boot-top, #B6FF2E);
 }
 
