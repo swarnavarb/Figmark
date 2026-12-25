@@ -54,6 +54,8 @@ function takeAway(veil: HTMLElement): void {
   veil.remove();
   window.dispatchEvent(new Event(BOOT_GONE));
   document.getElementById('boot-top')?.remove();
+  // Once more when the page has been painted without it, in case Safari looked too soon.
+  window.setTimeout(() => window.dispatchEvent(new Event(BOOT_GONE)), 500);
 }
 
 /**
