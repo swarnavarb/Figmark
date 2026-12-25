@@ -1,5 +1,5 @@
 import { repriceBasket } from '../offers.js';
-import { lotReachedShop, namesReceiving, readyToSend, receivedNotice, saveShippingDue, syncShippingDue } from '../shipping-due.js';
+import { receiveFirst, lotReachedShop, namesReceiving, readyToSend, receivedNotice, saveShippingDue, syncShippingDue } from '../shipping-due.js';
 import { randomUUID } from 'node:crypto';
 import { app, type HttpRequest, type InvocationContext } from '@azure/functions';
 import { AWAITING_LOT_ID, DIRECT_LOT_ID, LOT_CLOSED_MESSAGE, asBuyerSees, inLot, isDirect, lotIsDone, lotPhase } from '../../../shared/fulfilment.js';
@@ -1126,6 +1126,9 @@ async function stepItem(request: HttpRequest, _context: InvocationContext) {
   if (moving && !last && order.status === 'delivered' && isDeliveryLocked(order)) {
     return error(409, 'delivery_final', lockedReason(order));
   }
+
+  const unreceived = moving && !undoing ? receiveFirst(order, lot, target) : null;
+  if (unreceived) return error(409, 'not_received', unreceived);
 
   const next: Order = {
     ...order,

@@ -2900,7 +2900,7 @@ await check('a customer\'s orders pack into one box and go out on one AWB, all o
   const repository = await getRepository();
   const base = await repository.getOrder('ord_2004');
   const make = async (id, extra = {}) => repository.createOrder({
-    ...base, id, buyerId: 'usr_gadgetgrid', status: 'confirmed', paymentStatus: 'paid', checkpoints: {},
+    ...base, id, buyerId: 'usr_gadgetgrid', status: 'confirmed', paymentStatus: 'paid', checkpoints: { india_received: '2026-01-01T00:00:00.000Z' },
     stageHistory: [...base.stageHistory], hold: { ...base.hold, state: 'none', autoReleaseAt: null },
     protection: null, shipTo: null, parcelId: null, shipment: null, ...extra,
   });
@@ -3090,10 +3090,13 @@ await check('the seller ticking dispatched is what starts the clock', async () =
   const before = (await orderState(req({ headers: auth, params: { id: 'ord_2004' } }), ctx)).jsonBody;
   assert.equal(before.order.hold.autoReleaseAt, null);
 
-  const ticked = await setCheckpoint(req({
+  // Out of a lot, it is received on its own before it can go out.
+  const send = () => setCheckpoint(req({
     headers: auth, params: { id: 'ord_2004' }, body: { checkpoint: 'dispatched', on: true, awb: 'AWB-TEST', courier: 'TestCourier' },
   }), ctx);
-  assert.equal(ticked.status, 200);
+  assert.equal((await send()).jsonBody.error, 'not_received');
+  assert.equal((await setCheckpoint(req({ headers: auth, params: { id: 'ord_2004' }, body: { checkpoint: 'india_received', on: true } }), ctx)).status, 200);
+  assert.equal((await send()).status, 200);
 
   const body = (await orderState(req({ headers: auth, params: { id: 'ord_2004' } }), ctx)).jsonBody;
   assert.equal(body.order.status, 'shipped');
@@ -7855,9 +7858,10 @@ await check('a route is a ladder you write once and reuse', async () => {
   }), ctx);
   assert.equal(made.status, 201, JSON.stringify(made.jsonBody));
   const route = made.jsonBody.route;
-  // Every route ends on Dispatched and Delivered, so the one it lacked is added.
-  assert.equal(route.steps.length, 6);
-  assert.deepEqual(route.steps.map((step) => step.position), [0, 1, 2, 3, 4, 5]);
+  // Every route with a lot has Received after it, then Dispatched and Delivered, so the two it lacked are added.
+  assert.equal(route.steps.length, 7);
+  assert.deepEqual(route.steps.map((step) => step.position), [0, 1, 2, 3, 4, 5, 6]);
+  assert.equal(route.steps[4].trigger, 'india_received');
   assert.equal(route.steps[1].description, 'Counted and photographed');
   assert.deepEqual(route.steps.slice(-2).map((step) => [step.name, step.trigger]),
     [['Dispatched to you', 'dispatched'], ['Delivered', 'delivered']]);
@@ -7869,7 +7873,7 @@ await check('a route is a ladder you write once and reuse', async () => {
   const padded = await saveRoute(req({
     headers: auth, body: { name: 'Padded', steps: [{ name: 'One' }, { name: '  ' }, { name: 'Two' }] },
   }), ctx);
-  assert.deepEqual(padded.jsonBody.route.steps.slice(0, 2).map((step) => step.name), ['One', 'Two']);
+  assert.deepEqual(padded.jsonBody.route.steps.slice(0, 3).map((step) => step.name), ['Order placed', 'One', 'Two']);
 
   // A button's own words ride with its step - and only with a step a button reaches.
   const worded = await saveRoute(req({
@@ -7999,7 +8003,7 @@ await check('a lot with no route of its own travels the one that has always been
   assert.equal(made.status, 201);
   const body = (await lotContents(req({ headers: auth, params: { id: made.jsonBody.lot.id } }), ctx)).jsonBody;
   assert.equal(body.route.steps.length, 7, 'the seven stages, spelled out');
-  assert.equal(body.route.steps[0].name, 'Ordering');
+  assert.equal(body.route.steps[0].name, 'Order placed');
   assert.equal(body.lot.stage, 'ordering', 'and the coarse stage still agrees with it');
 });
 
@@ -8076,7 +8080,7 @@ await check('filling a lot moves the item into it, and tells the buyer', async (
   }), ctx)).jsonBody;
   assert.equal(tracking.awaitingLot, false);
   assert.equal(tracking.route.name, 'Guangzhou air express');
-  assert.equal(tracking.route.steps.length, 6);
+  assert.equal(tracking.route.steps.length, 7);
   // Joining is an event carrying the lot it names, not a sentence to grep and
   // not a rung: the timeline draws it where it happened.
   const join = tracking.order.stageHistory.find((event) => event.kind === 'joined');
@@ -8296,10 +8300,10 @@ await check('a lot walks its own half of the route, and neither end past it', as
   assert.equal(tooFar.status, 409, 'a lot cannot be stepped into an item step');
 
   // Walk it as far as a crate goes: one short of where items leave it -
-  // which on every route is no later than Dispatched, so the lot is unpacked
+  // which on every route is where the shop receives each of them, so the lot is unpacked
   // and each item goes to its own buyer on its own button.
   const leave = board.route.steps.findIndex((step) => step.lastMile);
-  assert.equal(board.route.steps[leave].trigger, 'dispatched');
+  assert.equal(board.route.steps[leave].trigger, 'india_received');
   const steps = leave - offset;
   for (let i = 0; i < steps; i += 1) {
     const step = await stepLot(req({ headers: auth, params: { id: routedLot.id } }), ctx);
@@ -8321,6 +8325,7 @@ await check('a lot walks its own half of the route, and neither end past it', as
   // Each item is delivered on its own, and the lot closes with the last one.
   const items = (await lotContents(req({ headers: auth, params: { id: routedLot.id } }), ctx)).jsonBody.items;
   for (const item of items) {
+    await setCheckpoint(req({ headers: auth, params: { id: item.id }, body: { checkpoint: 'india_received', on: true } }), ctx);
     const ticked = await setCheckpoint(req({
       headers: auth, params: { id: item.id }, body: { checkpoint: 'delivered', on: true },
     }), ctx);
@@ -8368,8 +8373,8 @@ await check('the buyer sees one timeline per lot, not one per item', async () =>
   const group = body.groups.find((row) => row.lot?.id === routedLot.id);
   assert.ok(group, 'their item is grouped under the lot it travels in');
   assert.equal(group.kind, 'lot');
-  assert.equal(group.lot.steps.length, 6);
-  assert.equal(group.lot.currentStep, 5);
+  assert.equal(group.lot.steps.length, 7);
+  assert.equal(group.lot.currentStep, 6);
   // One card, one ladder, however many of their items are in it.
   assert.ok(group.items.length >= 1);
   assert.ok(group.sellerName);
@@ -8412,7 +8417,7 @@ await check('a route can be dropped, and the lots on it carry on', async () => {
 
   // The lot carries its own copy, which is the reason it carries one.
   const still = (await lotContents(req({ headers: auth, params: { id: routedLot.id } }), ctx)).jsonBody;
-  assert.equal(still.route.steps.length, 6);
+  assert.equal(still.route.steps.length, 7);
   assert.equal(still.route.name, 'Guangzhou air express');
 });
 
@@ -8437,6 +8442,11 @@ await check('a lot closes itself once every piece in it is marked delivered', as
   }), ctx)).jsonBody.lot;
   await assignOrderToLot(req({ headers: auth, params: { id: orderA.id }, body: { lotId: lot.id } }), ctx);
   await assignOrderToLot(req({ headers: auth, params: { id: orderB.id }, body: { lotId: lot.id } }), ctx);
+
+  // Each is received on its own before it can go any further.
+  for (const order of [orderA, orderB]) {
+    assert.equal((await setCheckpoint(req({ headers: auth, params: { id: order.id }, body: { checkpoint: 'india_received', on: true } }), ctx)).status, 200);
+  }
 
   // One of two: not everything has arrived, so the lot stays open.
   const first = await setCheckpoint(req({
@@ -9080,7 +9090,7 @@ await check('a lot can be put on a different ladder, carrying its place', async 
 
   const board = (await lotContents(req({ headers: auth, params: { id: lotId } }), ctx)).jsonBody;
   assert.equal(board.route.name, 'The long way round');
-  assert.equal(board.route.steps.length, 7, 'its six, and the Dispatched every route ends on');
+  assert.equal(board.route.steps.length, 8, 'its six, and the Received and Dispatched every lot route has');
   assert.ok(board.route.currentStep > 0, 'a lot halfway there does not start again');
 
   // The buyer reads the new ladder, from the equivalent point, and is told why.
@@ -12330,6 +12340,7 @@ await check('direct and protected buyers in one lot go through the same unpack-a
 
   // Then each item goes out and arrives on its own, with the same buttons.
   for (const { order } of [direct, guarded]) {
+    assert.equal((await tick(order.id, 'india_received')).status, 200);
     assert.equal((await tick(order.id, 'dispatched')).status, 200);
     assert.equal((await tick(order.id, 'delivered')).status, 200);
   }

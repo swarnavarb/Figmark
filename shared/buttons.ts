@@ -25,6 +25,8 @@ import { preLotRouteOf } from './templates.js';
  *
  * The rules, in the order they are applied:
  *
+ * 0. The first step is always Order placed: every order starts there. A
+ *    route that opens on anything else gets it added in front.
  * 1. The last step is always Delivered, and the one a seller presses to
  *    finish the order. A route that does not end on one gets it added.
  * 2. Dispatched is always a step after the lot has landed and before
@@ -35,6 +37,10 @@ import { preLotRouteOf } from './templates.js';
  *    so that step sits after the lot. If the "items leave the lot" line is
  *    later than Dispatched, or the lot's last step is an arrival, the line
  *    moves up to just before the arrival (or to Dispatched itself).
+ *    And every route with a lot has that step: the shop receives each item
+ *    on its own once the lot is unpacked, which is what tells the buyer and
+ *    asks for the shipping. Where no step after the lot says it, one is
+ *    added right after the lot.
  * 4. The other five checkpoints go to steps by what the steps say, in their
  *    real order, and only where the item is on its own: the two overseas
  *    ticks before the lot, the landing, ready and packed ticks after it.
@@ -70,6 +76,33 @@ const SAID = 10;
 const FALLBACK: Partial<Record<OrderCheckpoint, number>> = { china_received: 2, ready_to_dispatch: 2 };
 /** Where it already sits, so a route does not reshuffle while it is being typed. */
 const KEPT = 3;
+/** More than every other button together, for the one a route cannot be without. */
+const MUST = 100;
+
+/** The step every route opens on. */
+const ORDER_PLACED = {
+  name: 'Order placed',
+  description: 'Placed with the shop. The buyer pays (or marks payment sent), and the seller confirms it before sourcing begins.',
+};
+/** The ways a route already says it. */
+const OPENS = /^(ordering|ordered|(pre-?\s*)?order (is |was )?placed)$/i;
+
+/**
+ * Why a step can never be taken out of its route, or null when it can: Order
+ * placed, the shop receiving each item after the lot, Dispatched and
+ * Delivered. `steps` as `assignButtons` left them.
+ */
+export function lockedStep(steps: readonly RouteStep[], index: number): string | null {
+  const step = steps[index];
+  if (!step) return null;
+  if (index === 0 && step.locked) return 'Always the first step';
+  if (step.trigger === 'delivered') return 'Always the last step';
+  if (step.trigger === 'dispatched') return 'Always before Delivered';
+  if (step.trigger === 'india_received' && leaveIndexOf({ steps: [...steps] }) > joinIndexOf({ steps: [...steps] })) {
+    return 'Always after the lot';
+  }
+  return null;
+}
 
 type Zone = 'start' | 'pre' | 'lot' | 'item' | 'solo';
 
@@ -84,7 +117,7 @@ export interface ButtonChange {
 
 export interface AssignedRoute {
   steps: RouteStep[];
-  /** Steps the rules had to add: Dispatched and Delivered. */
+  /** Steps the rules had to add: Order placed, Received, Dispatched and Delivered. */
   added: RouteStep[];
   /** Every step whose button is not the one it came in with. */
   changes: ButtonChange[];
@@ -107,6 +140,17 @@ export function assignButtons(input: readonly RouteStep[]): AssignedRoute {
   let steps: RouteStep[] = input.map((step, index) => ({ ...step, side: sideOf(step, index) }));
   const added: RouteStep[] = [];
   if (steps.length === 0) return { steps, added, changes: [] };
+
+  /* 0. Order placed, first. */
+  const opensAt = steps[0]!.locked ? 0 : steps.findIndex((step) => OPENS.test(step.name.trim()));
+  const written = opensAt >= 0 ? steps.splice(opensAt, 1)[0]! : null;
+  const opening: RouteStep = {
+    ...(written ?? { id: uniqueId(steps, 'auto_placed'), description: ORDER_PLACED.description, position: 0 }),
+    name: written && /placed/i.test(written.name) ? written.name : ORDER_PLACED.name,
+    side: 'pre', lastMile: undefined, locked: true,
+  };
+  steps.unshift(opening);
+  if (!written) added.push(opening);
 
   const lastSide = () => steps[steps.length - 1]!.side;
   const anyLeave = () => steps.some((step) => step.lastMile);
@@ -163,6 +207,25 @@ export function assignButtons(input: readonly RouteStep[]): AssignedRoute {
     leave = steps.length;
   }
 
+  /* 3b. Received, one item at a time, after every lot. A step that says it
+     comes first; failing that the one already bound to it, so a seller may
+     call it what they like. */
+  const receives = (index: number) => !steps[index]!.custom && fits(steps[index]!, 'india_received');
+  const holdsReceived = (index: number) => !steps[index]!.custom && steps[index]!.trigger === 'india_received';
+  const unpacked = range(leave, dispatched);
+  const saysReceived = unpacked.some(receives);
+  if (hasLot && leave > join && leave <= dispatched && !saysReceived && !unpacked.some(holdsReceived)) {
+    const kind = STEP_KINDS.find((one) => one.id === 'india_received')!;
+    const step: RouteStep = {
+      id: uniqueId(steps, 'auto_received'), name: kind.name, description: kind.description, position: 0,
+      side: 'post', lastMile: true, trigger: 'india_received',
+    };
+    steps.splice(leave, 0, step);
+    added.push(step);
+    dispatched += 1;
+    delivered += 1;
+  }
+
   /* 4. The rest, matched in order. */
   const zoneOf = (index: number): Zone => {
     if (index === 0) return 'start';
@@ -188,6 +251,10 @@ export function assignButtons(input: readonly RouteStep[]): AssignedRoute {
       }
     })();
     if (!allowed) return 0;
+    // Never given up for another button: a route with a lot always has it.
+    if (checkpoint === 'india_received') {
+      return receives(index) ? MUST + (step.trigger === checkpoint ? KEPT : 0) : !saysReceived && holdsReceived(index) ? MUST : 0;
+    }
     const said = fits(step, checkpoint);
     if (!said && allowed === 'said') return 0;
     const base = said ? SAID - (checkpoint === 'ready_to_dispatch' ? 2 : 0) : FALLBACK[checkpoint] ?? 0;

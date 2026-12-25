@@ -725,7 +725,7 @@ function ChangeRouteDialog({ lot, current, onSaved, onCancel }: {
         </button>
 
         {picked && <p className="field__hint" style={{ margin: 0 }}>{summarise(picked.steps, vars)}</p>}
-        {picked && <Ladder steps={picked.steps} current={-1} vars={vars} />}
+        {picked && <Ladder steps={picked.steps} current={-1} vars={vars} locks />}
 
         {picked && !unchanged && (
           <label className="field">
