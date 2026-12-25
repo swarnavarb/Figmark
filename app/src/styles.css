@@ -737,6 +737,17 @@ code, kbd, samp, pre {
   /* The Buy page's halftone: one grid for the header and the band under it. */
   --buy-dots: radial-gradient(circle, rgba(11, 11, 12, 0.2) 1.1px, transparent 1.6px) 0 0 / 7px 7px;
 }
+/* Safari on an iPhone left the bar under the clock dark on every acid green
+   page, and tinted it on every other section, all of them far darker colours.
+   So there the top edge is a deeper green, about as light as Social's pink, and
+   the header runs from it into acid green (--top-band). The home-screen app
+   takes its bar from theme-color and keeps the full acid green. The loading
+   screen's strip does the same (.boottop in public/boot/loader.css). */
+@supports (-webkit-touch-callout: none) {
+  @media (display-mode: browser) {
+    :root[data-tone='buy'] { --top-rgb: 102 156 8; }
+  }
+}
 :root[data-tone='buy'] .nav::before {
   background:
     var(--top-pattern) 0 0 / var(--top-pattern-size),
