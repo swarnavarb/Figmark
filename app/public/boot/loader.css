@@ -19,10 +19,12 @@
 [data-first] .boot > .fmload, [data-first] .boot > .boot__word { display: none; }
 html:not([data-first]) .boot__page { display: none; }
 /* Somebody signed in has no welcome and no "Log in". */
+/* Both greetings are drawn (WelcomePanel in Trust.tsx): the one for this browser shows. */
+html:not([data-returning]) .boot__page .fmintro--back, [data-returning] .boot__page .fmintro--new { display: none; }
 [data-member] .boot__page .fmintro, [data-member] .boot__page .navlogin { display: none; }
 .boot__page .is-tapped { opacity: 0.6; }
 /* Already on the glass: the app's copy does not arrive a second time. */
-[data-first] .boot__page *, [data-first] #root .page, [data-first] #root .qfeed__band, [data-first] #root .fmfeat { animation: none; }
+[data-first] .boot__page *, [data-first] #root .page, [data-first] #root .qfeed__band { animation: none; }
 
 .fmload { position: relative; width: 112px; height: 112px; display: grid; place-items: center; }
 

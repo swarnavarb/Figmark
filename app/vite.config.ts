@@ -69,16 +69,18 @@ function pagesFirst(): Plugin {
   // Somebody new at the front door is sent to the welcome tour (src/main.tsx), so
   // Home's first screen is not theirs to see and its reads are not theirs to wait for.
   // Keep in step with src/onboarding.ts.
-  var member = false, newcomer = false;
+  var member = false, returning = false, newcomer = false;
   try {
     member = localStorage.getItem('figmark:member') === '1';
-    newcomer = location.pathname === '/' && !member && localStorage.getItem('figmark.onboarded') !== '1';
+    returning = member || localStorage.getItem('figmark.returning') === '1';
+    newcomer = location.pathname === '/' && !returning && localStorage.getItem('figmark.onboarded') !== '1';
   } catch (e) { /* Storage refused: a guest's Home, until the app says otherwise. */ }
   var path = newcomer ? '/welcome' : location.pathname;
   // Home's own first screen is in the page (vite.first-screen.ts): shown in the logo's place.
   if (!newcomer && ${HOME_IS_OPEN} && document.querySelector('meta[name="figmark-first"]')) {
     document.documentElement.setAttribute('data-first', '');
     if (member) document.documentElement.setAttribute('data-member', '');
+    if (returning) document.documentElement.setAttribute('data-returning', '');
   }
   // The answers the page starts with, asked for now rather than once it runs.
   add('preload', 'api/bootstrap', 'fetch');

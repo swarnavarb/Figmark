@@ -11,7 +11,7 @@ import { PasswordInput } from '../components/PasswordInput';
 import { useToast } from '../components/Feedback';
 import { haptic } from '../haptics';
 import { GoogleSignIn } from '../components/GoogleSignIn';
-import { forgetOnboarded } from '../onboarding';
+import { isReturning } from '../onboarding';
 
 type Mode = 'signin' | 'signup';
 
@@ -34,7 +34,7 @@ function AuthBrand() {
  * in (see session.tsx), and since the address never changed they are still
  * on the page they were reading, now able to do the thing they pressed.
  */
-export function AuthModal({ reason, mode = 'signup', onClose }: { reason: string | null; mode?: Mode; onClose: () => void }) {
+export function AuthModal({ reason, mode = isReturning() ? 'signin' : 'signup', onClose }: { reason: string | null; mode?: Mode; onClose: () => void }) {
   // Escape, focus kept inside, the page still behind: what every dialog does.
   const box = useRef<HTMLDivElement>(null);
   useDialog(box, onClose);
@@ -47,7 +47,7 @@ export function AuthModal({ reason, mode = 'signup', onClose }: { reason: string
         <AuthBrand />
         <p className="authpop__why">🔒 {reason ?? 'Sign in or create a free account to do that.'} You stay on this page.</p>
         <SignInCard initialMode={mode} />
-        <Link to="/welcome" className="linkbtn authpop__tour" onClick={() => { forgetOnboarded(); onClose(); }}>New here? See what Figmark is</Link>
+        <Link to="/welcome" state={{ tour: true }} className="linkbtn authpop__tour" onClick={onClose}>New here? See what Figmark is</Link>
       </div>
     </div>
   );
