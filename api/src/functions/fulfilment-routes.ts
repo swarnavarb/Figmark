@@ -7,7 +7,7 @@ import { can } from '../../../shared/stores.js';
 import { TAGGED_ROLES, crewMayPress, crewSlots, hasArrived, photosFor, readyGated, supplierIdOf, withPhotoLines, type CrewRole } from '../../../shared/services.js';
 import { preLotRouteOf } from '../../../shared/templates.js';
 import {
-  LOT_NAME_MAX, atSellerYet, coarseStage, currentStepOf, lotNo, lotNumberFrom, normaliseSteps,
+  LOT_NAME_MAX, atSellerYet, coarseStage, currentStepOf, lotEndIndex, lotNo, lotNumberFrom, normaliseSteps,
   itemStepOn, joinIndexOf, lotOffset, renderStepText, routeJoinsLot, routeOf, stepTickKey, triggeredStep,
   type LotRoute, type RouteStep, type StageIcon, type StepSide, type StepTrigger, ticksOf
 } from '../../../shared/routes.js';
@@ -44,7 +44,7 @@ import { gistOf } from '../../../shared/notifications.js';
 import { messageFromShop } from './message-routes.js';
 import { threadIdFor } from '../../../shared/handles.js';
 import { orderMoney, rupees } from '../../../shared/payments.js';
-import { readyToSend, receivedNotice, shippingDueWords, syncShippingDue } from '../shipping-due.js';
+import { receiveFirst, readyToSend, receivedNotice, shippingDueWords, syncShippingDue } from '../shipping-due.js';
 import { error, handler, json } from './http.js';
 
 /** What to write on the timeline when a checkpoint is ticked. */
@@ -1306,9 +1306,14 @@ async function setCheckpoint(request: HttpRequest, _context: InvocationContext) 
 
   /* Ready to dispatch tells the handler to send it: not before it is there
      to send. Holding one back again is always allowed. */
-  if (on && checkpoint === 'ready_to_dispatch' && lot && !hasArrived(order, lot)) {
+  const travelling = lot !== null && inLot(order) && currentStepOf(lot) < lotEndIndex(routeOf(lot));
+  if (on && checkpoint === 'ready_to_dispatch' && travelling && !hasArrived(order, lot)) {
     return error(409, 'not_arrived', 'It has not reached the destination yet - mark it ready once it arrives.');
   }
+
+  /* In a lot, every item is received on its own before anything after that. */
+  const unreceived = on && !body.undoOf ? receiveFirst(order, lot, key) : null;
+  if (unreceived) return error(409, 'not_received', unreceived);
 
   /* Undoing a press made in the last three minutes: the opposite press, with
      the first one taken off the timeline instead of a second "undone" line
