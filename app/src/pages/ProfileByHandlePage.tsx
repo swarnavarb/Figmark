@@ -1,10 +1,11 @@
-import { CreditChip, ProBadge } from '../components/Billing';
+import { CreditChip } from '../components/Billing';
+import { ProBadge } from '../components/ProBadge';
 import { PageLoading } from '../components/Feedback';
 import { rememberPageKind } from '../components/PageSkeletons';
 import { useEffect, useRef, useState } from 'react';
 import { CommunityAlertBanner } from '../components/CommunityAlerts';
 import { VerifiedChips, VerifiedTick } from '../components/VerifiedChips';
-import { Link, useParams } from 'react-router-dom';
+import { Link, useNavigate, useParams } from 'react-router-dom';
 import { handleShapeProblem, USERNAME_PROBLEMS } from '@shared/handles';
 import { ApiRequestError, api, type FeedListing, type PostCard, type PublicProfile, type ShelfState } from '../api';
 import { listingRarity } from '@shared/quest';
@@ -22,7 +23,8 @@ import {
   Bio, FollowCounts, PageActions, RatingSheet, RatingSlab, ReviewsTab, ShelfCard, EndedLootCard, StoreLevelCard,
 } from '../components/ProfileParts';
 import { CollectorProfile } from './CollectorProfile';
-import { ShopsForYou, shortName, tagPath, useShopsForYou } from '../components/ShopCards';
+import { ShopsForYou, shortName, tagPath } from '../components/ShopCards';
+import { useShopsForYou } from '../components/useShopsForYou';
 import { tagKey } from '@shared/shop-tags';
 import type { ShopStatusView } from '../api';
 import { ShopDriveBanner } from '../components/SpreadKit';
@@ -42,6 +44,7 @@ type Shelf = 'all' | ShelfState;
 export function ProfileByHandlePage() {
   const { username } = useParams<{ username: string }>();
   const { user } = useSession();
+  const navigate = useNavigate();
   const [data, setData] = useState<PublicProfile | null>(null);
   const [error, setError] = useState<string | null>(null);
 
@@ -58,11 +61,14 @@ export function ProfileByHandlePage() {
     setData(null);
     void api.profile(username)
       .then((page) => {
+        // A forwarder's or studio's username opens its store page.
+        if (page.redirect) { navigate(page.redirect, { replace: true }); return; }
         // The next visit's loading screen is drawn as this kind of page.
         rememberPageKind(username, page.isStore ? 'shop' : 'person');
         setData(page);
       })
       .catch((err: unknown) => setError(err instanceof ApiRequestError ? err.message : 'Could not open that page.'));
+  // eslint-disable-next-line react-hooks/exhaustive-deps -- once per username
   }, [username]);
 
   if (error) {
@@ -201,7 +207,7 @@ function Storefront({ data, isMe, onFollow, reload, onPulse }: {
           <div className="phead__name">
             <h1 title={data.displayName} className={data.displayName.length > 18 ? 'phead__title--long' : undefined}>{data.isStore ? shortName(data.displayName) : data.displayName}
               {/* Tick then Pro, kept together so they wrap as one after the last word. */}
-              <span className="phead__marks"><VerifiedTick checks={data.verified} />{data.isStore && data.pro && <ProBadge size="sm" />}</span>
+              <span className="phead__marks"><VerifiedTick checks={data.verified} business={data.isStore && data.tier === 'pro'} />{data.isStore && data.pro && <ProBadge size="sm" />}</span>
             </h1>
             <span className="phead__line">
               <span className="phead__handle">@{data.handle}</span>

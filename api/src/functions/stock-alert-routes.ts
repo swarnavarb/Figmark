@@ -1,14 +1,15 @@
 import { app, type HttpRequest, type InvocationContext } from '@azure/functions';
-import type { FirstDibs, FirstDibsView, Listing } from '../../../shared/models.js';
+import type { FirstDibs, FirstDibsView, Listing, Order } from '../../../shared/models.js';
 import { actorName } from '../../../shared/notifications.js';
 import { getAuthService } from '../auth/index.js';
 import { getRepository } from '../data/index.js';
 import { error, handler, json } from './http.js';
 import { notify } from './notify.js';
 import { noteUnpaidHolds } from '../behaviour-watch.js';
-import { freeUnits, heldPieceIds, otherHolds } from '../../../shared/stock-holds.js';
-import { piecesLeft } from '../../../shared/pieces.js';
+import { blockedByHold, freeUnits, heldPieceIds, otherHolds } from '../../../shared/stock-holds.js';
+import { isPieceSold, piecesLeft } from '../../../shared/pieces.js';
 import { BANNED_FROM_BUYING, isBanned } from '../../../shared/shop-bans.js';
+import { rupees } from '../../../shared/money.js';
 
 type Repo = Awaited<ReturnType<typeof getRepository>>;
 
@@ -65,6 +66,66 @@ export function holdView(listing: Listing, viewerId: string | null, now = Date.n
   };
 }
 
+/** Whether this checkout could have everything it asks for right now. */
+function canHave(listing: Listing, order: Order, now: number): boolean {
+  if (listing.status !== 'active') return false;
+  if (order.pieces?.length) {
+    const held = heldPieceIds(listing, order.id, now);
+    return order.pieces.every((wanted) =>
+      listing.pieces?.some((piece) => piece.id === wanted.id && !isPieceSold(piece) && !held.has(piece.id)));
+  }
+  return listing.quantityMode === 'multiple' || order.quantity <= freeUnits(listing, order.id, now);
+}
+
+/** The open checkouts of this item, by buyer. */
+async function openCheckouts(repository: Repo, listing: Listing): Promise<Map<string, Order[]>> {
+  const byBuyer = new Map<string, Order[]>();
+  for (const order of await repository.listCheckoutDrafts(listing.sellerId)) {
+    if (order.listingId === listing.id) byBuyer.set(order.buyerId, [...(byBuyer.get(order.buyerId) ?? []), order]);
+  }
+  return byBuyer;
+}
+
+/**
+ * The people waiting who can now have what they were after. Somebody whose
+ * checkout wants a piece still being paid for, or more than is free, keeps
+ * waiting; somebody with no checkout is after any of it.
+ */
+async function readyWatchers(repository: Repo, listing: Listing, watchers: readonly string[], now = Date.now()): Promise<string[]> {
+  if (watchers.length === 0) return [];
+  const checkouts = await openCheckouts(repository, listing);
+  return watchers.filter((id) => {
+    const wants = checkouts.get(id);
+    return !wants || wants.some((order) => canHave(listing, order, now));
+  });
+}
+
+/** Whether any of it can be bought by somebody new right now. */
+function someFree(listing: Listing, now: number): boolean {
+  if (listing.status !== 'active' || isExpiredAt(listing, now)) return false;
+  if (listing.pieces?.length) {
+    const held = heldPieceIds(listing, null, now);
+    return piecesLeft(listing.pieces).some((piece) => !held.has(piece.id));
+  }
+  return listing.quantityMode === 'multiple' || freeUnits(listing, null, now) > 0;
+}
+
+/**
+ * Tell whoever asked that the buyer paying for an item gave it up before
+ * their time ran out: they took it out of their cart, or changed what they want.
+ */
+export async function tellHoldReleased(repository: Repo, listing: Listing, buyerId: string, now = Date.now()): Promise<void> {
+  try {
+    if (!someFree(listing, now)) return;
+    // Not the buyer who just let it go.
+    const watchers = (listing.restockWatch ?? []).filter((id) => id !== buyerId);
+    const ready = await readyWatchers(repository, listing, watchers, now);
+    if (ready.length > 0) await tellLine(repository, listing, ready, 'has it on sale again: the last buyer did not finish paying');
+  } catch {
+    /* A missed alert is a pity, not a failure of what the buyer was doing. */
+  }
+}
+
 /**
  * Tell whoever asked that an item somebody was paying for is on sale again:
  * the buyer it was set aside for did not pay in time. Marks each lapsed hold
@@ -75,27 +136,25 @@ export async function tellHoldsLapsed(repository: Repo, listings: readonly Listi
   for (const listing of listings) {
     try {
       let watchers: string[] = [];
-      let ranOut: { buyerId: string; orderId: string; at: string }[] = [];
+      let ranOut: { buyerId: string; orderId: string; at: string; listingId: string; sellerId: string; title: string }[] = [];
       const saved = await repository.changeListing(listing.id, listing.sellerId, (current) => {
         const holds = current.stockHolds ?? [];
         const lapsed = holds.filter((hold) => Date.parse(hold.until) <= now && !hold.toldAt);
         if (lapsed.length === 0) return null;
-        ranOut = lapsed.map((hold) => ({ buyerId: hold.buyerId, orderId: hold.orderId, at: hold.until }));
+        ranOut = lapsed.map((hold) => ({ buyerId: hold.buyerId, orderId: hold.orderId, at: hold.until, listingId: listing.id, sellerId: listing.sellerId, title: current.title }));
         // Told holds are dropped; those still counting stay.
         const kept = holds.filter((hold) => Date.parse(hold.until) > now);
         const next = { ...current, stockHolds: kept };
         // Back on sale only if some of it is buyable now: the seller may have sold it elsewhere meanwhile.
-        const back = next.status === 'active' && !isExpiredAt(next, now) && (next.pieces?.length
-          ? piecesLeft(next.pieces).some((piece) => !heldPieceIds(next, null, now).has(piece.id))
-          : next.quantityMode === 'multiple' || freeUnits(next, null, now) > 0);
-        watchers = back ? next.restockWatch ?? [] : [];
+        watchers = someFree(next, now) ? next.restockWatch ?? [] : [];
         return next;
       });
       if (!saved) continue;
       settled += 1;
       // Each buyer who let a hold run out: counted towards their warning signs.
       await noteUnpaidHolds(repository, ranOut);
-      if (watchers.length > 0) await tellLine(repository, saved, watchers, 'has it on sale again: the last buyer did not finish paying');
+      const ready = await readyWatchers(repository, saved, watchers, now);
+      if (ready.length > 0) await tellLine(repository, saved, ready, 'has it on sale again: the last buyer did not finish paying');
     } catch {
       /* Still lapsed and untold: the next run tries again. */
     }
@@ -135,13 +194,20 @@ export function firstDibsView(listing: Listing, viewerId: string | null): FirstD
 /**
  * Tell whoever asked that an item is back. Called with the listing as it was
  * and as it is now, after any change that can put stock back: an edit, a
- * cancelled order returning its units.
+ * cancelled order returning its units. While some of it was on sale all along,
+ * that is whoever could not have what their checkout wants before and can now.
  */
 export async function tellRestocked(repository: Repo, before: Listing, after: Listing): Promise<number> {
-  if (before.status !== 'sold_out' || after.status !== 'active') return 0;
-  const watchers = after.restockWatch ?? [];
+  if (after.status !== 'active') return 0;
+  let watchers = after.restockWatch ?? [];
   if (watchers.length === 0) return 0;
   try {
+    if (before.status !== 'sold_out') {
+      const now = Date.now();
+      const checkouts = await openCheckouts(repository, after);
+      watchers = watchers.filter((id) => checkouts.get(id)?.some((order) => !canHave(before, order, now) && canHave(after, order, now)));
+      if (watchers.length === 0) return 0;
+    }
     await tellLine(repository, after, watchers, 'has it again');
   } catch {
     /* A missed alert is a pity, not a failure of the edit that caused it. */
@@ -230,9 +296,15 @@ export async function tellPriceDropped(repository: Repo, before: Listing, after:
   }
 }
 
-/** Whole rupees, the way a notification line reads them. */
-function rupees(minor: number): string {
-  return `₹${Math.round(minor / 100).toLocaleString('en-IN')}`;
+/**
+ * Whether this buyer's own checkout of the item is waiting on somebody else's
+ * hold. Some of it may be free - another piece from the photo, or fewer than
+ * they want - while what they asked for is not, and their checkout says so.
+ */
+async function checkoutBlocked(repository: Repo, listing: Listing, buyerId: string): Promise<boolean> {
+  if (listing.status !== 'active' || otherHolds(listing, null).length === 0) return false;
+  return (await repository.listOrdersForBuyer(buyerId))
+    .some((order) => order.listingId === listing.id && order.placedAt === null && blockedByHold(listing, order));
 }
 
 /**
@@ -256,8 +328,8 @@ async function restockAlert(request: HttpRequest, _context: InvocationContext) {
     return error(400, 'invalid_body', 'Request body must be JSON.');
   }
   const on = body.on !== false;
-  // Sold out, or everything left is set aside for somebody paying for it right now.
-  if (on && listing.status !== 'sold_out' && !allHeld(listing)) return error(409, 'in_stock', 'It is on sale now - no need to wait.');
+  // Sold out, or what this buyer wants is set aside for somebody paying for it right now.
+  if (on && listing.status !== 'sold_out' && !allHeld(listing) && !await checkoutBlocked(repository, listing, user.id)) return error(409, 'in_stock', 'It is on sale now - no need to wait.');
   if (on && isBanned(await repository.getUserById(listing.sellerId), user.id, 'buy')) {
     return error(403, 'banned', BANNED_FROM_BUYING);
   }

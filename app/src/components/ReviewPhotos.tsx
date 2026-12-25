@@ -1,9 +1,18 @@
-import { useRef, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { REVIEW_PHOTO_MAX } from '@shared/models';
 import { ApiRequestError, api } from '../api';
 import { Icon } from './Icon';
 import { shrink } from './PhotoManager';
-import { Lightbox } from './SocialPost';
+import { Lightbox } from './Lightbox';
+import '../styles/ReviewPhotos.css';
+
+/** Photos a saved review now holds: never discarded when their form closes. */
+const kept = new Set<string>();
+
+/** Say these photos went out with a saved review. */
+export function keepReviewPhotos(urls: readonly string[] | undefined): void {
+  for (const url of urls ?? []) kept.add(url);
+}
 
 /**
  * Photos with a review - verified or left on a page.
@@ -11,6 +20,12 @@ import { Lightbox } from './SocialPost';
  * Every one is compressed in the browser (`shrink`, 70-90 KB) before it is
  * uploaded, and a review carries at most `REVIEW_PHOTO_MAX`. Several can be
  * picked at once; whatever would go over the limit is left out and said so.
+ *
+ * A photo uploaded here and never posted is thrown away: when it is taken out,
+ * when the form closes without posting, and when the page is left. Call
+ * `keepReviewPhotos` with the photos the moment the review is saved, before the
+ * form goes away. (The server refuses to discard a photo a saved review holds,
+ * and its nightly sweep removes anything the browser could not.)
  */
 export function ReviewPhotoPicker({ value, onChange, disabled = false }: {
   value: string[];
@@ -23,6 +38,23 @@ export function ReviewPhotoPicker({ value, onChange, disabled = false }: {
   const fresh = useRef(new Set<string>());
   const latest = useRef(value);
   latest.current = value;
+  const alive = useRef(true);
+
+  useEffect(() => {
+    alive.current = true;
+    const mine = fresh.current;
+    const unsent = () => [...mine].filter((url) => !kept.has(url));
+    // Not when the page is only being kept for "back": it comes back with the form as it was.
+    const leave = (event: PageTransitionEvent) => { if (!event.persisted) for (const url of unsent()) void api.discardPhoto(url, true); };
+    window.addEventListener('pagehide', leave);
+    return () => {
+      alive.current = false;
+      window.removeEventListener('pagehide', leave);
+      for (const url of unsent()) void api.discardPhoto(url);
+      mine.clear();
+    };
+  }, []);
+
   const room = REVIEW_PHOTO_MAX - value.length - busy;
 
   async function pick(files: File[]) {
@@ -34,6 +66,8 @@ export function ReviewPhotoPicker({ value, onChange, disabled = false }: {
     for (const file of take) {
       try {
         const { url } = await api.uploadPhoto(await shrink(file));
+        // The form closed while it was on its way: nobody will post it.
+        if (!alive.current) { void api.discardPhoto(url); continue; }
         fresh.current.add(url);
         latest.current = [...latest.current, url].slice(0, REVIEW_PHOTO_MAX);
         onChange(latest.current);

@@ -26,6 +26,11 @@ export interface FeedPrefs {
   /** Posts saved to read again, newest first. */
   saved?: SavedPostRef[];
   /**
+   * Favourite shops, forwarders and artists, newest first. Kept apart from
+   * following: a save is a shortlist for the Saves page, not a feed subscription.
+   */
+  savedStores?: SavedStoreRef[];
+  /**
    * The newest followed post this person had been shown when they last opened
    * the feed, so the next visit can say where the new ones stop.
    */
@@ -82,6 +87,21 @@ export const MUTED_MAX = 500;
 export const HIDDEN_MAX = 1_000;
 export const LESS_FROM_MAX = 200;
 export const SAVED_POSTS_MAX = 500;
+export const SAVED_STORES_MAX = 300;
+
+/** What can be saved besides items and posts: a shop, a forwarder or an artist's studio. */
+export const SAVED_STORE_KINDS = ['shop', 'forwarder', 'artist'] as const;
+export type SavedStoreKind = typeof SAVED_STORE_KINDS[number];
+
+/** One saved store. A shop is its owner's account; a forwarder or studio, the owner's store of that kind. */
+export interface SavedStoreRef {
+  kind: SavedStoreKind;
+  ownerId: string;
+  savedAt: string;
+}
+
+/** The one key a saved store goes by, on the server and in the app. */
+export const savedStoreKey = (kind: SavedStoreKind, ownerId: string) => `${kind}:${ownerId}`;
 
 /** Put something at the front of a bounded list, without repeating it. */
 export function pushCapped<T>(list: readonly T[] | undefined, item: T, max: number, same: (a: T, b: T) => boolean = Object.is): T[] {

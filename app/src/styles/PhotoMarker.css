@@ -1,0 +1,47 @@
+/* Only components/PhotoMarker.tsx draws these, so they load with it. */
+
+.pcm { display: grid; grid-template-columns: minmax(0, 1fr); gap: 8px; min-width: 0; }
+.pcm__bar { display: flex; align-items: center; justify-content: space-between; gap: 8px; }
+.pcm__add {
+  height: 36px; padding: 0 14px; border: 1px solid var(--lime-line); border-radius: 999px; background: var(--lime-soft);
+  color: var(--lime); font: inherit; font-weight: 700; font-size: var(--t-sm); cursor: pointer;
+}
+.pcm__add.is-on { background: var(--lime); color: var(--lime-ink); }
+.pcm__zoom { display: inline-flex; align-items: center; border: 1px solid var(--border); border-radius: 999px; background: var(--bg); overflow: hidden; }
+.pcm__zoom button {
+  min-width: 36px; height: 34px; padding: 0 8px; border: 0; background: transparent; color: var(--text); font: inherit;
+  font-weight: 700; font-size: var(--t-md); cursor: pointer;
+}
+.pcm__zoom button:disabled { color: var(--text-faint); cursor: default; }
+.pcm__zoom .pcm__pct { min-width: 54px; font-size: var(--t-xs); color: var(--text-dim); }
+.pcm__hint { margin: 0; color: var(--text-faint); font-size: var(--t-xs); }
+.pcm__hint b { color: var(--lime); }
+.pcm__view {
+  position: relative; max-height: 78vh; overflow: auto; border-radius: 12px; background: var(--bg);
+  touch-action: pan-x pan-y; overscroll-behavior: contain; -webkit-overflow-scrolling: touch;
+}
+.pcm__canvas { position: relative; user-select: none; -webkit-user-select: none; }
+.pcm__canvas img { display: block; width: 100%; height: auto; pointer-events: none; }
+.pcm__canvas.is-adding { cursor: crosshair; touch-action: none; }
+.pcm__box {
+  position: absolute; border: 1.5px solid rgba(251, 191, 36, 0.95); border-radius: 6px; cursor: pointer;
+  box-shadow: 0 0 0 1px rgba(0, 0, 0, 0.35);
+}
+.pcm__box.is-done { border-color: rgba(52, 211, 153, 0.95); }
+.pcm__box.is-sold { border-color: rgba(244, 63, 94, 0.9); background: rgba(8, 11, 18, 0.35); }
+.pcm__box.is-on { border: 2px solid var(--lime); background: rgba(163, 230, 53, 0.1); cursor: move; touch-action: none; z-index: 2; }
+.pcm__box.is-new { border-style: dashed; border-color: var(--lime); pointer-events: none; }
+.pcm__n {
+  position: absolute; left: 3px; top: 1px; color: #fff; font-weight: 800; font-size: var(--t-2xs); line-height: 1.2;
+  text-shadow: 0 0 2px #000, 0 0 3px #000, 0 1px 1px #000; pointer-events: none;
+}
+.pcm__box.is-on .pcm__n { color: var(--lime); }
+.pcm__handle { position: absolute; width: 24px; height: 24px; touch-action: none; z-index: 3; }
+.pcm__handle::after {
+  content: ''; position: absolute; left: 50%; top: 50%; width: 12px; height: 12px; transform: translate(-50%, -50%);
+  border-radius: 50%; background: var(--lime); box-shadow: 0 0 0 2px rgba(8, 11, 18, 0.8);
+}
+.pcm__handle--nw { left: -20px; top: -20px; cursor: nwse-resize; }
+.pcm__handle--ne { right: -20px; top: -20px; cursor: nesw-resize; }
+.pcm__handle--sw { left: -20px; bottom: -20px; cursor: nesw-resize; }
+.pcm__handle--se { right: -20px; bottom: -20px; cursor: nwse-resize; }

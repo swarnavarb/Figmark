@@ -19,7 +19,7 @@ export type Action = 'post' | 'seen' | 'feedpref' | 'comment' | 'react' | 'share
   | 'verify_email' | 'verify_code' | 'verify_phone' | 'verify_aadhaar' | 'verify_review'
   | 'upload' | 'login' | 'signup' | 'login_fail' | 'login_fail_account' | 'handle_check'
   | 'reset' | 'reset_account' | 'export' | 'clienterror' | 'billing' | 'voucher' | 'gift'
-  | 'aiscan' | 'aicoach';
+  | 'aiscan' | 'aicoach' | 'paylink';
 
 const MINUTE = 60_000;
 const HOUR = 3_600_000;
@@ -49,6 +49,8 @@ const LIMITS: Record<Action, { max: number; ms: number }[]> = {
   message: [{ max: 30, ms: MINUTE }, { max: 300, ms: HOUR }],
   want: [{ max: 10, ms: HOUR }],
   offer: [{ max: 30, ms: HOUR }],
+  // A studio's payment links and a forwarder's quotes: each one lands on somebody's phone.
+  paylink: [{ max: 10, ms: MINUTE }, { max: 60, ms: HOUR }],
   push_test: [{ max: 5, ms: MINUTE }],
   chatphoto: [{ max: 20, ms: MINUTE }, { max: 150, ms: HOUR }],
   // Each one may be a call to Claude, which is paid for.
@@ -151,6 +153,8 @@ export async function limited(
 /** Count one `action` by `userId`, or the refusal to send back. */
 export async function tooFast(userId: string, action: Action, now = Date.now()): Promise<ReturnType<typeof error> | null> {
   const wait = await limited(userId, action, { now });
+  // Loaded only when somebody is refused: habits.ts reaches most of the API, and this file is under all of it.
+  if (wait) await import('./habits.js').then(async ({ noteTooFast }) => noteTooFast(await getRepository(), userId, action, now)).catch(() => undefined);
   return wait ? error(429, 'slow_down', `That is a lot in a short time. Try again in ${wait}.`) : null;
 }
 

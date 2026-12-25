@@ -84,7 +84,7 @@ export class MemoryRepository implements Repository {
   private readonly notificationWrites = new Map<string, number>();
   private readonly disputes = new Map<string, Dispute>();
   /** `@username` -> who holds it. Mirrors the reservations in `identifiers`. */
-  private readonly handles = new Map<string, { userId: string; isStore: boolean }>();
+  private readonly handles = new Map<string, { userId: string; isStore: boolean; service?: StoreKind }>();
   private readonly revokedSessions = new Map<string, number>();
 
   /**
@@ -123,6 +123,10 @@ export class MemoryRepository implements Repository {
     if (user.username) this.handles.set(handleKey(user.username), { userId: user.id, isStore: false });
     if (user.sellerProfile?.username) {
       this.handles.set(handleKey(user.sellerProfile.username), { userId: user.id, isStore: true });
+    }
+    for (const kind of STORE_KINDS) {
+      const handle = storeOf(user, kind)?.handle;
+      if (handle) this.handles.set(handleKey(handle), { userId: user.id, isStore: true, service: kind });
     }
   }
 
@@ -164,7 +168,7 @@ export class MemoryRepository implements Repository {
   }
 
   status(): BackendStatus {
-    const signInAccounts = [...this.users.values()].filter((u) => u.passwordHash !== null).length;
+    const signInAccounts = [...this.users.values()].filter((u) => u.passwordHash !== null || u.googleSub).length;
     return {
       connected: true,
       database: null,
@@ -195,8 +199,8 @@ export class MemoryRepository implements Repository {
   }
 
   async listSellerCardsByIds(ids: readonly string[]): Promise<SellerCardSource[]> {
-    return (await this.listUsersByIds(ids)).map(({ id, displayName, createdAt, sellerProfile, sellerTrust, pro }) => ({
-      id, displayName, createdAt, sellerProfile, sellerTrust, pro,
+    return (await this.listUsersByIds(ids)).map(({ id, displayName, createdAt, sellerProfile, sellerTrust, pro, verification }) => ({
+      id, displayName, createdAt, sellerProfile, sellerTrust, pro, verification,
     }));
   }
 
@@ -410,13 +414,22 @@ export class MemoryRepository implements Repository {
         items.sort(newestOrder);
     }
 
-    return query.limit ? items.slice(0, query.limit) : items;
+    // The open catalog has a page size, as in Cosmos; a shop's whole book does not.
+    const limit = query.limit ?? (query.includeHidden ? items.length : 100);
+    return items.slice(0, limit);
   }
 
   async getListing(id: string): Promise<Listing | null> {
     const listing = this.listings.get(id);
     if (!listing) return null;
     return this.settled(listing);
+  }
+
+  async listListingsByIds(ids: readonly string[]): Promise<Listing[]> {
+    return [...new Set(ids)].flatMap((id) => {
+      const listing = this.listings.get(id);
+      return listing ? [this.settled(listing)] : [];
+    });
   }
 
   /** A listing at the price that applies now: a deal that has ended is at its full price, and kept so. */
@@ -661,19 +674,19 @@ export class MemoryRepository implements Repository {
     return user;
   }
 
-  async getByHandle(username: string): Promise<{ user: User; isStore: boolean } | null> {
+  async getByHandle(username: string): Promise<{ user: User; isStore: boolean; service?: StoreKind } | null> {
     const entry = this.handles.get(handleKey(username));
     if (!entry) return null;
     const user = this.users.get(entry.userId);
-    return user ? { user, isStore: entry.isStore } : null;
+    return user ? { user, isStore: entry.isStore, ...(entry.service ? { service: entry.service } : {}) } : null;
   }
 
-  async reserveHandle(username: string, userId: string, isStore: boolean): Promise<boolean> {
+  async reserveHandle(username: string, userId: string, isStore: boolean, service?: StoreKind): Promise<boolean> {
     const key = handleKey(username);
     const existing = this.handles.get(key);
     // Re-claiming your own handle is not a clash; somebody else's is.
-    if (existing && !(existing.userId === userId && existing.isStore === isStore)) return false;
-    this.handles.set(key, { userId, isStore });
+    if (existing && !(existing.userId === userId && existing.isStore === isStore && existing.service === service)) return false;
+    this.handles.set(key, { userId, isStore, ...(service ? { service } : {}) });
     return true;
   }
 
@@ -687,6 +700,25 @@ export class MemoryRepository implements Repository {
     if (holder && holder !== user.id) return false;
     const previous = user.phone ? normaliseIdentifier(user.phone) : null;
     user.phone = phone;
+    await this.updateUser(user);
+    if (previous && previous !== next) this.identifiers.delete(previous);
+    return true;
+  }
+
+  async dropPhone(user: User): Promise<void> {
+    const previous = user.phone ? normaliseIdentifier(user.phone) : null;
+    user.phone = null;
+    await this.updateUser(user);
+    if (previous) this.identifiers.delete(previous);
+  }
+
+  async linkGoogle(user: User, sub: string): Promise<boolean> {
+    const next = googleIdentifier(sub);
+    const holder = this.identifiers.get(next);
+    if (holder && holder !== user.id) return false;
+    const previous = user.googleSub ? googleIdentifier(user.googleSub) : null;
+    this.identifiers.set(next, user.id);
+    user.googleSub = sub;
     await this.updateUser(user);
     if (previous && previous !== next) this.identifiers.delete(previous);
     return true;
@@ -711,10 +743,10 @@ export class MemoryRepository implements Repository {
       .slice(-limit);
   }
 
-  async listMessagesForHandles(handles: readonly string[], limit = 300): Promise<Message[]> {
+  async listMessagesForHandles(handles: readonly string[], limit = 300, before = '~'): Promise<Message[]> {
     const mine = new Set(handles.map((handle) => handle.toLowerCase()));
     return [...this.messages.values()]
-      .filter((message) => mine.has(message.from.handle) || mine.has(message.to.handle))
+      .filter((message) => (mine.has(message.from.handle) || mine.has(message.to.handle)) && message.createdAt <= before)
       .sort((a, b) => b.createdAt.localeCompare(a.createdAt))
       .slice(0, limit);
   }
@@ -839,8 +871,29 @@ export class MemoryRepository implements Repository {
   }
 
   async saveServiceWork<T extends ServiceWorkDoc>(doc: T): Promise<T> {
-    this.serviceWork.set(this.serviceKey(doc.storeId, doc.id), structuredClone(doc));
+    // As in Cosmos: written only if nobody else wrote it since it was read.
+    const key = this.serviceKey(doc.storeId, doc.id);
+    const versioned = doc as T & { _etag?: string };
+    if (versioned._etag && (this.serviceWork.get(key) as { _etag?: string } | undefined)?._etag !== versioned._etag) throw new StaleWriteError();
+    versioned._etag = `w${this.serviceWrites += 1}`;
+    this.serviceWork.set(key, structuredClone(doc));
     return doc;
+  }
+  private serviceWrites = 0;
+
+  async listStudioWorkInHand(): Promise<ServiceRequest[]> {
+    return [...this.serviceWork.values()]
+      .filter((doc): doc is ServiceRequest => doc.type === 'request' && doc.kind === 'artist' && ['paid', 'received', 'in_progress'].includes(doc.status) && (doc.turnaroundDays ?? 0) > 0)
+      .map((doc) => structuredClone(doc));
+  }
+
+  async listLapsedPieceHolds(nowIso: string, madeBeforeIso: string, limit: number): Promise<ServiceRequest[]> {
+    return [...this.serviceWork.values()]
+      .filter((doc): doc is ServiceRequest => doc.type === 'request' && doc.work === 'piece' && doc.status === 'accepted' && !doc.payment
+        && (doc.holdUntil ? doc.holdUntil <= nowIso : doc.createdAt <= madeBeforeIso))
+      .sort((a, b) => a.createdAt.localeCompare(b.createdAt))
+      .slice(0, limit)
+      .map((doc) => structuredClone(doc));
   }
 
   async deleteServiceWork(storeId: string, id: string): Promise<void> {
@@ -872,6 +925,14 @@ export class MemoryRepository implements Repository {
   async listExpiredServiceQuotes(nowIso: string, limit: number): Promise<CustomQuote[]> {
     return [...this.serviceWork.values()]
       .filter((doc): doc is CustomQuote => doc.type === 'quote' && doc.expiresAt <= nowIso)
+      .slice(0, limit)
+      .map((doc) => structuredClone(doc));
+  }
+
+  async listShippedServiceRequests(beforeIso: string, limit: number, fromIso = ''): Promise<ServiceRequest[]> {
+    return [...this.serviceWork.values()]
+      .filter((doc): doc is ServiceRequest => doc.type === 'request' && doc.status === 'shipped' && Boolean(doc.tracking) && doc.tracking!.at <= beforeIso && doc.tracking!.at >= fromIso)
+      .sort((a, b) => a.tracking!.at.localeCompare(b.tracking!.at))
       .slice(0, limit)
       .map((doc) => structuredClone(doc));
   }
@@ -1009,6 +1070,14 @@ export class MemoryRepository implements Repository {
     return [...this.reviews.values()].filter((review) => review.orderId === orderId);
   }
 
+  async listReviewsByAuthor(authorId: string): Promise<Review[]> {
+    return [...this.reviews.values()].filter((review) => review.authorId === authorId);
+  }
+
+  async listStoreReviewsByAuthor(authorId: string): Promise<StoreReview[]> {
+    return [...this.storeReviews.values()].filter((review) => review.authorId === authorId);
+  }
+
   async createReview(review: Review): Promise<Review> {
     this.reviews.set(review.id, review);
     return review;
@@ -1072,7 +1141,7 @@ export class MemoryRepository implements Repository {
     const search = (options.search ?? '').trim().toLowerCase();
     const all = await this.listAllUsers();
     const matching = search
-      ? all.filter((user) => [user.displayName, user.email, user.phone, user.username, user.sellerProfile?.storefrontName]
+      ? all.filter((user) => [user.displayName, user.fullName, user.email, user.phone, user.username, user.sellerProfile?.storefrontName]
         .some((field) => (field ?? '').toLowerCase().includes(search)))
       : all;
     const from = Math.max(0, Number(options.cursor) || 0);
@@ -1084,6 +1153,12 @@ export class MemoryRepository implements Repository {
     return [...this.users.values()]
       .filter((user) => user.reviewRequest)
       .sort((a, b) => (a.reviewRequest?.at ?? '').localeCompare(b.reviewRequest?.at ?? ''));
+  }
+
+  async listBusinessRequests(): Promise<User[]> {
+    return [...this.users.values()]
+      .filter((user) => user.verification.businessRegistration === 'pending')
+      .sort((a, b) => (a.verification.business?.askedAt ?? '').localeCompare(b.verification.business?.askedAt ?? ''));
   }
 
   async findStoreBySlug(kind: StoreKind, slug: string): Promise<User | null> {
@@ -1140,6 +1215,12 @@ export class MemoryRepository implements Repository {
     return [...this.posts.values()]
       .filter((post) => post.authorId === authorId)
       .sort((a, b) => b.createdAt.localeCompare(a.createdAt));
+  }
+
+  async listPostsNaming(userId: string, postIds: readonly string[]): Promise<Post[]> {
+    return [...this.posts.values()].filter((post) => post.comments?.some((row) => row.authorId === userId)
+      || post.contest?.entries.some((row) => row.userId === userId) || post.guess?.guesses.some((row) => row.userId === userId)
+      || post.referral?.sharers.some((row) => row.userId === userId) || (post.replyTo && postIds.includes(post.replyTo.postId)));
   }
 
   async deleteUser(id: string): Promise<void> {
@@ -1255,8 +1336,21 @@ export class MemoryRepository implements Repository {
   }
 
   async listOrdersAwaitingBuyerWord(): Promise<Order[]> {
-    return [...this.orders.values()].filter((order) => isPlaced(order) && order.status === 'delivered' && !order.receivedAt
+    return [...this.orders.values()].filter((order) => isPlaced(order) && (order.status === 'shipped' || order.status === 'delivered') && !order.receivedAt
       && (order.hold.state === 'held' || (order.hold.state === 'none' && !order.trustCountedAt)));
+  }
+
+  async listOrdersAwaitingDelivery(): Promise<Order[]> {
+    return [...this.orders.values()].filter((order) => isPlaced(order) && order.deliveryEta && !order.receivedAt && !order.completedAt
+      && ['confirmed', 'in_fulfilment', 'shipped'].includes(order.status));
+  }
+
+  async listOrdersOwingRefund(): Promise<Order[]> {
+    return [...this.orders.values()].filter((order) => order.status === 'payment_reversal_pending');
+  }
+
+  async listOrdersWithStudioWork(): Promise<Order[]> {
+    return [...this.orders.values()].filter((order) => order.artistJob?.status === 'working');
   }
 
   async listPosts(channelId: string, limit = 50): Promise<Post[]> {
@@ -1345,8 +1439,11 @@ export function normaliseIdentifier(identifier: string): string {
   return trimmed.includes('@') ? trimmed : trimmed.replace(/[\s()-]/g, '');
 }
 
+/** The reservation that makes a Google account belong to one Figmark account, and finds it in one read. */
+export const googleIdentifier = (sub: string) => `google:${sub}`;
+
 export function identifiersOf(user: User): string[] {
-  const values = [user.email, user.phone].filter((v): v is string => Boolean(v));
+  const values = [user.email, user.phone, user.googleSub ? googleIdentifier(user.googleSub) : null].filter((v): v is string => Boolean(v));
   return values.map(normaliseIdentifier);
 }
 

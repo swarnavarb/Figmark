@@ -5,9 +5,9 @@ import { ApiRequestError, api, type ListingPost } from '../api';
 import { timeAgo } from '../format';
 import { useSession } from '../session';
 import { ReportButton } from './ReportButton';
-import { useLongPress } from './SocialChrome';
+import { useLongPress } from './useLongPress';
 import { Avatar, PersonLink } from './ui';
-import { Svg } from './ListingBlocks';
+import { Svg } from './BlockIcons';
 
 /**
  * The public thread under a listing: anyone can post or ask, and anyone can

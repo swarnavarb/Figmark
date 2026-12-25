@@ -1,28 +1,9 @@
-import { StrictMode, useCallback, useEffect, useRef, useState, type FormEvent } from 'react';
+import { HAS_KEYBOARD } from '../keyboard';
+import { StrictMode, Suspense, lazy, useCallback, useEffect, useRef, useState, type FormEvent } from 'react';
 import { createRoot } from 'react-dom/client';
 import type { AuthUser, HealthResponse } from '@shared/contracts';
 import type { OpsOverview, OverviewQueues } from '@shared/overview';
 import { ApiRequestError, admin } from './api';
-import { UsersView } from './UsersView';
-import { DisputesView } from './DisputesView';
-import { ApprovalsView } from './ApprovalsView';
-import { PaymentsView } from './PaymentsView';
-import { AuditView } from './AuditView';
-import { LearnView } from './LearnView';
-import { CoachView } from './CoachView';
-import { ReportsView } from './ReportsView';
-import { DnaReportsView } from './DnaReportsView';
-import { PhotoDnaView } from './PhotoDnaView';
-import { PhotoLearningView } from './PhotoLearningView';
-import { SettingsView } from './SettingsView';
-import { PricingView } from './PricingView';
-import { CancelsAdminView, FeesAdminView, ProAdminView } from './ProAdminView';
-import { StoresView } from './StoresView';
-import { PlacesView } from './PlacesView';
-import { DevicesView } from './DevicesView';
-import { PhotosView } from './PhotosView';
-import { RoutesView } from './RoutesView';
-import { ChallengeView } from './ChallengeView';
 import { DashboardView } from './DashboardView';
 import { OpsBell } from './OpsBell';
 import { GROUPS, SECTIONS, isTab, type Tab } from './sections';
@@ -33,6 +14,31 @@ import { SkelRows } from '../components/PageSkeletons';
 import '../styles.css';
 import '../styles/admin.css';
 import { watchMotion } from '../motion';
+
+/** Each section is its own download, fetched when it is opened. */
+const UsersView = lazy(() => import('./UsersView').then((module) => ({ default: module.UsersView })));
+const DisputesView = lazy(() => import('./DisputesView').then((module) => ({ default: module.DisputesView })));
+const ApprovalsView = lazy(() => import('./ApprovalsView').then((module) => ({ default: module.ApprovalsView })));
+const PaymentsView = lazy(() => import('./PaymentsView').then((module) => ({ default: module.PaymentsView })));
+const AuditView = lazy(() => import('./AuditView').then((module) => ({ default: module.AuditView })));
+const LearnView = lazy(() => import('./LearnView').then((module) => ({ default: module.LearnView })));
+const CoachView = lazy(() => import('./CoachView').then((module) => ({ default: module.CoachView })));
+const ReportsView = lazy(() => import('./ReportsView').then((module) => ({ default: module.ReportsView })));
+const DnaReportsView = lazy(() => import('./DnaReportsView').then((module) => ({ default: module.DnaReportsView })));
+const PhotoDnaView = lazy(() => import('./PhotoDnaView').then((module) => ({ default: module.PhotoDnaView })));
+const PhotoLearningView = lazy(() => import('./PhotoLearningView').then((module) => ({ default: module.PhotoLearningView })));
+const SettingsView = lazy(() => import('./SettingsView').then((module) => ({ default: module.SettingsView })));
+const WarningsView = lazy(() => import('./WarningsView').then((module) => ({ default: module.WarningsView })));
+const PricingView = lazy(() => import('./PricingView').then((module) => ({ default: module.PricingView })));
+const CancelsAdminView = lazy(() => import('./ProAdminView').then((module) => ({ default: module.CancelsAdminView })));
+const FeesAdminView = lazy(() => import('./ProAdminView').then((module) => ({ default: module.FeesAdminView })));
+const ProAdminView = lazy(() => import('./ProAdminView').then((module) => ({ default: module.ProAdminView })));
+const StoresView = lazy(() => import('./StoresView').then((module) => ({ default: module.StoresView })));
+const PlacesView = lazy(() => import('./PlacesView').then((module) => ({ default: module.PlacesView })));
+const DevicesView = lazy(() => import('./DevicesView').then((module) => ({ default: module.DevicesView })));
+const PhotosView = lazy(() => import('./PhotosView').then((module) => ({ default: module.PhotosView })));
+const RoutesView = lazy(() => import('./RoutesView').then((module) => ({ default: module.RoutesView })));
+const ChallengeView = lazy(() => import('./ChallengeView').then((module) => ({ default: module.ChallengeView })));
 
 /**
  * The operations console.
@@ -62,6 +68,8 @@ function Console() {
   const first = path.split('/')[0] ?? '';
   const tab: Tab = isTab(first) ? first : 'overview';
   const nested = path.includes('/');
+  // These draw their own back control for a screen opened inside them; the rest only point at one row.
+  const ownBack = nested && (tab === 'users' || tab === 'stores' || tab === 'routes');
   const ready = Boolean(user?.capabilities.isAdmin && !user.mfaRequired);
   const overview = useOverview(ready, tab);
 
@@ -190,8 +198,9 @@ function Console() {
 
       <main className="opsx__main ops">
         {/* A screen opened inside a tab draws its own back control; a tab's is back to the overview. */}
-        {!nested && tab !== 'overview' && <BackBar onBack={() => backOps('overview')} title={SECTIONS[tab].label} />}
+        {!ownBack && tab !== 'overview' && <BackBar onBack={() => backOps('overview')} title={SECTIONS[tab].label} />}
 
+        <Suspense fallback={<SkelRows n={6} />}>
         {tab === 'overview' ? (
           <DashboardView data={overview.data} error={overview.error} busy={overview.busy} onRefresh={overview.reload} />
         ) : tab === 'users' ? <UsersView />
@@ -210,12 +219,14 @@ function Console() {
           : tab === 'challenge' ? <ChallengeView />
           : tab === 'settings' ? <SettingsView />
           : tab === 'pricing' ? <PricingView />
+          : tab === 'warnings' ? <WarningsView />
           : tab === 'pro' ? <ProAdminView />
           : tab === 'fees' ? <FeesAdminView />
           : tab === 'places' ? <PlacesView />
           : tab === 'cancels' ? <CancelsAdminView />
           : tab === 'audit' ? <AuditView />
           : <LearnView />}
+        </Suspense>
 
         <BackendStatus />
       </main>
@@ -356,7 +367,7 @@ function SignIn({ onSignedIn }: { onSignedIn: () => Promise<void> }) {
         {askOtp && (
           <label className="field">
             <span>Code from your authenticator app</span>
-            <input value={otp} onChange={(e) => setOtp(e.target.value.slice(0, 16))} autoFocus
+            <input value={otp} onChange={(e) => setOtp(e.target.value.slice(0, 16))} autoFocus={HAS_KEYBOARD}
               autoComplete="one-time-code" required />
           </label>
         )}

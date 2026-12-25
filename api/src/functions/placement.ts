@@ -1,3 +1,4 @@
+import { noteHabit } from '../habits.js';
 import { termsFor } from '../billing.js';
 import { defaultAddress, shipToFrom } from '../../../shared/shipping.js';
 import { shopRefusal } from '../../../shared/shop-status.js';
@@ -13,10 +14,13 @@ import { repriceBasket } from '../offers.js';
 import { affiliateCommissionMinor } from '../../../shared/affiliate.js';
 import { affiliateFor, creditAffiliate } from '../affiliate.js';
 import type { getRepository } from '../data/index.js';
+import { noteUnpaidHolds, settleUnpaidHolds } from '../behaviour-watch.js';
+import { tellHoldReleased } from './stock-alert-routes.js';
 import { notify, orderNames } from './notify.js';
 import { holdsPlace, preOrderMoneyMoved, reconcilePreOrder, roundRows } from './preorder.js';
 import { storeCreditLeft } from '../../../shared/play.js';
 import { refreshLoyaltyOff } from '../loyalty.js';
+import { DEAL_EDITED_REFUSAL, dealMovedOn } from '../../../shared/deals.js';
 import {
   blockedByHold, freeUnits, HOLD_MESSAGE, HOLD_MINUTES, holdsStock, LAPSE_WINDOW_HOURS, MAX_LAPSES, MAX_LIVE_HOLDS, pruneHolds,
 } from '../../../shared/stock-holds.js';
@@ -85,6 +89,8 @@ export function unavailableReason(listing: Listing | null, order: Order, options
   const heldForThem = Boolean(options.accepted && listing.preOrder && (listing.status === 'active' || listing.status === 'sold_out'));
   if (!heldForThem && (listing.status !== 'active' || isExpired(listing))) return 'This item is no longer for sale.';
   if (listing.privateFor && listing.privateFor !== order.buyerId) return 'This item is no longer for sale.';
+  // Opened on the deal as it was: the buyer agrees to the new one before paying for it.
+  if (dealMovedOn(listing, order)) return DEAL_EDITED_REFUSAL;
   if (listing.feeHold) return 'This shop is not taking orders right now.';
   if (firstDibsFor(listing, order.buyerId) === 'waiting') {
     if (listing.firstDibs?.line) return 'The first person in line has first pick for a little while. If they pass, it opens to everybody.';
@@ -405,6 +411,10 @@ export async function placeOrder(
   // The affiliate who brought the buyer hears it the moment it is a sale.
   if (order.affiliate) {
     await creditAffiliate(repository, order);
+    // One buyer again and again through one link may be a second account: for the operators to look at.
+    await noteHabit(repository, order.affiliate.referrerId, {
+      kind: 'referral_pair', ref: order.id, who: order.buyerId, detail: `The buyer is account ${order.buyerId}; the latest order is ${order.id}.`,
+    });
     await notify(repository, [order.affiliate.referrerId], {
       kind: 'order_placed',
       title: `Your link made a sale — ${rupees(affiliateCommissionMinor(order))} commission`,
@@ -424,6 +434,8 @@ export async function placeOrder(
   }
   // Kept credit spent on it may already have paid for a pre-order place.
   if (listing.preOrder) await preOrderMoneyMoved(repository, [order]);
+  // Let it run out before, and paying for it now: that no longer counts against them.
+  await settleUnpaidHolds(repository, order);
   return null;
 }
 
@@ -718,9 +730,10 @@ export type HoldResult = { until: string | null } | Refusal;
  */
 export async function holdStock(repository: Repo, order: Order): Promise<HoldResult> {
   if (order.placedAt !== null) return { until: null };
-  if (holdsStock(order)) return { until: order.stockHold!.until };
-
   let fetched = await repository.getListing(order.listingId);
+  if (holdsStock(order) && !(fetched && dealMovedOn(fetched, order))) return { until: order.stockHold!.until };
+  // Their last time ran out: counted now, as setting it aside again takes that hold off the listing.
+  await noteLapse(repository, order, fetched);
   if (fetched?.preOrder) fetched = (await reconcilePreOrder(repository, fetched)).listing;
   const accepted = Boolean(await acceptedPlace(repository, fetched, order.buyerId));
   const unavailable = unavailableReason(fetched, order, { accepted });
@@ -789,10 +802,39 @@ export async function holdStock(repository: Repo, order: Order): Promise<HoldRes
   return { until };
 }
 
-/** Give back what this checkout set aside: it was deleted, or its buyer gave up. */
+/**
+ * The buyer's checkouts of a private deal the shop just edited: nothing is set
+ * aside for them any more, and it does not count as one they let run out. The
+ * checkout itself is refused by `dealMovedOn` whether or not this gets through.
+ */
+export async function freeDealCheckouts(repository: Repo, listing: Listing): Promise<void> {
+  if (!listing.privateFor) return;
+  const open = (await repository.listOrdersForBuyer(listing.privateFor))
+    .filter((order) => order.listingId === listing.id && order.placedAt === null && order.stockHold);
+  for (const order of open) {
+    order.stockHold = null;
+    await repository.updateOrder(order).catch(() => null);
+  }
+}
+
+/**
+ * Count a hold this checkout let run out, if it has one, towards its buyer's
+ * warnings. The clock does the same; whichever comes first counts it, once.
+ */
+async function noteLapse(repository: Repo, order: Order, listing: Listing | null): Promise<void> {
+  if (!order.stockHold || holdsStock(order)) return;
+  await noteUnpaidHolds(repository, [{
+    buyerId: order.buyerId, orderId: order.id, at: order.stockHold.until,
+    listingId: order.listingId, sellerId: order.sellerId, title: listing?.title ?? order.itemName,
+  }]);
+}
+
+/** Give back what this checkout set aside: it was deleted, or its buyer gave up. Whoever is waiting for it is told. */
 export async function releaseHold(repository: Repo, order: Order): Promise<void> {
   if (!order.stockHold) return;
-  await repository.changeListing(order.listingId, order.sellerId, (current) =>
+  const freed = await repository.changeListing(order.listingId, order.sellerId, (current) =>
     (current.stockHolds ?? []).some((hold) => hold.orderId === order.id) ? pruneHolds(current, order.id) : null,
   ).catch(() => null);
+  await noteLapse(repository, order, freed);
+  if (freed) await tellHoldReleased(repository, freed, order.buyerId);
 }

@@ -1,4 +1,5 @@
 import { randomUUID } from 'node:crypto';
+import { reviewTextProblem, cleanReviewText } from '../../../shared/review-text.js';
 import { app, type HttpRequest, type InvocationContext } from '@azure/functions';
 import { factsOf } from '../../../shared/category-specs.js';
 import {
@@ -26,6 +27,7 @@ import { alertFollowers, followsOf, marketOf, setFollow } from '../dna-follow.js
 import { timedDays } from '../../../shared/timed.js';
 import { createWant } from './want-routes.js';
 import { settleDnaReport, weighShopsNo } from './dna-check-routes.js';
+import { wholeMoney as money } from '../../../shared/money.js';
 
 /**
  * Product DNA over HTTP.
@@ -452,10 +454,6 @@ async function buildView(repository: Repo, dna: ProductDna, viewerId: string | n
   };
 }
 
-function money(minor: number, currency: string): string {
-  return new Intl.NumberFormat('en-IN', { style: 'currency', currency, maximumFractionDigits: 0 }).format(minor / 100);
-}
-
 /* -------------------------------------------------------------------------- */
 /* Routes                                                                     */
 /* -------------------------------------------------------------------------- */
@@ -668,8 +666,9 @@ async function writeReview(request: HttpRequest, _context: InvocationContext) {
   }
   const rating = Number(body.rating);
   if (!Number.isInteger(rating) || rating < 1 || rating > 5) return error(400, 'invalid_rating', 'A rating is one to five stars.');
-  const text = (body.body ?? '').trim();
-  if (text.length < 4) return error(400, 'invalid_body', 'Say something about it, not just a number.');
+  const wrong = reviewTextProblem(body.body);
+  if (wrong) return error(400, 'invalid_body', wrong);
+  const text = cleanReviewText(body.body);
   const photoUrls = await ownPhotos(body.photoUrls, REVIEW_PHOTO_MAX);
   if (!photoUrls) return error(400, 'invalid_body', `Up to ${REVIEW_PHOTO_MAX} photos, uploaded here.`);
 

@@ -10,7 +10,7 @@ import type { OverviewQueues } from '@shared/overview';
 
 export type Tab =
   | 'overview' | 'users' | 'stores' | 'disputes' | 'approvals' | 'payments' | 'reports'
-  | 'devices' | 'photos' | 'routes' | 'challenge' | 'settings' | 'learn' | 'audit' | 'pricing' | 'pro' | 'fees' | 'cancels' | 'coach' | 'dna' | 'photodna' | 'scan' | 'places';
+  | 'devices' | 'photos' | 'routes' | 'challenge' | 'settings' | 'learn' | 'audit' | 'pricing' | 'pro' | 'fees' | 'cancels' | 'warnings' | 'coach' | 'dna' | 'photodna' | 'scan' | 'places';
 
 export interface Section {
   tab: Tab;
@@ -25,13 +25,14 @@ export const GROUPS: { title: string | null; sections: Section[] }[] = [
   {
     title: 'People',
     sections: [
-      { tab: 'users', label: 'People and stores', icon: 'users', queue: 'warningsOpen' },
+      { tab: 'users', label: 'People and stores', icon: 'users' },
       { tab: 'stores', label: 'Service stores', icon: 'box', queue: 'storesPending' },
     ],
   },
   {
     title: 'Cases',
     sections: [
+      { tab: 'warnings', label: 'Warnings', icon: 'bell', queue: 'warningsOpen' },
       { tab: 'disputes', label: 'Disputes', icon: 'forum', queue: 'disputesOpen' },
       { tab: 'approvals', label: 'Approvals', icon: 'check', queue: 'actionsPending' },
       { tab: 'reports', label: 'Reports', icon: 'megaphone', queue: 'reportsOpen' },
@@ -44,7 +45,7 @@ export const GROUPS: { title: string | null; sections: Section[] }[] = [
     sections: [
       { tab: 'payments', label: 'Earnings & payments', icon: 'bank' },
       { tab: 'places', label: 'Where orders come from', icon: 'truck' },
-      { tab: 'pricing', label: 'Pricing, fees & GST', icon: 'tag' },
+      { tab: 'pricing', label: 'Fees: Sell, FF & Artists', icon: 'tag' },
       { tab: 'fees', label: 'Platform fees owed', icon: 'lock' },
       { tab: 'cancels', label: 'Cancellations', icon: 'close' },
       { tab: 'pro', label: 'Pro & vouchers', icon: 'spark' },

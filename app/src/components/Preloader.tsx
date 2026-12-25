@@ -12,7 +12,7 @@ const HOLD_MS = 2000;
 /** If the stylesheet never arrives, the page is not held hostage past this. */
 const LONGEST_MS = 8000;
 /** A screen can hand over from one placeholder to the next with a frame of nothing between. */
-const SETTLE_MS = 160;
+const SETTLE_MS = 60;
 
 /**
  * Whether the app's stylesheet is in. index.html loads it without blocking the
@@ -28,6 +28,7 @@ function waiting(): boolean {
   if (!document.getElementById('root')?.firstElementChild) return true;
   const height = window.innerHeight;
   for (const element of document.querySelectorAll(PENDING)) {
+    if (element.closest('#boot')) continue;
     const box = element.getBoundingClientRect();
     // Only what can be seen: a "loading more" row far below the fold is not
     // the first screen waiting.
@@ -39,6 +40,32 @@ function waiting(): boolean {
 /** Turn on the stylesheet index.html fetched without letting it block the first paint. */
 export function applyDeferredStyles(): void {
   for (const link of document.querySelectorAll<HTMLLinkElement>('link[data-fm-css]')) link.media = 'all';
+}
+
+/**
+ * Home opens on its own first screen instead of the logo (vite.first-screen.ts): the
+ * same header and welcome the app draws. It goes the moment the app's copy is
+ * under it, at once rather than fading, so nothing is seen to change. Or the
+ * welcome tour is: the front door sends somebody new there instead.
+ */
+function handOver(veil: HTMLElement, then?: () => void): void {
+  let frame = 0;
+  const look = () => {
+    const root = document.getElementById('root');
+    const drawn = styled() && root?.querySelector('[data-home-top], [data-welcome], main[role="alert"]');
+    if (!drawn) { frame = window.setTimeout(look, 50); return; }
+    window.clearTimeout(frame);
+    const tapped = veil.querySelector<HTMLElement>('.is-tapped');
+    veil.remove();
+    window.setTimeout(() => document.documentElement.removeAttribute('data-opening'), 3000);
+    if (tapped) {
+      const says = (element: Element) => `${element.tagName}|${element.getAttribute('aria-label') ?? element.textContent?.trim()}`;
+      const same = [...root!.querySelectorAll<HTMLElement>('a, button')].find((element) => says(element) === says(tapped));
+      same?.click();
+    }
+    then?.();
+  };
+  look();
 }
 
 /**
@@ -57,8 +84,13 @@ export function liftBootScreen(then?: () => void): void {
     then?.();
     return;
   }
+  if (document.documentElement.hasAttribute('data-first')) {
+    handOver(veil, then);
+    return;
+  }
   let timer = 0;
   let done = false;
+  let settling = false;
 
   const lift = () => {
     if (done) return;
@@ -66,10 +98,12 @@ export function liftBootScreen(then?: () => void): void {
     observer.disconnect();
     window.clearTimeout(timer);
     veil.classList.add('boot--out');
+    // What opened with the page stood still (--enter, styles.css); what comes later may rise in.
+    window.setTimeout(() => document.documentElement.removeAttribute('data-opening'), 3000);
     window.setTimeout(() => {
       veil.remove();
       then?.();
-    }, 400);
+    }, 220);
   };
   const ready = () => {
     if (!styled()) return false;
@@ -77,9 +111,12 @@ export function liftBootScreen(then?: () => void): void {
     return performance.now() > HOLD_MS || !waiting();
   };
   const check = () => {
+    // Content is in and settling: what still arrives below it does not start the wait again.
+    if (settling && ready()) return;
     window.clearTimeout(timer);
     if (performance.now() > LONGEST_MS) return lift();
-    timer = window.setTimeout(() => (ready() ? lift() : check()), ready() ? SETTLE_MS : 120);
+    settling = ready();
+    timer = window.setTimeout(() => { settling = false; if (ready()) lift(); else check(); }, settling ? SETTLE_MS : 120);
   };
 
   const observer = new MutationObserver(check);

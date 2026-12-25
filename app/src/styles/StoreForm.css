@@ -1,0 +1,11 @@
+/* Only components/StoreForm.tsx draws these, so they load with it. */
+.sf-link input, .sf-tags input, .sf-pair input {
+  min-width: 0; padding: 9px 11px; border: 1px solid var(--border); border-radius: var(--r-sm);
+  background: var(--surface-2); color: var(--text); font: inherit; font-size: var(--t-sm);
+}
+.sf-editor .field input, .sf-editor .field textarea, .sf-editor .field select, .sf-editor .field .fmselect { background: var(--surface); }
+.sf-pair input { width: 100%; }
+.sf-toggle input { appearance: none; flex: 0 0 auto; width: 36px; height: 21px; margin: 0; border-radius: var(--r-md); background: var(--border-strong); position: relative; cursor: pointer; transition: background var(--dur-1) var(--ease); }
+.sf-toggle input:checked { background: var(--ok); }
+.sf-toggle--big > span { display: grid; gap: 2px; color: var(--text); }
+.sf-tags input { flex: 1 1 140px; }

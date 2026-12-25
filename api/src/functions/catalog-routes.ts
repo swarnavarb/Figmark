@@ -1,4 +1,5 @@
 import { shippingBandsProblem } from '../../../shared/shipping-bands.js';
+import { sellerTierOf } from '../../../shared/verification.js';
 import { lockedChange } from '../../../shared/listing-lock.js';
 import {
   MAX_BUNDLE_COUNT, cleanBox, cleanPieces, cleanSetItems, fromPriceMinor, hasPieces, isPieceSold, mergePieces, piecesLeft, piecesName, publicPieces, spreadUnits,
@@ -38,7 +39,8 @@ import { notify, storeCrew } from './notify.js';
 import { hasPaymentDetails, isExpired, isMultiple, isOffSale } from '../../../shared/payments.js';
 import { awaitingPaymentCheck } from '../../../shared/orders.js';
 import { BANNED_FROM_BUYING, BANNED_FROM_COMMENTING, banScopesFor, isBanned } from '../../../shared/shop-bans.js';
-import { afterDealProblem, dealEndsAt } from '../../../shared/deals.js';
+import { afterDealProblem, dealMovedOn, restartedClock } from '../../../shared/deals.js';
+import { tellDealEdited } from './message-routes.js';
 import { cleanEta, etaProblem, type DeliveryEta } from '../../../shared/delivery-eta.js';
 import { cleanCostSheet } from '../../../shared/profit.js';
 import { BUMP_GUARD_MS, emptyQuestState, tidyQuestState } from '../../../shared/quest.js';
@@ -49,10 +51,10 @@ import type { SellerCardSource } from '../data/repository.js';
 import { loadReports, moderation, saveReports } from '../moderation.js';
 import type { ContentReport } from '../../../shared/moderation.js';
 import { isLive } from '../../../shared/service-stores.js';
-import { claimPhotos, releaseListingPhotos } from '../storage/release.js';
+import { claimPhotos } from '../storage/release.js';
 import { getPhotoStore, ownPhotoName } from '../storage/index.js';
 import { error, handler, json } from './http.js';
-import { acceptedPlace, checkoutUnitPriceMinor, releaseHold, repriceCheckout } from './placement.js';
+import { acceptedPlace, checkoutUnitPriceMinor, freeDealCheckouts, releaseHold, repriceCheckout } from './placement.js';
 import {
   affiliateFor, claimCookieReferrals, offersAffiliate, recordReferral, referralCookie, referralsInCookie,
   resolveShortCode, shortCodeFor, verifyAffiliateToken,
@@ -112,7 +114,7 @@ function toSellerCard(user: SellerCardSource) {
     storefrontSlug: user.sellerProfile?.storefrontSlug ?? null,
     // The shop's own handle: where its page is, and where a message to it goes.
     username: user.sellerProfile?.username ?? null,
-    tier: user.sellerProfile?.tier ?? 'unverified',
+    tier: user.sellerProfile ? sellerTierOf(user) : 'unverified',
     // Pro, the subscription: the badge beside the shop's name.
     pro: isProActive(user.pro),
     dispatchRegion: user.sellerProfile?.dispatchRegion ?? null,
@@ -230,10 +232,15 @@ async function feed(request: HttpRequest, _context: InvocationContext) {
   const ended = searching ? catalog.filter((listing) => !listings.includes(listing)) : [];
   // A shop that stopped taking orders leaves the Shop feed and search; its
   // own page (asked for with ?seller=) still shows everything it has up.
+  // Both read their shops and lots at once rather than one after the other.
+  const [liveCards, endedCards] = await Promise.all([
+    feedCards(repository, listings, likedIds, { keepStopped: Boolean(request.query.get('seller')) }),
+    ended.length > 0 ? feedCards(repository, ended, likedIds, { keepEnded: true }) : Promise.resolve([]),
+  ]);
   const all = [
-    ...await feedCards(repository, listings, likedIds, { keepStopped: Boolean(request.query.get('seller')) }),
+    ...liveCards,
     // Last, and saying why it cannot be bought.
-    ...(await feedCards(repository, ended, likedIds, { keepEnded: true })).map((card) => ({ ...card, ended: endedWhy(card) })),
+    ...endedCards.map((card) => ({ ...card, ended: endedWhy(card) })),
   ];
   // Two questions asked of the shop and the promise rather than the item row:
   // how far the shop is trusted, and how soon it says the parcel arrives.
@@ -551,9 +558,13 @@ async function similarListings(request: HttpRequest, _context: InvocationContext
     .slice(0, 12)
     .map((pick) => pick.entry);
 
-  const sellers = await repository.listUsersByIds([...new Set(picks.map((entry) => entry.sellerId))]);
+  // Whose item it was, for the page an item leaves behind - never for a private deal.
+  const from = listing.privateFor ? null : listing.sellerId;
+  const sellers = await repository.listUsersByIds([...new Set([...picks.map((entry) => entry.sellerId), ...(from ? [from] : [])])]);
   const sellerById = new Map(sellers.map((seller) => [seller.id, toSellerCard(seller)]));
+  const shop = sellers.find((seller) => seller.id === from);
   return json(200, {
+    shop: shop?.username ? { handle: shop.username, name: shop.sellerProfile?.storefrontName ?? shop.displayName } : null,
     listings: picks.map((entry) => ({
       ...publicListing(entry),
       liked: false,
@@ -1426,7 +1437,8 @@ async function createListing(request: HttpRequest, _context: InvocationContext) 
     // Never an affiliate item - a price made for one buyer is not a price to
     // hand round for commission - and always on a clock of at most a day.
     ...(privateFor
-      ? { privateFor, unlisted: true, affiliate: null, expiresAt: dealEndsAt(body.expiresAt), dealFrom }
+      ? { privateFor, unlisted: true, affiliate: null, dealFrom,
+          ...restartedClock({ createdAt: now }, body.expiresAt) }
       : {}),
     ...(dibs ? { firstDibs: dibs.dibs } : {}),
     createdAt: now,
@@ -1965,8 +1977,14 @@ async function createOrder(request: HttpRequest, _context: InvocationContext) {
   // Pressing Buy again on an item already at the checkout goes back to that
   // checkout rather than opening a second one nobody asked for.
   {
-    const open = (await repository.listOrdersForBuyer(user.id)).find((entry) =>
+    let open = (await repository.listOrdersForBuyer(user.id)).find((entry) =>
       entry.listingId === listing.id && entry.placedAt === null && entry.status === 'pending_payment');
+    // The shop edited this deal since: nothing of the old checkout carries over.
+    if (open && dealMovedOn(listing, open)) {
+      await releaseHold(repository, open);
+      await repository.deleteOrder(open);
+      open = undefined;
+    }
     if (open) {
       // Nothing is paid at a checkout, so its price follows both the link
       // that brought the buyer and whatever the seller charges now.
@@ -2048,6 +2066,7 @@ async function createOrder(request: HttpRequest, _context: InvocationContext) {
     advancePercent: listing.advancePercent ?? null,
     advanceFlatMinor: listing.advanceFlatMinor ?? null,
     deliveryEta: listing.deliveryEta ?? null,
+    ...(listing.privateFor ? { dealEditedAt: listing.dealEditedAt ?? null } : {}),
     payments: [],
     credits: [],
     stage: bornInLot || listing.lotId ? 'ordering' : 'preparing',
@@ -2557,10 +2576,11 @@ async function editListing(request: HttpRequest, _context: InvocationContext) {
       // a bump in the last day - and only a bump point can change that.
       createdAt: current.createdAt, bumpedAt: current.bumpedAt ?? null,
     };
-    // A private deal stays one: no commission, and a new clock is at most a day from now.
+    // A private deal stays one: no commission. Its clock starts again in full on
+    // every edit, and is at most a day long.
     if (current.privateFor) {
       next.affiliate = null;
-      if (body.expiresAt !== undefined) next.expiresAt = dealEndsAt(body.expiresAt);
+      Object.assign(next, restartedClock(current, body.expiresAt));
     }
     // A pre-order's clock is its booking cutoff, moved under its pre-order and
     // never by this form: the form's day count, sent back on every save, would
@@ -2644,6 +2664,17 @@ async function editListing(request: HttpRequest, _context: InvocationContext) {
       // Back on the shelf: the people who saved it while it was gone are worth telling.
       if (current.status === 'sold_out' && next.status === 'active') next.restockedAt = next.updatedAt;
     }
+    if (current.privateFor) {
+      if (next.status === 'active') {
+        // The buyer starts afresh: what was set aside for a payment on the old terms is let go in this same write.
+        next.dealEditedAt = next.updatedAt;
+        next.stockHolds = [];
+      } else {
+        // Already bought: there is no clock left to start again.
+        next.expiresAt = current.expiresAt ?? null;
+        next.dealMinutes = current.dealMinutes ?? null;
+      }
+    }
     return next;
   };
 
@@ -2678,17 +2709,32 @@ async function editListing(request: HttpRequest, _context: InvocationContext) {
   }
   await tellRestocked(repository, listing, updated);
   await tellPriceDropped(repository, listing, updated);
+  let buyerTold: boolean | undefined;
+  if (updated.privateFor && updated.dealEditedAt !== (listing.dealEditedAt ?? null) && updated.status === 'active') {
+    await freeDealCheckouts(repository, updated).catch(() => undefined);
+    // The edit is saved whatever comes of the message; the shop is told if it did not reach them.
+    buyerTold = await tellDealEdited(repository, listing, updated, user.id).catch(() => false);
+  }
   if (!updated.privateFor) await everyListing(repository).then((all) => alertForListing(repository, updated, all)).catch(() => 0);
   await claimPhotos(updated.photos.map((photo) => photo.blobName || photo.url), `listing:${updated.id}`);
-  if (Array.isArray(body.photos)) {
-    // Photos taken off the listing leave the blob too, unless something else still names them.
-    const names = new Set(updated.photos.flatMap((photo) => [photo.url, photo.blobName]));
-    const dropped = listing.photos.filter((photo) => !names.has(photo.url) && !(photo.blobName && names.has(photo.blobName)));
-    if (dropped.length > 0) await releaseListingPhotos([{ ...listing, photos: dropped }], repository);
-  }
+  // Photos taken off are left to the nightly photo sweep: knowing that nothing
+  // else shows one means reading the whole database, once a night, not per edit.
   // A new expiry moves the item between counting fully and counting half.
   if (body.expiresAt !== undefined) await refreshIdentity(repository, updated.sellerId);
-  return json(200, { listing: updated });
+  return json(200, { listing: updated, ...(buyerTold !== undefined ? { buyerTold } : {}) });
+}
+
+/**
+ * GET /api/listings/{id}/deal - when a private deal was last edited, for its
+ * buyer's open page or checkout to ask while they look at it.
+ */
+async function dealStamp(request: HttpRequest, _context: InvocationContext) {
+  const auth = await getAuthService();
+  const user = await auth.requireAuth(request);
+  const repository = await getRepository();
+  const listing = await repository.getListing(request.params.id ?? '');
+  if (!listing?.privateFor || (listing.privateFor !== user.id && listing.sellerId !== user.id)) return error(404, 'not_found', 'No such deal.');
+  return json(200, { editedAt: listing.dealEditedAt ?? null });
 }
 
 /**
@@ -2793,6 +2839,7 @@ export const toggleFollowRoute = handler(toggleFollow);
 export const createOrderRoute = handler(createOrder);
 export const setCheckoutQuantityRoute = handler(setCheckoutQuantity);
 export const editListingRoute = handler(editListing);
+export const dealStampRoute = handler(dealStamp);
 export const deleteListingRoute = handler(deleteListing);
 export const myActivityRoute = handler(myActivity);
 export const myListingsRoute = handler(myListings);
@@ -2819,6 +2866,7 @@ app.http('listing-bump', { ...anon, methods: ['POST'], route: 'listings/{id}/bum
 app.http('listing-comment', { ...anon, methods: ['POST'], route: 'listings/{id}/comments', handler: addCommentRoute });
 app.http('listing-comment-react', { ...anon, methods: ['POST'], route: 'listings/{id}/comments/{commentId}/react', handler: reactToCommentRoute });
 app.http('seller-follow', { ...anon, methods: ['POST'], route: 'sellers/{id}/follow', handler: toggleFollowRoute });
+app.http('listing-deal', { ...anon, methods: ['GET'], route: 'listings/{id}/deal', handler: dealStampRoute });
 app.http('listing-edit', { ...anon, methods: ['POST'], route: 'listings/{id}/edit', handler: editListingRoute });
 app.http('listing-delete', { ...anon, methods: ['POST'], route: 'listings/{id}/delete', handler: deleteListingRoute });
 app.http('order-create', { ...anon, methods: ['POST'], route: 'orders', handler: createOrderRoute });

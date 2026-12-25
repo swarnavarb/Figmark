@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState, type CSSProperties } from 'react';
+import { useEffect, useState } from 'react';
 import { SkelRows } from './PageSkeletons';
 import { createPortal } from 'react-dom';
 import { useNavigate } from 'react-router-dom';
@@ -9,6 +9,7 @@ import { formatMoney } from '../format';
 import { useToast } from './Feedback';
 import { Modal } from './LotFields';
 import { shrink } from './PhotoManager';
+import { useDraftUploads } from '../draft-uploads';
 import { Select } from './Select';
 
 /**
@@ -29,6 +30,7 @@ export function ScreenshotPicker({ value, onChange, max = 6 }: {
   onChange: (next: EvidenceDraft[]) => void;
   max?: number;
 }) {
+  const uploads = useDraftUploads();
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
@@ -39,7 +41,7 @@ export function ScreenshotPicker({ value, onChange, max = 6 }: {
     try {
       const added: EvidenceDraft[] = [];
       for (const file of [...files].slice(0, max - value.length)) {
-        const { url } = await api.uploadPhoto(await shrink(file));
+        const { url } = await uploads.upload(await shrink(file));
         added.push({ url, caption: '' });
       }
       onChange([...value, ...added]);
@@ -60,7 +62,7 @@ export function ScreenshotPicker({ value, onChange, max = 6 }: {
               <input value={item.caption} placeholder="What it shows" maxLength={200}
                 onChange={(e) => onChange(value.map((entry, i) => (i === index ? { ...entry, caption: e.target.value } : entry)))} />
               <button type="button" className="btn btn--quiet btn--sm"
-                onClick={() => onChange(value.filter((_, i) => i !== index))}>Remove</button>
+                onClick={() => { uploads.discard(item.url); onChange(value.filter((_, i) => i !== index)); }}>Remove</button>
             </figure>
           ))}
         </div>
@@ -135,8 +137,11 @@ export function ReportModal({ targetType, targetId, parentId, kind, onClose, onS
  * and nothing to pay - its assigned manager hears it - but the reason is one of the
  * structured ones, because that decides what happens to the held money.
  */
-export function RaiseDisputeModal({ target, onClose, protectedOrder, side, orderSubject, paymentSubject, nothingPaid, claimWaiting }: {
+export function RaiseDisputeModal({ target, onClose, protectedOrder, side, orderSubject, paymentSubject, nothingPaid, claimWaiting, reasonChoices, initialReason }: {
   target: DisputeTarget;
+  /** A list of its own to pick from (a parcel's), with the one its stage points to already picked. */
+  reasonChoices?: { code: string; label: string }[];
+  initialReason?: string;
   onClose: () => void;
   /** On an order: the particular rejected payment or refund being disputed. */
   orderSubject?: string;
@@ -160,7 +165,7 @@ export function RaiseDisputeModal({ target, onClose, protectedOrder, side, order
   // Opened about a payment the seller turned down: it is a payment dispute
   // until the raiser says otherwise.
   const aboutPayment = Boolean(orderSubject && orderSubject === paymentSubject);
-  const [reasonCode, setReasonCode] = useState(aboutPayment ? 'payment_not_accepted' : '');
+  const [reasonCode, setReasonCode] = useState(initialReason ?? (aboutPayment ? 'payment_not_accepted' : ''));
   const [shots, setShots] = useState<EvidenceDraft[]>([]);
   const [managers, setManagers] = useState<ManagerOption[] | null>(null);
   const [fee, setFee] = useState<{ feeMinor: number; currency: string } | null>(null);
@@ -193,7 +198,7 @@ export function RaiseDisputeModal({ target, onClose, protectedOrder, side, order
   // protection claim does - including one opened about a turned-down
   // payment, where the payment dispute is already picked. A refund or
   // reversal the other side turned down needs no list: it says itself.
-  const picksReason = claim || (target.type === 'order' && (!orderSubject || aboutPayment));
+  const picksReason = Boolean(reasonChoices) || claim || (target.type === 'order' && (!orderSubject || aboutPayment));
   // The payment dispute is about the turned-down payment; anything else
   // picked instead is about the order as a whole.
   const subject = aboutPayment || (!orderSubject && paymentSubject)
@@ -219,7 +224,7 @@ export function RaiseDisputeModal({ target, onClose, protectedOrder, side, order
       } else {
         id = (await api.raiseCommunityDispute({
           subject: { type: target.type, id: target.id, parentId: target.parentId },
-          reason: reason.trim(), evidence,
+          reason: reason.trim(), evidence, ...(reasonChoices ? { reasonCode } : {}),
         })).dispute.id;
       }
       toast(free ? 'Dispute raised with the community manager on your purchase' : 'Dispute raised - it is in My Disputes', 'ok');
@@ -241,10 +246,15 @@ export function RaiseDisputeModal({ target, onClose, protectedOrder, side, order
           <label className="field">
             <span>What went wrong</span>
             <Select value={reasonCode} onChange={(e) => setReasonCode(e.target.value)}>
-              <option value="">Pick one…</option>
-              {reasons.map((code) => <option key={code} value={code}>{DISPUTE_REASON_LABELS[code]}</option>)}
-              {!claim && <option value="other">{DISPUTE_REASON_LABELS.other}</option>}
+              {!reasonCode && <option value="">Pick one…</option>}
+              {reasonChoices
+                ? reasonChoices.map((choice) => <option key={choice.code} value={choice.code}>{choice.label}</option>)
+                : <>
+                  {reasons.map((code) => <option key={code} value={code}>{DISPUTE_REASON_LABELS[code]}</option>)}
+                  {!claim && <option value="other">{DISPUTE_REASON_LABELS.other}</option>}
+                </>}
             </Select>
+            {reasonChoices && initialReason && reasonCode === initialReason && <span className="field__hint">Picked from where it stands now - change it if it is something else.</span>}
           </label>
         )}
 
@@ -278,7 +288,7 @@ export function RaiseDisputeModal({ target, onClose, protectedOrder, side, order
             )}
             {fee && (
               <div className="raise__pay">
-                <div className="kv"><dt>Dispute fee</dt><dd>{formatMoney(fee.feeMinor, fee.currency)}</dd></div>
+                <dl className="kv"><dt>Dispute fee</dt><dd>{formatMoney(fee.feeMinor, fee.currency)}</dd></dl>
                 <p className="faint" style={{ margin: 0 }}>
                   No payment provider is connected yet, so nothing is charged now: the fee is recorded against you and
                   collected by Figmark later, never paid to a person. It is not refunded, whatever the result. If you are
@@ -335,95 +345,5 @@ export function DirectDealNote({ nothingPaid = false, claimWaiting = false }: {
       make them pay you back: Figmark never held the money. Buyer Protection, chosen at checkout, is the way to have it held and
       returned.
     </p>
-  );
-}
-
-/**
- * The ⋯ on a review, comment or post: "Report now" and "Raise a dispute".
- * On your own words, the one thing you can ask for is validation.
- */
-export function ContentMenu({ targetType, targetId, parentId, authorId, label, mine, reported, onReported, onDelete }: {
-  targetType: Exclude<ReportTarget, 'listing'>;
-  targetId: string;
-  parentId: string;
-  authorId?: string;
-  /** What the dispute popup says it is about. */
-  label: string;
-  mine: boolean;
-  /** This viewer already has an open report on it. */
-  reported?: boolean;
-  onReported?: () => void;
-  /** Offered first when the viewer may delete it, so a row needs one menu rather than a menu and a button. */
-  onDelete?: () => void;
-}) {
-  const [menu, setMenu] = useState(false);
-  const [open, setOpen] = useState<'report' | 'validate' | 'dispute' | null>(null);
-  const [place, setPlace] = useState<CSSProperties>({});
-  const button = useRef<HTMLButtonElement>(null);
-  const list = useRef<HTMLSpanElement>(null);
-
-  // Fixed to the viewport, not the comment: the ⋮ often sits at a thread's
-  // left edge, and a neighbouring comment would otherwise paint over it.
-  function toggle() {
-    if (!menu && button.current) {
-      const rect = button.current.getBoundingClientRect();
-      const width = 200;
-      const left = Math.min(Math.max(8, rect.right - width), window.innerWidth - width - 8);
-      const below = window.innerHeight - rect.bottom > 120;
-      setPlace(below ? { left, top: rect.bottom + 4 } : { left, bottom: window.innerHeight - rect.top + 4 });
-    }
-    setMenu(!menu);
-  }
-
-  useEffect(() => {
-    if (!menu) return;
-    const close = (event: Event) => {
-      if (event.type === 'scroll' || !(event.target instanceof Node)
-        || !(list.current?.contains(event.target) || button.current?.contains(event.target))) setMenu(false);
-    };
-    window.addEventListener('pointerdown', close);
-    window.addEventListener('scroll', close, true);
-    window.addEventListener('resize', close);
-    return () => {
-      window.removeEventListener('pointerdown', close);
-      window.removeEventListener('scroll', close, true);
-      window.removeEventListener('resize', close);
-    };
-  }, [menu]);
-
-  return (
-    <span className="cmenu">
-      <button ref={button} type="button" className="iconbtn cmenu__btn" aria-label="More" aria-haspopup="menu" aria-expanded={menu}
-        onClick={toggle}>
-        ⋮
-      </button>
-      {menu && createPortal(
-        <span ref={list} className="cmenu__list" role="menu" style={place}>
-          {onDelete && (
-            <button type="button" role="menuitem" onClick={() => { setMenu(false); onDelete(); }}>🗑️ Delete</button>
-          )}
-          {mine ? (
-            <button type="button" role="menuitem" onClick={() => { setMenu(false); setOpen('validate'); }}>✅ Ask to validate</button>
-          ) : (
-            <>
-              <button type="button" role="menuitem" disabled={reported}
-                onClick={() => { setMenu(false); setOpen('report'); }}>
-                ⚠️ {reported ? 'Reported · under review' : 'Report now'}
-              </button>
-              <button type="button" role="menuitem" onClick={() => { setMenu(false); setOpen('dispute'); }}>⚖️ Raise a dispute</button>
-            </>
-          )}
-        </span>,
-        document.body,
-      )}
-      {(open === 'report' || open === 'validate') && (
-        <ReportModal targetType={targetType} targetId={targetId} parentId={parentId} kind={open}
-          onClose={() => setOpen(null)} onSent={onReported} />
-      )}
-      {open === 'dispute' && (
-        <RaiseDisputeModal onClose={() => setOpen(null)}
-          target={{ type: targetType, id: targetId, parentId, againstId: authorId, label }} />
-      )}
-    </span>
   );
 }

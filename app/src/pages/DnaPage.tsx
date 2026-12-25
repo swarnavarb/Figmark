@@ -1,4 +1,6 @@
+import { HAS_KEYBOARD } from '../keyboard';
 import { useCallback, useEffect, useMemo, useRef, useState, type CSSProperties, type ReactNode } from 'react';
+import { ReviewWords, reviewWordsOk } from '../components/ReviewWords';
 import { Link, useNavigate, useParams, useSearchParams } from 'react-router-dom';
 import type { DnaListingCard, DnaSummary, DnaView } from '@shared/dna';
 import { ApiRequestError, api } from '../api';
@@ -8,8 +10,8 @@ import { MergeSheet, MovePreview, SplitSheet } from '../components/DnaUpkeep';
 import { DnaAskPopup } from '../components/DnaCheck';
 import { useToast } from '../components/Feedback';
 import { Icon } from '../components/Icon';
-import { ReviewPhotoPicker, ReviewPhotoStrip } from '../components/ReviewPhotos';
-import { Lightbox } from '../components/SocialPost';
+import { ReviewPhotoPicker, ReviewPhotoStrip, keepReviewPhotos } from '../components/ReviewPhotos';
+import { Lightbox } from '../components/Lightbox';
 import { Modal, PageError, useConfirm } from '../components/ui';
 import { TimedPicker } from '../components/TimedPicker';
 import { DEFAULT_TIMED_DAYS, timeLeft } from '@shared/timed';
@@ -311,7 +313,7 @@ function RenameDna({ view, onChanged }: { view: DnaView; onChanged: () => Promis
       {open && (
         <Modal title="Rename this product" onClose={() => setOpen(false)}>
           <form className="dnap__renameform" onSubmit={(event) => { event.preventDefault(); void save(); }}>
-            <input value={name} maxLength={90} autoFocus aria-label="Product name" onChange={(event) => setName(event.target.value)} />
+            <input value={name} maxLength={90} autoFocus={HAS_KEYBOARD} aria-label="Product name" onChange={(event) => setName(event.target.value)} />
             <p className="dnap__renamenote">Every shop's listing on it shows this name. Its old name still finds it.</p>
             <div className="dnap__renameactions">
               <button type="button" className="btn btn--quiet" onClick={() => setOpen(false)}>Cancel</button>
@@ -438,7 +440,7 @@ function WantSheet({ view, onClose, onDone }: { view: DnaView; onClose: () => vo
       {budgeting ? (
         <label className="dnap__sheetfield">
           <span className="dnap__sheetlabel">Budget</span>
-          <input className="dnap__sheetinput" value={budget} inputMode="decimal" autoFocus
+          <input className="dnap__sheetinput" value={budget} inputMode="decimal" autoFocus={HAS_KEYBOARD}
             placeholder={view.price ? `Shops ask around ${formatMoney(view.price.typicalMinor, view.price.currency)}` : 'What you would pay'}
             onChange={(event) => setBudget(event.target.value.replace(/[^\d.,]/g, ''))} />
         </label>
@@ -760,10 +762,12 @@ function ReviewForm({ dnaId, view, onDone, onCancel }: { dnaId: string; view: Dn
 
   async function send() {
     if (rating < 1) { setError('Pick how many stars.'); return; }
+    if (!reviewWordsOk(text)) { setError('Add a few words about it as well as the stars.'); return; }
     setBusy(true);
     setError(null);
     try {
       await api.reviewDna(dnaId, { rating, body: text.trim(), photoUrls: photos });
+      keepReviewPhotos(photos);
       toast(view.yours ? 'Review updated' : 'Thanks - your review is up');
       await onDone();
     } catch (err) {
@@ -787,13 +791,13 @@ function ReviewForm({ dnaId, view, onDone, onCancel }: { dnaId: string; view: Dn
             onClick={() => setRating(n)}>★</button>
         ))}
       </div>
-      <textarea className="dnap__textarea" value={text} onChange={(event) => setText(event.target.value)} maxLength={800} rows={4}
-        placeholder="How is it in hand? Quality, size, anything you wish you had known." aria-label="Your review" />
+      <ReviewWords value={text} onChange={setText} max={800} rows={4} label="Your review"
+        placeholder="How is it in hand? Quality, size, anything you wish you had known." hint="Quality, paint, size, what came in the box - what an owner would want to know." />
       <ReviewPhotoPicker value={photos} onChange={setPhotos} disabled={busy} />
       {error && <p className="dnap__error" role="alert">{error}</p>}
       <div className="dnap__formacts">
         <button type="button" className="btn btn--quiet" onClick={onCancel} disabled={busy}>Cancel</button>
-        <button type="submit" className="btn" disabled={busy}>{busy ? 'Sending…' : view.yours ? 'Update review' : 'Post review'}</button>
+        <button type="submit" className="btn" disabled={busy || rating < 1 || !reviewWordsOk(text)}>{busy ? 'Sending…' : view.yours ? 'Update review' : 'Post review'}</button>
       </div>
     </form>
   );

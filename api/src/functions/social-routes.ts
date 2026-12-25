@@ -48,7 +48,7 @@ import {
   COMPARE_DEFAULTS, COMPARE_LABEL_MAX, RATING_LABELS, isBlur, isCompareKind, isPollStyle,
   type DebatePrize, type PollStyle, type PostBlur, type PostCompare, type PostQuestion, type VoterReward,
 } from '../../../shared/social.js';
-import { verifiedChecks } from '../../../shared/verification.js';
+import { sellerTierOf, verifiedChecks } from '../../../shared/verification.js';
 import { badgeIdOf, badgePagePath, gameAudience, gameWhat, isDue, milestone, payContest, payDebate, payGuess, settlePlay } from '../play.js';
 import {
   REFERRAL_DEFAULT_PER_PERSON, REFERRAL_LEADERS, REFERRAL_MAX_HOURS, REFERRAL_MAX_PER_PERSON, REFERRAL_MAX_SHARERS, REFERRAL_MIN_HOURS,
@@ -58,7 +58,9 @@ import {
 import { finishesAt, firstDropAt } from './power-sale.js';
 import { ownPhotoName } from '../storage/index.js';
 import { photoDnaRecord, savePhotoDna } from '../photo-dna-gate.js';
-import { likeness, storedFingerprint } from '../image-hash.js';
+import { likeness } from '../image-hash.js';
+import { fingerprintOfUrl, postedBySomebodyElse } from '../copied-photo.js';
+import { noteHabit } from '../habits.js';
 import { pictureMatches } from '../photo-search.js';
 import { rankFinds, type FindWhy } from '../../../shared/discover-finds.js';
 import { feedCards } from './catalog-routes.js';
@@ -373,7 +375,7 @@ export async function decorate(
     followed?: ReadonlySet<string>;
     /** The viewer's account and who they follow, when the caller has read them already. */
     me?: User | null;
-    watched?: ReadonlySet<string>;
+    follows?: Follows;
   } = {},
 ): Promise<PostCard[]> {
   // A comment taken down after a dispute must not come back as a preview.
@@ -410,26 +412,18 @@ export async function decorate(
   const originals = new Map<string, Post>();
   const guest = viewer.userId === GUEST.userId;
   const top = !guest && !options.nested;
-  const [followedIds, me, watched] = await Promise.all([
-    options.followed
-      ? Promise.resolve(options.followed)
-      : guest ? Promise.resolve(new Set<string>()) : repository.listFollowedSellerIds(viewer.userId).then((list) => new Set(list)),
+  // One read of who the viewer follows answers all three questions a card asks
+  // of it, and none at all when the caller has it already.
+  const [follows, me] = await Promise.all([
+    !top ? Promise.resolve(NO_FOLLOWS) : options.follows ?? followsOf(viewer.userId, repository),
     !top ? Promise.resolve(null) : options.me !== undefined ? Promise.resolve(options.me) : repository.getUserById(viewer.userId),
-    // Who the viewer follows - shops and people both - that took part, named:
-    // the line on a card costs a name or two per post, not a read of every reactor.
-    !top ? Promise.resolve(new Set<string>()) : options.watched ? Promise.resolve(options.watched) : watchedBy(viewer.userId, repository),
   ]);
-  // Everything the viewer follows, raw - shops by id, people as `person:<id>`,
-  // services as `kind:ownerId` - for the Follow beside each author's name.
-  const followKeys = new Set<string>();
-  if (top) {
-    const [follows, services] = await Promise.all([
-      repository.listFollowsBy(viewer.userId).catch(() => []),
-      repository.listServiceStoresFollowedBy(viewer.userId).catch(() => [] as string[]),
-    ]);
-    for (const follow of follows) followKeys.add(follow.sellerId);
-    for (const service of services) followKeys.add(service);
-  }
+  const followedIds = options.followed ?? follows.shops;
+  // Who the viewer follows - shops and people both - that took part, named:
+  // the line on a card costs a name or two per post, not a read of every reactor.
+  const watched = follows.watched;
+  // For the Follow beside each author's name.
+  const followKeys = follows.keys;
   const actedBy = new Map<string, string[]>();
   if (watched.size > 0) {
     for (const post of posts) {
@@ -440,14 +434,15 @@ export async function decorate(
     }
   }
   const savedIds = new Set((me?.feedPrefs?.saved ?? []).map((entry) => entry.postId));
+  const forumNames = new Map<string, string>();
   const [people] = await Promise.all([
     peopleFor(posts, repository, [...actedBy.values()].flatMap((list) => list.slice(0, 3))),
-    Promise.all(
-      ids.map(async (id) => {
-        const listing = await repository.getListing(id);
-        if (listing) listings.set(id, listing);
-      }),
-    ),
+    ids.length === 0 ? Promise.resolve() : repository.listListingsByIds(ids).then((found) => {
+      for (const listing of found) listings.set(listing.id, listing);
+    }),
+    !posts.some((post) => post.channel === 'forum') ? Promise.resolve() : repository.listForums().then((forums) => {
+      for (const forum of forums) forumNames.set(forum.id, forum.name);
+    }),
     // A repost shows what it passes on. One level only: a repost of a repost
     // already points at the original, so there is never a second hop.
     options.nested
@@ -470,11 +465,6 @@ export async function decorate(
       nested: true, followed: followedIds,
     });
     entries.forEach(([repostId], index) => originalCards.set(repostId, cards[index]!));
-  }
-
-  const forumNames = new Map<string, string>();
-  if (posts.some((post) => post.channel === 'forum')) {
-    for (const forum of await repository.listForums()) forumNames.set(forum.id, forum.name);
   }
 
   return posts.map((post) => {
@@ -910,18 +900,31 @@ function risingFor(
   return rising;
 }
 
-/** Shops and people this person follows, by id: who their "people you follow" are. */
-async function watchedBy(userId: string, repository: Repo): Promise<Set<string>> {
+/** Everything one person follows, read once and cut the ways a feed asks for it. */
+export interface Follows {
+  /** As stored: shops by id, people as `person:<id>`, services as `kind:ownerId`. */
+  keys: ReadonlySet<string>;
+  /** Shops alone, by id. */
+  shops: ReadonlySet<string>;
+  /** Shops, people and services by plain id: who their "people you follow" are. */
+  watched: ReadonlySet<string>;
+}
+
+const NO_FOLLOWS: Follows = { keys: new Set(), shops: new Set(), watched: new Set() };
+
+async function followsOf(userId: string, repository: Repo): Promise<Follows> {
   // Shops and people, and the freight forwarders and artists followed - whose
   // posts live in channel `kind:ownerId`, so the feed reads them the same way.
   const [follows, services] = await Promise.all([
     repository.listFollowsBy(userId),
     repository.listServiceStoresFollowedBy(userId).catch(() => [] as string[]),
   ]);
-  return new Set([
-    ...follows.map((follow) => (isPersonFollow(follow.sellerId) ? follow.sellerId.slice(PERSON_FOLLOW.length) : follow.sellerId)),
-    ...services,
-  ]);
+  const keys = follows.map((follow) => follow.sellerId);
+  return {
+    keys: new Set([...keys, ...services]),
+    shops: new Set(keys.filter((key) => !isPersonFollow(key))),
+    watched: new Set([...keys.map((key) => (isPersonFollow(key) ? key.slice(PERSON_FOLLOW.length) : key)), ...services]),
+  };
 }
 
 /**
@@ -997,7 +1000,8 @@ async function following(request: HttpRequest, _context: InvocationContext) {
   const limit = pageSizeOf(request.query?.get('limit'));
   const kind = feedKindOf(request.query?.get('kind'));
   // One read of who they follow - shops and people both - serves the page and the cards.
-  const [watched, me] = await Promise.all([watchedBy(user.id, repository), repository.getUserById(user.id)]);
+  const [follows, me] = await Promise.all([followsOf(user.id, repository), repository.getUserById(user.id)]);
+  const watched = follows.watched;
   const screen = screenOf(me);
   const channelIds = [...watched, user.id];
   // The first unfiltered page also carries the results of debates this person
@@ -1005,11 +1009,14 @@ async function following(request: HttpRequest, _context: InvocationContext) {
   // shares for a few seconds.
   const wantResults = !before && !kind;
   const now = Date.now();
-  const [paged, recent, others] = await Promise.all([
+  // The recent window is read once for both: the results, and new voices.
+  const [paged, window, moderated] = await Promise.all([
     followedPage(repository, channelIds, limit, before, kind, screen),
-    wantResults ? repository.listRecentPosts(200) : Promise.resolve([] as Post[]),
-    kind ? Promise.resolve([] as Post[]) : othersFor(user.id, me, watched, screen, repository, now),
+    kind ? Promise.resolve([] as Post[]) : repository.listRecentPosts(OTHERS_READ),
+    moderation(repository),
   ]);
+  const recent = wantResults ? window.slice(0, RESULTS_READ) : [];
+  const others = othersFor(user.id, me, watched, screen, window, moderated, now);
   // The others that fall between this page's followed posts - or, on the
   // last page, everything older too - so each turns up once, in its place.
   const oldest = paged.posts.at(-1)?.createdAt ?? null;
@@ -1044,11 +1051,12 @@ async function following(request: HttpRequest, _context: InvocationContext) {
   const newest = !before && !kind ? followedPosts.find((post) => post.authorId !== user.id && !otherIds.has(post.id))?.createdAt ?? null : null;
   // Only a bookmark: two loads of the feed at once both move it, and the one
   // that loses must still show its page rather than "someone else changed this".
-  if (me && newest && (!lastVisit || newest > lastVisit)) {
-    await repository.updateUser({ ...me, feedPrefs: { ...me.feedPrefs, seenFeedAt: newest } }).catch(() => undefined);
-  }
+  // Written beside the cards being made, not before them: nobody waits on a bookmark.
+  const moved = me && newest && (!lastVisit || newest > lastVisit)
+    ? repository.updateUser({ ...me, feedPrefs: { ...me.feedPrefs, seenFeedAt: newest } }).catch(() => undefined)
+    : undefined;
 
-  const cards = await decorate(merged, repository, actor, { followed: watched, watched, me });
+  const [cards] = await Promise.all([decorate(merged, repository, actor, { followed: watched, follows, me }), moved]);
   return json(200, {
     /** Pass back as `before` for the next page; null when there is none. */
     next: paged.next,
@@ -1062,6 +1070,8 @@ async function following(request: HttpRequest, _context: InvocationContext) {
 const OTHERS_WINDOW_MS = 3 * 86_400_000;
 /** Recent posts read to find them: the same read Discover's stream shares on this instance. */
 const OTHERS_READ = DISCOVER_TUNING.window;
+/** How many of those are looked through for debates the reader voted in. */
+const RESULTS_READ = 200;
 /**
  * At or under this many such posts, every one is shown: a quiet Figmark
  * should never look emptier than it is. Over it, only this many - the ones
@@ -1083,10 +1093,10 @@ const OTHERS_UNSEEN = 10;
  * post is, lifted by the topics, formats and shops they engage with and what
  * people they follow took part in - then put back in time order.
  */
-async function othersFor(
-  userId: string, me: User | null, watched: ReadonlySet<string>, screen: FeedScreen, repository: Repo, now: number,
-): Promise<Post[]> {
-  const [recent, moderated] = await Promise.all([repository.listRecentPosts(OTHERS_READ), moderation(repository)]);
+function othersFor(
+  userId: string, me: User | null, watched: ReadonlySet<string>, screen: FeedScreen, recent: readonly Post[],
+  moderated: Awaited<ReturnType<typeof moderation>>, now: number,
+): Post[] {
   const fresh = recent.filter((post) => !post.repostOf && !post.wallOf
     // Feed posts only: a forum's talk stays in the forum and in Discover.
     && post.channel !== 'forum' && (post.reach ?? 'feed') === 'feed'
@@ -1213,7 +1223,7 @@ async function homeNew(request: HttpRequest, _context: InvocationContext) {
   const since = request.query?.get('since') ?? '';
   if (!since || Number.isNaN(Date.parse(since))) return error(400, 'invalid_request', 'Say since when.');
   const repository = await getRepository();
-  const [watched, me] = await Promise.all([watchedBy(user.id, repository), repository.getUserById(user.id)]);
+  const [{ watched }, me] = await Promise.all([followsOf(user.id, repository), repository.getUserById(user.id)]);
   const screen = screenOf(me);
   const posts = await repository.listPostsForChannels([...watched], HOME_PAGE, { after: since, feedOnly: true });
   const fresh = posts.filter((post) => post.authorId !== user.id && !screen.hidden.has(post.id));
@@ -1241,6 +1251,8 @@ const SPREAD_GAP = 6;
 const DISCOVER_TOPICS = 24;
 /** Listings read for Discover's finds: the most wanted, the newest, and the reader's own categories. */
 const FINDS_POOL = 120;
+/** How many of the reader's saved items say which categories they like. */
+const SAVED_READ = 20;
 const DISCOVER_WANTS = 8;
 const DISCOVER_SPOTTED = 12;
 const TOPIC_WINDOW_MS = 14 * 86_400_000;
@@ -1326,6 +1338,17 @@ async function discover(request: HttpRequest, _context: InvocationContext) {
   const lap = cursor?.lap ?? 0;
   const offset = cursor?.offset ?? 0;
   const seed = cursor?.seed ?? `${user?.id ?? 'guest'}:${now}:${randomUUID().slice(0, 8)}`;
+  // `hunts=1` is the one rail the column beside Social shows on a wide screen,
+  // without ranking a feed nobody there will see.
+  if (request.query?.get('hunts') === '1') {
+    const [me, liked] = await Promise.all([
+      user ? repository.getUserById(user.id) : Promise.resolve(null),
+      user ? repository.listLikedListingIds(user.id) : Promise.resolve([] as string[]),
+    ]);
+    const saved = liked.length ? repository.listListingsByIds(liked.slice(0, SAVED_READ)) : Promise.resolve([] as Listing[]);
+    return json(200, { wants: await wantsFor(user?.id ?? null, me, saved, repository) });
+  }
+
   // The app reads the stream and the lists as two requests, so the first posts
   // never wait on the rails: `stream=1` is the first page of the stream alone,
   // `lists=1` is the lists and rails alone. With neither, both come at once.
@@ -1337,15 +1360,16 @@ async function discover(request: HttpRequest, _context: InvocationContext) {
   const interests = user ? [] : (request.query?.get('interests') ?? '').split(',')
     .map((word) => tagKey(word.trim().slice(0, 40))).filter(Boolean).slice(0, 8);
 
-  const [recentRead, me, watched, liked, moderated, forums] = await Promise.all([
+  const [recentRead, me, follows, liked, moderated, forums] = await Promise.all([
     // Going round again reaches back further than the fresh stream does.
     repository.listRecentPosts(lap > 0 ? T.replay.window : T.window),
     user ? repository.getUserById(user.id) : Promise.resolve(null),
-    user ? watchedBy(user.id, repository) : Promise.resolve(new Set<string>()),
+    user ? followsOf(user.id, repository) : Promise.resolve(NO_FOLLOWS),
     user ? repository.listLikedListingIds(user.id) : Promise.resolve([] as string[]),
     moderation(repository),
     user ? repository.listForums() : Promise.resolve([] as Forum[]),
   ]);
+  const watched = follows.watched;
   const recent = wantLists && page === 0 ? await settleDebates(recentRead, repository) : recentRead;
   const screen = user ? screenOf(me) : NO_SCREEN;
   const reader: Reader = {
@@ -1386,6 +1410,11 @@ async function discover(request: HttpRequest, _context: InvocationContext) {
   // ── the stream ───────────────────────────────────────────────────────────
   const taste = tasteAt(me?.feedPrefs?.taste, now);
   for (const word of interests) taste.topics[word] = 3;
+  // What a member picked while signing up is a start, not a verdict: only where
+  // nothing they have done since says otherwise.
+  for (const picked of me?.about?.interests ?? []) {
+    for (const word of picked.split('&').map((piece) => tagKey(piece.trim())).filter(Boolean)) taste.topics[word] ??= 2;
+  }
   const tasted = tasteLiftFor(taste, taken, screen);
   const pool = open.filter((post) => post.authorId !== user?.id && post.channelId !== user?.id);
   let pageIds: Placed[] = [];
@@ -1429,7 +1458,7 @@ async function discover(request: HttpRequest, _context: InvocationContext) {
   };
 
   if (!wantLists) {
-    const cards = await decorate(streamPosts, repository, actor);
+    const cards = await decorate(streamPosts, repository, actor, { me, follows });
     return json(200, { stream: explained(cards, explain), nextCursor, lap });
   }
 
@@ -1467,18 +1496,22 @@ async function discover(request: HttpRequest, _context: InvocationContext) {
   // With both asked for at once, the stream's page shares the one decorate.
   const streamFirst = wantStream ? streamPosts : [];
   const extra = [...new Map([...live, ...contests, ...spreads, ...streamFirst].filter((post) => !listedIds.has(post.id)).map((post) => [post.id, post])).values()];
-  const cards = await decorate([...listed, ...extra], repository, actor);
+  // The cards and the three rails are independent reads: together, not one
+  // after another. What the reader saved is read once for the two that ask.
+  const saved = page === 0 && liked.length ? repository.listListingsByIds(liked.slice(0, SAVED_READ)) : Promise.resolve([] as Listing[]);
+  const [cards, rails] = await Promise.all([
+    decorate([...listed, ...extra], repository, actor, { me, follows }),
+    page === 0
+      ? Promise.all([
+          wantsFor(user?.id ?? null, me, saved, repository),
+          spottedIn(open, user?.id ?? null, score, repository),
+          findsFor(user?.id ?? null, liked, saved, repository),
+        ]).then(([wants, spotted, found]) => ({ topics: topicsOf(open, now), wants, spotted, ...found }))
+      : {},
+  ]);
   const byCard = new Map(cards.map((card) => [card.post.id, card]));
   const pick = (posts: Post[]) => posts.map((post) => byCard.get(post.id)).filter((card): card is PostCard => Boolean(card));
 
-  // The rails are three independent reads: together, not one after another.
-  const rails = page === 0
-    ? await Promise.all([
-        wantsFor(user?.id ?? null, me, repository),
-        spottedIn(open, user?.id ?? null, score, repository),
-        findsFor(user?.id ?? null, liked, repository),
-      ]).then(([wants, spotted, found]) => ({ topics: topicsOf(open, now), wants, spotted, ...found }))
-    : {};
   return json(200, {
     ...(page === 0 ? { live: pick(live), contests: pick(contests), spreads: pick(spreads) } : {}),
     debates: pick(debates),
@@ -1618,22 +1651,25 @@ function topicsOf(posts: readonly Post[], now: number): TopicChip[] {
  * price cuts surface) and the categories this reader saves from, which are
  * also what Discover says it is leaning towards.
  */
-async function findsFor(userId: string | null, liked: readonly string[], repository: Repo): Promise<{
+async function findsFor(userId: string | null, liked: readonly string[], savedRead: Promise<readonly Listing[]>, repository: Repo): Promise<{
   finds: { listing: Awaited<ReturnType<typeof feedCards>>[number]; why: FindWhy }[];
   leaning: string[];
 }> {
-  const saved = (await Promise.all(liked.slice(0, 20).map((id) => repository.getListing(id))))
-    .filter((listing): listing is Listing => Boolean(listing));
-  const counts = new Map<string, number>();
-  for (const listing of saved) counts.set(listing.category, (counts.get(listing.category) ?? 0) + 1);
-  const leaning = [...counts.entries()].sort((a, b) => b[1] - a[1]).map(([category]) => category);
-  const hobbies = new Set(leaning);
-  const pools = await Promise.all([
+  const everybodys = Promise.all([
     repository.listListings({ sort: 'popular', limit: FINDS_POOL }),
     repository.listListings({ limit: FINDS_POOL }),
+  ]);
+  // Looked at below; until then a failure here must not go unhandled.
+  everybodys.catch(() => undefined);
+  const counts = new Map<string, number>();
+  for (const listing of await savedRead) counts.set(listing.category, (counts.get(listing.category) ?? 0) + 1);
+  const leaning = [...counts.entries()].sort((a, b) => b[1] - a[1]).map(([category]) => category);
+  const hobbies = new Set(leaning);
+  const [shared, theirs] = await Promise.all([
+    everybodys,
     hobbies.size ? repository.listListings({ categories: leaning, sort: 'popular', limit: FINDS_POOL }) : Promise.resolve([] as Listing[]),
   ]);
-  const pool = pools.flat().filter((listing) => !isExpired(listing)
+  const pool = [...shared, theirs].flat().filter((listing) => !isExpired(listing)
     && (listing.quantityMode === 'multiple' || listing.quantityAvailable > 0 || Boolean(listing.preOrder)));
   const ranked = rankFinds(pool, hobbies, userId, Date.now());
   const why = new Map(ranked.map((entry) => [entry.listing.id, entry.why]));
@@ -1649,19 +1685,16 @@ async function findsFor(userId: string | null, liked: readonly string[], reposit
  * reason to join the hunt. Then, for everybody, the hunts with most people on
  * them, newest first.
  */
-async function wantsFor(userId: string | null, me: User | null, repository: Repo): Promise<WantRow[]> {
-  const open = (await repository.listOpenWants({ limit: 60 })).filter((want) => want.buyerId !== userId);
+async function wantsFor(userId: string | null, me: User | null, savedRead: Promise<readonly Listing[]>, repository: Repo): Promise<WantRow[]> {
+  const [wants, stock, saved] = await Promise.all([
+    repository.listOpenWants({ limit: 60 }),
+    userId && me?.sellerProfile ? repository.listListings({ sellerId: userId, limit: 50 }) : Promise.resolve([] as Listing[]),
+    savedRead,
+  ]);
+  const open = wants.filter((want) => want.buyerId !== userId);
   if (open.length === 0) return [];
-  const sells = new Set<string>();
-  const collects = new Set<string>();
-  if (userId && me) {
-    if (me.sellerProfile) {
-      for (const listing of await repository.listListings({ sellerId: userId, limit: 50 })) sells.add(listing.category);
-    }
-    const liked = (await repository.listLikedListingIds(userId)).slice(0, 20);
-    const listings = await Promise.all(liked.map((id) => repository.getListing(id)));
-    for (const listing of listings) if (listing) collects.add(listing.category);
-  }
+  const sells = new Set(stock.map((listing) => listing.category));
+  const collects = new Set(saved.map((listing) => listing.category));
   const why = (category: string) => (sells.has(category) ? `You sell ${category}` : collects.has(category) ? `You collect ${category}` : null);
   return open
     .map((want) => ({ want, why: why(want.category) }))
@@ -1700,8 +1733,10 @@ async function spottedIn(posts: readonly Post[], userId: string | null, score: R
     for (const id of ids) if (!seen.has(id)) seen.set(id, { post, how: post.debate ? 'debate' : 'flex' });
     if (seen.size >= DISCOVER_SPOTTED * 2) break;
   }
-  const found = await Promise.all([...seen.entries()].map(async ([id, where]) => ({ listing: await repository.getListing(id), ...where })));
-  return found
+  if (seen.size === 0) return [];
+  const listings = new Map((await repository.listListingsByIds([...seen.keys()])).map((listing) => [listing.id, listing]));
+  return [...seen.entries()]
+    .map(([id, where]) => ({ listing: listings.get(id), ...where }))
     .filter((entry): entry is { listing: Listing; post: Post; how: SpottedItem['how'] } => Boolean(entry.listing))
     .filter(({ listing, post }) => listing.sellerId !== userId && listing.sellerId !== post.authorId
       && listing.sellerId !== post.channelId && saleState(listing).buyable && !listing.unlisted && !listing.feeHold)
@@ -1813,7 +1848,7 @@ async function channels(request: HttpRequest, _context: InvocationContext) {
       name: seller.sellerProfile?.storefrontName ?? seller.displayName,
       handle: seller.sellerProfile?.username ?? seller.username ?? null,
       photoUrl: seller.sellerProfile?.photoUrl ?? null,
-      tier: seller.sellerProfile?.tier ?? null,
+      tier: seller.sellerProfile ? sellerTierOf(seller) : null,
       pro: isProActive(seller.pro),
       bio: seller.sellerProfile?.bio ?? '',
       followerCount: seller.sellerProfile?.followerCount ?? 0,
@@ -1986,7 +2021,7 @@ async function channelThread(request: HttpRequest, _context: InvocationContext) 
           handle: seller!.sellerProfile!.username ?? seller!.username ?? null,
           description: seller!.sellerProfile!.bio ?? '',
           photoUrl: seller!.sellerProfile!.photoUrl ?? null,
-          tier: seller!.sellerProfile!.tier ?? null,
+          tier: sellerTierOf(seller!),
           pro: isProActive(seller!.pro),
           followerCount: seller!.sellerProfile!.followerCount ?? 0,
           following,
@@ -3667,13 +3702,17 @@ async function search(request: HttpRequest, _context: InvocationContext) {
   const auth = await getAuthService();
   const user = await auth.requireAuth(request);
   const needle = (request.query?.get('q') ?? '').trim().toLowerCase().replace(/^@/, '');
-  if (needle.length < 1) return json(200, { people: [], shops: [], forums: [] });
+  if (needle.length < 1) return json(200, { people: [], shops: [], forums: [], stores: [] });
   const repository = await getRepository();
   // A bounded, filtered read rather than every account: twelve of each are shown.
-  const [everyone, followed, forums] = await Promise.all([
+  const [everyone, followed, forums, forwarders, artists] = await Promise.all([
     repository.searchUsers(needle, 60),
     repository.listFollowedSellerIds(user.id),
     repository.listForums(),
+    // Forwarders and studios go by their company's name, which is not on the
+    // account the people search reads - so they are looked for on their own.
+    repository.listForwarders(),
+    repository.listServiceStoreOwners('artist'),
   ]);
   const following = new Set(followed);
   const hit = (...fields: (string | null | undefined)[]) =>
@@ -3703,7 +3742,7 @@ async function search(request: HttpRequest, _context: InvocationContext) {
       bio: owner.sellerProfile!.bio ?? '',
       photoUrl: owner.sellerProfile!.photoUrl ?? null,
       followerCount: owner.sellerProfile!.followerCount ?? 0,
-      tier: owner.sellerProfile!.tier ?? null,
+      tier: sellerTierOf(owner),
       pro: isProActive(owner.pro),
       following: following.has(owner.id),
       mine: can(owner, user.id, 'posts'),
@@ -3714,7 +3753,21 @@ async function search(request: HttpRequest, _context: InvocationContext) {
     .filter((forum) => hit(forum.name, forum.description))
     .map((forum) => forumRow(forum, user.id))
     .slice(0, 6);
-  return json(200, { people, shops, forums: rooms });
+  const stores = ([...forwarders.map((owner) => ['forwarder', owner] as const), ...artists.map((owner) => ['artist', owner] as const)])
+    .flatMap(([kind, owner]) => {
+      const store = storeOf(owner, kind);
+      // Only the stores a customer could find in the directory: live, listed, not suspended.
+      if (!store || !storeIsLive(store) || !store.listedInDirectory || owner.suspended) return [];
+      if (!hit(store.companyName, store.directorySlug, store.tagline)) return [];
+      return [{
+        kind, ownerId: owner.id, name: store.companyName, slug: store.directorySlug, tagline: store.tagline ?? '',
+        logoUrl: store.logoUrl ?? null, accent: store.accent ?? (kind === 'artist' ? 'pink' : 'aqua'),
+        mine: rightsIn(owner, kind, user.id).length > 0,
+      }];
+    })
+    .sort((a, b) => rank(a.name, a.slug) - rank(b.name, b.slug) || a.name.localeCompare(b.name))
+    .slice(0, 12);
+  return json(200, { people, shops, forums: rooms, stores });
 }
 
 /**
@@ -4050,48 +4103,6 @@ async function runsGame(post: Post, userId: string, repository: Repo): Promise<b
   return Boolean(owner?.sellerProfile && can(owner, userId, 'posts'));
 }
 
-/** The blob behind a photo address, for comparing two entries by their pixels. */
-/** Recent posts an entry is checked against for a copied photo. */
-const COPY_CHECK_POSTS = 300;
-/** Photos from those posts fingerprinted per entry, at most: bounds a cold start. */
-const COPY_CHECK_PHOTOS = 200;
-/** Listings whose photos an entry is checked against. */
-const COPY_CHECK_LISTINGS = 200;
-
-/** Every photo on a post: its own, its answers' and its competition entries', with who put each up. */
-function photosOn(post: Post): { url: string; by: string }[] {
-  const author = post.authorId;
-  return [
-    ...(post.photoUrls ?? (post.photoUrl ? [post.photoUrl] : [])).map((url) => ({ url, by: author })),
-    ...(post.poll?.options ?? []).flatMap((option) => (option.photoUrl ? [{ url: option.photoUrl, by: author }] : [])),
-    ...(post.contest?.entries ?? []).map((entry) => ({ url: entry.photoUrl, by: entry.userId })),
-  ];
-}
-
-/**
- * Whether this photo is one somebody else already put up - in the competition's
- * own post, a recent post, or a listing. Your own photos are yours to enter.
- */
-async function postedBySomebodyElse(mine: string, userId: string, contestPost: Post, repository: Repo): Promise<boolean> {
-  const recent = await repository.listRecentPosts(COPY_CHECK_POSTS).catch(() => [] as Post[]);
-  const urls = [contestPost, ...recent]
-    .flatMap(photosOn)
-    .filter((photo) => photo.by !== userId)
-    .map((photo) => photo.url);
-  for (const url of [...new Set(urls)].slice(0, COPY_CHECK_PHOTOS)) {
-    const theirs = await fingerprintOfUrl(url);
-    if (theirs && likeness(mine, theirs)?.samePhoto) return true;
-  }
-  const listings = (await repository.listListings({ limit: COPY_CHECK_LISTINGS }).catch(() => [] as Listing[]))
-    .filter((listing) => listing.sellerId !== userId);
-  return [...(await pictureMatches(listings, mine)).values()].some((match) => match.same);
-}
-
-async function fingerprintOfUrl(url: string): Promise<string | null> {
-  const name = await ownPhotoName(url);
-  return name ? storedFingerprint(name).catch(() => null) : null;
-}
-
 /**
  * POST /api/social/posts/{channel}/{id}/enter - put a photo into a competition.
  *
@@ -4122,12 +4133,16 @@ async function enterContest(request: HttpRequest, _context: InvocationContext) {
   // Fingerprints are worked out once per photo and kept, so this costs a
   // photo read the first time any entry is compared and nothing after.
   const mine = await fingerprintOfUrl(photos[0]);
+  // Named by the competition and the picture, so trying one photo twice is one attempt.
+  const copied = () => noteHabit(repository, user.id, { kind: 'copied_photos', ref: `${post.id}:${photos[0]}`, link: `/social/p/${encodeURIComponent(post.channelId)}/${encodeURIComponent(post.id)}` });
   if (mine) {
     const theirs = await Promise.all(contest.entries.map((entry) => fingerprintOfUrl(entry.photoUrl)));
     if (theirs.some((hash) => hash && likeness(mine, hash)?.samePhoto)) {
+      await copied();
       return error(409, 'same_photo', 'That photo is already in this competition.');
     }
     if (await postedBySomebodyElse(mine, user.id, post, repository)) {
+      await copied();
       return error(409, 'copied_photo', 'That photo is already on Figmark. Enter one you took yourself.');
     }
   }

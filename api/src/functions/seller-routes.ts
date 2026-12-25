@@ -1,4 +1,5 @@
 import { app, type HttpRequest, type InvocationContext } from '@azure/functions';
+import { sellerTierOf } from '../../../shared/verification.js';
 import { STORE_PERMISSIONS, type StorePermission } from '../../../shared/enums.js';
 import type { BuyerReversalDetails, Listing, Order, SellerProfile } from '../../../shared/models.js';
 import { awaitingLot, inLot, isDirect, lotIsDone } from '../../../shared/fulfilment.js';
@@ -15,6 +16,7 @@ import { USERNAME_PROBLEMS, checkUsername, suggestUsername } from '../../../shar
 import { personRef } from '../../../shared/parties.js';
 import { hasArrived, readyGated, supplierIdOf } from '../../../shared/services.js';
 import { getAuthService } from '../auth/index.js';
+import { claimForList } from '../storage/proofs.js';
 import { getRepository } from '../data/index.js';
 import { mapLimit } from '../data/lot-view.js';
 
@@ -89,7 +91,7 @@ async function getStorefront(request: HttpRequest, _context: InvocationContext) 
   if (!record) return error(404, 'not_found', 'This account no longer exists.');
 
   return json(200, {
-    storefront: record.sellerProfile,
+    storefront: record.sellerProfile && { ...record.sellerProfile, tier: sellerTierOf(record) },
     displayName: record.displayName,
   });
 }
@@ -290,7 +292,7 @@ async function updateStorefront(request: HttpRequest, _context: InvocationContex
   record.updatedAt = new Date().toISOString();
   const saved = await repository.updateUser(record);
   forgetIndex();
-  return json(200, { storefront: saved.sellerProfile });
+  return json(200, { storefront: saved.sellerProfile && { ...saved.sellerProfile, tier: sellerTierOf(saved) } });
 }
 
 /**
@@ -455,7 +457,7 @@ async function sales(request: HttpRequest, _context: InvocationContext) {
       shipTo: order.shipTo ?? null,
       paymentStatus: order.paymentStatus,
       status: order.status,
-      claim: order.paymentClaim ?? null,
+      claim: claimForList(order),
       /** Earlier payments on this order the seller said never arrived: the deny form's default follows it. */
       claimsDenied: (order.pastClaims ?? []).filter((past) => past.decision === 'denied').length,
       /** Nothing paid on it yet, so a denial decides whether the item stays reserved. */
@@ -827,7 +829,7 @@ async function sellDashboard(request: HttpRequest, _context: InvocationContext) 
     shop: may('admin') ? {
       followers: profile.followerCount,
       team: (profile.managers ?? []).length,
-      tier: profile.tier,
+      tier: sellerTierOf(owner),
       setup: {
         photo: Boolean(profile.photoUrl),
         cover: Boolean(profile.coverUrl),

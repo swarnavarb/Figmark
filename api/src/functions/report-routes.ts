@@ -12,6 +12,7 @@ import { FIND_SLACK, storedPixels } from '../pieces.js';
 import { knownFor, learnFromOperator, learningSummary } from '../photo-check.js';
 import { fixOpen, type ListingFix } from '../../../shared/listing-fix.js';
 import type { Listing } from '../../../shared/models.js';
+import { noteHabit } from '../habits.js';
 import { notify } from './notify.js';
 import { error, handler, json } from './http.js';
 import { audited } from '../audit.js';
@@ -433,6 +434,12 @@ async function resolve(request: HttpRequest, _context: InvocationContext) {
       body: note ?? 'It was disputed and Figmark found it broke the rules.',
       link: '/me',
     });
+  }
+
+  // One removal is one thing taken down, however many reported it; each turned-down report is its reporter's.
+  if (decision === 'removed' && report.kind === 'dispute') await noteHabit(repository, report.authorId, { kind: 'removed_content', ref: report.targetId });
+  if (decision === 'kept') {
+    for (const entry of answered) await noteHabit(repository, entry.reporterId, { kind: 'rejected_reports', ref: entry.id });
   }
 
   return json(200, { report: settled.find((entry) => entry.id === id) });

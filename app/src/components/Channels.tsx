@@ -1,4 +1,4 @@
-import { ProBadge } from './Billing';
+import { ProBadge } from './ProBadge';
 import { useToast } from './Feedback';
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 import { Link, Navigate, useParams } from 'react-router-dom';
@@ -7,14 +7,16 @@ import { REACTIONS, REACTION_META, type ReactionKind } from '@shared/social';
 import { isAnnouncement } from '@shared/posts';
 import { formatMoney, timeAgo } from '../format';
 import { useSession } from '../session';
-import { Avatar, EmptyState, ErrorNotice, PersonLink, Thumb, useConfirm } from './ui';
+import { ErrorNote, Avatar, EmptyState, ErrorNotice, PersonLink, Thumb, useConfirm } from './ui';
 import { Icon } from './Icon';
 import { shrink } from './PhotoManager';
-import { DropCard, Lightbox, Linked, copyLink, postHref, withReaction } from './SocialPost';
+import { Lightbox } from './Lightbox';
+import { DropCard, Linked, copyLink, postHref, withReaction } from './SocialPost';
 import { PhotoSales } from './PhotoSales';
 import { figmarkLink, LinkCard } from './LinkCard';
 import { PersonVoice, useVoice } from './SocialVoice';
-import { RoomBar, useLongPress, useScrolledPast } from './SocialChrome';
+import { RoomBar, useScrolledPast } from './SocialChrome';
+import { useLongPress } from './useLongPress';
 import { useGoBack } from './ScrollManager';
 import { onChannelChanged } from '../live';
 import { OpeningCard } from './Showcase';
@@ -34,6 +36,7 @@ import { OpeningCard } from './Showcase';
 export { forumHasNews, markSeen, seenMap, unreadOf } from './channelSeen';
 import { seenMap, markSeen, unreadOf } from './channelSeen';
 import { useDraftUploads } from '../draft-uploads';
+import '../styles/Channels.css';
 
 /* ── The list ──────────────────────────────────────────────────────────── */
 
@@ -78,20 +81,29 @@ export function ChannelList() {
           placeholder="Search channels and messages" aria-label="Search channels" />
       </label>
 
-      {mine.map((row) => (
-        <Link key={row.sellerId} to={row.href ?? `/social/c/${row.sellerId}`} className="chmine">
-          <Avatar name={row.name} size={52} />
-          <span className="chmine__body">
-            <span className="chmine__kicker">{row.service ? `Your ${row.service === 'forwarder' ? 'freight' : 'studio'} channel` : 'Your channel'}</span>
-            <strong className="chmine__name">{row.name}</strong>
-            <span className="chmine__stats">
-              {row.service ? 'Company channel' : `${row.followerCount ?? 0} ${row.followerCount === 1 ? 'follower' : 'followers'}`}
-              {row.lastPostAt && <> · last post {timeAgo(row.lastPostAt)}</>}
-            </span>
-          </span>
-          <span className="chmine__cta"><Icon name="megaphone" size={15} /> Post</span>
-        </Link>
-      ))}
+      {mine.length > 0 && (
+        <section className="chsection">
+          <h2 className="chsection__title">Your channels</h2>
+          <div className="chmine-list">
+            {mine.map((row) => (
+              <Link key={row.sellerId} to={row.href ?? `/social/c/${row.sellerId}`} className="chmine">
+                <Avatar name={row.name} size={44} />
+                <span className="chmine__body">
+                  <strong className="chmine__name">
+                    {row.name}
+                    {row.service && <span className="chmine__tag">{row.service === 'forwarder' ? 'Freight' : 'Studio'}</span>}
+                  </strong>
+                  <span className="chmine__stats">
+                    {row.service ? 'Company channel' : `${row.followerCount ?? 0} ${row.followerCount === 1 ? 'follower' : 'followers'}`}
+                    {row.lastPostAt && <> · last post {timeAgo(row.lastPostAt)}</>}
+                  </span>
+                </span>
+                <span className="chmine__cta"><Icon name="megaphone" size={14} /> Post</span>
+              </Link>
+            ))}
+          </div>
+        </section>
+      )}
 
       <section className="chsection">
         <h2 className="chsection__title">
@@ -858,7 +870,7 @@ function RoomComposer({ data, replyTo, onClearReply, onPosted }: {
 
   return (
     <div className="cbar" ref={bar}>
-      {error && <p className="notice notice--error" onClick={() => setError(null)}>{error}</p>}
+      {error && <ErrorNote onClose={() => setError(null)}>{error}</ErrorNote>}
 
       {replyTo && (
         <div className="cbar__reply">

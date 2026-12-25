@@ -2,20 +2,16 @@ import { useToast } from './Feedback';
 import { askText } from './Ask';
 import { useEffect, useState } from 'react';
 import { Link } from 'react-router-dom';
-import { AFFILIATE_STATUS_LABELS, affiliateCommissionMinor, affiliateStatus, affiliateUnitMinor } from '@shared/affiliate';
+import { AFFILIATE_STATUS_LABELS, affiliateCommissionMinor, affiliateStatus } from '@shared/affiliate';
 import type { Order } from '@shared/models';
 import { ApiRequestError, api, type FeedListing, type PartyRef } from '../api';
 import { formatMoney } from '../format';
 import { useSession } from '../session';
-import { Svg } from './ListingBlocks';
+import { Svg } from './BlockIcons';
 import { LevelChip, Thumb, leadPhoto } from './ui';
 import { StoryTag, useStory } from './Story';
 import '../styles/Affiliate.css';
-
-/** What sharing a listing pays per sale, in paise; zero when it pays nothing. */
-export function earnOf(listing: { affiliate?: { amountMinor?: number; percent?: number } | null; priceMinor: number }): number {
-  return affiliateUnitMinor(listing.affiliate, listing.priceMinor);
-}
+import { EarnPill, earnOf } from './EarnPill';
 
 /**
  * Who sent the buyer here, shown quietly and locked.
@@ -134,20 +130,6 @@ export function AffiliateCard({ listingId, amountMinor, offMinor = 0, currency, 
         {busy ? 'Making your link…' : copied ? '✓ Link copied' : '🔗 Share & earn'}
       </button>
     </section>
-  );
-}
-
-/**
- * "Earn ₹50", beside the price on a thumbnail: buying through somebody's link
- * pays them, and sharing it pays you. Its border runs round it, so it reads
- * as an offer rather than another fact about the item.
- */
-export function EarnPill({ amountMinor, currency = 'INR', bare }: { amountMinor: number; currency?: string; bare?: boolean }) {
-  if (amountMinor <= 0) return null;
-  return (
-    <span className="earnpill" title={`Share it and earn ${formatMoney(amountMinor, currency)} per sale`}>
-      <span className="earnpill__text">{bare ? '' : '💸 '}Earn {formatMoney(amountMinor, currency)}</span>
-    </span>
   );
 }
 

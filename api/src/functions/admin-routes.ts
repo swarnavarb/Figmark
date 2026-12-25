@@ -1,12 +1,13 @@
+import { fullNameOf } from '../../../shared/names.js';
 import { app, type HttpRequest, type InvocationContext } from '@azure/functions';
 import type { ManagerRights, TradeRight, User } from '../../../shared/models.js';
 import { deriveCapabilities } from '../../../shared/capabilities.js';
-import { verifiedChecks } from '../../../shared/verification.js';
+import { sellerTierOf, verifiedChecks } from '../../../shared/verification.js';
 import { emailUsage } from '../verification/email-providers.js';
 import {
   NEEDS_WORDS, SANCTION_LABELS, currentRound, decisionOverdue, isClosed, releaseOverdue, repeatedTargets, roundsOf, standingDecision,
 } from '../../../shared/disputes.js';
-import { isCancelledLike, isPlaced } from '../../../shared/orders.js';
+import { isCancelledLike, isPlaced, reviewRevealed } from '../../../shared/orders.js';
 import { getAuthService } from '../auth/index.js';
 import { getRepository } from '../data/index.js';
 import {
@@ -14,6 +15,8 @@ import {
   pickManagerFor, reassignRelease, reassignRound,
 } from '../community.js';
 import { notify } from './notify.js';
+import { forgetIndex } from '../shop-identity.js';
+import { habitRows } from '../habits.js';
 import { behaviourFor, decideBehaviour, loadReviewIndex } from '../behaviour-watch.js';
 import { BEHAVIOUR_DECISIONS, needsReview, type BehaviourDecision } from '../../../shared/behaviour.js';
 import { error, handler, json } from './http.js';
@@ -55,7 +58,7 @@ function row(user: User) {
   const capabilities = deriveCapabilities(user);
   return {
     id: user.id,
-    displayName: user.displayName,
+    displayName: fullNameOf(user),
     username: user.username ?? null,
     email: user.email,
     phone: user.phone,
@@ -65,7 +68,7 @@ function row(user: User) {
       ? {
           name: user.sellerProfile.storefrontName,
           username: user.sellerProfile.username ?? null,
-          tier: user.sellerProfile.tier,
+          tier: sellerTierOf(user),
           followerCount: user.sellerProfile.followerCount,
           managers: user.sellerProfile.managers?.length ?? 0,
         }
@@ -82,7 +85,7 @@ function row(user: User) {
     sellerTrust: user.sellerTrust,
     // Whether they can be signed into at all. A catalog fixture is not an
     // account somebody lost access to, and the list should not read as if it is.
-    signInAccount: user.passwordHash !== null,
+    signInAccount: user.passwordHash !== null || Boolean(user.googleSub),
     // What they have proved, what that lets them do, and any operator say over it.
     verified: verifiedChecks(user),
     aadhaar: user.verification.proofs?.aadhaar
@@ -93,6 +96,10 @@ function row(user: User) {
     tradeOverride: user.tradeOverride ?? null,
     // Asked for a manual review of their verification, and still waiting.
     reviewRequest: user.reviewRequest ?? null,
+    // A business registration they sent, and where it stands: the green tick.
+    business: user.verification.business
+      ? { ...user.verification.business, status: user.verification.businessRegistration }
+      : null,
   };
 }
 
@@ -105,6 +112,63 @@ async function reviews(request: HttpRequest, _context: InvocationContext) {
   await operator(request);
   const waiting = await (await getRepository()).listReviewRequests();
   return json(200, { users: waiting.map(row) });
+}
+
+/** GET /api/ops/business-requests - registrations waiting to be checked, oldest first. */
+async function businessRequests(request: HttpRequest, _context: InvocationContext) {
+  await operator(request);
+  const waiting = await (await getRepository()).listBusinessRequests();
+  return json(200, { users: waiting.map(row) });
+}
+
+/**
+ * POST /api/ops/users/{id}/business - { approve, note, askedAt }: whether the
+ * registration they sent checks out. Approving gives the shop its green tick;
+ * turning it down needs a note, which they are sent, and also takes back a
+ * tick given before. `askedAt` names the details that were read, so a change
+ * made meanwhile is never approved unseen.
+ */
+async function decideBusiness(request: HttpRequest, _context: InvocationContext) {
+  const admin = await operator(request);
+  const repository = await getRepository();
+  const id = request.params.id;
+  if (!id) return error(400, 'invalid_request', 'A user id is required.');
+  let body: { approve?: unknown; note?: unknown; askedAt?: unknown };
+  try {
+    body = (await request.json()) as typeof body;
+  } catch {
+    return error(400, 'invalid_body', 'Request body must be JSON.');
+  }
+  if (typeof body.approve !== 'boolean') return error(400, 'invalid_decision', 'Approve it or turn it down.');
+  const note = typeof body.note === 'string' ? body.note.trim().slice(0, 300) : '';
+  if (!body.approve && !note) return error(400, 'note_required', 'Say why: it is sent to them.');
+
+  const user = await repository.getUserById(id);
+  if (!user) return error(404, 'not_found', 'No such account.');
+  const { business, businessRegistration } = user.verification;
+  if (!business || (businessRegistration !== 'pending' && (body.approve || businessRegistration !== 'verified'))) {
+    return error(409, 'nothing_waiting', 'There is no business registration waiting on this account.');
+  }
+  if (body.askedAt !== business.askedAt) {
+    return error(409, 'details_changed', 'They changed the details since you opened this. Read them again first.');
+  }
+
+  const at = new Date().toISOString();
+  user.verification = {
+    ...user.verification,
+    businessRegistration: body.approve ? 'verified' : 'rejected',
+    business: { ...business, decidedAt: at, decidedBy: admin.id, note: body.approve ? null : note },
+  };
+  user.updatedAt = at;
+  const saved = await repository.updateUser(user);
+  forgetIndex();
+  await notify(repository, [user.id], {
+    kind: 'verification_review',
+    title: body.approve ? 'Your business is verified' : 'Your business registration was not approved',
+    body: body.approve ? 'Your shop now shows a green tick.' : `${note} You can correct the details and send them again.`,
+    link: '/verify',
+  });
+  return json(200, { user: row(saved) });
 }
 
 /**
@@ -270,12 +334,12 @@ async function userDetail(request: HttpRequest, _context: InvocationContext) {
     orders: { purchases: purchases.length, sales: sales.length },
     reviews: reviewsAbout.map((review) => ({
       id: review.id, subjectId: review.subjectId, rating: review.rating,
-      body: review.body.slice(0, 200), revealed: review.revealed, createdAt: review.createdAt,
+      body: review.body.slice(0, 200), revealed: reviewRevealed(review), createdAt: review.createdAt,
     })),
     // What stands between this account and deletion, if anything.
     blockers: await deletionBlockers(id, repository),
     // Warning signs counted now, against the operators' limits.
-    behaviour: (await behaviourFor(repository, id)).rows,
+    behaviour: [...(await behaviourFor(repository, id)).rows, ...await habitRows(repository, id)],
   });
 }
 
@@ -478,7 +542,7 @@ async function appointManager(request: HttpRequest, _context: InvocationContext)
  *
  * Community managers decide disputes; Figmark does not. What an operator
  * does here is watch the clock: a manager past their deadline is flagged
- * first, to be reassigned - and if nobody does within two days, the system
+ * first, to be reassigned - and if nobody does within a day, the system
  * reassigns it.
  */
 async function disputes(request: HttpRequest, _context: InvocationContext) {
@@ -732,6 +796,8 @@ export const adminDecideActionRoute = audited('dispute.action.decide', handler(d
 export const adminAuditRoute = handler(auditTrail);
 export const adminLedgerRoute = handler(ledger);
 export const adminReviewsRoute = handler(reviews);
+export const adminBusinessRequestsRoute = handler(businessRequests);
+export const adminBusinessRoute = audited('user.business', handler(decideBusiness));
 export const adminBehaviourReviewsRoute = handler(behaviourReviews);
 export const adminBehaviourReviewRoute = audited('user.behaviour', handler(behaviourReview));
 
@@ -739,6 +805,8 @@ const anon = { authLevel: 'anonymous' } as const;
 
 app.http('admin-users', { ...anon, methods: ['GET'], route: 'ops/users', handler: adminUsersRoute });
 app.http('admin-reviews', { ...anon, methods: ['GET'], route: 'ops/reviews', handler: adminReviewsRoute });
+app.http('admin-business-requests', { ...anon, methods: ['GET'], route: 'ops/business-requests', handler: adminBusinessRequestsRoute });
+app.http('admin-business', { ...anon, methods: ['POST'], route: 'ops/users/{id}/business', handler: adminBusinessRoute });
 app.http('admin-behaviour-reviews', { ...anon, methods: ['GET'], route: 'ops/behaviour-reviews', handler: adminBehaviourReviewsRoute });
 app.http('admin-behaviour-review', { ...anon, methods: ['POST'], route: 'ops/users/{id}/behaviour-review', handler: adminBehaviourReviewRoute });
 app.http('admin-user', { ...anon, methods: ['GET'], route: 'ops/users/{id}', handler: adminUserDetailRoute });

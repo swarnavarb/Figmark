@@ -1,17 +1,22 @@
+import { fullNameOf } from '../../../shared/names.js';
+import { copiedPieces } from '../copied-photo.js';
+import { noteHabit, tipReviewer, watchPageRatings } from '../habits.js';
 import { isProActive } from '../../../shared/billing.js';
+import { reviewTextProblem, cleanReviewText } from '../../../shared/review-text.js';
 import { randomUUID } from 'node:crypto';
+import { checkUsername, USERNAME_PROBLEMS } from '../../../shared/handles.js';
 import { app, type HttpRequest, type InvocationContext } from '@azure/functions';
 import type {
   ArtistJob, ArtistOffering, ArtistProfile, ForwarderProfile, FreightLane, InsurancePlan, Lot, Order, OrderAddOn,
-  PortfolioPiece, SellerPaymentDetails, StoreCore, StoreLink, StoreRight, StoreStatus, User,
+  PaymentWay, PortfolioPiece, SellerPaymentDetails, StoreCore, StoreLink, StoreRight, StoreStatus, User,
 } from '../../../shared/models.js';
 import {
   ARTIST_JOB_MOVES, FREIGHT_MODES, STORE_KINDS, STORE_RIGHTS, STORE_ACCENTS, applicationGaps, coverIsOpen, goodsMinor,
   hasRight, insuranceQuote, isLive, jobActionsFor, jobIsLive, laneLabel, liveAddOns, liveLanes, liveOfferings,
-  livePlans, memberEntry, partId, rightsIn, statusOf, storeOf, storeSlug, transitLabel, type ArtistJobAction, type StoreKind,
+  livePlans, memberEntry, partId, rightsIn, statusOf, storeChatHandle, storeOf, storeSlug, transitLabel, type ArtistJobAction, type StoreKind,
 } from '../../../shared/service-stores.js';
 import {
-  batteryFits, batteryRuleOf, followId, formOf, laneFromMinor, readAddons, readForm, readFormUrl, readInfoRows, readOptions, readVolumetric, readWarehouse, readWarehouses, standingOf, storeKey,
+  batteryFits, batteryRuleOf, followId, publicPiece, formOf, laneFromMinor, readAddons, readForm, readFormUrl, readInfoRows, readOptions, readVolumetric, readWarehouse, readWarehouses, standingOf, storeKey,
   type ServiceRequest, type Standing,
 } from '../../../shared/service-work.js';
 import type { BatteryContent, BatteryRule, ServiceFormField, StoreWarehouse } from '../../../shared/models.js';
@@ -22,7 +27,7 @@ import {
 import { isCancelledLike, protectionFeeMinor } from '../../../shared/orders.js';
 import { marketSettings } from '../settings.js';
 import { availableManagers, chargeFee, managerName, pickManager } from '../community.js';
-import { orderMoney, upiProblem } from '../../../shared/payments.js';
+import { isPaymentWayEmpty, orderMoney, upiProblem } from '../../../shared/payments.js';
 import { can } from '../../../shared/stores.js';
 import { getAuthService } from '../auth/index.js';
 import { getRepository } from '../data/index.js';
@@ -32,12 +37,19 @@ import { ownedLot } from './fulfilment-routes.js';
 import { isPendingUndo } from '../../../shared/fulfilment.js';
 import { gistOf } from '../../../shared/notifications.js';
 import { notify, orderNames } from './notify.js';
+import { addOpsAlert, resolveOpsAlerts } from '../ops-inbox.js';
 import { error, handler, json } from './http.js';
 import { audited } from '../audit.js';
 import { config } from '../config.js';
 import { createDemoStores } from '../demo-stores.js';
 import { insightsOf } from '../../../shared/service-insights.js';
+import { pageReviewSubject, serviceRecord, type ServiceRecordView } from '../service-record.js';
+import type { ServiceLevel } from '../../../shared/service-growth.js';
+import type { StickerView } from '../../../shared/quest.js';
 import { ownPhotoName, ownPhotos } from '../storage/index.js';
+import { claimPhotos } from '../storage/release.js';
+import { REVIEW_PHOTO_MAX } from '../../../shared/models.js';
+import { money, text } from './fields.js';
 
 /**
  * Service stores: applying for one, running one, and the people it serves.
@@ -67,11 +79,6 @@ async function body<T>(request: HttpRequest): Promise<T | null> {
   }
 }
 
-const text = (value: unknown, max: number): string => (typeof value === 'string' ? value.trim().slice(0, max) : '');
-const money = (value: unknown): number => {
-  const amount = Math.round(Number(value));
-  return Number.isFinite(amount) && amount > 0 ? Math.min(amount, 1_000_000_000) : 0;
-};
 const count = (value: unknown, max = 365): number => {
   const amount = Math.round(Number(value));
   return Number.isFinite(amount) && amount > 0 ? Math.min(amount, max) : 0;
@@ -99,9 +106,11 @@ function storeCardOf(owner: User) {
 
 interface StoreBody {
   kind?: StoreKind;
+  /** The store's own username: chosen when applying, changed later from the console. */
+  username?: string;
   companyName?: string; tagline?: string; description?: string;
   logoUrl?: string | null; coverUrl?: string | null; accent?: string;
-  city?: string; country?: string; businessId?: string | null; since?: number | null;
+  address?: string; city?: string; country?: string; businessId?: string | null; since?: number | null;
   contactEmail?: string; contactPhone?: string; links?: StoreLink[];
   listedInDirectory?: boolean;
   payment?: SellerPaymentDetails | null;
@@ -130,6 +139,7 @@ function readLanes(input: unknown, previous: FreightLane[] = []): FreightLane[] 
     mode: (FREIGHT_MODES as readonly string[]).includes(raw.mode as string) ? raw.mode as FreightLane['mode'] : 'air',
     ratePerKgMinor: money(raw.ratePerKgMinor),
     minChargeKg: Math.max(0, Math.min(10_000, Number(raw.minChargeKg) || 0)),
+    domesticPerKgMinor: money(raw.domesticPerKgMinor),
     transitDaysMin: count(raw.transitDaysMin, 180),
     transitDaysMax: count(raw.transitDaysMax, 180),
     customsIncluded: raw.customsIncluded === true,
@@ -181,13 +191,38 @@ function readOfferings(input: unknown, previous: ArtistOffering[] = []): ArtistO
   })).filter((offering) => offering.name);
 }
 
+const AVAILABILITY = new Set(['ready', 'on_request', 'unavailable']);
+/** A portfolio picture: uploaded here (served under /api/photos), or a link. */
+const pieceUrl = (value: unknown): string => {
+  const raw = text(value, 600);
+  return /^\/api\/photos\/[^/?#]+$/.test(raw) ? raw : url(raw) ?? '';
+};
+
 function readPortfolio(input: unknown, previous: PortfolioPiece[] = []): PortfolioPiece[] {
   if (!Array.isArray(input)) return previous;
-  return input.slice(0, 24).map((raw: Partial<PortfolioPiece>) => ({
-    id: text(raw.id, 40) || partId('pic'),
-    url: url(raw.url) ?? '',
-    caption: text(raw.caption, 120),
-  })).filter((piece) => piece.url);
+  const before = new Map(previous.map((piece) => [piece.id, piece]));
+  return input.slice(0, 36).map((raw: Partial<PortfolioPiece>): PortfolioPiece => {
+    const id = text(raw.id, 40) || partId('pic');
+    const was = before.get(id);
+    const availability = typeof raw.availability === 'string' && AVAILABILITY.has(raw.availability) ? raw.availability : 'unavailable';
+    const price = money(raw.priceMinor);
+    return {
+      id,
+      url: pieceUrl(raw.url),
+      caption: text(raw.caption, 120),
+      title: text(raw.title, 80),
+      availability,
+      ...(price ? { priceMinor: price } : {}),
+      medium: text(raw.medium, 80),
+      size: text(raw.size, 60),
+      photos: (Array.isArray(raw.photos) ? raw.photos : []).map(pieceUrl).filter(Boolean).slice(0, 6),
+      // Who it is held for and when it sold are the orders' to say, not the form's.
+      heldFor: was?.heldFor ?? null,
+      soldAt: availability === 'ready' ? (was?.soldAt ?? null) : null,
+      // Asked about once per photo: a new photo is a new question.
+      ...(was?.copyCheck && was.url === pieceUrl(raw.url) ? { copyCheck: was.copyCheck } : {}),
+    };
+  }).filter((piece) => piece.url);
 }
 
 function readLinks(input: unknown, previous: StoreLink[] = []): StoreLink[] {
@@ -202,14 +237,45 @@ function readPayment(input: unknown, previous: SellerPaymentDetails | null | und
   if (input === undefined) return previous ?? null;
   if (!input || typeof input !== 'object') return null;
   const raw = input as SellerPaymentDetails;
-  const payment = {
+  const ways = [raw, ...(Array.isArray(raw.more) ? raw.more : [])]
+    .slice(0, MAX_PAYMENT_WAYS)
+    .map((way) => readPaymentWay(way && typeof way === 'object' ? way : {}))
+    .filter((way) => !isPaymentWayEmpty(way));
+  if (ways.length === 0) return null;
+  const [first, ...more] = ways;
+  return { ...first, more };
+}
+
+/** A store's ways to pay: the first, and a few more for a second UPI app or a bank account. */
+const MAX_PAYMENT_WAYS = 5;
+
+function readPaymentWay(raw: PaymentWay): PaymentWay {
+  const qr = text(raw.qrUrl, 500);
+  return {
+    label: text(raw.label, 40) || null,
     upiId: text(raw.upiId, 80) || null,
     accountName: text(raw.accountName, 80) || null,
     accountNumber: text(raw.accountNumber, 40) || null,
     ifsc: text(raw.ifsc, 20) || null,
     instructions: text(raw.instructions, 300) || null,
+    qrUrl: qr && !qr.startsWith('data:') ? qr : null,
   };
-  return Object.values(payment).some(Boolean) ? payment : null;
+}
+
+/** Every way to pay in a request body, as sent - for checking before anything is read. */
+function bodyPaymentWays(input: StoreBody): PaymentWay[] {
+  const raw = input.payment as SellerPaymentDetails | null | undefined;
+  if (!raw || typeof raw !== 'object') return [];
+  return [raw, ...(Array.isArray(raw.more) ? raw.more : [])].filter((way): way is PaymentWay => Boolean(way && typeof way === 'object'));
+}
+
+/** The first UPI ID in the body that no UPI app would issue, as the words to say about it. */
+function badPaymentUpi(input: StoreBody): string | null {
+  for (const way of bodyPaymentWays(input)) {
+    const problem = upiProblem(way.upiId ?? undefined);
+    if (problem) return problem;
+  }
+  return null;
 }
 
 /**
@@ -222,6 +288,12 @@ async function foreignImage(input: StoreBody) {
     const link = typeof value === 'string' ? value.trim() : '';
     if (link && (link.length > 500 || !(await ownPhotoName(link)))) {
       return error(400, 'invalid_photo', 'Upload the logo and cover here rather than linking to them.');
+    }
+  }
+  for (const way of bodyPaymentWays(input)) {
+    const link = typeof way.qrUrl === 'string' ? way.qrUrl.trim() : '';
+    if (link && (link.length > 500 || !(await ownPhotoName(link)))) {
+      return error(400, 'invalid_photo', 'Upload the UPI QR screenshot here rather than linking to it.');
     }
   }
   return null;
@@ -238,6 +310,7 @@ function mergeStore(kind: StoreKind, account: User, input: StoreBody): Forwarder
   const name = text(input.companyName, 80) || existing?.companyName || account.displayName;
   const core: StoreCore = {
     companyName: name,
+    handle: existing?.handle ?? null,
     directorySlug: existing?.directorySlug ?? storeSlug(name, account.id),
     description: input.description === undefined ? (existing?.description ?? '') : text(input.description, 2000),
     contactEmail: input.contactEmail === undefined ? (existing?.contactEmail ?? account.email ?? '') : text(input.contactEmail, 120),
@@ -250,6 +323,7 @@ function mergeStore(kind: StoreKind, account: User, input: StoreBody): Forwarder
     logoUrl: input.logoUrl === undefined ? (existing?.logoUrl ?? null) : url(input.logoUrl),
     coverUrl: input.coverUrl === undefined ? (existing?.coverUrl ?? null) : url(input.coverUrl),
     accent: (STORE_ACCENTS as readonly string[]).includes(input.accent ?? '') ? input.accent : (existing?.accent ?? (kind === 'artist' ? 'pink' : 'aqua')),
+    address: input.address === undefined ? (existing?.address ?? '') : text(input.address, 300),
     city: input.city === undefined ? (existing?.city ?? '') : text(input.city, 60),
     country: input.country === undefined ? (existing?.country ?? '') : text(input.country, 60),
     businessId: input.businessId === undefined ? (existing?.businessId ?? null) : text(input.businessId, 60) || null,
@@ -313,6 +387,38 @@ function setStore(account: User, kind: StoreKind, store: ForwarderProfile | Arti
 /* ── Applying ────────────────────────────────────────────────────────── */
 
 /**
+ * Claims the store's own username, as a shop claims its own: from the one
+ * namespace people and shops share, the new one held before the old one is
+ * let go, so a rename that hits a taken name loses nothing. Null when it is
+ * fine (or unchanged), otherwise the refusal to send.
+ */
+async function claimStoreHandle(repository: Repo, account: User, kind: StoreKind, store: StoreCore, raw: string | undefined, required: boolean) {
+  const wanted = (raw ?? '').trim().replace(/^@/, '').toLowerCase();
+  if (!wanted) {
+    if (!required || store.handle) return null;
+    // The form always offers one; a caller that sent none gets one from the name, free or numbered.
+    const base = store.companyName.toLowerCase().replace(/[^a-z0-9]+/g, '').slice(0, 24) || kind;
+    for (let n = 0; n < 20; n += 1) {
+      const pick = n === 0 ? base : `${base}${n + 1}`;
+      if (pick.length >= 3 && checkUsername(pick) === null && await repository.reserveHandle(pick, account.id, true, kind)) {
+        store.handle = pick;
+        return null;
+      }
+    }
+    return error(400, 'no_username', 'Pick a username for your store - it is how people find and message it.');
+  }
+  if (wanted === store.handle) return null;
+  const problem = checkUsername(wanted);
+  if (problem) return error(400, 'invalid_username', USERNAME_PROBLEMS[problem]);
+  if (!(await repository.reserveHandle(wanted, account.id, true, kind))) {
+    return error(409, 'username_taken', `@${wanted} is already taken.`);
+  }
+  if (store.handle) await repository.releaseHandle(store.handle);
+  store.handle = wanted;
+  return null;
+}
+
+/**
  * POST /api/me/services/apply - send a store for review, or send it back.
  *
  * Anyone can apply; nothing is listed or bookable until an operator approves
@@ -336,12 +442,14 @@ async function apply(request: HttpRequest, _context: InvocationContext) {
   if (status === 'suspended') return error(409, 'suspended', 'This store is suspended. Message Figmark to talk about it.');
   const foreign = await foreignImage(input);
   if (foreign) return foreign;
-  const badUpi = upiProblem((input.payment as { upiId?: string } | null | undefined)?.upiId);
+  const badUpi = badPaymentUpi(input);
   if (badUpi) return error(400, 'invalid_upi', badUpi);
 
   const store = mergeStore(kind, account, input);
-  const gaps = applicationGaps(kind, store);
+  const gaps = applicationGaps(kind, store, { applying: true });
   if (gaps.length > 0) return error(400, 'incomplete', `Still needed: ${gaps.join(', ')}.`);
+  const naming = await claimStoreHandle(repository, account, kind, store, input.username, true);
+  if (naming) return naming;
 
   const now = new Date().toISOString();
   store.status = 'pending';
@@ -352,10 +460,32 @@ async function apply(request: HttpRequest, _context: InvocationContext) {
       { at: now, by: user.id, status: 'pending', note: status ? 'Sent back for review.' : 'Application sent.' },
     ],
   };
+  const before = account.artistProfile?.portfolio ?? [];
   setStore(account, kind, store);
   account.updatedAt = now;
+  if (kind === 'artist') await askAboutCopies(repository, account, before);
   const saved = await repository.updateUser(account);
+
+  // Into the console's alert bell, pointing at this one application. One open
+  // alert per application: a re-send closes the earlier one before raising its own.
+  const link = storeReviewLink(kind, account.id);
+  await resolveOpsAlerts(repository, link);
+  const label = kind === 'forwarder' ? 'freight forwarder' : 'artist studio';
+  const where = [store.city, store.country].filter(Boolean).join(', ');
+  await addOpsAlert(repository, {
+    kind: 'other',
+    title: status === 'changes' || status === 'rejected' || status === 'pending'
+      ? `Updated ${label} application: ${store.companyName}`
+      : `New ${label} application: ${store.companyName}`,
+    body: `${store.companyName}${where ? ` (${where})` : ''} is waiting for review.${status === 'changes' ? ' Sent back after changes were asked for.' : ''}`,
+    link,
+  });
   return json(200, { kind, store: storeOf(saved, kind) });
+}
+
+/** Where in the console one application is reviewed, as the alert bell links to it. */
+function storeReviewLink(kind: StoreKind, ownerId: string): string {
+  return `stores/${kind}/${ownerId}`;
 }
 
 /* ── Running one ─────────────────────────────────────────────────────── */
@@ -383,7 +513,8 @@ function consoleView(owner: User, kind: StoreKind, viewerId: string) {
     kind,
     ownerId: owner.id,
     ownerName: owner.displayName,
-    handle: owner.username ?? null,
+    /** The store's own chat voice, which the crew writes to customers in. */
+    handle: storeChatHandle(kind, store),
     isOwner: owner.id === viewerId,
     rights: rightsIn(owner, kind, viewerId),
     status: statusOf(store),
@@ -413,7 +544,7 @@ async function saveStore(request: HttpRequest, _context: InvocationContext) {
   const { owner, kind, repository, user } = found;
   const foreign = await foreignImage(input);
   if (foreign) return foreign;
-  const badUpi = upiProblem((input.payment as { upiId?: string } | null | undefined)?.upiId);
+  const badUpi = badPaymentUpi(input);
   if (badUpi) return error(400, 'invalid_upi', badUpi);
 
   const store = mergeStore(kind, owner, input);
@@ -421,11 +552,60 @@ async function saveStore(request: HttpRequest, _context: InvocationContext) {
     const gaps = applicationGaps(kind, store);
     if (gaps.length > 0) return error(400, 'incomplete', `A live store needs: ${gaps.join(', ')}.`);
   }
+  const naming = await claimStoreHandle(repository, owner, kind, store, input.username, false);
+  if (naming) return naming;
+  if (store.handle !== storeOf(owner, kind)?.handle) forgetPageStats(kind, owner.id);
+  const before = owner.artistProfile?.portfolio ?? [];
   setStore(owner, kind, store);
   owner.updatedAt = new Date().toISOString();
+  if (kind === 'artist') await askAboutCopies(repository, owner, before);
   const saved = await repository.updateUser(owner);
   return json(200, consoleView(saved, kind, user.id));
 }
+
+/**
+ * New portfolio photos that somebody else already put on Figmark: marked on
+ * the piece (before the account is saved), the artist asked whether it is
+ * theirs, and the operators told. The piece stays up meanwhile.
+ */
+async function askAboutCopies(repository: Repo, owner: User, before: PortfolioPiece[]): Promise<void> {
+  try {
+    const profile = owner.artistProfile!;
+    const found = await copiedPieces(repository, owner, before, profile.portfolio);
+    if (found.length === 0) return;
+    const at = new Date().toISOString();
+    const ids = new Set(found.map((piece) => piece.id));
+    profile.portfolio = profile.portfolio.map((piece) => (ids.has(piece.id) ? { ...piece, copyCheck: { at, confirmedAt: null } } : piece));
+    const names = found.map((piece) => piece.title || piece.caption || 'a new piece').slice(0, 3).join(', ');
+    await notify(repository, [owner.id], {
+      kind: 'service_store',
+      title: `Is this your own work? ${names}`,
+      body: 'The photo matches one already on Figmark. If you made it, tap "It is my work" in your portfolio. If not, please remove it.',
+      link: `/services/store/artist/${owner.id}?tab=store`,
+    });
+    for (const piece of found) {
+      await noteHabit(repository, owner.id, { kind: 'portfolio_copies', ref: `${piece.id}:${piece.url}`, detail: `The studio is ${profile.companyName}; the piece is "${piece.title || piece.caption || 'untitled'}".` });
+    }
+  } catch (err) {
+    console.error('Could not check a portfolio for copied photos:', err);
+  }
+}
+
+/** POST /api/service-stores/artist/{ownerId}/pieces/{pieceId}/mine - the artist says a piece asked about is their own work. */
+async function confirmPiece(request: HttpRequest, _context: InvocationContext) {
+  const found = await storeFor(request, 'store', 'artist');
+  if (found.refusal) return found.refusal;
+  const { owner, repository, user } = found;
+  const profile = owner.artistProfile!;
+  const piece = (profile.portfolio ?? []).find((row) => row.id === request.params.pieceId);
+  if (!piece?.copyCheck) return error(404, 'nothing_asked', 'Nothing was asked about that piece.');
+  const now = new Date().toISOString();
+  profile.portfolio = profile.portfolio.map((row) => (row.id === piece.id ? { ...row, copyCheck: { ...row.copyCheck!, confirmedAt: now } } : row));
+  owner.updatedAt = now;
+  const saved = await repository.updateUser(owner);
+  return json(200, consoleView(saved, 'artist', user.id));
+}
+export const confirmPieceRoute = handler(confirmPiece);
 
 /** POST /api/service-stores/{kind}/{ownerId}/team - add, change or remove a member. */
 async function storeTeam(request: HttpRequest, _context: InvocationContext) {
@@ -451,9 +631,11 @@ async function storeTeam(request: HttpRequest, _context: InvocationContext) {
   } else {
     const identifier = text(input.identifier, 120).replace(/^@/, '');
     if (!identifier) return error(400, 'invalid_member', 'Name the person by @handle, email or phone.');
-    const member = (await repository.getUserByIdentifier(identifier))
-      ?? (await repository.getByHandle(identifier.toLowerCase()))?.user
-      ?? null;
+    const byHandle = await repository.getByHandle(identifier.toLowerCase());
+    if (!(await repository.getUserByIdentifier(identifier)) && byHandle?.isStore) {
+      return error(400, 'is_store', `@${identifier} is a store. Add the person behind it by their own username.`);
+    }
+    const member = (await repository.getUserByIdentifier(identifier)) ?? byHandle?.user ?? null;
     if (!member) return error(404, 'no_such_person', 'Nobody here goes by that.');
     if (member.id === owner.id) return error(400, 'is_owner', 'The owner already holds every right.');
     const rights = (input.rights ?? []).filter((right) => (STORE_RIGHTS as readonly string[]).includes(right));
@@ -683,6 +865,10 @@ function publicStore(owner: User, kind: StoreKind) {
     kind,
     ownerId: owner.id,
     handle: owner.username ?? null,
+    /** Who the Message button reaches: the store itself, answered by its crew. */
+    chatHandle: storeChatHandle(kind, store),
+    /** The username the store chose, shown as @handle; null before it picks one. */
+    username: store.handle ?? null,
     name: store.companyName,
     pro: isProActive(owner.pro),
     slug: store.directorySlug,
@@ -726,7 +912,7 @@ function publicStore(owner: User, kind: StoreKind) {
     ...base,
     lanes: [], insurance: [], warehouse: null, autoAccept: false, coverPayment: 'with_bill' as const, capacityKg: null,
     offerings: liveOfferings(profile),
-    portfolio: profile.portfolio ?? [],
+    portfolio: (profile.portfolio ?? []).map(publicPiece),
     specialties: profile.specialties ?? [],
     acceptingWork: profile.acceptingWork !== false,
   };
@@ -747,7 +933,37 @@ interface PageStats {
   commissions: number;
   followers: number;
   standing: Standing;
-  reviews: { stars: number; text: string; at: string; by: string; subject: string | null }[];
+  /** Rating, trust, disputes won and lost - the record a shop's rating sheet shows. */
+  record: ServiceRecordView;
+  /** Its honours, in its own trade. */
+  honours: StickerView[];
+  level: ServiceLevel;
+  reviews: StoreReviewRow[];
+}
+
+/**
+ * One rating on a forwarder's or studio's page. `verified` ones came from a
+ * finished job, and say only how much was ordered - never the route, the
+ * goods or the tracking number. The rest were left on the page directly.
+ */
+interface StoreReviewRow {
+  id: string;
+  stars: number;
+  text: string;
+  at: string;
+  by: string;
+  verified: boolean;
+  tag: string | null;
+  authorId: string | null;
+  photoUrls?: string[];
+}
+
+
+/** What a verified review says was ordered: the weight, and nothing else. */
+function orderedTag(kind: StoreKind, row: ServiceRequest): string {
+  if (kind === 'artist') return 'Ordered a commission';
+  const kg = row.bill?.weightKg ?? null;
+  return kg ? `Ordered ${kg % 1 === 0 ? kg : kg.toFixed(1)} kg of goods` : 'Ordered a shipment';
 }
 
 export function forgetPageStats(kind: StoreKind, ownerId: string): void {
@@ -759,22 +975,35 @@ async function statsFor(repository: Repo, owner: User, kind: StoreKind): Promise
   const cached = pageStats.get(key);
   if (cached && Date.now() - cached.at < PAGE_STATS_MS) return cached.value;
   const value = (async (): Promise<PageStats> => {
-    const [lotsCarried, commissions, requests, followers] = await Promise.all([
-      kind === 'forwarder' ? lotsBooking(repository, owner.id).then((rows) => rows.filter(({ lot }) => forwarderTookLot(lot)).length) : Promise.resolve(0),
-      kind === 'artist' ? repository.listOrdersCommissionedFrom(owner.id).then((rows) => rows.filter((o) => o.artistJob?.status === 'completed').length) : Promise.resolve(0),
-      repository.listServiceWork<ServiceRequest>(key, 'request'),
-      repository.countServiceFollowers(key),
-    ]);
+    const found = await serviceRecord(repository, owner, kind);
+    const { requests, pageReviews: onPage, lotsCarried, commissions, followers, level } = found;
+    const verified: StoreReviewRow[] = requests.filter((row) => row.review).map((row) => ({
+      id: row.id, stars: row.review!.stars, text: row.review!.text, at: row.review!.at,
+      by: row.customerName.split(' ')[0] || 'A customer', verified: true, tag: orderedTag(kind, row), authorId: row.customerId,
+      ...(row.review!.photoUrls?.length ? { photoUrls: row.review!.photoUrls } : {}),
+    }));
+    const direct: StoreReviewRow[] = onPage.map((entry) => ({
+      id: entry.id, stars: entry.rating, text: entry.body, at: entry.updatedAt,
+      by: entry.authorName.split(' ')[0] || 'Someone', verified: false, tag: null, authorId: entry.authorId,
+      ...(entry.photoUrls?.length ? { photoUrls: entry.photoUrls } : {}),
+    }));
+    const all = [...verified, ...direct].sort((a, b) => b.at.localeCompare(a.at));
+    const standing = standingOf(requests, lotsCarried + commissions);
     return {
       lotsCarried,
       commissions,
       followers,
-      // Work carried for shops counts towards the level as much as work for customers.
-      standing: standingOf(requests, lotsCarried + commissions),
-      reviews: requests.filter((row) => row.review).slice(0, 20).map((row) => ({
-        stars: row.review!.stars, text: row.review!.text, at: row.review!.at,
-        by: row.customerName.split(' ')[0] || 'A customer', subject: row.subject?.label ?? null,
-      })),
+      // The level is the store's XP level - finished work and quests, on the scale every level uses;
+      // the rating counts everyone who rated the page.
+      standing: {
+        ...standing, level: level.level, title: level.title, points: level.points, next: level.next,
+        rating: found.record.rating, reviews: all.length,
+      },
+      record: found.record,
+      honours: found.honours,
+      level,
+      // Verified first, so a page's own ratings never bury what customers who paid said.
+      reviews: [...all.filter((row) => row.verified), ...all.filter((row) => !row.verified)].slice(0, 40),
     };
   })();
   pageStats.set(key, { at: Date.now(), value });
@@ -802,12 +1031,72 @@ async function storePage(request: HttpRequest, _context: InvocationContext) {
     statsFor(repository, owner, kind),
     viewer ? repository.getServiceWork(storeKey(kind, owner.id), followId(viewer.id)).then(Boolean) : Promise.resolve(false),
   ]);
+  const yours = viewer ? stats.reviews.find((row) => !row.verified && row.authorId === viewer.id) ?? null : null;
   return json(200, {
     store: publicStore(owner, kind),
-    stats,
-    viewer: viewer ? { following, rights: rightsIn(owner, kind, viewer.id) } : null,
+    stats: { ...stats, reviews: stats.reviews.map(({ authorId, ...row }) => ({ ...row, mine: viewer?.id === authorId })) },
+    viewer: viewer ? {
+      following, rights: rightsIn(owner, kind, viewer.id),
+      /** Their own rating on the page, so the form edits it rather than adding another. */
+      review: yours ? { stars: yours.stars, text: yours.text, photoUrls: yours.photoUrls ?? [] } : null,
+    } : null,
   });
 }
+
+/**
+ * POST /api/service-store/{kind}/{ownerId}/reviews - rate the page itself.
+ *
+ * `{ stars, text }`. Anyone signed in who is not on the team, one each,
+ * replaced rather than added to. Ratings from finished jobs are separate,
+ * written on the job, and shown as verified.
+ */
+async function rateStore(request: HttpRequest, _context: InvocationContext) {
+  const auth = await getAuthService();
+  const user = await auth.requireAuth(request);
+  const kind = request.params.kind;
+  if (!isKind(kind)) return error(404, 'not_found', 'No such store.');
+  const repository = await getRepository();
+  const owner = await repository.getUserById(request.params.ownerId ?? '');
+  const store = owner ? storeOf(owner, kind) : null;
+  if (!owner || !store || !isLive(store) || owner.suspended) return error(404, 'not_found', 'No such store.');
+  if (rightsIn(owner, kind, user.id).length > 0) return error(400, 'own_store', 'You cannot rate your own store.');
+
+  const input = await body<{ stars?: number; text?: string; photoUrls?: unknown }>(request);
+  if (!input) return error(400, 'invalid_body', 'Request body must be JSON.');
+  const stars = Number(input.stars);
+  if (!Number.isInteger(stars) || stars < 1 || stars > 5) return error(400, 'invalid_rating', 'A rating is one to five stars.');
+  const wrong = reviewTextProblem(input.text);
+  if (wrong) return error(400, 'invalid_body', wrong);
+  const text = cleanReviewText(input.text, 600);
+  const photoUrls = await ownPhotos(input.photoUrls ?? [], REVIEW_PHOTO_MAX);
+  if (!photoUrls) return error(400, 'invalid_body', `Up to ${REVIEW_PHOTO_MAX} photos, uploaded here.`);
+
+  const subjectId = pageReviewSubject(kind, owner.id);
+  const existing = (await repository.listStoreReviews(subjectId)).find((entry) => entry.authorId === user.id);
+  const author = await repository.getUserById(user.id);
+  const now = new Date().toISOString();
+  const reviewId = existing?.id ?? `srv_${randomUUID().slice(0, 12)}`;
+  await repository.saveStoreReview({
+    id: reviewId,
+    subjectId, authorId: user.id,
+    authorName: author?.displayName ?? user.displayName, authorHandle: author?.username ?? null,
+    rating: stars, body: text, side: 'store',
+    ...(photoUrls.length ? { photoUrls } : {}),
+    createdAt: existing?.createdAt ?? now, updatedAt: now,
+  });
+  await claimPhotos(photoUrls, `store_review:${reviewId}`);
+  forgetPageStats(kind, owner.id);
+  await notify(repository, crewOf(owner, kind), {
+    kind: 'review_received',
+    title: `${author?.displayName ?? 'Someone'} ${existing ? 'updated their rating of' : 'rated'} ${store.companyName} ${'★'.repeat(stars)}`,
+    body: text.slice(0, 140),
+    link: `/services/${kind}/${store.directorySlug}?tab=reviews`,
+  });
+  await tipReviewer(repository, user.id, stars);
+  await watchPageRatings(repository, { ownerId: owner.id, subjectId, name: store.companyName });
+  return json(existing ? 200 : 201, { review: { stars, text, photoUrls }, updated: Boolean(existing) });
+}
+export const rateStoreRoute = handler(rateStore);
 
 /** Every live store of one kind, for the directory. */
 export async function liveStores(repository: Repo, kind: StoreKind): Promise<User[]> {
@@ -1554,11 +1843,12 @@ async function opsStores(request: HttpRequest, _context: InvocationContext) {
     if (!store) return [];
     return [{
       kind,
-      owner: { id: owner.id, displayName: owner.displayName, email: owner.email, phone: owner.phone, username: owner.username ?? null, createdAt: owner.createdAt, suspended: owner.suspended },
+      owner: { id: owner.id, displayName: fullNameOf(owner), email: owner.email, phone: owner.phone, username: owner.username ?? null, createdAt: owner.createdAt, suspended: owner.suspended },
       status: statusOf(store)!,
       submittedAt: store.application?.submittedAt ?? null,
       store: publicStore(owner, kind),
       businessId: store.businessId ?? null,
+      address: store.address ?? '',
       history: store.application?.history ?? [],
       team: store.team ?? [],
       payment: Boolean(store.payment),
@@ -1601,6 +1891,8 @@ async function opsReview(request: HttpRequest, _context: InvocationContext) {
   if (decision === 'approved') store.listedInDirectory = store.listedInDirectory !== false;
   owner.updatedAt = now;
   await repository.updateUser(owner);
+  // Decided: its alert in the bell is done for every operator.
+  await resolveOpsAlerts(repository, storeReviewLink(kind, owner.id));
 
   const label = kind === 'forwarder' ? 'forwarding company' : 'artist studio';
   await notify(repository, [owner.id], {
@@ -1656,6 +1948,7 @@ const anon = { authLevel: 'anonymous' } as const;
 
 app.http('svc-store-insights', { ...anon, methods: ['GET'], route: 'service-stores/{kind}/{ownerId}/insights', handler: storeInsightsRoute });
 app.http('service-search', { ...anon, methods: ['GET'], route: 'service-search/{kind}', handler: serviceSearchRoute });
+app.http('svc-rate-store', { ...anon, methods: ['POST'], route: 'service-store/{kind}/{ownerId}/reviews', handler: rateStoreRoute });
 app.http('my-service-stores', { ...anon, methods: ['GET'], route: 'me/service-stores', handler: myServiceStoresRoute });
 app.http('my-services', { ...anon, methods: ['GET'], route: 'me/services', handler: myServicesRoute });
 app.http('services-apply', { ...anon, methods: ['POST'], route: 'me/services/apply', handler: applyStoreRoute });
@@ -1665,6 +1958,7 @@ app.http('svc-store-save', { ...anon, methods: ['POST'], route: 'service-stores/
 app.http('svc-store-team', { ...anon, methods: ['POST'], route: 'service-stores/{kind}/{ownerId}/team', handler: storeTeamRoute });
 app.http('svc-store-work', { ...anon, methods: ['GET'], route: 'service-stores/{kind}/{ownerId}/work', handler: storeWorkRoute });
 app.http('svc-store-respond', { ...anon, methods: ['POST'], route: 'service-stores/forwarder/{ownerId}/respond', handler: respondLotRoute });
+app.http('svc-store-piece-mine', { ...anon, methods: ['POST'], route: 'service-stores/artist/{ownerId}/pieces/{pieceId}/mine', handler: confirmPieceRoute });
 app.http('svc-store-job', { ...anon, methods: ['POST'], route: 'service-stores/artist/{ownerId}/jobs/{orderId}', handler: artistActRoute });
 app.http('svc-store-page', { ...anon, methods: ['GET'], route: 'service-store/{kind}/{slug}', handler: storePageRoute });
 app.http('lot-forwarders', { ...anon, methods: ['GET'], route: 'lots/{id}/forwarders', handler: lotForwarderOptionsRoute });

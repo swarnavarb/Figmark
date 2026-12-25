@@ -1,7 +1,9 @@
 import { app, type HttpRequest, type HttpResponseInit, type InvocationContext } from '@azure/functions';
-import type { AuthUser, LoginRequest, MeResponse, SignupRequest, SignupResponse } from '../../../shared/contracts.js';
+import type { AuthUser, GoogleAuthRequest, GoogleAuthResponse, LoginRequest, MeResponse, SignupRequest, SignupResponse } from '../../../shared/contracts.js';
 import { VerificationError, startEmail } from '../verification/index.js';
-import { MockAuthProvider } from '../auth/mock-provider.js';
+import { config } from '../config.js';
+import { MockAuthProvider, type OwnerProof } from '../auth/mock-provider.js';
+import { verifyGoogleToken } from '../auth/google.js';
 import { getAuthService } from '../auth/index.js';
 import { error, handler, json } from './http.js';
 import { getRepository } from '../data/index.js';
@@ -55,8 +57,14 @@ async function sendFirstEmailCode(userId: string | undefined): Promise<SignupRes
   }
 }
 
-/** POST /api/auth/login - exchange credentials for a session. */
+/** Where Google sign-in is set up it is the only way in, so every password route is shut. Null when passwords are in use. */
+const passwordsOff = (): HttpResponseInit | null =>
+  config.googleClientId ? error(403, 'google_only', 'Figmark signs you in with Google. Use Continue with Google.') : null;
+
+/** POST /api/auth/login - exchange credentials for a session. Only where Google sign-in is not set up. */
 async function login(request: HttpRequest, _context: InvocationContext) {
+  const shut = passwordsOff();
+  if (shut) return shut;
   const auth = await getAuthService();
 
   let body: LoginRequest;
@@ -77,8 +85,10 @@ async function login(request: HttpRequest, _context: InvocationContext) {
   return json(200, result, auth.loginCookies(result.token));
 }
 
-/** POST /api/auth/signup - create an account and sign straight in. */
+/** POST /api/auth/signup - create an account and sign straight in. Only where Google sign-in is not set up. */
 async function signup(request: HttpRequest, _context: InvocationContext) {
+  const shut = passwordsOff();
+  if (shut) return shut;
   const auth = await getAuthService();
   // Registration belongs to the identity provider, so only the mock offers it.
   if (!(auth instanceof MockAuthProvider)) {
@@ -101,6 +111,44 @@ async function signup(request: HttpRequest, _context: InvocationContext) {
   const result = await auth.signup(body);
   await claimReferrals(request, result.user?.id);
   return json(201, { ...result, emailCode: await sendFirstEmailCode(result.user?.id) }, auth.loginCookies(result.token));
+}
+
+/**
+ * POST /api/auth/google - { credential, otp?, create?, displayName?, acceptTerms? }
+ *
+ * One door for both: an account that exists is signed in to. For one that does
+ * not, the first call answers `new` with the name and email to show, and the
+ * page calls again with `create` once the person has agreed to the Terms.
+ */
+async function google(request: HttpRequest, _context: InvocationContext) {
+  const auth = await getAuthService();
+  if (!(auth instanceof MockAuthProvider)) {
+    return error(501, 'not_implemented', 'Sign-in is handled by the identity provider.');
+  }
+  let body: GoogleAuthRequest;
+  try {
+    body = (await request.json()) as GoogleAuthRequest;
+  } catch {
+    return error(400, 'invalid_body', 'Request body must be JSON.');
+  }
+  const slow = await addressLimited(request, 'login');
+  if (slow) return slow;
+
+  const who = await verifyGoogleToken(body.credential);
+  const signedIn = await auth.googleSignIn(who, body.otp, { ip: clientIp(request) });
+  if (signedIn) {
+    await claimReferrals(request, signedIn.user.id);
+    return json(200, { status: 'signed_in', ...signedIn } satisfies GoogleAuthResponse, auth.loginCookies(signedIn.token));
+  }
+  if (!body.create) return json(200, { status: 'new', name: who.name, email: who.email } satisfies GoogleAuthResponse);
+
+  const crowded = await addressLimited(request, 'signup');
+  if (crowded) return crowded;
+  const made = await auth.googleSignUp(who, body);
+  await claimReferrals(request, made.user.id);
+  // Google vouched for the address, so there is a code to send only when it could not.
+  const emailCode = who.ownsMailbox ? { sent: false } : await sendFirstEmailCode(made.user.id);
+  return json(201, { status: 'created', ...made, emailCode } satisfies GoogleAuthResponse, auth.loginCookies(made.token));
 }
 
 /** POST /api/auth/logout - always succeeds, signed in or not. */
@@ -164,6 +212,8 @@ async function me(request: HttpRequest, _context: InvocationContext) {
  * or has a confirmed email, is not this form's to say.
  */
 async function resetStart(request: HttpRequest, _context: InvocationContext) {
+  const shut = passwordsOff();
+  if (shut) return shut;
   const auth = await getAuthService();
   if (!(auth instanceof MockAuthProvider)) {
     return error(501, 'not_implemented', 'Passwords are managed by the identity provider. Reset it there.');
@@ -191,6 +241,8 @@ async function resetStart(request: HttpRequest, _context: InvocationContext) {
 
 /** POST /api/auth/reset/confirm - { identifier, code, password }: set a new password and sign in. */
 async function resetConfirm(request: HttpRequest, _context: InvocationContext) {
+  const shut = passwordsOff();
+  if (shut) return shut;
   const auth = await getAuthService();
   if (!(auth instanceof MockAuthProvider)) {
     return error(501, 'not_implemented', 'Passwords are managed by the identity provider. Reset it there.');
@@ -208,9 +260,9 @@ async function resetConfirm(request: HttpRequest, _context: InvocationContext) {
 }
 
 /**
- * POST /api/me/delete - { password }: delete this account, by its owner.
+ * POST /api/me/delete - { credential } from Google, or { password }: delete this account, by its owner.
  *
- * The password is asked again: a session left open on a shared computer must
+ * Who it is is asked again: a session left open on a shared computer must
  * not be enough to erase somebody. Refused, with the reason, while money is
  * held on one of its orders or a dispute it is in is open - the same rule the
  * operations console follows.
@@ -221,7 +273,7 @@ async function deleteMe(request: HttpRequest, _context: InvocationContext) {
     return error(501, 'not_implemented', 'Accounts are managed by the identity provider. Delete it there.');
   }
   const user = await auth.requireAuth(request);
-  let body: { password?: string };
+  let body: OwnerProof;
   try {
     body = (await request.json()) as typeof body;
   } catch {
@@ -229,9 +281,7 @@ async function deleteMe(request: HttpRequest, _context: InvocationContext) {
   }
   const slow = await addressLimited(request, 'login');
   if (slow) return slow;
-  if (!(await auth.passwordMatches(user.id, body.password ?? ''))) {
-    return error(403, 'wrong_password', 'That is not your password.');
-  }
+  await auth.confirmOwner(user.id, body);
   const repository = await getRepository();
   const blockers = await deletionBlockers(user.id, repository);
   if (blockers.length > 0) return error(409, 'has_live_money', blockers.join(' '));
@@ -242,14 +292,14 @@ async function deleteMe(request: HttpRequest, _context: InvocationContext) {
 
 /** The signed-in account under the built-in provider, with its JSON body; or the refusal. */
 async function ownAccount(request: HttpRequest): Promise<
-  { refusal: HttpResponseInit } | { auth: MockAuthProvider; user: AuthUser; body: { password?: string; code?: string } }
+  { refusal: HttpResponseInit } | { auth: MockAuthProvider; user: AuthUser; body: OwnerProof & { code?: string } }
 > {
   const auth = await getAuthService();
   if (!(auth instanceof MockAuthProvider)) {
     return { refusal: error(501, 'not_implemented', 'Sign-in is managed by the identity provider. Set two-factor up there.') };
   }
   const user = await auth.requireAuth(request);
-  let body: { password?: string; code?: string };
+  let body: OwnerProof & { code?: string };
   try {
     body = (await request.json()) as typeof body;
   } catch {
@@ -260,11 +310,11 @@ async function ownAccount(request: HttpRequest): Promise<
   return { auth, user, body };
 }
 
-/** POST /api/me/mfa/setup - { password }: a new authenticator key to add to an app. */
+/** POST /api/me/mfa/setup - { credential } or { password }: a new authenticator key to add to an app. */
 async function mfaSetup(request: HttpRequest, _context: InvocationContext) {
   const own = await ownAccount(request);
   if ('refusal' in own) return own.refusal;
-  return json(200, await own.auth.startMfaSetup(own.user.id, own.body.password ?? ''));
+  return json(200, await own.auth.startMfaSetup(own.user.id, own.body));
 }
 
 /** POST /api/me/mfa/enable - { code }: the first code from the new key turns two-factor on. */
@@ -274,11 +324,11 @@ async function mfaEnable(request: HttpRequest, _context: InvocationContext) {
   return json(200, await own.auth.enableMfa(own.user.id, own.body.code ?? ''));
 }
 
-/** POST /api/me/mfa/disable - { password, code }: two-factor off. */
+/** POST /api/me/mfa/disable - { credential or password, code }: two-factor off. */
 async function mfaDisable(request: HttpRequest, _context: InvocationContext) {
   const own = await ownAccount(request);
   if ('refusal' in own) return own.refusal;
-  await own.auth.disableMfa(own.user.id, own.body.password ?? '', own.body.code ?? '');
+  await own.auth.disableMfa(own.user.id, own.body, own.body.code ?? '');
   return json(200, { ok: true });
 }
 
@@ -289,6 +339,8 @@ async function mfaDisable(request: HttpRequest, _context: InvocationContext) {
  * enough to lock its owner out. Every other session ends; this one carries on.
  */
 async function changePassword(request: HttpRequest, _context: InvocationContext) {
+  const shut = passwordsOff();
+  if (shut) return shut;
   const auth = await getAuthService();
   if (!(auth instanceof MockAuthProvider)) {
     return error(501, 'not_implemented', 'Passwords are managed by the identity provider. Change it there.');
@@ -315,6 +367,7 @@ export const changePasswordRoute = handler(changePassword);
 export const resetStartRoute = handler(resetStart);
 export const resetConfirmRoute = handler(resetConfirm);
 export const signupRoute = handler(signup);
+export const googleAuthRoute = handler(google);
 /**
  * GET /api/auth/username/{name} - whether a username can still be claimed.
  *
@@ -344,6 +397,8 @@ app.http('auth-signup', {
   route: 'auth/signup',
   handler: signupRoute,
 });
+
+app.http('auth-google', { methods: ['POST'], authLevel: 'anonymous', route: 'auth/google', handler: googleAuthRoute });
 
 app.http('auth-login', {
   methods: ['POST'],

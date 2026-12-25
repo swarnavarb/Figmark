@@ -1,5 +1,6 @@
+import { forgetCards } from './cardMemory';
 import { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
-import type { AuthUser, SignupResponse } from '@shared/contracts';
+import type { AuthUser, GoogleAuthRequest, GoogleAuthResponse, SignupResponse } from '@shared/contracts';
 import { disablePush } from './push';
 import { api, setSessionRejectedHandler, setVerificationRequiredHandler } from './api';
 import { motionFollowsAccount } from './motion';
@@ -32,7 +33,13 @@ interface SessionValue {
   signIn: (identifier: string, password: string, otp?: string) => Promise<void>;
   /** Sets a new password with an emailed code and signs in with it. */
   resetPassword: (identifier: string, code: string, password: string, otp?: string) => Promise<void>;
-  signUp: (body: { displayName: string; username?: string; usernameSuggested?: boolean; email: string; phone: string; password: string; acceptTerms: boolean; captchaToken?: string }) => Promise<void>;
+  signUp: (body: { displayName: string; username?: string; usernameSuggested?: boolean; email: string; password: string; acceptTerms: boolean; captchaToken?: string }) => Promise<void>;
+  /** Google's ID token: signs in, makes an account when `create` is sent, or answers `new` and changes nothing. */
+  withGoogle: (body: GoogleAuthRequest) => Promise<GoogleAuthResponse>;
+  /** Google's client ID for this deployment; null when Google sign-in is off here, undefined until known. */
+  googleClientId: string | null | undefined;
+  /** True once this visit made the account, so the welcome steps carry on from there. */
+  newAccount: boolean;
   signOut: () => Promise<void>;
   /** Sign out on every device this account is signed in on, this one included. */
   signOutEverywhere: () => Promise<void>;
@@ -79,12 +86,27 @@ export function SessionProvider({ children }: { children: ReactNode }) {
   const [testEnvironment, setTestEnvironment] = useState<string | null>(null);
   const [authPrompt, setAuthPrompt] = useState<{ reason: string | null; mode?: 'signin' | 'signup' } | null>(null);
   const [signupEmail, setSignupEmail] = useState<SignupResponse['emailCode'] | null>(null);
+  const [googleClientId, setGoogleClientId] = useState<string | null | undefined>(undefined);
+  const [newAccount, setNewAccount] = useState(false);
   const [verifyPrompt, setVerifyPrompt] = useState<VerifyPromptState | null>(null);
 
   useEffect(() => {
     setVerificationRequiredHandler((message, paused) => setVerifyPrompt({ message, paused: paused === true }));
     return () => setVerificationRequiredHandler(null);
   }, []);
+  // Which first screen the next visit opens on: a guest's or a member's (/boot/pages.js).
+  useEffect(() => {
+    if (loading) return;
+    try {
+      if (user) localStorage.setItem('figmark:member', '1');
+      else localStorage.removeItem('figmark:member');
+    } catch {
+      // Storage refused: every visit opens on the guest's.
+    }
+  }, [user, loading]);
+  // What one account did to the posts on this device is not the next one's.
+  const userId = user?.id ?? null;
+  useEffect(() => () => forgetCards(), [userId]);
   const userRef = useRef<AuthUser | null>(null);
   userRef.current = user;
   const loadingRef = useRef(true);
@@ -121,9 +143,10 @@ export function SessionProvider({ children }: { children: ReactNode }) {
         setSessionsInsecure(h.auth.sessionSecretSource === 'development');
         setMissingContainers(h.data.missingContainers ?? []);
         setDataPerWorker(h.data.perWorker === true);
+        setGoogleClientId(h.auth.googleClientId ?? null);
         setTestEnvironment(h.environment && h.environment !== 'production' ? h.environment : null);
       })
-      .catch(() => undefined);
+      .catch(() => { if (!cancelled) setGoogleClientId(null); });
     return () => {
       cancelled = true;
     };
@@ -191,9 +214,24 @@ export function SessionProvider({ children }: { children: ReactNode }) {
     const result = await api.signup(body);
     setWarning(result.warning ?? null);
     setSignupEmail(result.emailCode ?? null);
+    setNewAccount(true);
     justSignedIn.current = true;
     setUser(result.user);
     void api.me().catch(() => undefined);
+  }, []);
+
+  const withGoogle = useCallback(async (body: GoogleAuthRequest) => {
+    const result = await api.google(body);
+    if (result.status === 'new') return result;
+    setWarning(result.warning ?? null);
+    if (result.status === 'created') {
+      setSignupEmail(result.emailCode ?? null);
+      setNewAccount(true);
+    }
+    justSignedIn.current = true;
+    setUser(result.user);
+    void api.me().catch(() => undefined);
+    return result;
   }, []);
 
   const refresh = useCallback(async () => {
@@ -215,6 +253,7 @@ export function SessionProvider({ children }: { children: ReactNode }) {
     setUser(null);
     setWarning(null);
     setSignupEmail(null);
+    setNewAccount(false);
   }, []);
 
   const signOutEverywhere = useCallback(async () => {
@@ -223,6 +262,7 @@ export function SessionProvider({ children }: { children: ReactNode }) {
     setUser(null);
     setWarning(null);
     setSignupEmail(null);
+    setNewAccount(false);
   }, []);
 
   // Motion follows the signed-in account's own choice, else the phone's
@@ -264,10 +304,10 @@ export function SessionProvider({ children }: { children: ReactNode }) {
 
   const value = useMemo(
     () => ({
-      user, loading, warning, sessionsInsecure, missingContainers, dataPerWorker, testEnvironment, signIn, resetPassword, signUp, signOut, signOutEverywhere, refresh,
+      user, loading, warning, sessionsInsecure, missingContainers, dataPerWorker, testEnvironment, signIn, resetPassword, signUp, withGoogle, googleClientId, newAccount, signOut, signOutEverywhere, refresh,
       promptAuth, gate, authPrompt, closeAuth, signupEmail, verifyPrompt, closeVerifyPrompt,
     }),
-    [user, loading, warning, sessionsInsecure, missingContainers, dataPerWorker, testEnvironment, signIn, resetPassword, signUp, signOut, signOutEverywhere, refresh,
+    [user, loading, warning, sessionsInsecure, missingContainers, dataPerWorker, testEnvironment, signIn, resetPassword, signUp, withGoogle, googleClientId, newAccount, signOut, signOutEverywhere, refresh,
       promptAuth, gate, authPrompt, closeAuth, signupEmail, verifyPrompt, closeVerifyPrompt],
   );
 

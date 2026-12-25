@@ -97,7 +97,7 @@ export function PayClock({ dueAt, fromAt, who = 'buyer', size = 'md', compact = 
       )}
       {used !== null && (
         <div className="payclock__bar" aria-hidden="true">
-          <span style={{ width: `${Math.round(used * 1000) / 10}%` }} />
+          <span style={{ ['--w' as string]: `${Math.round(used * 1000) / 10}%` }} />
         </div>
       )}
     </div>

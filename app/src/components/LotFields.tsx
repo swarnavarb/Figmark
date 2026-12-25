@@ -1,3 +1,4 @@
+import { HAS_KEYBOARD } from '../keyboard';
 import { LOT_NAME_MAX } from '@shared/routes';
 import type { ReactNode } from 'react';
 import type { Lot } from '@shared/models';
@@ -36,7 +37,7 @@ export function LotDetailFields({ value, onChange, compact = false }: {
       <label className="field">
         <span>Lot name *</span>
         <input value={value.name} onChange={(e) => set('name', e.target.value)}
-          placeholder="GZ Oct run" required autoFocus aria-invalid={value.name.length > LOT_NAME_MAX ? true : undefined} />
+          placeholder="GZ Oct run" required autoFocus={HAS_KEYBOARD} aria-invalid={value.name.length > LOT_NAME_MAX ? true : undefined} />
         <span className="field__hint">
           {value.name.length > LOT_NAME_MAX
             ? <b>{value.name.length - LOT_NAME_MAX} characters too long - up to {LOT_NAME_MAX}.</b>

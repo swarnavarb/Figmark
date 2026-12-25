@@ -1,3 +1,4 @@
+import type { BusinessIdKind, BusinessRegistration, VerificationState } from '@shared/models';
 import type { CoachPlan, CoachPrefsView, CoachSignals } from '@shared/coach';
 import type { AddressInput, OrderPlaces, OrderShipTo, ShippingAddress } from '@shared/shipping';
 import type { OwnResults } from '@shared/coach-log';
@@ -11,19 +12,23 @@ import type { LotCostKey, LotSplit } from '@shared/lot-costs';
 import type { CancelFlag, FeeSettlement, FeeStatement, GiftMethod, GiverKind, PlatformFees, Pricing, ProFeatureId, ProGrant, ProPlan, ProVoucherPreview, StoreGift } from '@shared/billing';
 import type { CardProgress, IssuedReward, LoyaltyApplied, LoyaltyCard, LoyaltyReward, LoyaltySettings } from '@shared/loyalty';
 import type { StoreInsights } from '@shared/service-insights';
+import type { ServiceLevel, ServiceQuestView, ServiceRecordView } from '@shared/service-growth';
+import type { BusinessKind, BusinessRef, ServiceCoachTip, ServiceQueue } from '@shared/service-coach';
 import type { AppliedOffer, ListingOffer } from '@shared/offers';
 import type { RouteWords } from '@shared/route-words';
 import type { ButtonLibrary } from '@shared/route-buttons';
 import type { ContentReport, ModerationMark, ReportTarget } from '@shared/moderation';
-import type { NotificationCategory } from '@shared/notifications';
+import type { NotificationCategory, ReviewKind } from '@shared/notifications';
 import type { FirstDibsView, NotificationPrefs, OrderPhoto, PhotoAudience } from '@shared/models';
 import type { BanScope } from '@shared/shop-bans';
 import type { VerifiedChecks } from '@shared/verification';
-import type { ReviewRequest, ReviewStep } from '@shared/models';
+import type { Gender, ReviewRequest, ReviewStep, SignupAbout } from '@shared/models';
 import type {
   ApiError,
   AuthUser,
   DemoAccount,
+  GoogleAuthRequest,
+  GoogleAuthResponse,
   HealthResponse,
   LoginResponse,
   MeResponse,
@@ -34,12 +39,12 @@ import type { DealState } from '@shared/deals';
 import type { Badge, ContestJudging, GuessView, StoreCredit } from '@shared/play';
 import type { ReferralTiming, ReferralView } from '@shared/referral';
 import type { LotTally } from '@shared/board';
-import type { DiscoverWhy, FollowSuggestion, Leaderboard, SeenEntry, SpottedItem, TopicChip, WantRow } from '@shared/feed';
+import type { DiscoverWhy, FollowSuggestion, Leaderboard, SavedStoreKind, SeenEntry, SpottedItem, TopicChip, WantRow } from '@shared/feed';
 import type { FindWhy } from '@shared/discover-finds';
 import type { BoxEstimate, LotPhase, Timings } from '@shared/insights';
 import type { CrewRole, ServiceKind, ServiceMeta } from '@shared/services';
 import type { ArtistJobAction, StoreKind } from '@shared/service-stores';
-import type { AddressValue, ChannelMessage, CustomQuote, Dimensions, RequestAction, ServiceRequest, Standing } from '@shared/service-work';
+import type { AddressValue, ChannelMessage, CustomQuote, Dimensions, LotStage, LotTrack, ParcelLotView, PublicPiece, RequestAction, ServiceRequest, Standing } from '@shared/service-work';
 import type { RouteStep, StageIcon, StepAssignee, StepSide, StepTrigger, TrackingRoute } from '@shared/routes';
 import type { CardButton, SerialButton } from '@shared/buttons';
 import type { LevelTag, MergedRating, StoreLevel } from '@shared/storefront';
@@ -55,7 +60,7 @@ import type {
   CommentThread, CompareKind, PollView, PostBlur, PostHotspot, PostSocial, ReactionKind, ReactionSummary, ReactorRow, Vibe,
   PollStyle,
 } from '@shared/social';
-import type { CommunityAction } from '@shared/disputes';
+import type { CommunityAction, DisputePurchase } from '@shared/disputes';
 import type { Allocation, OrderMoney } from '@shared/payments';
 import type { QuestView, StickerView } from '@shared/quest';
 import type { BoardInfo, BoardScope, BoardView } from '@shared/boards';
@@ -90,10 +95,35 @@ export interface EvidenceDraft {
 import type {
   BuyerReversalDetails, Dispute, DisputeDecision, DisputeSanction, DisputeSide, FeePayment, Forum, ForwarderProfile, Listing, ListingComment, Lot, Message,
   MessageDeal, MessageParty, Order, OrderShipment, PaymentClaim, PaymentMethod, Post, Review, SellerPaymentDetails, SellerProfile, StageEvent,
-  StoreManager, RefundLogEntry, RefundOrigin, CreditRecord, DisputeTopic,
-  ArtistJob, ArtistOffering, ArtistProfile, FreightLane, InsurancePlan, OrderAddOn, PortfolioPiece, StoreCore, StoreLink,
+  SettlementKind, StoreManager, RefundLogEntry, RefundOrigin, CreditRecord, DisputeTopic,
+  ArtistJob, ArtistOffering, ArtistProfile, FreightLane, InsurancePlan, OrderAddOn, StoreCore, StoreLink,
   StoreMember, StoreRight, StoreStatus, StoreWarehouse, ServiceFormField,
 } from '@shared/models';
+
+/** Somebody named on a screen, and the page their name opens. */
+
+/** A shop's quests with its level, as the Grow tab and the Quests page show them. */
+export interface ShopQuestBoard {
+  view: GrowthView;
+  level: StoreLevel;
+  handle: string | null;
+  name: string;
+  photoUrl: string | null;
+  levelTag: LevelTag;
+  followers: number;
+}
+export interface PartyRef {
+  name: string;
+  handle: string | null;
+  /** Their level and its title, where the server sends it. */
+  level?: LevelTag;
+}
+
+/** Evidence as the form collects it: a link and a caption. */
+export interface EvidenceDraft {
+  url: string;
+  caption: string;
+}
 
 /**
  * Typed client for the Functions API. Response types come from the shared
@@ -151,7 +181,7 @@ export function setVerificationRequiredHandler(handler: ((message: string, pause
 }
 
 /** Endpoints where a 401 is a normal answer rather than a lost session. */
-const EXPECTS_401 = ['/auth/me', '/auth/login', '/auth/signup'];
+const EXPECTS_401 = ['/auth/me', '/auth/login', '/auth/signup', '/auth/google'];
 
 /**
  * Reads, shared for a moment.
@@ -1011,7 +1041,8 @@ export interface PublicReview {
 
 /** What a person still owes a review on, and which deliveries they have yet to confirm arrived. */
 export interface PendingReviews {
-  pending: { orderId: string; itemName: string; photoUrl: string | null; side: 'buyer' | 'seller'; completedAt: string }[];
+  /** `link` is set for a parcel with a forwarder, whose page is not an order's. */
+  pending: { orderId: string; itemName: string; photoUrl: string | null; side: 'buyer' | 'seller'; completedAt: string; link?: string; parcel?: { kind: 'forwarder' | 'artist'; ownerId: string; id: string } }[];
   /** Delivered and waiting on the buyer's word: received, not yet, or a dispute. */
   toConfirm: {
     orderId: string;
@@ -1023,6 +1054,11 @@ export interface PendingReviews {
     closesAt?: string | null;
     canNotReceive?: boolean;
     notReceivedCount?: number;
+    /** A parcel: answered on its own page, with the parcel's own actions. */
+    parcel?: { kind: 'forwarder' | 'artist'; ownerId: string; id: string };
+    link?: string;
+    /** The forwarder marked it delivered and is waiting on this answer. */
+    storeSaysDelivered?: boolean;
   }[];
   /** How many days after an order completes the app keeps asking. */
   days: number;
@@ -1117,6 +1153,8 @@ export interface Checkout {
   holdUntil?: string | null;
   /** Somebody else is paying for it right now: when their hold ends, if they do not pay. */
   heldUntil?: string | null;
+  /** Set on a private deal: when the shop last edited it, and whether that was after this checkout opened. */
+  deal?: { editedAt: string | null; edited: boolean } | null;
   /** Accepted off a pre-order's waitlist: the deadline to pay for the spots held for them. */
   acceptedPayBy?: string | null;
   /** When that time to pay began. */
@@ -1398,7 +1436,7 @@ export interface ManagerOption {
 
 /** What a dispute is about, as the raise popup names it. */
 export interface DisputeTarget {
-  type: 'order' | 'review' | 'store_review' | 'comment' | 'post_comment' | 'post' | 'forum_post' | 'user';
+  type: 'order' | 'review' | 'store_review' | 'comment' | 'post_comment' | 'post' | 'forum_post' | 'user' | 'parcel';
   id: string;
   parentId?: string;
   /** Who it would be against, so the picker can leave them out. */
@@ -1601,10 +1639,14 @@ export interface DisputeView {
   actions: CommunityAction[];
   /** The manager on the current round is past their deadline. */
   overdue: boolean;
+  /** When the current round moves to another manager by itself. */
+  reassignAt: string | null;
   standing: { favour: DisputeDecision['favour']; finalRound: number; decision: DisputeDecision } | null;
   escalation: { open: boolean; nextRound: number | null; feeMinor: number | null; by: string | null };
   holdsMoney: boolean;
   heldMinor: number | null;
+  /** What was bought, paid and given back. Null when the dispute is not about an order. */
+  purchase: DisputePurchase | null;
   currency: string;
   parties: {
     /** `shop` when they are in it as the shop; `handle` opens their page. */
@@ -1652,8 +1694,23 @@ export interface RatingSummary {
   count: number;
 }
 
+/** A forwarder's or artist's rating of a customer they served. */
+export interface StoreRatingOfPerson {
+  id: string;
+  kind: StoreKind;
+  storeName: string;
+  storeSlug: string;
+  rating: number;
+  body: string;
+  createdAt: string;
+  /** The request's reference. */
+  about: string;
+}
+
 export interface ReviewsAbout {
   reviews: PublicReview[];
+  /** Ratings from forwarders and artists who served this person. */
+  fromStores?: StoreRatingOfPerson[];
   /** Split, because being a good seller and a good buyer are different claims. */
   asSeller: RatingSummary;
   asBuyer: RatingSummary;
@@ -2027,6 +2084,8 @@ export interface AppNotification {
   count: number;
   /** What a run of events is about: the bell shows one line per group. */
   group?: string | null;
+  /** Which of your identities it is for - profile, shop, forwarder or artist. Null for operators' notices. */
+  identity?: ReviewKind | null;
   createdAt: string;
 }
 
@@ -2107,6 +2166,11 @@ export interface SocialSearchResult {
     followerCount: number; tier: string | null; pro?: boolean; following: boolean; mine: boolean;
   }[];
   forums: ForumRow[];
+  /** Freight forwarders and artist studios, by their company's name. */
+  stores?: {
+    kind: StoreKind; ownerId: string; name: string; slug: string; tagline: string;
+    logoUrl: string | null; accent: string; mine: boolean;
+  }[];
 }
 
 /* ── Seller dashboards ─────────────────────────────────────────────────── */
@@ -2890,6 +2954,9 @@ export type PageSide = 'store' | 'person';
 /** `reserved`: out of stock while the shop checks a buyer's "I paid" - not sold yet. */
 export type ShelfState = 'active' | 'reserved' | 'sold' | 'expired';
 
+/** Confirms it is the account's owner: a fresh Google sign-in, or the password where Google is not set up. */
+export type OwnerProof = { credential: string } | { password: string };
+
 /** Where each check stands for the signed-in account, and what this server can run. */
 export interface VerificationStatus {
   checks: VerifiedChecks;
@@ -2897,10 +2964,14 @@ export interface VerificationStatus {
   phone: string | null;
   phoneChallenge: { expiresAt: string; error: string | null } | null;
   emailCodePending: boolean;
-  aadhaar: { name: string; last4: string; at: string } | null;
+  aadhaar: { name: string; dob: string; gender: string; last4: string; at: string } | null;
+  /** Date of birth and gender: typed, until the Aadhaar's replace them. */
+  details: { dob: string | null; gender: Gender | null };
   ready: { email: boolean; whatsapp: boolean; aadhaar: boolean };
   /** A manual review asked for and not yet decided. */
   review: ReviewRequest | null;
+  /** The business registration sent, if any, and where it stands. */
+  business: (Omit<BusinessRegistration, 'decidedBy'> & { status: VerificationState['businessRegistration'] }) | null;
   /** What the account may do now; `byOperator` when an operator decided it rather than the checks. */
   access: { canBuy: boolean; canSell: boolean; byOperator: boolean };
 }
@@ -2943,7 +3014,24 @@ export interface TagInsights {
   ideas: { key: string; label: string; items: number; likesPerItem: number }[];
 }
 
+/** One saved shop, forwarder or studio, as the Saves page draws it. */
+export interface SavedStoreCard {
+  key: string;
+  kind: SavedStoreKind;
+  ownerId: string;
+  name: string;
+  handle: string | null;
+  photoUrl: string | null;
+  line: string;
+  place: string | null;
+  link: string;
+  gone: boolean;
+  savedAt: string;
+}
+
 export interface PublicProfile {
+  /** Set when the username is a forwarder's or studio's: the page to open instead. */
+  redirect?: string;
   /** What a person won in competitions, debates and guesses; for a shop, its one sales badge. */
   gameBadges?: Badge[];
   /** Orders the shop has accepted, toward its next sales step: on the shop's own copy only. */
@@ -3125,7 +3213,7 @@ export interface CrewLotView {
 }
 
 /** Everything a store form edits. */
-export type StoreDraft = Partial<StoreCore> & Partial<Pick<ForwarderProfile, 'lanes' | 'insurance' | 'warehouse' | 'autoAccept' | 'claimedMonthlyCapacityKg' | 'coverPayment'>>
+export type StoreDraft = { /** The store's username to claim; its current one is `handle`. */ username?: string } & Partial<StoreCore> & Partial<Pick<ForwarderProfile, 'lanes' | 'insurance' | 'warehouse' | 'autoAccept' | 'claimedMonthlyCapacityKg' | 'coverPayment'>>
   & Partial<Pick<ArtistProfile, 'specialties' | 'offerings' | 'portfolio' | 'acceptingWork' | 'studioAddress'>>;
 
 export interface StoreConsole {
@@ -3167,13 +3255,58 @@ export interface StoreWork {
   jobs: ArtistJobRow[];
 }
 
+/** A forwarder's or studio's quest board, with its level and honours. */
+export interface ServiceQuestBoard {
+  name: string;
+  kind: StoreKind;
+  handle: string | null;
+  slug: string;
+  view: ServiceQuestView;
+  level: ServiceLevel;
+  honours: StickerView[];
+  record: ServiceRecordView;
+}
+
+/** A forwarder's or studio's coach. */
+export interface ServiceCoachView {
+  business: { kind: StoreKind; ownerId: string; name: string; label: string };
+  isOwner: boolean;
+  coachCrew: boolean;
+  tips: ServiceCoachTip[];
+  health: number;
+  queue: ServiceQueue;
+  record: ServiceRecordView;
+  level: ServiceLevel;
+  /** The other businesses this person runs or works in. */
+  others: BusinessRef[];
+}
+
 export interface StorePageView {
   store: PublicStore;
   stats: {
     lotsCarried: number; commissions: number; followers: number; standing: Standing;
-    reviews: { stars: number; text: string; at: string; by: string; subject: string | null }[];
+    /** Rating, trust, disputes won and lost: the record a shop's rating sheet shows. */
+    record: ServiceRecordView;
+    honours: StickerView[];
+    level: ServiceLevel;
+    reviews: StoreReviewRow[];
   };
-  viewer: { following: boolean; rights: StoreRight[] } | null;
+  viewer: { following: boolean; rights: StoreRight[]; review?: { stars: number; text: string; photoUrls?: string[] } | null } | null;
+}
+
+/** A rating on a forwarder's or studio's page: from a finished job (verified), or left on the page. */
+export interface StoreReviewRow {
+  id: string;
+  stars: number;
+  text: string;
+  at: string;
+  by: string;
+  verified: boolean;
+  /** On a verified one, how much was ordered - "Ordered 14 kg of goods" - and nothing more. */
+  tag: string | null;
+  mine?: boolean;
+  /** Photos the reviewer added; absent when none. */
+  photoUrls?: string[];
 }
 
 export interface TeamRow { userId: string; name: string; tag: string | null }
@@ -3191,17 +3324,23 @@ export interface QuoteRow {
 
 export interface QuoteView extends QuoteRow {
   side: 'store' | 'customer';
+  /** Priced and waiting for the customer to accept or reject it. */
+  open?: boolean;
   sendTo: StoreWarehouse[];
   store: { name: string; slug: string; accent: string | null; logoUrl: string | null };
 }
 
 export interface RequestView extends RequestRow {
   side: 'store' | 'customer';
+  /** Still to pay, once confirmed part payments are taken off. */
+  left: number;
   payTo: SellerPaymentDetails | null;
   /** Paid cover owed before the parcel is sent, when the store asks for it upfront. */
   coverDue: number;
   /** Where to send the goods: every origin warehouse on the route, or the studio once paid. */
   sendTo: StoreWarehouse[];
+  /** The lot this parcel rides in, once the forwarder has put it in one. */
+  lot?: LotTrack | null;
 }
 
 export interface ChannelView {
@@ -3214,6 +3353,10 @@ export interface PublicStore {
   kind: StoreKind;
   ownerId: string;
   handle: string | null;
+  /** The store's own chat handle: messages reach the store, and its crew answer. */
+  chatHandle?: string | null;
+  /** The username the store chose, shown as @handle; null before it picks one. */
+  username?: string | null;
   name: string;
   pro?: boolean;
   slug: string;
@@ -3240,7 +3383,7 @@ export interface PublicStore {
   coverPayment: 'upfront' | 'with_bill';
   capacityKg: number | null;
   offerings: ArtistOffering[];
-  portfolio: PortfolioPiece[];
+  portfolio: PublicPiece[];
   specialties: string[];
   acceptingWork: boolean;
   form: ServiceFormField[];
@@ -3279,6 +3422,8 @@ export interface OpsStoreRow {
   submittedAt: string | null;
   store: PublicStore;
   businessId: string | null;
+  /** The registered or operating address the company applied with. */
+  address?: string;
   history: { at: string; by: string; status: StoreStatus; note: string }[];
   team: StoreMember[];
   payment: boolean;
@@ -3288,10 +3433,19 @@ export interface OpsStoreRow {
 
 /* ── Shipping details ─────────────────────────────────────────────────── */
 
+/** What a PIN code says about a place (see the pin-place route). */
+export interface PinPlace {
+  pincode: string;
+  state: string | null;
+  city: string | null;
+  localities: string[];
+  source: 'post' | 'prefix';
+}
+
 export interface AddressBook {
   addresses: ShippingAddress[];
   max: number;
-  registered: { name: string; phone: string };
+  registered: { name: string; phone: string; pincode?: string };
   /** Open orders that had no address and just took the default. */
   filled?: number;
 }
@@ -3377,9 +3531,27 @@ export function announceFollow(key: string, following: boolean): void {
   window.dispatchEvent(new CustomEvent<FollowEventDetail>(FOLLOW_EVENT, { detail: { key, following } }));
 }
 
+export interface FollowingQuery { as?: string | null; before?: string | null; kind?: FollowingKind | null; limit?: number }
+export interface FollowingPage { posts: PostCard[]; next: string | null; lastVisit?: string | null }
+
+/** Posts per page of Social's feed: enough to fill a phone twice, small enough to arrive at once. */
+export const FEED_PAGE = 12;
+
+/** Social's feed at this voice, kind and page: what api.socialFollowing asks, and what lastRead finds it under. */
+export function followingPath(options: FollowingQuery): string {
+  const query = new URLSearchParams();
+  if (options.as) query.set('as', options.as);
+  if (options.before) query.set('before', options.before);
+  if (options.kind) query.set('kind', options.kind);
+  if (options.limit) query.set('limit', String(options.limit));
+  const tail = query.toString();
+  return `/social/following${tail ? `?${tail}` : ''}`;
+}
+
 export const api = {
   /* Shipping details */
   addresses: () => request<AddressBook>('/me/addresses'),
+  pinPlace: (pin: string) => request<PinPlace>(`/places/pin/${encodeURIComponent(pin)}`),
   addAddress: (body: AddressInput) => post<AddressBook & { address: ShippingAddress }>('/me/addresses', body),
   editAddress: (id: string, body: AddressInput) => put<AddressBook>(`/me/addresses/${encodeURIComponent(id)}`, body),
   removeAddress: (id: string) => request<AddressBook>(`/me/addresses/${encodeURIComponent(id)}`, { method: 'DELETE' }),
@@ -3444,8 +3616,11 @@ export const api = {
   login: (identifier: string, password: string, otp?: string) =>
     post<LoginResponse>('/auth/login', { identifier, password, ...(otp ? { otp } : {}) }),
 
-  signup: (body: { displayName: string; username?: string; usernameSuggested?: boolean; email: string; phone: string; password: string; acceptTerms: boolean; captchaToken?: string }) =>
+  signup: (body: { displayName: string; username?: string; usernameSuggested?: boolean; email: string; password: string; acceptTerms: boolean; captchaToken?: string }) =>
     post<SignupResponse>('/auth/signup', body),
+
+  /** Google's ID token, checked on the server: signs in, or answers `new` until `create` is sent. */
+  google: (body: GoogleAuthRequest) => post<GoogleAuthResponse>('/auth/google', body),
 
   /** Emails a reset code when the account has a confirmed email; answers alike either way. */
   startPasswordReset: (identifier: string) =>
@@ -3464,15 +3639,19 @@ export const api = {
   verifyStatus: () => send<VerificationStatus>('/verify/status'),
   sendEmailCode: () => post<{ sentTo: string; devCode?: string; status: VerificationStatus }>('/verify/email/send'),
   confirmEmailCode: (code: string) => post<{ status: VerificationStatus }>('/verify/email/confirm', { code }),
-  /** Sends a code to a new address; the password is asked again. */
-  startEmailChange: (email: string, password: string) =>
-    post<{ sentTo: string; devCode?: string; status: VerificationStatus }>('/verify/email/change', { email, password }),
+  /** Sends a code to a new address; who it is is asked again. */
+  startEmailChange: (email: string, proof: OwnerProof) =>
+    post<{ sentTo: string; devCode?: string; status: VerificationStatus }>('/verify/email/change', { email, ...proof }),
   confirmEmailChange: (code: string) => post<{ status: VerificationStatus }>('/verify/email/change/confirm', { code }),
   startWhatsApp: () =>
     post<{ link: string; message: string; businessNumber: string; expiresAt: string; status: VerificationStatus }>('/verify/phone/start'),
   changePhone: (phone: string) => post<{ status: VerificationStatus }>('/verify/phone/number', { phone }),
   verifyAadhaar: (qr: string) => post<{ status: VerificationStatus }>('/verify/aadhaar', { qr, consent: true }),
   requestReview: (stuckOn: ReviewStep, note: string) => post<{ status: VerificationStatus }>('/verify/review', { stuckOn, note }),
+  /** Send a business registration to be checked for the green tick. */
+  requestBusiness: (body: { legalName: string; idKind: BusinessIdKind; idNumber: string; address: string }) =>
+    post<{ status: VerificationStatus }>('/verify/business', body),
+  withdrawBusiness: () => post<{ status: VerificationStatus }>('/verify/business', { withdraw: true }),
   withdrawReview: () => post<{ status: VerificationStatus }>('/verify/review', { withdraw: true }),
   /** TEMPORARY: the /verify/aadhaar-test page. Saves nothing. */
   testAadhaar: <T>(qr: string, phone: string, email: string) => post<T>('/verify/aadhaar/test', { qr, phone, email }),
@@ -3481,11 +3660,11 @@ export const api = {
   /** Ends every session this account has, on every device - this one too. */
   logoutAll: () => post<{ ok: true }>('/auth/logout-all'),
 
-  /** Two-factor sign-in: a new key to add to an authenticator app (password asked again). */
-  startMfaSetup: (password: string) => post<{ secret: string; uri: string }>('/me/mfa/setup', { password }),
+  /** Two-factor sign-in: a new key to add to an authenticator app (who it is is asked again). */
+  startMfaSetup: (proof: OwnerProof) => post<{ secret: string; uri: string }>('/me/mfa/setup', proof),
   /** The first code from the new key turns it on; the recovery codes come back once. */
   enableMfa: (code: string) => post<{ recoveryCodes: string[] }>('/me/mfa/enable', { code }),
-  disableMfa: (password: string, code: string) => post<{ ok: true }>('/me/mfa/disable', { password, code }),
+  disableMfa: (proof: OwnerProof, code: string) => post<{ ok: true }>('/me/mfa/disable', { ...proof, code }),
 
   /** Changes the password, given the current one. Other devices are signed out; this one stays in. */
   changePassword: (password: string, newPassword: string) => post<{ ok: true }>('/me/password', { password, newPassword }),
@@ -3493,9 +3672,9 @@ export const api = {
   /** The address that downloads everything this account holds, as one JSON file. */
   exportUrl: '/api/me/export',
 
-  /** Deletes this account and what it made, asked with its password. Refused while money or a dispute is open. */
-  deleteAccount: (password: string) =>
-    post<{ deleted: { user: string; listings: number; lots: number; posts: number } }>('/me/delete', { password }),
+  /** Deletes this account and what it made, once they confirm it is them. Refused while money or a dispute is open. */
+  deleteAccount: (proof: OwnerProof) =>
+    post<{ deleted: { user: string; listings: number; lots: number; posts: number } }>('/me/delete', proof),
 
   feed: (params: Record<string, string | undefined>) => request<FeedResponse>(feedPath(params)),
 
@@ -3528,7 +3707,7 @@ export const api = {
   /** The same for several photos at once, answered in order: up to ten. */
   photoSalesMany: (photos: { url: string; about?: string; by?: string }[]) =>
     ask<{ answers: PhotoSalesResponse[] }>('/search/photo/sales', { photos }),
-  similar: (id: string) => request<{ listings: FeedListing[] }>(`/listings/${encodeURIComponent(id)}/similar`),
+  similar: (id: string) => request<{ listings: FeedListing[]; shop: { handle: string; name: string } | null }>(`/listings/${encodeURIComponent(id)}/similar`),
   affiliateLink: (listingId: string) =>
     post<{ code: string; path: string }>(`/listings/${encodeURIComponent(listingId)}/affiliate-link`, {}),
   openShortLink: async (code: string) => {
@@ -3563,13 +3742,15 @@ export const api = {
   like: (id: string) => post<{ liked: boolean }>(`/listings/${encodeURIComponent(id)}/like`),
   /** `quantityWas` is the stock the form showed: the server applies the difference, not the number. */
   editListing: (id: string, body: Partial<NewListing> & { quantityWas?: number }) =>
-    post<{ listing: Listing }>(`/listings/${encodeURIComponent(id)}/edit`, body),
+    post<{ listing: Listing; /** On a private deal: whether its buyer was told in the chat. */ buyerTold?: boolean }>(`/listings/${encodeURIComponent(id)}/edit`, body),
+  /** When a private deal was last edited, for its buyer's open page to ask. */
+  dealStamp: (id: string) => request<{ editedAt: string | null }>(`/listings/${encodeURIComponent(id)}/deal`),
   expireListing: (id: string) =>
     post<{ expired: boolean }>(`/listings/${encodeURIComponent(id)}/delete`),
   /** Off sale and out of the shop for good. Orders that name it keep it. */
   removeListing: (id: string) =>
     post<{ expired: boolean; removed: boolean }>(`/listings/${encodeURIComponent(id)}/delete`, { remove: true }),
-  payMore: (body: { orderIds: string[]; amountMinor: number; reference?: string; screenshot?: string }) =>
+  payMore: (body: { orderIds: string[]; amountMinor: number; reference?: string; screenshot?: string; key?: string }) =>
     post<{ allocation: Allocation; method: PaymentMethod; orders: Order[] }>('/me/purchases/pay', body),
   refundCredit: (id: string, body: {
     creditId?: string; reference?: string; screenshotUrl?: string; message?: string; amountMinor?: number;
@@ -3725,7 +3906,7 @@ export const api = {
   updateLotDetails: (id: string, body: Partial<LotDetails>) =>
     post<{ lot: Lot }>(`/lots/${encodeURIComponent(id)}/details`, body),
   /** A link to this order's journey that opens without an account. */
-  trackLink: (orderId: string) => post<{ token: string; path: string }>(`/orders/${encodeURIComponent(orderId)}/track-link`, {}),
+  trackLink: (orderId: string, fresh = false) => post<{ token: string; path: string }>(`/orders/${encodeURIComponent(orderId)}/track-link`, { fresh }),
   publicTracking: (token: string) => request<PublicTracking>(`/track/${encodeURIComponent(token)}`),
   lotContents: (id: string) => request<LotContents>(`/lots/${encodeURIComponent(id)}/contents`),
   assignToLot: (id: string, listingIds: string[], remove = false) =>
@@ -3735,6 +3916,14 @@ export const api = {
 
   services: () => request<ServicesHub>('/services'),
   myServices: () => request<MyServicesView>('/me/services'),
+  serviceQuests: (kind: StoreKind, ownerId: string) => request<ServiceQuestBoard>(`/service-stores/${kind}/${encodeURIComponent(ownerId)}/quests`),
+  claimServiceQuest: (kind: StoreKind, ownerId: string, id: string | 'all') =>
+    post<ServiceQuestBoard & { gained: { xp: number; quests: number } }>(`/service-stores/${kind}/${encodeURIComponent(ownerId)}/quests/claim`, { id }),
+  serviceCoach: (kind: StoreKind, ownerId: string) => request<ServiceCoachView>(`/service-stores/${kind}/${encodeURIComponent(ownerId)}/coach`),
+  serviceCoachTip: (kind: StoreKind, ownerId: string, id: string) =>
+    post<{ coachTips: number }>(`/service-stores/${kind}/${encodeURIComponent(ownerId)}/coach/tip`, { id }),
+  businesses: () => request<{ businesses: BusinessRef[] }>('/me/businesses'),
+  setCrewCoach: (kind: BusinessKind, on: boolean) => post<{ kind: BusinessKind; coachCrew: boolean }>('/me/coach/crew', { kind, on }),
   applyStore: (kind: StoreKind, draft: StoreDraft) => post<{ kind: StoreKind; store: StoreCore }>('/me/services/apply', { ...draft, kind }),
   storeConsole: (kind: StoreKind, ownerId: string) =>
     request<StoreConsole>(`/service-stores/${kind}/${encodeURIComponent(ownerId)}`),
@@ -3748,6 +3937,8 @@ export const api = {
     post<{ acceptance: string }>(`/service-stores/forwarder/${encodeURIComponent(ownerId)}/respond`, body),
   artistAct: (ownerId: string, orderId: string, body: { action: ArtistJobAction; quoteMinor?: number; days?: number; note?: string; photos?: string[]; courier?: string; awb?: string }) =>
     post<ArtistJobRow>(`/service-stores/artist/${encodeURIComponent(ownerId)}/jobs/${encodeURIComponent(orderId)}`, body),
+  confirmPiece: (ownerId: string, pieceId: string) =>
+    post<StoreConsole>(`/service-stores/artist/${encodeURIComponent(ownerId)}/pieces/${encodeURIComponent(pieceId)}/mine`, {}),
   storePage: (kind: StoreKind, slug: string) =>
     request<StorePageView>(`/service-store/${kind}/${encodeURIComponent(slug)}`),
   submitServiceRequest: (kind: StoreKind, ownerId: string, body: {
@@ -3782,9 +3973,15 @@ export const api = {
   serviceQuote: (kind: StoreKind, ownerId: string, id: string) =>
     send<QuoteView>(`/service-quotes/${kind}/${encodeURIComponent(ownerId)}/${encodeURIComponent(id)}`),
   actOnQuote: (kind: StoreKind, ownerId: string, id: string, body: {
-    action: 'offer' | 'decline' | 'withdraw'; ratePerKgMinor?: number; minChargeKg?: number; transitDaysMin?: number; transitDaysMax?: number;
-    batteries?: 'all' | 'in_device' | 'none'; note?: string; expiresAt?: string; warehouses?: StoreWarehouse[];
+    action: 'offer' | 'decline' | 'withdraw' | 'accept' | 'reject'; ratePerKgMinor?: number; minChargeKg?: number; volumetricDivisor?: number | null; transitDaysMin?: number; transitDaysMax?: number;
+    batteries?: 'all' | 'in_device' | 'none'; note?: string; expiresAt?: string; warehouses?: StoreWarehouse[]; seenAt?: string;
   }) => post<QuoteView & { deleted?: boolean }>(`/service-quotes/${kind}/${encodeURIComponent(ownerId)}/${encodeURIComponent(id)}/act`, body),
+  /** A forwarder's custom quote for someone they are chatting with: it lands there as a card. */
+  sendQuote: (ownerId: string, body: {
+    customer: string; laneId?: string | null; originCountry?: string; destinationCountry?: string; mode?: string; what: string; weightKg?: number | null;
+    ratePerKgMinor: number; minChargeKg: number; volumetricDivisor?: number | null; transitDaysMin?: number; transitDaysMax?: number;
+    batteries?: 'all' | 'in_device' | 'none'; note?: string; expiresAt: string;
+  }) => post<QuoteView & { sentInChat: boolean }>(`/service-store/forwarder/${encodeURIComponent(ownerId)}/quotes/send`, body),
   serviceRequest: (kind: StoreKind, ownerId: string, id: string) =>
     send<RequestView & { store: { name: string; slug: string; accent: string | null; logoUrl: string | null }; team: TeamRow[] }>(
       `/service-requests/${kind}/${encodeURIComponent(ownerId)}/${encodeURIComponent(id)}`),
@@ -3796,14 +3993,24 @@ export const api = {
   }) => post<RequestView & { team: TeamRow[] }>(`/service-requests/${kind}/${encodeURIComponent(ownerId)}/${encodeURIComponent(id)}/act`, body),
   storeRequests: (kind: StoreKind, ownerId: string) =>
     send<{ requests: RequestRow[]; team: TeamRow[] }>(`/service-stores/${kind}/${encodeURIComponent(ownerId)}/requests`),
-  createPaymentLink: (kind: StoreKind, ownerId: string, body: { title: string; description: string; amountMinor: number; days?: number; subjectId?: string }) =>
-    post<{ request: ServiceRequest; link: string }>(`/service-stores/${kind}/${encodeURIComponent(ownerId)}/links`, body),
+  parcelLots: (ownerId: string) =>
+    send<{ lots: ParcelLotView[] }>(`/service-stores/forwarder/${encodeURIComponent(ownerId)}/parcel-lots`),
+  makeParcelLot: (ownerId: string, body: { name: string; add: string[] }) =>
+    post<{ lots: ParcelLotView[]; lotId: string }>(`/service-stores/forwarder/${encodeURIComponent(ownerId)}/parcel-lots`, body),
+  changeParcelLot: (ownerId: string, lotId: string, body: { add?: string[]; remove?: string[]; name?: string; complete?: boolean; arrived?: boolean; stage?: LotStage; text?: string; courier?: string; awb?: string }) =>
+    post<{ lots: ParcelLotView[]; lotId: string }>(`/service-stores/forwarder/${encodeURIComponent(ownerId)}/parcel-lots/${encodeURIComponent(lotId)}`, body),
+  createPaymentLink: (kind: StoreKind, ownerId: string, body: { title: string; description: string; amountMinor: number; days?: number; subjectId?: string; customer?: string; pieceId?: string }) =>
+    post<{ request: ServiceRequest; link: string; sentInChat?: boolean }>(`/service-stores/${kind}/${encodeURIComponent(ownerId)}/links`, body),
+  buyPiece: (ownerId: string, pieceId: string, body: { address?: AddressValue | null }) =>
+    post<RequestView & { link: string }>(`/service-store/artist/${encodeURIComponent(ownerId)}/pieces/${encodeURIComponent(pieceId)}/buy`, body),
   storeChannel: (kind: StoreKind, ownerId: string) =>
     send<ChannelView>(`/service-store/${kind}/${encodeURIComponent(ownerId)}/channel`),
   postStoreChannel: (kind: StoreKind, ownerId: string, body: { body: string; asCompany: boolean; announcement: boolean; toSocial?: boolean; photoUrls?: string[] }) =>
     post<{ message: ChannelMessage; post: { channelId: string; id: string } | null }>(`/service-store/${kind}/${encodeURIComponent(ownerId)}/channel`, body),
   deleteStoreChannel: (kind: StoreKind, ownerId: string, id: string) =>
     post<{ ok: true }>(`/service-store/${kind}/${encodeURIComponent(ownerId)}/channel/${encodeURIComponent(id)}/delete`),
+  rateStore: (kind: StoreKind, ownerId: string, body: { stars: number; text: string; photoUrls?: string[] }) =>
+    post<{ review: { stars: number; text: string; photoUrls?: string[] }; updated: boolean }>(`/service-store/${kind}/${ownerId}/reviews`, body),
   followStore: (kind: StoreKind, ownerId: string, follow: boolean) =>
     post<{ following: boolean; followers: number }>(`/service-store/${kind}/${encodeURIComponent(ownerId)}/follow`, { follow }),
   crewLot: (sellerId: string, lotId: string, role?: string) =>
@@ -3939,7 +4146,10 @@ export const api = {
    * Quiet on purpose: the server refuses anything that is not a draft of yours,
    * and a failure only leaves the photo for the operator's scan.
    */
-  discardPhoto: (url: string) => post<{ discarded: boolean }>('/uploads/discard', { url }).catch(() => null),
+  /** `leaving`: the page is closing, so the request must outlive it. */
+  discardPhoto: (url: string, leaving = false) => request<{ discarded: boolean }>('/uploads/discard', {
+    method: 'POST', body: JSON.stringify({ url }), ...(leaving ? { keepalive: true } : {}),
+  }).catch(() => null),
   /** The card for a Figmark link inside a post - the same one a chat app shows. */
   linkPreview: (path: string) => request<LinkPreview>(`/link-preview?u=${encodeURIComponent(path)}`),
   /** File one order into a lot - an existing one, or one opened here. */
@@ -4051,8 +4261,8 @@ export const api = {
   dispute: (id: string) => request<DisputeView>(`/disputes/${encodeURIComponent(id)}`),
   disputeReply: (id: string, body: string, evidence: EvidenceDraft[]) =>
     post<{ dispute: Dispute }>(`/disputes/${encodeURIComponent(id)}/reply`, { body, evidence }),
-  disputeOffer: (id: string, refundMinor: number, terms: string) =>
-    post<{ dispute: Dispute }>(`/disputes/${encodeURIComponent(id)}/offer`, { refundMinor, terms }),
+  disputeOffer: (id: string, body: { kind: SettlementKind; amountMinor?: number; returnItem?: boolean; terms: string }) =>
+    post<{ dispute: Dispute }>(`/disputes/${encodeURIComponent(id)}/offer`, body),
   disputeAccept: (id: string, offerId?: string) =>
     post<{ dispute: Dispute; order: Order }>(`/disputes/${encodeURIComponent(id)}/accept`, { offerId }),
   disputeWithdraw: (id: string) =>
@@ -4072,7 +4282,7 @@ export const api = {
   disputeDecide: (id: string, body: { favour: 'raiser' | 'respondent'; reasoning: string; refundMinor?: number | null; sanctions: DisputeSanction[] }) =>
     post<{ dispute: Dispute; order: Order | null }>(`/disputes/${encodeURIComponent(id)}/decide`, body),
   /** Raise a dispute about a review, comment, post or person - paid through the gateway. */
-  raiseCommunityDispute: (body: { subject: { type: string; id: string; parentId?: string }; reason: string; evidence: EvidenceDraft[] }) =>
+  raiseCommunityDispute: (body: { subject: { type: string; id: string; parentId?: string }; reason: string; evidence: EvidenceDraft[]; reasonCode?: string }) =>
     post<{ dispute: Dispute; payment: FeePayment }>('/disputes', body),
   communityManagers: (against?: string) =>
     request<{ feeMinor: number; currency: string; managers: ManagerOption[] }>(`/community/managers${against ? `?against=${encodeURIComponent(against)}` : ''}`),
@@ -4203,8 +4413,9 @@ export const api = {
   /** The shop-wide rules, such as how long protected payments are held. */
   writePageReview: (userId: string, body: { rating: number; body: string; side: PageSide; photoUrls?: string[] }) =>
     post<{ review: PageReview }>(`/users/${encodeURIComponent(userId)}/page-reviews/new`, body),
-  saveProfile: (body: { bio?: string; photoUrl?: string; coverUrl?: string; tags?: string[] }) =>
+  saveProfile: (body: { bio?: string; photoUrl?: string; coverUrl?: string; tags?: string[]; firstNameOnly?: boolean }) =>
     post<{ profile: { bio: string; photoUrl: string | null; coverUrl: string | null; tags: string[] } }>('/me/profile', body),
+  saveAbout: (body: Partial<Pick<SignupAbout, 'hereTo' | 'interests' | 'pincode' | 'dob' | 'gender'>> & { name?: string }) => post<{ about: SignupAbout }>('/me/about', body),
   setUsername: (username: string) => post<{ username: string }>('/me/username', { username }),
 
   storefront: () =>
@@ -4342,15 +4553,7 @@ export const api = {
    * page at a time. `kind` cuts it to one kind of post on the server, so a
    * filter finds older posts too, not only the ones already loaded.
    */
-  socialFollowing: (options: { as?: string | null; before?: string | null; kind?: FollowingKind | null; limit?: number } = {}) => {
-    const query = new URLSearchParams();
-    if (options.as) query.set('as', options.as);
-    if (options.before) query.set('before', options.before);
-    if (options.kind) query.set('kind', options.kind);
-    if (options.limit) query.set('limit', String(options.limit));
-    const tail = query.toString();
-    return request<{ posts: PostCard[]; next: string | null; lastVisit?: string | null }>(`/social/following${tail ? `?${tail}` : ''}`);
-  },
+  socialFollowing: (options: FollowingQuery = {}) => request<FollowingPage>(followingPath(options)),
   /** The public side, ranked: debates, conversations that took off, and collection flexes. */
   discover: (page = 0, options: { interests?: string[] } = {}) => {
     const query = new URLSearchParams();
@@ -4371,6 +4574,8 @@ export const api = {
   },
   /** The lists and rails alone - the tabs, the topics, the hunts - read beside the stream. */
   discoverLists: () => request<DiscoverResponse>('/social/discover?lists=1'),
+  /** The hunts this person could answer, alone: the column beside Social on a wide screen. */
+  discoverHunts: () => request<{ wants: WantRow[] }>('/social/discover?hunts=1'),
   /** The next page of the endless stream, from the cursor the last page gave. */
   discoverMore: (cursor: string) => request<DiscoverStreamPage>(`/social/discover?cursor=${encodeURIComponent(cursor)}`),
   shareable: (as: string) => request<{ listings: ShareableListing[] }>(`/social/shareable${voice(as)}`),
@@ -4506,6 +4711,11 @@ export const api = {
     post<{ userId: string; scopes: BanScope[] }>('/me/shop-bans', body),
   unblock: (id: string) => post<{ blocked: boolean }>(`/me/blocked/${encodeURIComponent(id)}/unblock`, {}),
   saved: () => request<{ listings: (FeedListing & { gone: boolean })[] }>('/me/saved'),
+  /** Favourite shops, forwarders and studios, newest save first. */
+  savedStores: () => request<{ stores: SavedStoreCard[] }>('/me/saved-stores'),
+  /** Save a shop, forwarder or studio, or let it go. */
+  toggleSavedStore: (kind: SavedStoreKind, ownerId: string, save: boolean) =>
+    post<{ saved: boolean; key: string }>(`/me/saved-stores/${kind}/${encodeURIComponent(ownerId)}`, { save }),
   createForum: (body: { name: string; description?: string }) =>
     post<{ forum: ForumRow }>('/social/forums/new', body),
   forwarders: (route?: string) =>

@@ -5,10 +5,12 @@ import { api, type AppNotification, type NotificationPage } from '../api';
 import { Icon, type IconName } from './Icon';
 import { PushRow, usePush } from './PushControls';
 import { timeAgo } from '../format';
+import { ReviewWhen } from './ReviewKind';
 import { setBadge } from '../push';
 import { isReloading, isStale, loadFresh } from '../freshness';
 import { onBellChanged } from '../live';
 import { Spinner } from './Spinner';
+import { SkelRows } from './PageSkeletons';
 
 /**
  * What happened while you were not looking.
@@ -93,11 +95,14 @@ function oneEach(rows: readonly AppNotification[]): AppNotification[] {
  */
 const ASKS = new Set<string>(['preorder_offer', 'preorder_decide', 'behaviour_warning', 'behaviour_review', 'payment_reminder', 'ready_to_dispatch']);
 
-/** Kinds read in full in the bell: a warning's what-to-do and what-can-follow is the point of it. */
-const WHOLE = new Set<string>(['behaviour_warning', 'behaviour_review']);
+/** Kinds read in full in the bell: a warning's or a deadline's what-to-do and what-can-follow is the point of it. */
+const WHOLE = new Set<string>(['behaviour_warning', 'behaviour_review', 'order_due', 'refund_due', 'dispute_due', 'friendly_tip']);
 
 /** Warnings about the person's own behaviour: drawn to alarm, never to blend in. */
 const WARNINGS = new Set<string>(['behaviour_warning']);
+
+/** One taken back, or made less, is good news: never drawn or tagged as another warning. */
+const alarms = (row: Pick<AppNotification, 'kind' | 'title'>) => WARNINGS.has(row.kind) && !/^warning (cleared|reduced)/i.test(row.title);
 
 /** The words on a warning's tag: a pause and a final warning say so. */
 function warningTag(title: string): string {
@@ -121,6 +126,8 @@ export function Notifications() {
   const [nextBefore, setNextBefore] = useState<string | null>(null);
   const [filter, setFilter] = useState<NotificationCategory | null>(null);
   const [loadingMore, setLoadingMore] = useState(false);
+  // Whether the list for the chosen filter has answered yet, so "Nothing yet" is only said once it is true.
+  const [loaded, setLoaded] = useState(false);
   const [open, setOpen] = useState(false);
   const panel = useRef<HTMLDivElement | null>(null);
   const push = usePush();
@@ -178,6 +185,8 @@ export function Notifications() {
     } catch {
       // A bell that cannot load is not worth an error on somebody's screen.
       return false;
+    } finally {
+      if (asked.current === category) setLoaded(true);
     }
   }, []);
 
@@ -230,6 +239,7 @@ export function Notifications() {
     setFilter(category);
     shown.current = [];
     setRows([]);
+    setLoaded(false);
     setNextBefore(null);
     void load();
   }
@@ -276,26 +286,29 @@ export function Notifications() {
   const shownUnread = filter ? byCategory[filter] ?? 0 : unread;
   // Unread warnings first: they are the ones that must not be missed.
   const fresh = rows.filter((row) => !row.read)
-    .sort((a, b) => Number(WARNINGS.has(b.kind)) - Number(WARNINGS.has(a.kind)));
-  const warned = fresh.some((row) => WARNINGS.has(row.kind));
+    .sort((a, b) => Number(alarms(b)) - Number(alarms(a)));
+  const warned = fresh.some(alarms);
   const earlier = rows.filter((row) => row.read);
 
   const line = (row: AppNotification) => {
-    const warning = WARNINGS.has(row.kind);
+    const warning = alarms(row);
+    const lifted = !warning && WARNINGS.has(row.kind);
     return (
     <button key={row.id} type="button"
       className={`bell__row${row.read ? '' : ' is-unread'}${warning ? ' bell__row--warning' : ''}`}
       onClick={() => follow(row)}>
       {warning ? <span className="bell__warnglyph" aria-hidden="true">⚠️</span> : (
         <span className={`bell__glyph bell__glyph--${row.category}`} aria-hidden="true">
-          <Icon name={CATEGORY_ICON[row.category] ?? 'bell'} size={15} />
+          <Icon name={lifted ? 'check' : CATEGORY_ICON[row.category] ?? 'bell'} size={15} />
         </span>
       )}
       <span className="bell__text">
         {warning && <span className="bell__warntag">{warningTag(row.title)}</span>}
         <span className="bell__title">{warning ? warningTitle(row.title) : row.title}</span>
         {row.body && <span className={`faint bell__body${WHOLE.has(row.kind) ? ' bell__body--whole' : ''}`}>{row.body}</span>}
-        <span className="faint bell__when">{timeAgo(row.createdAt)}</span>
+        <span className="faint bell__when">{row.identity
+          ? <ReviewWhen kind={row.identity}>{timeAgo(row.createdAt)}</ReviewWhen>
+          : timeAgo(row.createdAt)}</span>
       </span>
       {!row.read && (row.count > 1
         ? <span className="bell__count" aria-label={`${row.count} new`}>{row.count > 99 ? '99+' : row.count}</span>
@@ -340,7 +353,9 @@ export function Notifications() {
             ))}
           </div>
 
-          {rows.length === 0 ? (
+          {rows.length === 0 && !loaded ? (
+            <div className="bell__list"><SkelRows n={3} /></div>
+          ) : rows.length === 0 ? (
             <p className="faint bell__empty">
               {filter ? `No ${CATEGORY_SHORT[filter].toLowerCase()} notifications yet.` : 'Nothing yet.'}
             </p>

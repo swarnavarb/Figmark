@@ -398,3 +398,36 @@
 .lbuzz--loved .lbuzz__mood { color: #FF7AB0; background: rgba(255, 77, 141, 0.14); }
 .lbuzz--warm .lbuzz__mood, .lbuzz--hot .lbuzz__mood { color: var(--ok); background: color-mix(in srgb, var(--ok) 14%, transparent); }
 .lbuzz--mixed .lbuzz__mood { color: var(--warn); background: color-mix(in srgb, var(--warn) 14%, transparent); }
+
+/* Only pages/ListingPage.tsx draws these, so they load with it. */
+
+.roster { display: grid; }
+.roster__name { font-size: var(--t-sm); display: block; }
+
+.specs { margin: 14px 0 var(--s1); display: grid; }
+.specs__row {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  gap: 14px;
+  padding: 9px 0;
+  border-bottom: 1px solid var(--border);
+  font-size: var(--t-sm);
+}
+.specs__row:last-child { border-bottom: 0; }
+.specs__row dt { color: var(--text-dim); }
+.specs__row dd { margin: 0; text-align: right; font-weight: var(--w-semi); }
+.qtystep button {
+  width: 36px; height: 100%; min-height: 44px; border: 0; background: none; cursor: pointer;
+  font: inherit; font-size: var(--t-md); color: var(--text);
+}
+.qtystep button:disabled { color: var(--text-faint); cursor: default; }
+.qtystep b { min-width: 2ch; text-align: center; font-variant-numeric: tabular-nums; }
+.sellercard__avatar img { width: 64px; height: 64px; border-radius: 50%; object-fit: cover; display: block; }
+.sellercard__name { font-family: var(--display); font-size: var(--t-lg); font-weight: var(--w-bold); line-height: 1.2; }
+.sellercard__stat dt { display: inline-flex; align-items: center; gap: 5px; font-size: var(--t-2xs); letter-spacing: 0.06em; text-transform: uppercase; color: var(--text-faint); }
+.sellercard__stat dd { margin: 0; font-family: var(--display); font-size: var(--t-lg); font-weight: var(--w-bold); letter-spacing: -0.02em; }
+.sellercard__stat dd.sellercard__note {
+  font-family: inherit; font-size: var(--t-2xs); font-weight: inherit; letter-spacing: normal; color: var(--text-faint);
+}
+.lshare__text small { color: var(--text-dim); font-size: var(--t-xs); }

@@ -5,6 +5,7 @@
  * every route module must be imported here to be reachable.
  */
 import './functions/health.js';
+import './functions/proof-routes.js';
 import './functions/auth-routes.js';
 import './functions/verify-routes.js';
 import './functions/catalog-routes.js';
@@ -37,6 +38,7 @@ import './functions/customer-routes.js';
 import './functions/service-routes.js';
 import './functions/store-routes.js';
 import './functions/service-work-routes.js';
+import './functions/service-growth-routes.js';
 import './functions/tracking-routes.js';
 import './functions/public-track-routes.js';
 import './functions/template-routes.js';
@@ -56,6 +58,7 @@ import './functions/share-routes.js';
 import './functions/og-routes.js';
 import './functions/shop-tag-routes.js';
 import './functions/feed-routes.js';
+import './functions/saved-store-routes.js';
 import './functions/dna-routes.js';
 import './functions/stock-alert-routes.js';
 import './functions/account-routes.js';

@@ -4,6 +4,7 @@ import { BEHAVIOUR_KINDS, BEHAVIOUR_LABELS, DECISION_LABELS, needsReview } from 
 import { currentRound, decisionOverdue, isClosed, releaseOverdue, repeatedTargets } from '../../../shared/disputes.js';
 import { STORE_KINDS, statusOf, storeOf } from '../../../shared/service-stores.js';
 import { DNA_REPORT_PREFIX, type DnaReport } from '../../../shared/dna.js';
+import { HABIT_ADVICE } from '../../../shared/habits.js';
 import { orderMoney } from '../../../shared/payments.js';
 import { dailyCounts } from '../../../shared/overview.js';
 import { getAuthService } from '../auth/index.js';
@@ -13,8 +14,8 @@ import { loadReports } from '../moderation.js';
 import { loadReviewIndex } from '../behaviour-watch.js';
 import { cancelReport } from '../cancel-watch.js';
 import { emailUsage } from '../verification/email-providers.js';
-import { loadAudit, recordAudit } from '../audit.js';
-import { dailyOpsStat, loadOpsInbox, markOpsRead } from '../ops-inbox.js';
+import { audited, loadAudit, recordAudit } from '../audit.js';
+import { dailyOpsStat, loadOpsInbox, loadWarningsSent, markOpsRead, resolveOpsAlerts, type OpsAlert } from '../ops-inbox.js';
 import { error, handler, json } from './http.js';
 
 /**
@@ -68,40 +69,22 @@ export interface HealthItem {
   label: string;
   state: 'good' | 'watch' | 'bad';
   says: string;
+  /** What to do about it and where, when it is not already on the to-do list. */
+  todo?: string;
+  link?: string;
 }
 
 const plural = (n: number, one: string, many = `${one}s`) => `${n} ${n === 1 ? one : many}`;
+/** Straight to the one thing when there is one; to its list when there are more. */
+const only = (tab: string, rows: readonly { id: string }[]) => (rows.length === 1 ? `${tab}/${rows[0]!.id}` : tab);
 const ageDays = (at: string | null | undefined, now: number) => (at ? Math.floor((now - Date.parse(at)) / DAY_MS) : 0);
 
-/** GET /api/ops/action-centre - everything waiting on an operator, the health report and the charts. */
-async function actionCentre(request: HttpRequest, context: InvocationContext) {
-  await operator(request);
-  const repository = await getRepository();
-  const now = Date.now();
-  const since = new Date(now - CHART_DAYS * DAY_MS).toISOString();
+type Repo = Awaited<ReturnType<typeof getRepository>>;
 
-  const [
-    reviewIndex, disputes, actions, reports, dnaOpen, owners, verifyAsks, cancels, email, ledger, signups,
-    warningsSent, alertsRaised, decisions, people,
-  ] = await Promise.all([
-    settle(context, 'warnings', () => loadReviewIndex(repository)),
-    settle(context, 'disputes', () => repository.listDisputes()),
-    settle(context, 'actions', () => loadActions(repository)),
-    settle(context, 'reports', () => loadReports(repository)),
-    settle(context, 'dna', async () => (await repository.listSiteContentRange(DNA_REPORT_PREFIX, 'dnarep;'))
-      .map((row) => row.data as DnaReport | null).filter((report): report is DnaReport => report?.status === 'open')),
-    settle(context, 'stores', () => repository.listServiceStoreOwners()),
-    settle(context, 'verify', () => repository.listReviewRequests()),
-    settle(context, 'cancels', () => cancelReport(repository, now)),
-    settle(context, 'email', () => emailUsage(repository)),
-    settle(context, 'ledger', () => loadLedger(repository)),
-    settle(context, 'signups', () => repository.listSignupTimes(since)),
-    settle(context, 'warnings sent', () => dailyOpsStat(repository, 'warnings', CHART_DAYS, now)),
-    settle(context, 'alerts', () => dailyOpsStat(repository, 'alerts', CHART_DAYS, now)),
-    settle(context, 'decisions', () => dailyOpsStat(repository, 'decisions', CHART_DAYS, now)),
-    settle(context, 'people', async () => (await repository.pageUsers({ limit: 1 })).total),
-  ]);
-
+/** The accounts whose warnings wait for an operator's decision: the coach and the Warnings screen both list them. */
+async function warningItems(
+  repository: Repo, reviewIndex: Awaited<ReturnType<typeof loadReviewIndex>> | null, inbox: OpsAlert[] | null,
+): Promise<ActionItem[]> {
   const items: ActionItem[] = [];
 
   // People over a warning-sign limit.
@@ -146,6 +129,56 @@ async function actionCentre(request: HttpRequest, context: InvocationContext) {
     }
   }
 
+  // Habits in Social, freight, studios and reviews (habits.ts), one entry per account, newest first.
+  const watched = new Set(items.map((item) => item.link));
+  for (const alert of (inbox ?? []).filter((row) => row.habit && !row.doneAt)) {
+    if (watched.has(alert.link)) continue;
+    watched.add(alert.link);
+    items.push({
+      id: `habit:${alert.id}`, urgency: 'today', title: alert.title, what: alert.body,
+      todo: (alert.habitKind && HABIT_ADVICE[alert.habitKind])
+        ?? 'Open their account and look at what happened, then choose. It may be innocent, and they may not have been told.',
+      link: alert.link, button: 'Look into it', at: alert.at,
+    });
+  }
+  return items;
+}
+
+/** GET /api/ops/action-centre - everything waiting on an operator, the health report and the charts. */
+async function actionCentre(request: HttpRequest, context: InvocationContext) {
+  await operator(request);
+  const repository = await getRepository();
+  const now = Date.now();
+  const since = new Date(now - CHART_DAYS * DAY_MS).toISOString();
+
+  const [
+    reviewIndex, disputes, actions, reports, dnaOpen, owners, verifyAsks, businessAsks, cancels, email, ledger, signups,
+    warningsSent, alertsRaised, decisions, people, inbox,
+  ] = await Promise.all([
+    settle(context, 'warnings', () => loadReviewIndex(repository)),
+    settle(context, 'disputes', () => repository.listDisputes()),
+    settle(context, 'actions', () => loadActions(repository)),
+    settle(context, 'reports', () => loadReports(repository)),
+    settle(context, 'dna', async () => (await repository.listSiteContentRange(DNA_REPORT_PREFIX, 'dnarep;'))
+      .map((row) => row.data as DnaReport | null).filter((report): report is DnaReport => report?.status === 'open')),
+    settle(context, 'stores', () => repository.listServiceStoreOwners()),
+    settle(context, 'verify', () => repository.listReviewRequests()),
+    settle(context, 'business', () => repository.listBusinessRequests()),
+    settle(context, 'cancels', () => cancelReport(repository, now)),
+    settle(context, 'email', () => emailUsage(repository)),
+    settle(context, 'ledger', () => loadLedger(repository)),
+    settle(context, 'signups', () => repository.listSignupTimes(since)),
+    settle(context, 'warnings sent', () => dailyOpsStat(repository, 'warnings', CHART_DAYS, now)),
+    settle(context, 'alerts', () => dailyOpsStat(repository, 'alerts', CHART_DAYS, now)),
+    settle(context, 'decisions', () => dailyOpsStat(repository, 'decisions', CHART_DAYS, now)),
+    settle(context, 'people', async () => (await repository.pageUsers({ limit: 1 })).total),
+    settle(context, 'inbox', () => loadOpsInbox(repository)),
+  ]);
+
+  const items: ActionItem[] = [];
+
+  items.push(...await warningItems(repository, reviewIndex, inbox));
+
   // Disputes: late managers first, then held payments waiting to be released, then the rest.
   if (disputes) {
     const open = disputes.filter((dispute) => !isClosed(dispute));
@@ -158,7 +191,7 @@ async function actionCentre(request: HttpRequest, context: InvocationContext) {
         title: 'A dispute is late',
         what: `${round.managerName} had to decide a dispute by ${round.decideBy.slice(0, 10)} and has not.`,
         todo: 'Give it to another manager so the buyer and seller are not kept waiting.',
-        link: 'disputes',
+        link: `disputes/${dispute.id}`,
         button: 'Reassign',
         at: round.decideBy,
       });
@@ -172,7 +205,7 @@ async function actionCentre(request: HttpRequest, context: InvocationContext) {
         title: 'Held money is late to be paid out',
         what: `${plural(lateRelease.length, 'decided dispute')} still ${lateRelease.length === 1 ? 'has' : 'have'} money waiting past the day it was due.`,
         todo: 'Give the payout to another manager so the money reaches the right person.',
-        link: 'disputes',
+        link: only('disputes', lateRelease),
         button: 'Open disputes',
         at: lateRelease[0]?.releaseDuty?.dueBy ?? null,
       });
@@ -185,7 +218,7 @@ async function actionCentre(request: HttpRequest, context: InvocationContext) {
         title: `${plural(calm, 'dispute')} in progress`,
         what: `A manager is working on ${calm === 1 ? 'it' : 'them'} and ${calm === 1 ? 'it is' : 'they are'} on time.`,
         todo: 'Nothing to do yet. Check in if one looks stuck.',
-        link: 'disputes',
+        link: only('disputes', open.filter((dispute) => !late.includes(dispute))),
         button: 'Look',
         at: null,
       });
@@ -219,7 +252,7 @@ async function actionCentre(request: HttpRequest, context: InvocationContext) {
       title: `${plural(pendingActions.length, 'action request')} to decide`,
       what: `Community managers asked for action against ${pendingActions.length === 1 ? 'someone' : 'some people'} after a dispute (a warning, a rating cut, a banner or XP taken away). Nothing happens until you approve it.`,
       todo: 'Read each one and approve it or turn it down.',
-      link: 'approvals',
+      link: only('approvals', pendingActions),
       button: 'Review',
       at: pendingActions.map((action) => action.createdAt).sort()[0] ?? null,
     });
@@ -233,7 +266,7 @@ async function actionCentre(request: HttpRequest, context: InvocationContext) {
       title: `${plural(openReports.length, 'report')} from people`,
       what: 'People reported a review, a comment or a listing as wrong or unfair.',
       todo: 'Read each report and keep the content or take it down.',
-      link: 'reports',
+      link: only('reports', openReports),
       button: 'Review',
       at: openReports.map((report) => report.createdAt).sort()[0] ?? null,
     });
@@ -246,14 +279,15 @@ async function actionCentre(request: HttpRequest, context: InvocationContext) {
       title: `${plural(dnaOpen.length, 'listing')} may be on the wrong product`,
       what: 'Buyers said these listings do not match the product page they sit on.',
       todo: 'Check each one and move it, or mark it as right.',
-      link: 'dna',
+      link: only('dna', dnaOpen),
       button: 'Check',
       at: dnaOpen.map((report) => report.updatedAt).sort()[0] ?? null,
     });
   }
 
-  const storesWaiting = owners?.flatMap((owner) => STORE_KINDS.map((kind) => statusOf(storeOf(owner, kind))))
-    .filter((status) => status === 'pending').length ?? 0;
+  const applied = owners?.flatMap((owner) => STORE_KINDS.filter((kind) => statusOf(storeOf(owner, kind)) === 'pending')
+    .map((kind) => ({ id: `${kind}/${owner.id}` }))) ?? [];
+  const storesWaiting = applied.length;
   if (storesWaiting) {
     items.push({
       id: 'stores',
@@ -261,7 +295,7 @@ async function actionCentre(request: HttpRequest, context: InvocationContext) {
       title: `${plural(storesWaiting, 'shop application')} waiting`,
       what: 'People asked to open a forwarding or art store.',
       todo: 'Look at each application and approve it or say no.',
-      link: 'stores',
+      link: only('stores', applied),
       button: 'Review',
       at: null,
     });
@@ -274,9 +308,22 @@ async function actionCentre(request: HttpRequest, context: InvocationContext) {
       title: `${person.displayName} cannot finish verifying`,
       what: `${person.displayName} asked us to check their identity by hand.`,
       todo: 'Open their account and choose who may buy and sell, or send them back to verify.',
-      link: `users/${person.id}`,
+      link: `users/${person.id}/rights`,
       button: 'Open',
       at: person.reviewRequest?.at ?? null,
+    });
+  }
+
+  for (const person of (businessAsks ?? []).slice(0, 10)) {
+    items.push({
+      id: `business:${person.id}`,
+      urgency: 'today',
+      title: `${person.displayName} asked to be a verified business`,
+      what: `${person.verification.business?.legalName ?? 'Their business'} is waiting for its registration to be checked.`,
+      todo: 'Look the number up in its public register, then approve it or say why not.',
+      link: `users/${person.id}/business`,
+      button: 'Check',
+      at: person.verification.business?.askedAt ?? null,
     });
   }
 
@@ -290,7 +337,7 @@ async function actionCentre(request: HttpRequest, context: InvocationContext) {
         ? `${row.name} was flagged for cancelling orders and has written to explain.`
         : `${row.name} cancelled ${row.flag!.cancelled} of ${row.flag!.orders} orders (${row.flag!.ratePct}%).`,
       todo: 'Read it, then clear the flag, keep it, or pause direct payments.',
-      link: 'cancels',
+      link: `cancels/${row.userId}`,
       button: 'Decide',
       at: row.flag!.appeal?.at ?? row.flag!.at,
     });
@@ -317,6 +364,7 @@ async function actionCentre(request: HttpRequest, context: InvocationContext) {
     state: warnedWeek === 0 ? 'good' : warnedWeek > warnedBefore ? 'watch' : 'good',
     says: warnedWeek === 0 ? 'No warnings sent this week.'
       : `${plural(warnedWeek, 'warning')} sent to people this week${warnedWeek > warnedBefore ? `, up from ${warnedBefore} the week before` : ''}.`,
+    ...(warnedWeek > warnedBefore ? { todo: 'See who was warned and what for.', link: 'warnings/sent' } : {}),
   });
   const usedUp = email?.filter((provider) => provider.exhaustedToday) ?? [];
   const nearly = email?.filter((provider) => !provider.exhaustedToday && provider.dailyLimit > 0 && provider.today / provider.dailyLimit >= 0.9) ?? [];
@@ -325,12 +373,15 @@ async function actionCentre(request: HttpRequest, context: InvocationContext) {
     : usedUp.length === email.length ? { label: 'Emails', state: 'bad', says: 'Every email service is used up for today. Emails will not go out.' }
     : usedUp.length || nearly.length ? { label: 'Emails', state: 'watch', says: `${[...usedUp, ...nearly].map((p) => p.name).join(', ')} ${usedUp.length + nearly.length === 1 ? 'is' : 'are'} nearly used up for today.` }
     : { label: 'Emails', state: 'good', says: 'Emails are going out.' });
+  const mail = health.at(-1)!;
+  if (mail.state !== 'good') Object.assign(mail, { todo: 'Check the email services and their daily limits.', link: 'overview/email' });
   const fees = ledger ? dailyCounts(ledger.map((entry) => entry.paidAt), 60, now) : null;
   const feesNow = fees ? fees.slice(-30).reduce((sum, n) => sum + n, 0) : 0;
   const feesBefore = fees ? fees.slice(0, 30).reduce((sum, n) => sum + n, 0) : 0;
   health.push(!fees ? { label: 'Payments', state: 'watch', says: 'Could not check right now.' }
     : { label: 'Payments', state: feesNow < feesBefore ? 'watch' : 'good',
-      says: `${plural(feesNow, 'payment')} to Figmark in the last 30 days${feesBefore ? ` (${feesBefore} the 30 days before)` : ''}.` });
+      says: `${plural(feesNow, 'payment')} to Figmark in the last 30 days${feesBefore ? ` (${feesBefore} the 30 days before)` : ''}.`,
+      ...(feesNow < feesBefore ? { todo: 'Compare the two months and see what dropped.', link: 'payments' } : {}) });
 
   const score = health.some((item) => item.state === 'bad') ? 'bad' : health.some((item) => item.state === 'watch') ? 'watch' : 'good';
 
@@ -359,6 +410,37 @@ async function actionCentre(request: HttpRequest, context: InvocationContext) {
       moneyMinor: money,
     },
   });
+}
+
+/** GET /api/ops/warnings - whose warnings wait for a decision, and every warning lately sent to somebody. */
+async function warnings(request: HttpRequest, context: InvocationContext) {
+  await operator(request);
+  const repository = await getRepository();
+  const [index, alerts, sent] = await Promise.all([
+    settle(context, 'warnings', () => loadReviewIndex(repository)),
+    settle(context, 'inbox', () => loadOpsInbox(repository)),
+    loadWarningsSent(repository),
+  ]);
+  if (!index || !alerts) return error(503, 'unavailable', 'Could not load the warnings. Try again in a moment.');
+  const latest = sent.slice(0, 100);
+  const [waiting, people] = await Promise.all([
+    warningItems(repository, index, alerts),
+    repository.listUsersByIds([...new Set(latest.map((row) => row.userId))]),
+  ]);
+  const names = new Map(people.map((person) => [person.id, person.displayName]));
+  return json(200, { waiting, sent: latest.map((row) => ({ ...row, name: names.get(row.userId) ?? 'Deleted account' })) });
+}
+
+/** POST /api/ops/inbox/done - { id }: a habit alert looked into, with nothing to decide. A crossed limit still needs its decision. */
+async function inboxDone(request: HttpRequest, _context: InvocationContext) {
+  await operator(request);
+  const { id } = ((await request.json().catch(() => null)) ?? {}) as { id?: unknown };
+  const repository = await getRepository();
+  const alert = (await loadOpsInbox(repository)).find((row) => row.id === id);
+  if (!alert) return error(404, 'not_found', 'No such alert.');
+  if (!alert.habit) return error(400, 'needs_decision', 'Open their account and decide on this one.');
+  await resolveOpsAlerts(repository, alert.link);
+  return json(200, { ok: true });
 }
 
 /** GET /api/ops/inbox - the operators' alerts, newest first, with this operator's unread ones marked. */
@@ -427,8 +509,10 @@ async function history(request: HttpRequest, _context: InvocationContext) {
     const raised = dispute.raisedBy === id;
     events.push({ at: dispute.createdAt, kind: 'dispute', text: `${raised ? 'Opened a dispute' : 'Had a dispute opened against them'}: ${dispute.reason.slice(0, 120)} (${statusWords(dispute.status)})`, tone: raised ? undefined : 'bad' });
   }
+  // One taken back or made less is not another warning.
+  const isLifted = (notice: { title: string }) => /^warning (cleared|reduced)/i.test(notice.title);
   for (const notice of notices.filter((n) => n.kind === 'behaviour_warning')) {
-    events.push({ at: notice.createdAt, kind: 'warning', text: `We sent: ${notice.title}`, tone: 'bad' });
+    events.push({ at: notice.createdAt, kind: 'warning', text: `We sent: ${notice.title}`, tone: isLifted(notice) ? 'good' : 'bad' });
   }
   const review = user.behaviour?.review;
   if (review) {
@@ -437,7 +521,8 @@ async function history(request: HttpRequest, _context: InvocationContext) {
   for (const entry of audit.filter((e) => e.target?.id === id)) {
     events.push({ at: entry.at, kind: 'team', text: `Figmark's team: ${entry.action.replace(/\./g, ' ')}${entry.actorEmail ? ` by ${entry.actorEmail}` : ''}` });
   }
-  events.sort((a, b) => b.at.localeCompare(a.at));
+  // Newest first; joining is always the oldest, even in the same instant as something else.
+  events.sort((a, b) => b.at.localeCompare(a.at) || Number(a.kind === 'joined') - Number(b.kind === 'joined'));
 
   const counts = user.behaviour?.counts ?? {};
   return json(200, {
@@ -448,7 +533,7 @@ async function history(request: HttpRequest, _context: InvocationContext) {
       listings: listings.length,
       disputesRaised: disputes.filter((d) => d.raisedBy === id).length,
       disputesAgainst: disputes.filter((d) => d.againstUserId === id).length,
-      warningsSent: notices.filter((n) => n.kind === 'behaviour_warning').length,
+      warningsSent: notices.filter((n) => n.kind === 'behaviour_warning' && !isLifted(n)).length,
       averageRating: reviews.length ? Math.round((reviews.reduce((sum, r) => sum + r.rating, 0) / reviews.length) * 10) / 10 : null,
       signs: BEHAVIOUR_KINDS.map((kind) => ({ kind, label: BEHAVIOUR_LABELS[kind].label, count: counts[kind] ?? 0 })),
     },
@@ -516,6 +601,8 @@ async function chat(request: HttpRequest, _context: InvocationContext) {
 
 export const opsActionCentreRoute = handler(actionCentre);
 export const opsInboxRoute = handler(inbox);
+export const opsWarningsRoute = handler(warnings);
+export const opsInboxDoneRoute = audited('alert.done', handler(inboxDone));
 export const opsInboxReadRoute = handler(inboxRead);
 export const opsUserHistoryRoute = handler(history);
 export const opsUserChatsRoute = handler(chats);
@@ -524,6 +611,8 @@ export const opsUserChatRoute = handler(chat);
 const anon = { authLevel: 'anonymous' as const };
 app.http('ops-action-centre', { ...anon, methods: ['GET'], route: 'ops/action-centre', handler: opsActionCentreRoute });
 app.http('ops-inbox', { ...anon, methods: ['GET'], route: 'ops/inbox', handler: opsInboxRoute });
+app.http('ops-warnings', { ...anon, methods: ['GET'], route: 'ops/warnings', handler: opsWarningsRoute });
+app.http('ops-inbox-done', { ...anon, methods: ['POST'], route: 'ops/inbox/done', handler: opsInboxDoneRoute });
 app.http('ops-inbox-read', { ...anon, methods: ['POST'], route: 'ops/inbox/read', handler: opsInboxReadRoute });
 app.http('ops-user-history', { ...anon, methods: ['GET'], route: 'ops/users/{id}/history', handler: opsUserHistoryRoute });
 app.http('ops-user-chats', { ...anon, methods: ['GET'], route: 'ops/users/{id}/chats', handler: opsUserChatsRoute });

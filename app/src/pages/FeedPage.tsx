@@ -1,16 +1,16 @@
 import { advanceLabel, hasAdvance } from '@shared/payments';
-import { ProBadge } from '../components/Billing';
+import { ProBadge } from '../components/ProBadge';
 import { HeartPop, PixelHeart } from '../components/PixelHeart';
-import { ShippingChip, WholesaleChip } from '../components/Offers';
+import { ShippingChip, WholesaleChip } from '../components/OfferChips';
 import { wholesaleHint } from '@shared/offers';
 import { useNow } from '../clock';
 import {
-  Fragment, memo, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState,
+  Fragment, Suspense, lazy, memo, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState,
   type CSSProperties, type MouseEvent, type PointerEvent, type ReactNode,
 } from 'react';
 import zoneSprite from '../assets/zones.webp';
 import { Link, useSearchParams } from 'react-router-dom';
-import { AdvanceStrip } from '../components/Buy';
+import { AdvanceStrip } from '../components/MoneyParts';
 import { SOURCING_LABELS } from '@shared/enums';
 import {
   CATALOG_KINDS, CATALOG_KIND_LABELS, CATALOG_SORTS, CATALOG_SORT_LABELS, CATEGORY_GROUPS, CONDITION_BUCKETS, categoriesIn, factsOf, filterOptions, matchesKind, priceCeiling,
@@ -19,24 +19,25 @@ import {
 import { isTakingBookings, preOrderView } from '@shared/preorder';
 import { RARITY_LABELS, XP, dayKey, listingRarity, type ListingRarity, type RarityTier } from '@shared/quest';
 import { api, feedPath, lastRead, type FeedListing, type FeedResponse, type PhotoBox, type PhotoItem, type PhotoSuggestion, type ShopCard } from '../api';
-import { PhotoFocus, PhotoSuggestions } from '../components/PhotoFocus';
-import { ShopStrip, ShopsForYou, useShopsForYou } from '../components/ShopCards';
+import { useShopsForYou } from '../components/useShopsForYou';
 import {
   ServiceCard, ServiceGrid, ServiceStrip, placeServices, searchWants, useProviders, useStudioSearch,
   type ForwarderPick, type ProviderPick, type Providers,
 } from '../components/ServiceCards';
 import { FREIGHT_MODE_LABELS } from '@shared/service-stores';
 import { countryFlag } from '@shared/countries';
-import { EarnPill, earnOf } from '../components/Affiliate';
+import { EarnPill, earnOf } from '../components/EarnPill';
 import {
   DemandRail, EarnRail, EndingRail, FEED_VIEW_TITLES, PreOrderRail, demandPicks, earnPicks, endingPicks, isFeedView,
   preOrderPicks,
 } from '../components/FeedRails';
 import { DropsStage, FillingBoxes, useDrops, useFillingLots } from '../components/Showcase';
 import { SkeletonGrid } from '../components/Feedback';
-import { FeedSkeletonParts } from '../components/PageSkeletons';
+import { useBelowLater } from '../belowLater';
+import { FeedDailySkeleton, FeedSkeletonParts } from '../components/PageSkeletons';
+import { useSession } from '../session';
 import { CollectorChip, Glyph, RarityRibbon, StoreChip, XpBar, useQuest } from '../components/Quest';
-import { Svg } from '../components/ListingBlocks';
+import { Svg } from '../components/BlockIcons';
 import { buzzOf } from '../buzz';
 import { EmptyState, ErrorNotice, Icon, Thumb, leadPhoto } from '../components/ui';
 import { SellerLevel, SellerTick, WelcomePanel } from '../components/Trust';
@@ -49,12 +50,17 @@ import {
   AlertMe, DAY_CHOICES, FilterChips, FilterSheet, RecentRail, priceLabel, sheetCount, type FilterValues,
 } from '../components/ShopFinder';
 import { clearPhotoQuery, holdsPhotoQuery, usePhotoQuery } from '../photoQuery';
-import { detectThings } from '../photoDetect';
 import { MAX_THINGS, mergeThings, overlayScan, type FoundThing } from '../photoThings';
 import { readingOrder } from '@shared/photo-things';
-import { AiScan } from '../components/AiScan';
 import '../styles/FeedPage.css';
 import { Select } from '../components/Select';
+
+/* Not on the first screen, or only for a search by photo: fetched when shown. */
+const ShopStrip = lazy(() => import('../components/ShopCards').then((module) => ({ default: module.ShopStrip })));
+const ShopsForYou = lazy(() => import('../components/ShopCards').then((module) => ({ default: module.ShopsForYou })));
+const PhotoFocus = lazy(() => import('../components/PhotoFocus').then((module) => ({ default: module.PhotoFocus })));
+const PhotoSuggestions = lazy(() => import('../components/PhotoFocus').then((module) => ({ default: module.PhotoSuggestions })));
+const AiScan = lazy(() => import('../components/AiScan').then((module) => ({ default: module.AiScan })));
 
 /**
  * The catalogue as the URL describes it, and the ways to change it.
@@ -179,7 +185,7 @@ export function useCatalog() {
       seenBoxes.current = { photoId: photo.id, boxes };
       setSeen({ photoId: photo.id, items: boxes.map((box) => ({ box, label: null })) });
     };
-    void detectThings(photo, show).then(show);
+    void import('../photoDetect').then(({ detectThings }) => detectThings(photo, show)).then(show).catch(() => undefined);
     return () => { cancelled = true; };
   }, [photo]);
 
@@ -280,6 +286,7 @@ export function useCatalog() {
     return () => {
       cancelled = true;
     };
+  // eslint-disable-next-line react-hooks/exhaustive-deps -- every filter the query is built from is listed
   }, [photoId, search, group, category, condition, type, size, authenticity, kind, sort, maxPrice, minPrice, minTrust, maxDays, pages]);
 
   /** Back to the ordinary catalogue, with the filters as they are. */
@@ -460,17 +467,18 @@ export function FeedPage() {
   /* The page fills top to bottom: the daily pick, the drops, then the grid. A
      section waits for the ones above it, so nothing that answers late pushes
      down what is already being read. */
+  const below = useBelowLater();
   const answered = Boolean(data) || Boolean(error);
   const [showDaily, showDrops, showGrid] = useCascade([
     !browsing || answered,
-    !browsing || drops !== null,
+    below && (!browsing || drops !== null),
     answered || !loading,
   ]);
   /* The route's own feed skeleton, carried on: the same shape that showed
      while the page's code loaded holds until its sections can draw. */
-  const pending = (daily: boolean) => (
+  const pending = (
     <div className="psk-feed" role="status" aria-label="Loading the shop">
-      <FeedSkeletonParts daily={daily} />
+      <FeedSkeletonParts daily={false} />
     </div>
   );
 
@@ -520,7 +528,7 @@ export function FeedPage() {
         ? <div className="qshelf-wide"><FillingBoxes lots={fillingLots} /></div> : null },
       { at: after(7), node: <EndingRail listings={endingSoon} now={now} /> },
       { at: after(9), node: forYou && forYou.length > 0
-        ? <div className="qshelf-wide"><ShopsForYou shops={forYou} /></div> : null },
+        ? <div className="qshelf-wide"><Suspense fallback={null}><ShopsForYou shops={forYou} /></Suspense></div> : null },
       { at: after(11), node: <EarnRail listings={earn} /> },
       { at: after(15), node: <PreOrderRail listings={preOrders} now={now} /> },
     ];
@@ -566,19 +574,19 @@ export function FeedPage() {
       {/* The catalogue's cards are its heading; this names the page for screen readers. */}
       <h1 className="sr-only">Shop</h1>
       {/* The top of the page sits on a block of colour, edge to edge; the drops come after it. */}
-      <div className="qfeed__band" ref={bandRef}>
+      <div className="qfeed__band" data-home-top="" ref={bandRef}>
       {/* A first visit starts with what this place is and why it is safe to pay here. */}
       {browsing && <WelcomePanel />}
       <QuestBar />
 
       {/* Until a section can show, its place holds a skeleton and nothing below it draws. */}
-      {!showDaily && pending(true)}
+      {!showDaily && <FeedDailySkeleton />}
       {browsing && showDaily && <DailyDrop listings={rated} now={now} />}
       </div>
 
       {/* Drops sit up top, before the catalogue: an event on now beats any one item.
           On the page, out of the block of colour. */}
-      {showDaily && !showDrops && pending(false)}
+      {!showDrops && pending}
       {browsing && showDrops && <DropsStage drops={drops} />}
 
       {showDrops && (
@@ -636,20 +644,20 @@ export function FeedPage() {
 
       {wants === 'artist' && <ServiceStrip title="Artists who do this" sub="Restore, repaint, customise" picks={studioHits} />}
       {wants === 'forwarder' && <ServiceStrip title="Forwarders" sub="Routes, days and price per kg" picks={providers.forwarders} />}
-      {search && !photo && <ShopStrip title={`Shops for “${search}”`} sub="Known for it by name, tags or what they list" shops={searchShops} />}
+      {search && !photo && <Suspense fallback={null}><ShopStrip title={`Shops for “${search}”`} sub="Known for it by name, tags or what they list" shops={searchShops} /></Suspense>}
 
       {showGrid && svc ? <ServiceResults kind={svc} providers={providers} params={params} /> : (
       <>
       {showGrid && error && <ErrorNotice message={error} />}
 
       {photo && (
-        <>
+        <Suspense fallback={null}>
         <PhotoFocus photo={photo} items={photoItems} region={photoRegion} onPick={pickRegion} onClear={clearPhoto} busy={loading} />
         <AiScan photoUrl={photo.original ?? photo.dataUrl}
           onFound={takeScan} />
-        </>
+        </Suspense>
       )}
-      {photo && !loading && <PhotoSuggestions listings={photoSuggested} />}
+      {photo && !loading && <Suspense fallback={null}><PhotoSuggestions listings={photoSuggested} /></Suspense>}
       <div className="qrow__head">
         {photo ? (
           <h2>{photoRegion ? 'Matches for your pick' : 'Matches for your photo'}</h2>
@@ -732,6 +740,8 @@ export function FeedPage() {
 }
 
 const PAGE = 24;
+/** Cards drawn at first: past the end of the screen, with the rest a scroll away. */
+const FIRST_PAGE = 8;
 /** How many cards each view had drawn when it was left, by its filters. */
 const drawnLeft = new Map<string, number>();
 
@@ -768,7 +778,7 @@ function useCascade(ready: boolean[]): boolean[] {
 function useProgressive(total: number, resetKey: string) {
   // Back on a view, as many cards as were drawn when it was left: the spot
   // being returned to is further down than the first screenful.
-  const [drawn, setDrawn] = useState(() => drawnLeft.get(resetKey) ?? PAGE);
+  const [drawn, setDrawn] = useState(() => drawnLeft.get(resetKey) ?? FIRST_PAGE);
   const [sentinel, setSentinel] = useState<HTMLElement | null>(null);
   const totalRef = useRef(total);
   totalRef.current = total;
@@ -776,10 +786,10 @@ function useProgressive(total: number, resetKey: string) {
   useEffect(() => {
     if (keyRef.current === resetKey) return;
     keyRef.current = resetKey;
-    setDrawn(PAGE);
+    setDrawn(FIRST_PAGE);
   }, [resetKey]);
   useEffect(() => {
-    if (drawn > PAGE) drawnLeft.set(resetKey, drawn);
+    if (drawn > FIRST_PAGE) drawnLeft.set(resetKey, drawn);
     else drawnLeft.delete(resetKey);
   }, [resetKey, drawn]);
   useEffect(() => {
@@ -858,6 +868,7 @@ function QuestBar() {
  */
 function DailyDrop({ listings, now }: { listings: Rated[]; now: number }) {
   const { view, act } = useQuest();
+  const { user, promptAuth } = useSession();
   const [busy, setBusy] = useState(false);
   // Whether the flipped card is open in full; folded to a line unless opened.
   const [open, setOpen] = useState(false);
@@ -937,7 +948,8 @@ function DailyDrop({ listings, now }: { listings: Rated[]; now: number }) {
           <>
             <h3>Something rare is waiting</h3>
             <p className="qdrop__meta">Flip it for today&rsquo;s pick and +{XP.reveal} XP.</p>
-            <button type="button" className="btn btn--sm qbtn-gold" disabled={busy || !view} onClick={() => void reveal()}>
+            <button type="button" className="btn btn--sm qbtn-gold" disabled={busy || Boolean(user && !view)}
+              onClick={() => (user ? void reveal() : promptAuth("Sign in to flip today's pick and earn XP."))}>
               {busy ? 'Revealing…' : 'Reveal now'}
             </button>
           </>

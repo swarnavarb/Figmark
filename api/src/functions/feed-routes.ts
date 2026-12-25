@@ -291,7 +291,8 @@ async function suggestions(request: HttpRequest, _context: InvocationContext) {
   const [follows, recent, liked] = await Promise.all([
     repository.listFollowsBy(viewer.id),
     repository.listRecentPosts(300),
-    repository.listLikedListingIds(viewer.id),
+    // What they save only ever points to shops.
+    peopleOnly ? Promise.resolve([] as string[]) : repository.listLikedListingIds(viewer.id),
   ]);
   const followKeys = new Set(follows.map((follow) => follow.sellerId));
   const screen = screenOf(user);
@@ -330,9 +331,9 @@ async function suggestions(request: HttpRequest, _context: InvocationContext) {
   }
 
   // Shops selling what this person saves.
-  const saved = await Promise.all(liked.slice(0, 20).map((id) => repository.getListing(id)));
+  const saved = liked.length ? await repository.listListingsByIds(liked.slice(0, 20)) : [];
   const categories = new Map<string, number>();
-  for (const listing of saved) if (listing) categories.set(listing.category, (categories.get(listing.category) ?? 0) + 1);
+  for (const listing of saved) categories.set(listing.category, (categories.get(listing.category) ?? 0) + 1);
   const top = [...categories.entries()].sort((a, b) => b[1] - a[1]).slice(0, 3);
   const inCategories = await Promise.all(top.map(([category]) => repository.listListings({ category, limit: 30 })));
   top.forEach(([category], index) => {

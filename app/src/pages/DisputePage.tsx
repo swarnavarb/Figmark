@@ -4,13 +4,13 @@ import { BackLink } from '../components/ScrollManager';
 import { ManagerMark } from '../components/ManagerBadge';
 import { DISPUTE_REASON_LABELS } from '@shared/enums';
 import {
-  DISPUTE_SUBJECT_LABELS, DISPUTE_TOPIC_LABELS, MAX_ROUNDS, REQUESTABLE_SANCTIONS, disputeStatusLabel, sanctionLabel,
-  subjectTakenDown,
+  DISPUTE_SUBJECT_LABELS, DISPUTE_TOPIC_LABELS, MAX_ROUNDS, REQUESTABLE_SANCTIONS, disputeStatusLabel, sanctionLabel, settlementLine, settlementNext,
 } from '@shared/disputes';
 import type { DisputeRound, DisputeSanction, DisputeSanctionKind } from '@shared/models';
 import { orderMoney } from '@shared/payments';
 import { ApiRequestError, api, type DisputeView, type EvidenceDraft } from '../api';
 import { ScreenshotPicker } from '../components/DisputeFlows';
+import { PurchaseCard, SettleForm } from '../components/DisputeMoney';
 import { Avatar, ErrorNotice, useConfirm, PageError } from '../components/ui';
 import { formatDateOrdinal, formatMoney, timeAgo } from '../format';
 import { PageLoading } from '../components/Feedback';
@@ -83,6 +83,10 @@ export function DisputePage() {
       <Progress view={data} />
       <Outcome view={data} />
 
+      {data.purchase && (
+        <PurchaseCard purchase={data.purchase} currency={data.currency} orderLink={me && order ? `/order/${order.id}` : null} />
+      )}
+
       <div className="card card--pad stack" style={{ marginBottom: 16 }}>
         {dispute.subjectRef && (
           <blockquote className="dthread__quote">
@@ -104,10 +108,10 @@ export function DisputePage() {
           </p>
         )}
         {data.holdsMoney && data.heldMinor !== null && (
-          <div className="kv">
+          <dl className="kv">
             <dt>Held by Figmark</dt>
             <dd>{formatMoney(data.heldMinor, data.currency)}</dd>
-          </div>
+          </dl>
         )}
         {order && !data.holdsMoney && (
           <p className="faint" style={{ margin: 0 }}>
@@ -118,15 +122,17 @@ export function DisputePage() {
           </p>
         )}
         {current && !dispute.resolvedAt && (
-          <div className="kv">
+          <dl className="kv">
             <dt>Round {current.n} of {MAX_ROUNDS}</dt>
             <dd>{current.managerName}<ManagerMark id={current.managerId} /> decides by {formatDateOrdinal(current.decideBy)}</dd>
-          </div>
+          </dl>
         )}
         {data.overdue && !dispute.resolvedAt && (
           <p className="notice notice--warn" style={{ margin: 0 }}>
-            The community manager is past their deadline. Figmark has been asked to reassign it, and if nobody does
-            within two days it moves to another manager automatically.
+            The community manager is past their deadline.
+            {data.reassignAt && Date.parse(data.reassignAt) > Date.now()
+              ? ` If Figmark does not reassign it first, it moves to another manager automatically on ${formatDateOrdinal(data.reassignAt)}.`
+              : ' It moves to another manager as soon as one is free.'}
           </p>
         )}
         <Rounds rounds={rounds} currency={data.currency} nameOf={nameOf} parties={parties} closed={Boolean(dispute.resolvedAt)} />
@@ -138,6 +144,9 @@ export function DisputePage() {
         const offer = dispute.offer;
         const fromManager = offer.fromUserId !== parties.raiser.id && offer.fromUserId !== parties.respondent.id;
         const taken = offer.acceptedBy ?? [];
+        const line = settlementLine(offer, data.purchase?.settle.held ?? false, parties.seller?.name ?? 'the shop');
+        const written = offer.terms || offer.note;
+        const next = settlementNext(offer, data.purchase?.settle.held ?? false, parties.seller?.name ?? 'the shop');
         const mineOffer = offer.fromUserId === me || (role === 'manager' && offer.fromUserId === current?.managerId);
         return (
           <div className="card card--pad stack dchat__offer">
@@ -146,13 +155,9 @@ export function DisputePage() {
                 : fromManager ? `${nameOf(offer.fromUserId)} (community manager) proposed a settlement`
                 : `${nameOf(offer.fromUserId)} offered to settle`}
             </span>
-            {data.holdsMoney && (
-              <div className="kv">
-                <dt>Back to the buyer</dt>
-                <dd>{formatMoney(offer.refundMinor, data.currency)}</dd>
-              </div>
-            )}
-            {(offer.terms || offer.note) && <p className="muted" style={{ margin: 0 }}>{offer.terms || offer.note}</p>}
+            {line && <b>{line}</b>}
+            {next && <p className="notice notice--info" style={{ margin: 0 }}>{next}</p>}
+            {written && <p className="muted" style={{ margin: 0 }}>{written}</p>}
             {fromManager && (
               <p className="faint" style={{ margin: 0 }}>
                 {[parties.raiser, parties.respondent].map((party) => `${party.name}: ${taken.includes(party.id) ? 'accepted ✓' : 'not yet'}`).join(' · ')}
@@ -165,7 +170,7 @@ export function DisputePage() {
             </p>
             {data.actions.includes('accept_settlement') && (
               <AcceptButton id={dispute.id} offerId={offer.id} onDone={load} needsBoth={fromManager && taken.length === 0}
-                summary={data.holdsMoney ? `${formatMoney(offer.refundMinor, data.currency)} back to the buyer, the rest to the seller` : (offer.terms || offer.note || 'the terms above')} />
+                summary={[line, written].filter(Boolean).join('. ').replace(/\.$/, '') || 'the terms above'} next={next} />
             )}
           </div>
         );
@@ -354,7 +359,9 @@ function Rounds({ rounds, currency, nameOf, parties, closed = false }: {
   );
 }
 
-function AcceptButton({ id, offerId, summary, onDone, needsBoth = false }: {
+function AcceptButton({ id, offerId, summary, next, onDone, needsBoth = false }: {
+  /** What happens once it is accepted, and who does it. */
+  next: string;
   id: string; offerId?: string; summary: string; onDone: () => Promise<void>;
   /** The manager's proposal, not yet taken by the other party: accepting does not end it yet. */
   needsBoth?: boolean;
@@ -369,9 +376,9 @@ function AcceptButton({ id, offerId, summary, onDone, needsBoth = false }: {
         onClick={() => void (async () => {
           const sure = await confirm({
             title: 'Accept this settlement?',
-            body: needsBoth
+            body: (next ? `${next} ` : '') + (needsBoth
               ? `${summary}. It settles as soon as the other party accepts too. Nobody wins or loses, and it cannot be undone.`
-              : `It ends the dispute now: ${summary}. Nobody wins or loses, and it cannot be undone.`,
+              : `It ends the dispute now: ${summary}. Nobody wins or loses, and it cannot be undone.`),
             action: needsBoth ? 'Accept' : 'Accept and settle',
           });
           if (!sure) return;
@@ -444,8 +451,6 @@ function DisputeActions({ view, onDone }: { view: DisputeView; onDone: () => Pro
   const [offering, setOffering] = useState(false);
   const [deciding, setDeciding] = useState(false);
   const [attaching, setAttaching] = useState(false);
-  const [refund, setRefund] = useState('');
-  const [terms, setTerms] = useState('');
   const [busy, setBusy] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
   const { confirm, dialog } = useConfirm();
@@ -556,54 +561,8 @@ function DisputeActions({ view, onDone }: { view: DisputeView; onDone: () => Pro
           )}
 
           {offering && (
-            <form className="form card card--pad" onSubmit={(event) => {
-              event.preventDefault();
-              const minor = view.holdsMoney ? Math.round(Number(refund) * 100) : 0;
-              // Nothing held: an amount is part of the terms, paid between the two
-              // of them directly, and written so both read the same number.
-              const paid = !view.holdsMoney && view.order ? Math.round(Number(refund) * 100) : 0;
-              const written = paid > 0 ? `${formatMoney(paid, view.currency)} to be paid directly. ${terms.trim()}`.trim() : terms.trim();
-              void run('offer', () => api.disputeOffer(dispute.id, minor, written));
-            }}>
-              {view.role === 'manager' && (
-                <p className="faint" style={{ margin: 0 }}>
-                  Both parties see it in the chat. It settles the dispute only once both of them accept - nobody wins or
-                  loses, and you will not need to decide.
-                </p>
-              )}
-              {view.holdsMoney && view.heldMinor !== null && (
-                <label className="field">
-                  <span>Back to the buyer</span>
-                  <input value={refund} onChange={(e) => setRefund(e.target.value)} inputMode="decimal"
-                    placeholder={String(view.heldMinor / 100)} autoFocus />
-                  <span className="field__hint">
-                    Between nothing and {formatMoney(view.heldMinor, view.currency)}. Paid out through the gateway the moment it is accepted.
-                  </span>
-                </label>
-              )}
-              {!view.holdsMoney && view.order && (
-                <label className="field">
-                  <span>Amount to be paid (optional)</span>
-                  <input value={refund} onChange={(e) => setRefund(e.target.value)} inputMode="decimal" placeholder="0" />
-                  <span className="field__hint">
-                    Figmark holds nothing on this order, so this is paid between you directly. It is written into the terms.
-                  </span>
-                </label>
-              )}
-              <label className="field">
-                <span>Terms</span>
-                <input value={terms} onChange={(e) => setTerms(e.target.value)}
-                  placeholder={view.holdsMoney ? 'Half back for the damage, keep the item.' : 'I will take the comment down and apologise.'} />
-              </label>
-              <div className="row">
-                <button type="submit" className="btn"
-                  disabled={busy !== null || (view.holdsMoney ? refund.trim() === ''
-                    : terms.trim().length < 4 && !(Number(refund) > 0))}>
-                  {busy === 'offer' ? 'Sending…' : 'Propose'}
-                </button>
-                <button type="button" className="btn btn--quiet" onClick={() => setOffering(false)}>Cancel</button>
-              </div>
-            </form>
+            <SettleForm view={view} busy={busy} onCancel={() => setOffering(false)}
+              onSend={(offer) => void run('offer', () => api.disputeOffer(dispute.id, offer))} />
           )}
 
           {actions.includes('decide') && deciding && <div className="card card--pad"><DecideForm view={view} onDone={onDone} /></div>}

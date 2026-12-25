@@ -182,6 +182,12 @@ await check('anybody reads the pricing; only an operator changes it, and a bad c
   assert.equal(saved.jsonBody.graceDays, 5);
   assert.equal(saved.jsonBody.fees.forwarderPerKgMinor, 1_500);
   assert.equal(saved.jsonBody.fees.shop.length, 2, 'what was not sent is kept');
+  assert.deepEqual(saved.jsonBody.fees.artist, [{ upToMinor: null, mode: 'percent', value: 100 }], 'artists pay 1% by default');
+  {
+    const { platformFee, feeTermsFor } = await import(new URL('shared/billing.js', dist));
+    const terms = feeTermsFor(saved.jsonBody, 'forwarder', null);
+    assert.equal(platformFee(terms, { amountMinor: 8_20_000, kg: 4 }).feeMinor, 6_000, 'a forwarder parcel pays per chargeable kg');
+  }
 });
 
 /* ── Pro ───────────────────────────────────────────────────────────────── */

@@ -231,6 +231,8 @@ export interface Repository {
   updateOrder(order: Order): Promise<Order>;
 
   getListing(id: string): Promise<Listing | null>;
+  /** Several listings at once, in no promised order; an id with nothing behind it is left out. */
+  listListingsByIds(ids: readonly string[]): Promise<Listing[]>;
   createListing(listing: Listing): Promise<Listing>;
   /** Pushes a listing back up the feed. Returns false when rate-limited. */
   bumpListing(sellerId: string, listingId: string): Promise<boolean>;
@@ -328,7 +330,15 @@ export interface Repository {
    */
   listServiceWork<T extends ServiceWorkDoc>(storeId: string, type: T['type'], limit?: number): Promise<T[]>;
   getServiceWork<T extends ServiceWorkDoc>(storeId: string, id: string): Promise<T | null>;
+  /**
+   * Write one. A document read from here is refused with `StaleWriteError`
+   * when somebody else wrote it in between; a new one is written as it is.
+   */
   saveServiceWork<T extends ServiceWorkDoc>(doc: T): Promise<T>;
+  /** Artworks reserved for a buyer whose time to pay has run out. */
+  /** Requests a studio has in hand and gave a number of days for. */
+  listStudioWorkInHand(): Promise<ServiceRequest[]>;
+  listLapsedPieceHolds(nowIso: string, madeBeforeIso: string, limit: number): Promise<ServiceRequest[]>;
   deleteServiceWork(storeId: string, id: string): Promise<void>;
   /** Every request one customer has made, across stores. */
   listServiceRequestsBy(customerId: string): Promise<ServiceRequest[]>;
@@ -342,6 +352,8 @@ export interface Repository {
   listServiceQuotesFor(customerId: string): Promise<CustomQuote[]>;
   /** Custom quotes past their expiry, for the clock to delete. */
   listExpiredServiceQuotes(nowIso: string, limit: number): Promise<CustomQuote[]>;
+  /** Parcels dispatched to their customer before `beforeIso` and still not delivered: what the delivery clock closes. */
+  listShippedServiceRequests(beforeIso: string, limit: number, fromIso?: string): Promise<ServiceRequest[]>;
   /**
    * Pre-orders with a deadline behind them that nobody has acted on yet: the
    * cutoff passed before it went ahead, or the seller's time to decide ran out.
@@ -426,6 +438,10 @@ export interface Repository {
   saveStoreReview(review: StoreReview): Promise<StoreReview>;
   /** Both sides' reviews of one order — at most two, and usually fewer. */
   listReviewsForOrder(orderId: string): Promise<Review[]>;
+  /** Every trade review one person wrote. */
+  listReviewsByAuthor(authorId: string): Promise<Review[]>;
+  /** Every page review one person wrote. */
+  listStoreReviewsByAuthor(authorId: string): Promise<StoreReview[]>;
   createReview(review: Review): Promise<Review>;
   updateReview(review: Review): Promise<Review>;
 
@@ -461,6 +477,8 @@ export interface Repository {
   pageUsers(options: { search?: string; limit: number; cursor?: string | null }): Promise<{ users: User[]; next: string | null; total: number }>;
   /** Accounts waiting on an operator's manual review of their verification, oldest request first. */
   listReviewRequests(): Promise<User[]>;
+  /** Accounts whose business registration is waiting on an operator, oldest first. */
+  listBusinessRequests(): Promise<User[]>;
   /** The account whose store of this kind lives at this directory slug, by index rather than by scan. */
   findStoreBySlug(kind: StoreKind, slug: string): Promise<User | null>;
   /** Accounts holding a service store of this kind - or of any kind - in whatever state it is. */
@@ -489,6 +507,8 @@ export interface Repository {
   listManagers(): Promise<User[]>;
   /** Everything one account has made, for the admin's view of them. */
   listPostsByAuthor(authorId: string): Promise<Post[]>;
+  /** Posts that carry this person's name without being theirs: a comment, an entry, a guess, a sharer, a quote of `postIds`. */
+  listPostsNaming(userId: string, postIds: readonly string[]): Promise<Post[]>;
   deleteUser(id: string): Promise<void>;
   deleteListing(sellerId: string, id: string): Promise<void>;
   deletePost(channelId: string, id: string): Promise<void>;
@@ -549,10 +569,14 @@ export interface Repository {
    */
   listStoresManagedBy(userId: string): Promise<User[]>;
 
-  /** Resolves a username to the account behind it, and whether it is a store. */
-  getByHandle(username: string): Promise<{ user: User; isStore: boolean } | null>;
+  /**
+   * Resolves a username to the account behind it, and whether it is a store.
+   * `service` is set when the store is the account's forwarder or studio rather
+   * than its shop.
+   */
+  getByHandle(username: string): Promise<{ user: User; isStore: boolean; service?: StoreKind } | null>;
   /** Claims a username. Returns false when somebody already holds it. */
-  reserveHandle(username: string, userId: string, isStore: boolean): Promise<boolean>;
+  reserveHandle(username: string, userId: string, isStore: boolean, service?: StoreKind): Promise<boolean>;
   /** Gives one up, so a rename does not strand the old handle. */
   releaseHandle(username: string): Promise<void>;
   /**
@@ -561,8 +585,12 @@ export interface Repository {
    * (false) with nothing changed; the old one is released after.
    */
   changePhone(user: User, phone: string): Promise<boolean>;
+  /** Takes the number off an account and lets it go, for whoever proved it is theirs. */
+  dropPhone(user: User): Promise<void>;
   /** The same for the account's email, the other sign-in identifier. */
   changeEmail(user: User, email: string): Promise<boolean>;
+  /** The same for the Google account it signs in with, by Google's permanent id. */
+  linkGoogle(user: User, sub: string): Promise<boolean>;
 
   /* Messages. */
 
@@ -573,7 +601,7 @@ export interface Repository {
    */
   listMessages(threadId: string, limit?: number, before?: string): Promise<Message[]>;
   /** Every message touching any of these handles, for the inbox. */
-  listMessagesForHandles(handles: readonly string[], limit?: number): Promise<Message[]>;
+  listMessagesForHandles(handles: readonly string[], limit?: number, before?: string): Promise<Message[]>;
   sendMessage(message: Message): Promise<Message>;
   /** Writes a message back, for reactions. */
   updateMessage(message: Message): Promise<Message>;
@@ -586,6 +614,12 @@ export interface Repository {
   listOrdersForSeller(sellerId: string): Promise<Order[]>;
   /** Every delivered order still waiting on its buyer's word - held money, or nothing held and not confirmed - for the closing reminders. */
   listOrdersAwaitingBuyerWord(): Promise<Order[]>;
+  /** Placed orders with a promised delivery date that have not reached the buyer: for the due-date reminders. */
+  listOrdersAwaitingDelivery(): Promise<Order[]>;
+  /** Called-off orders whose money has not gone back. */
+  listOrdersOwingRefund(): Promise<Order[]>;
+  /** Orders with a commission the studio is working on. */
+  listOrdersWithStudioWork(): Promise<Order[]>;
   /**
    * The same orders, as only the fields totals and to-do counts read - none
    * of the timeline, photos or shipment that make an order heavy. For screens
@@ -673,4 +707,4 @@ export function sessionDigest(token: string): string {
 }
 
 /** The parts of an account a public seller card is drawn from. */
-export type SellerCardSource = Pick<User, 'id' | 'displayName' | 'createdAt' | 'sellerProfile' | 'sellerTrust' | 'pro'>;
+export type SellerCardSource = Pick<User, 'id' | 'displayName' | 'createdAt' | 'sellerProfile' | 'sellerTrust' | 'pro' | 'verification'>;

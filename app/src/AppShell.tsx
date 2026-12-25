@@ -8,7 +8,7 @@ import { Notifications } from './components/Notifications';
 import { ScrollBars } from './components/ScrollBars';
 import { ScrollManager } from './components/ScrollManager';
 import { TabBar, tabFor, type TabId } from './components/TabBar';
-import { MarketSearch } from './components/MarketSearch';
+import { PageTitle } from './components/PageTitle';
 import { ViewportSync } from './components/ViewportSync';
 import { Avatar, Icon, Modal } from './components/ui';
 import type { IconName } from './components/Icon';
@@ -19,9 +19,6 @@ import { VoicePicker } from './components/SocialVoice';
 import { useSession } from './session';
 import { DriveWelcome, rememberDriveWelcome } from './components/DriveWelcome';
 import { VerifyNudge, VerifyPrompt } from './components/VerifyNudges';
-import { StandingBanner } from './components/StandingBanner';
-import { PendingReviewsPrompt } from './components/PendingReviewsPrompt';
-import { ArrivalPrompt } from './components/ArrivalPrompt';
 import { inviteCodeFor } from './components/inviteCode';
 import { setPhotoQuery } from './photoQuery';
 import { PageLoading } from './components/Feedback';
@@ -30,6 +27,11 @@ import { SiteFooter } from './components/Trust';
 
 /** The sign-in sheet, fetched the first time somebody needs it. */
 const AuthModal = lazy(() => import('./pages/AuthPage').then((module) => ({ default: module.AuthModal })));
+/** Drawn only now and then, so not part of what every page waits for. */
+const MarketSearch = lazy(() => import('./components/MarketSearch').then((module) => ({ default: module.MarketSearch })));
+const StandingBanner = lazy(() => import('./components/StandingBanner').then((module) => ({ default: module.StandingBanner })));
+const PendingReviewsPrompt = lazy(() => import('./components/PendingReviewsPrompt').then((module) => ({ default: module.PendingReviewsPrompt })));
+const ArrivalPrompt = lazy(() => import('./components/ArrivalPrompt').then((module) => ({ default: module.ArrivalPrompt })));
 
 /**
  * Persistent chrome: brand, search, the cart and who you are.
@@ -141,6 +143,7 @@ export function AppShell() {
           at the top is replaced, but not when its colour changes. */}
       <div key={pathname.startsWith('/social/f/') ? `${tone}-forum` : tone} className="topstrip" aria-hidden="true" />
       <SkipLink />
+      <PageTitle />
       <ScrollManager />
       <ScrollBars />
       <ViewportSync />
@@ -197,7 +200,7 @@ export function AppShell() {
           The social screens' headers run to the top of the screen, so there it
           sits under the social header instead (see SocialPage). */}
       {!social && <VerifyNudge />}
-      {!social && <StandingBanner />}
+      {!social && (user?.tradePause || user?.standing?.warnings.length) && <Suspense fallback={null}><StandingBanner /></Suspense>}
 
       {isStaff && sessionsInsecure && (
         <div className="page page--notice">
@@ -261,11 +264,10 @@ export function AppShell() {
       <DriveWelcome />
       <TabBar />
       <OfflineBar />
-      {searching && <MarketSearch initial={query} onClose={closeSearch} onSubmit={submitSearch} onPhoto={searchPhoto} />}
+      {searching && <Suspense fallback={null}><MarketSearch initial={query} onClose={closeSearch} onSubmit={submitSearch} onPhoto={searchPhoto} /></Suspense>}
       {authPrompt && <Suspense fallback={null}><AuthModal reason={authPrompt.reason} mode={authPrompt.mode} onClose={closeAuth} /></Suspense>}
       <VerifyPrompt />
-      {user && <PendingReviewsPrompt />}
-      {user && <ArrivalPrompt />}
+      {user && <Suspense fallback={null}><PendingReviewsPrompt /><ArrivalPrompt /></Suspense>}
     </div>
   );
 }
@@ -286,11 +288,14 @@ const TONE_STATUS: Record<TabId, string> = {
   quests: '#C46A08',
 };
 
+/** Screens where the cart can have changed. */
+const CART_MOVES = /^\/(listing|order|cart|purchases)(\/|$)/;
+
 /**
  * The cart, with how many items are waiting in it.
  *
- * Re-counted whenever the screen changes, because that is when an item can
- * have joined it (Buy on a listing) or left it (paid or booked on the order).
+ * Re-counted on leaving a screen where an item can have joined it (Buy on a
+ * listing) or left it (paid or booked on the order), not on every tap.
  */
 function CartButton() {
   const { pathname } = useLocation();
@@ -304,6 +309,13 @@ function CartButton() {
     return () => window.removeEventListener('figmark:cart', bump);
   }, []);
 
+  // A new number each time a screen that moves the cart is opened or left.
+  const [seen, setSeen] = useState({ pathname, moves: 0 });
+  if (seen.pathname !== pathname) {
+    const moves = CART_MOVES.test(seen.pathname) || CART_MOVES.test(pathname);
+    setSeen({ pathname, moves: seen.moves + (moves ? 1 : 0) });
+  }
+
   useEffect(() => {
     let cancelled = false;
     void api.myItems()
@@ -313,7 +325,7 @@ function CartButton() {
       })
       .catch(() => { /* A count that cannot load is simply not shown. */ });
     return () => { cancelled = true; };
-  }, [pathname, added]);
+  }, [seen.moves, added]);
 
   return (
     <NavLink to="/cart" className={({ isActive }) => `navcart${isActive ? ' is-active' : ''}`}
@@ -333,7 +345,8 @@ function CartButton() {
 const MENU_TILES: { to: string; label: string; icon: IconName; tone: string }[] = [
   { to: '/purchases', label: 'Purchases', icon: 'bag', tone: 'violet' },
   { to: '/wallet', label: 'Wallet', icon: 'wallet', tone: 'lime' },
-  { to: '/me?tab=saved', label: 'Saves', icon: 'heart', tone: 'pink' },
+  // `#tabs`: opens with the tabs pinned under the header and Saved first in the row.
+  { to: '/me?tab=saved#tabs', label: 'Saves', icon: 'heart', tone: 'pink' },
   { to: '/me?tab=collection', label: 'Collection', icon: 'layers', tone: 'gold' },
   // Off the tab bar, which keeps four sections (TabBar's BAR_TABS); reached from here instead.
   { to: '/quests', label: 'Quests', icon: 'trophy', tone: 'gold' },
@@ -576,7 +589,10 @@ export function ProfileMenu({ name, onSignOut }: { name: string; onSignOut: () =
             <h3>Help</h3>
             <Link to="/learn" className="pmenu__row">
               <span className="pmenu__glyph hue-blue"><Icon name="book" size={15} /></span>
-              <span className="pmenu__label">Learn</span>
+              <span className="pmenu__label">
+                Learn
+                <small>How to buy, sell and stay safe</small>
+              </span>
               <Icon name="right" size={16} className="pmenu__go" />
             </Link>
             <Link to="/legal" className="pmenu__row">
@@ -711,6 +727,9 @@ function RouteFade({ children }: { children: ReactNode }) {
   const first = useRef(true);
   useLayoutEffect(() => {
     if (first.current) { first.current = false; return; }
+    // Home opened already drawn, so without its entrances; from here on they play.
+    document.documentElement.removeAttribute('data-first');
+    document.documentElement.removeAttribute('data-opening');
     const element = ref.current;
     if (!element || typeof element.animate !== 'function') return;
     if (reducedMotion()) return;

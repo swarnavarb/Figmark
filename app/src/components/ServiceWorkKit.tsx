@@ -1,25 +1,42 @@
+import { NOT_RECEIVED_EXTRA_DAYS, NOT_RECEIVED_MAX } from '@shared/orders';
+import { reviewTextProblem } from '@shared/review-text';
+import { ReviewWords, reviewWordsOk } from './ReviewWords';
+import { REVIEW_PHOTO_MAX } from '@shared/models';
+import { ReviewPhotoPicker, ReviewPhotoStrip, keepReviewPhotos } from './ReviewPhotos';
 import { useToast } from './Feedback';
+import { askForReviewsNow } from './PendingReviewsPrompt';
 import { useCallback, useEffect, useRef, useState, type FormEvent, type ReactNode } from 'react';
 import { Link, useNavigate } from 'react-router-dom';
 import type { BatteryContent, FreightLane, InfoRow, PriceOption, ServiceFormField, StoreWarehouse } from '@shared/models';
 import { COUNTRY_CHOICES, countryFlag } from '@shared/countries';
 import type { StoreKind } from '@shared/service-stores';
 import {
-  ACTION_LABELS, BASIS_LABELS, CHANNEL_MAX_CHARS, addressComplete, addressLine, answerText, billFor, deliveryOf, emptyAddress, flowOf,
-  needsDelivery, statusLabel,
+  BASIS_LABELS, CHANNEL_MAX_CHARS, actionLabelsFor, shipsHome, addressComplete, addressLine, answerText, billFor, deliveryOf, emptyAddress, flowOf,
+  needsDelivery, statusLabel, QUOTE_STATUS_LABELS, billQuote, type BillQuote, PARCEL_REMIND_AFTER_DAYS, parcelClosesAt,
   type AddressValue, type AnswerValue, type Answers, type ChannelMessage, type Dimensions, type Estimate, type ItemRow,
-  type CustomQuote, type RequestAction, type RequestBill, type ServiceRequest, type Standing,
+  type CustomQuote, type RequestAction, type RequestBill, type RequestPayment, type ServiceRequest, type Standing,
+  smallestPartMinor,
 } from '@shared/service-work';
 import { FREIGHT_MODE_LABELS, laneLabel, type FreightMode } from '@shared/service-stores';
-import { ApiRequestError, api, type ChannelView, type RequestView, type TeamRow } from '../api';
+import { platformFee } from '@shared/billing';
+import { ApiRequestError, api, type ChannelView, type RequestView, type StoreReviewRow, type TeamRow } from '../api';
 import { useSession } from '../session';
 import { formatMoney, timeAgo } from '../format';
-import { EmptyState, ErrorNotice, Icon } from './ui';
-import { MoneyInput } from './StoreKit';
+import { EmptyState, ErrorNotice, Icon, Modal } from './ui';
+import { JobFee } from './Billing';
+import { Spinner } from './Spinner';
+import { MoneyInput, Picture } from './StoreKit';
 import { markSeen } from './channelSeen';
+import { Lightbox } from './Lightbox';
+import { defaultAddress, type AddressInput as SavedAddressInput, type ShippingAddress } from '@shared/shipping';
 import { shrink } from './PhotoManager';
+import { ReviewWhen } from './ReviewKind';
 import '../styles/ServiceWorkKit.css';
 import { useDraftUploads } from '../draft-uploads';
+import { AddressForm, emptyAddressInput, usePinPlace } from './Shipping';
+import { RaiseDisputeModal } from './DisputeFlows';
+import { PARCEL_CUSTOMER_REASONS, PARCEL_REASON_LABELS, PARCEL_STORE_REASONS, parcelDisputeReason } from '@shared/disputes';
+import { ProofPicker } from './ProofPicker';
 
 /**
  * The pieces every screen of a store's direct work is drawn from: the page a
@@ -46,7 +63,7 @@ export function Stars({ value, size = 14, onPick }: { value: number; size?: numb
 }
 
 /** Level, rating and reliability, as chips under a store's name. */
-export function StandingChips({ standing, followers }: { standing: Standing; followers?: number }) {
+export function StandingChips({ standing, followers, record }: { standing: Standing; followers?: number; record?: { trust: number | null; disputesWon: number; disputesLost: number } }) {
   return (
     <>
       <span className="svk-chip svk-chip--level" title={standing.next ? `${standing.points} of ${standing.next} points to the next level` : 'Top level'}>
@@ -55,7 +72,11 @@ export function StandingChips({ standing, followers }: { standing: Standing; fol
       {standing.rating !== null ? (
         <span className="svk-chip"><span className="svk-chip__star">★</span> {standing.rating.toFixed(1)} <span className="faint">({standing.reviews})</span></span>
       ) : <span className="svk-chip faint">No ratings yet</span>}
+      {record && record.trust !== null && <span className="svk-chip" title="Trust score, from ratings by paying customers and the dispute record">🛡️ Trust {record.trust}</span>}
       {standing.reliability !== null && <span className="svk-chip svk-chip--ok">{standing.reliability}% delivered</span>}
+      {record && (record.disputesWon > 0 || record.disputesLost > 0) && (
+        <span className="svk-chip" title="Disputes decided, won and lost">⚖️ {record.disputesWon} won · {record.disputesLost} lost</span>
+      )}
       {followers !== undefined && <span className="svk-chip">{followers} {followers === 1 ? 'follower' : 'followers'}</span>}
     </>
   );
@@ -192,16 +213,31 @@ function ItemsInput({ value, onChange }: { value: ItemRow[]; onChange: (rows: It
 export function AddressInput({ value, onChange }: { value: AddressValue | null; onChange: (next: AddressValue) => void }) {
   const a = value ?? emptyAddress();
   const set = (patch: Partial<AddressValue>) => onChange({ ...a, ...patch });
+  // The PIN comes first and fills in the city and state; one typed over is left be.
+  const { place, finding } = usePinPlace(a.pincode);
+  const filled = useRef({ city: '', state: '' });
+  const latest = useRef(a);
+  latest.current = a;
+  useEffect(() => {
+    if (!place) return;
+    const now = latest.current;
+    const patch: Partial<AddressValue> = {};
+    if (place.state && (!now.state || now.state === filled.current.state)) { patch.state = place.state; filled.current.state = place.state; }
+    if (place.city && (!now.city || now.city === filled.current.city)) { patch.city = place.city; filled.current.city = place.city; }
+    if (Object.keys(patch).length) onChange({ ...now, ...patch });
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [place]);
   return (
     <div className="svk-address">
       <input value={a.name} placeholder="Full name" aria-label="Full name" autoComplete="name" onChange={(e) => set({ name: e.target.value })} />
       <input value={a.phone} placeholder="Phone" aria-label="Phone" inputMode="tel" autoComplete="tel" onChange={(e) => set({ phone: e.target.value })} />
-      <input className="svk-address__wide" value={a.line} placeholder="House, street, area" aria-label="Address" autoComplete="street-address"
-        onChange={(e) => set({ line: e.target.value })} />
+      <input value={a.pincode} placeholder="PIN code first" aria-label="PIN code" inputMode="numeric" autoComplete="postal-code" maxLength={6}
+        onChange={(e) => set({ pincode: e.target.value.replace(/\D/g, '').slice(0, 6) })} />
+      <span className="svk-address__pin faint">{finding ? 'Finding the place…' : place?.city ? 'City and state filled in' : 'City and state fill in from it'}</span>
       <input value={a.city} placeholder="City" aria-label="City" autoComplete="address-level2" onChange={(e) => set({ city: e.target.value })} />
       <input value={a.state} placeholder="State" aria-label="State" autoComplete="address-level1" onChange={(e) => set({ state: e.target.value })} />
-      <input value={a.pincode} placeholder="PIN code" aria-label="PIN code" inputMode="numeric" autoComplete="postal-code"
-        onChange={(e) => set({ pincode: e.target.value })} />
+      <input className="svk-address__wide" value={a.line} placeholder="House, street, area" aria-label="Address" autoComplete="street-address"
+        onChange={(e) => set({ line: e.target.value })} />
     </div>
   );
 }
@@ -331,9 +367,96 @@ export function awbOf(request: Pick<ServiceRequest, 'inbound' | 'fields' | 'answ
 }
 
 /** What the money line says: the bill once weighed, the quote once given, the estimate before either. */
-export function priceWord(request: Pick<ServiceRequest, 'billing' | 'bill' | 'quoteMinor'>): string {
+export function priceWord(request: Pick<ServiceRequest, 'billing' | 'bill' | 'quoteMinor'> & Partial<Pick<ServiceRequest, 'work'>>): string {
+  if (request.work) return 'Price';
   if (request.billing === 'arrival') return request.bill ? 'Bill' : 'Estimate';
   return request.quoteMinor !== null ? 'Quote' : 'Estimate';
+}
+
+/**
+ * A store's reviews: anyone may rate the page, and ratings from finished jobs
+ * carry a verified mark and how much was ordered - nothing else about the job.
+ */
+export function StoreReviews({ kind, ownerId, storeName, reviews, yours, canRate, signedIn, limit, onSaved }: {
+  kind: StoreKind;
+  ownerId: string;
+  storeName: string;
+  reviews: StoreReviewRow[];
+  yours: { stars: number; text: string; photoUrls?: string[] } | null;
+  canRate: boolean;
+  signedIn: boolean;
+  limit?: number;
+  onSaved: () => void;
+}) {
+  const toast = useToast();
+  const [open, setOpen] = useState(false);
+  const [stars, setStars] = useState(yours?.stars ?? 0);
+  const [text, setText] = useState(yours?.text ?? '');
+  const [photos, setPhotos] = useState<string[]>(yours?.photoUrls ?? []);
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+  const shown = limit ? reviews.slice(0, limit) : reviews;
+
+  async function save(event: FormEvent) {
+    event.preventDefault();
+    if (!stars) { setError('Pick a number of stars.'); return; }
+    const wrong = reviewTextProblem(text);
+    if (wrong) { setError(wrong); return; }
+    setBusy(true);
+    setError(null);
+    try {
+      await api.rateStore(kind, ownerId, { stars, text, photoUrls: photos });
+      keepReviewPhotos(photos);
+      toast(yours ? 'Rating updated' : 'Thanks for rating');
+      setOpen(false);
+      onSaved();
+    } catch (err) {
+      setError(err instanceof ApiRequestError ? err.message : 'That did not save.');
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  return (
+    <div className="stack">
+      {canRate && signedIn && !open && (
+        <div className="svk-rate">
+          <span className="svk-rate__what"><b>{yours ? `You rated ${storeName} ${yours.stars}★` : `Rate ${storeName}`}</b>
+            <span className="faint">Customers who shipped with them are marked verified.</span></span>
+          <button type="button" className="btn btn--ghost btn--sm" onClick={() => setOpen(true)}>{yours ? 'Edit your rating' : 'Write a rating'}</button>
+        </div>
+      )}
+      {open && (
+        <form className="svk-rate svk-rate--form" onSubmit={(event) => void save(event)}>
+          <Stars value={stars} size={24} onPick={setStars} />
+          <ReviewWords value={text} onChange={setText} max={600} label="Your review"
+            placeholder={kind === 'forwarder' ? 'How was it shipping with them? Rates, speed, updates, packing…' : 'How was the work? Finish, communication, turnaround…'} />
+          <div className="field"><span>Photos <small className="faint">· optional, up to {REVIEW_PHOTO_MAX}</small></span>
+            <ReviewPhotoPicker value={photos} onChange={setPhotos} disabled={busy} /></div>
+          {error && <ErrorNotice message={error} />}
+          <span className="svk-rate__foot">
+            <button type="button" className="btn btn--quiet btn--sm" onClick={() => setOpen(false)}>Cancel</button>
+            <button type="submit" className="btn btn--sm" disabled={busy || !stars || !reviewWordsOk(text)}>{busy ? 'Saving…' : yours ? 'Update rating' : 'Post rating'}</button>
+          </span>
+        </form>
+      )}
+      {shown.length === 0 ? (
+        <p className="faint">No reviews yet.</p>
+      ) : shown.map((review) => (
+        <article key={review.id} className="svk-review">
+          <span className="svk-review__head">
+            <Stars value={review.stars} size={13} /> <b>{review.by}</b>
+            {review.verified && <span className="svk-verified"><Icon name="check" size={11} /> Verified</span>}
+            {review.mine && <span className="faint">· you</span>}
+            <span className="faint">· <ReviewWhen kind={kind}>{timeAgo(review.at)}</ReviewWhen></span>
+          </span>
+          {review.tag && <span className="svk-ordered">{review.tag}</span>}
+          {review.text && <p>{review.text}</p>}
+          <ReviewPhotoStrip photos={review.photoUrls} about={storeName} />
+        </article>
+      ))}
+    </div>
+  );
 }
 
 /**
@@ -370,6 +493,7 @@ export function QuoteAskSheet({ store, lane, onClose }: {
   async function submit(event: FormEvent) {
     event.preventDefault();
     if (!what.trim()) { setError('Say what you are sending.'); return; }
+    if (!(Number(weight) > 0)) { setError('Say roughly how many kg you are sending — the rate is per kg.'); return; }
     setBusy(true);
     setError(null);
     try {
@@ -419,8 +543,8 @@ export function QuoteAskSheet({ store, lane, onClose }: {
           )}
           <label className="field"><span>What are you sending?</span>
             <textarea rows={3} value={what} onChange={(e) => setWhat(e.target.value)} placeholder="Boxed figures and model kits, about 20 kg every month." /></label>
-          <label className="field"><span>About how much (kg)</span>
-            <input inputMode="decimal" value={weight} onChange={(e) => setWeight(e.target.value)} placeholder="Optional" /></label>
+          <label className="field"><span>Approximate weight (kg)</span>
+            <input inputMode="decimal" required value={weight} onChange={(e) => setWeight(e.target.value)} placeholder="e.g. 20" aria-label="Approximate weight in kg" /></label>
           <div className="field"><span>Batteries</span>
             <div className="svk-sheet__radios" role="radiogroup" aria-label="Batteries">
               {([['none', 'No battery'], ['in_device', 'Inside an item'], ['loose', 'Loose / power bank']] as const).map(([value, label]) => (
@@ -449,8 +573,10 @@ export function expiresIn(quote: Pick<CustomQuote, 'expiresAt'>): string {
 
 /** A custom quote as a row: the route, the rate once given, and how long it stands. */
 export function QuoteRowCard({ quote, usable, side, to }: { quote: CustomQuote; usable: boolean; side: 'store' | 'customer'; to?: string }) {
-  const tone = quote.status === 'declined' ? 'danger' : usable ? 'ok' : 'warn';
-  const word = quote.status === 'declined' ? 'Declined' : usable ? 'Ready to ship on' : 'Waiting for a price';
+  const tone = quote.status === 'declined' || quote.status === 'rejected' ? 'danger' : usable ? 'ok' : 'warn';
+  const word = usable ? 'Ready to ship on'
+    : quote.status === 'quoted' ? (side === 'customer' ? 'Accept or reject' : 'Waiting for the customer')
+    : QUOTE_STATUS_LABELS[quote.status];
   const body = (
     <>
       <span className="svk-row__top">
@@ -461,7 +587,7 @@ export function QuoteRowCard({ quote, usable, side, to }: { quote: CustomQuote; 
         <span className={`badge badge--${tone}`}>{word}</span>
       </span>
       <span className="svk-row__facts">
-        {quote.offer ? <span><b>{formatMoney(quote.offer.ratePerKgMinor)}</b>/kg{quote.offer.minChargeKg ? ` · min ${quote.offer.minChargeKg} kg` : ''}</span>
+        {quote.offer ? <span><b>{formatMoney(quote.offer.ratePerKgMinor)}</b>/kg{quote.offer.minChargeKg ? ` · min ${quote.offer.minChargeKg} kg` : ''}{quote.offer.volumetric ? ` · vol ÷${quote.offer.volumetric.divisor}` : ''}</span>
           : <span className="faint">{quote.ask.what.slice(0, 80)}</span>}
         <span className="faint">{expiresIn(quote)}</span>
         {quote.used > 0 && <span className="faint">{quote.used} {quote.used === 1 ? 'parcel' : 'parcels'} on it</span>}
@@ -472,16 +598,38 @@ export function QuoteRowCard({ quote, usable, side, to }: { quote: CustomQuote; 
   return to ? <Link to={to} className="svk-row svk-row--tap">{body}</Link> : <div className="svk-row">{body}</div>;
 }
 
+/** A saved address as the one-line form a request keeps. */
+function fromSaved(row: ShippingAddress): AddressValue {
+  return { name: row.name, phone: row.phone, line: [row.line1, row.line2, row.locality].filter(Boolean).join(', '), city: row.city, state: row.state, pincode: row.pincode };
+}
+
 /** The bill for a weighed parcel: the scale photo, the weight, and every line. */
+/** The custom quote a parcel is billed on: its number and its terms. */
+export function QuoteRateStrip({ quote }: { quote: BillQuote }) {
+  return (
+    <div className="svk-qrate">
+      <span className="svk-qrate__tag"><Icon name="plane" size={12} /> Custom quote {quote.number}</span>
+      <span><b>{formatMoney(quote.ratePerKgMinor)}/kg</b></span>
+      {quote.minChargeKg > 0 && <span>min {quote.minChargeKg} kg</span>}
+      <span>{quote.volumetricDivisor ? `actual or volumetric ÷${quote.volumetricDivisor}, whichever is more` : 'actual weight'}</span>
+    </div>
+  );
+}
+
 export function BillCard({ bill }: { bill: RequestBill }) {
+  const [viewing, setViewing] = useState<number | null>(null);
   return (
     <div className="svk-bill">
       <div className="svk-bill__photos">
-        {bill.photoUrls.map((url) => (
-          <a key={url} href={url} target="_blank" rel="noopener noreferrer"><img src={url} alt="The parcel on the scale" loading="lazy" decoding="async" /></a>
+        {bill.photoUrls.map((url, index) => (
+          <button key={url} type="button" className="svk-bill__photo" aria-label="Open the scale photo" onClick={() => setViewing(index)}>
+            <img src={url} alt="The parcel on the scale" loading="lazy" decoding="async" />
+          </button>
         ))}
       </div>
+      {viewing !== null && <Lightbox photos={bill.photoUrls} start={viewing} plain onClose={() => setViewing(null)} />}
       <div className="svk-bill__body">
+        {bill.quote && <QuoteRateStrip quote={bill.quote} />}
         <span className="svk-bill__kg"><b>{bill.weightKg} kg</b> on the scale
           {bill.by !== 'actual' && <span className="faint"> · billed {bill.chargeableKg} kg {bill.by === 'volumetric' ? 'by size' : 'minimum'}</span>}
           {bill.box && <span className="faint"> · {bill.box.l}×{bill.box.w}×{bill.box.h} cm</span>}
@@ -491,6 +639,7 @@ export function BillCard({ bill }: { bill: RequestBill }) {
             <span key={`${line.label}-${index}`} className="svk-estimate__line"><span>{line.label}</span><b>{line.minor === 0 ? 'Free' : formatMoney(line.minor)}</b></span>
           ))}
           <span className="svk-estimate__total"><span>To pay</span><b>{formatMoney(bill.totalMinor)}</b></span>
+          {bill.overPct ? <span className="faint svk-estimate__note">{bill.overPct}% above the estimate shown at booking</span> : null}
           {bill.note && <span className="faint svk-estimate__note">“{bill.note}” — {bill.byName}</span>}
         </div>
       </div>
@@ -498,17 +647,24 @@ export function BillCard({ bill }: { bill: RequestBill }) {
   );
 }
 
+/** An artwork's picture: a photo, or the generated canvas a seeded piece gets. */
+export function PieceThumb({ url, label }: { url: string; label: string }) {
+  return <Picture url={url} label={label} className="svk-art" />;
+}
+
 /** One request as a row in a list, opening wherever `to` says. */
-export function RequestRowCard({ request, due, to, side, actions }: {
-  request: ServiceRequest; due: number; to?: string; side: 'store' | 'customer'; actions: RequestAction[];
+export function RequestRowCard({ request, due, to, side, actions, lotName }: {
+  request: ServiceRequest; due: number; to?: string; side: 'store' | 'customer'; actions: RequestAction[]; lotName?: string | null;
 }) {
   const body = (
     <>
       <span className="svk-row__top">
+        {request.piece && <span className="svk-row__art" aria-hidden="true"><PieceThumb url={request.piece.url} label={request.piece.title} /></span>}
         <span className="svk-row__title">
-          <b>{request.origin === 'link' ? request.title : request.subject?.label ?? request.title}</b>
+          {/* A packing desk looks for whose parcel it is; the customer looks for where it is going. */}
+          <b>{side === 'store' && request.kind === 'forwarder' && request.origin !== 'link' ? request.customerName : request.origin === 'link' ? request.title : request.subject?.label ?? request.title}</b>
           <span className="faint">
-            {request.number} · {side === 'store' ? request.customerName : request.storeName} · {timeAgo(request.updatedAt)}
+            {[request.kind === 'forwarder' ? null : request.number, side === 'store' ? (request.kind === 'forwarder' && request.origin !== 'link' ? request.subject?.label ?? request.title : request.customerName) : request.storeName, timeAgo(request.updatedAt)].filter(Boolean).join(' · ')}
             {side === 'store' && request.assigneeName ? ` · ${request.assigneeName}` : ''}
           </span>
         </span>
@@ -516,18 +672,20 @@ export function RequestRowCard({ request, due, to, side, actions }: {
       </span>
       <RequestProgress request={request} />
       <span className="svk-row__facts">
+        {lotName && <span className="svk-row__lot"><Icon name="box" size={12} /> Lot <b>{lotName}</b></span>}
         <span>{priceWord(request)} <b>{formatMoney(due)}</b></span>
         {request.chargeableKg ? <span><b>{request.chargeableKg}</b> kg</span> : null}
-        {request.billing === 'arrival' && awbOf(request) && <span>AWB <b>{awbOf(request)}</b></span>}
+        {request.billing === 'arrival' && awbOf(request) && !(side === 'store' && request.kind === 'forwarder') && <span>AWB <b>{awbOf(request)}</b></span>}
+        {request.awbRepeat && <span className="svk-row__ping" title={`Also on ${request.awbRepeat.numbers.join(', ')}`}>AWB used before</span>}
         {side === 'store' && request.payment && !request.payment.confirmedAt && <span className="svk-row__ping">Payment to confirm</span>}
         {side === 'store' && request.coverPayment && !request.coverPayment.confirmedAt && <span className="svk-row__ping">Cover to confirm</span>}
         {side === 'store' && actions.includes('bill') && request.status !== 'billed' && <span className="svk-row__ping">Weigh & bill</span>}
         {side === 'customer' && (actions.includes('pay') || actions.includes('pay_cover')) && <span className="svk-row__ping">Pay now</span>}
         {side === 'customer' && actions.includes('send_in') && <span className="svk-row__ping">Send your parcel</span>}
         {side === 'customer' && actions.includes('address') && needsDelivery(request) && <span className="svk-row__ping">Add delivery address</span>}
-        {side === 'store' && request.billing === 'arrival' && request.kind === 'forwarder' && needsDelivery(request) && <span className="faint">No delivery address yet</span>}
         {actions.length > 0 && side === 'store' && !request.payment?.confirmedAt && request.status === 'submitted' && <span className="svk-row__ping">Needs a quote</span>}
         {request.review && <Stars value={request.review.stars} size={12} />}
+        {side === 'store' && shipsHome(request) && needsDelivery(request) && !['delivered', 'cancelled', 'declined'].includes(request.status) && <span className="svk-row__noaddr"><Icon name="home" size={12} /> No address yet</span>}
       </span>
     </>
   );
@@ -550,6 +708,12 @@ export function RequestActions({ view, team, onChanged }: {
   const [days, setDays] = useState(String(request.turnaroundDays ?? ''));
   const [note, setNote] = useState('');
   const [reference, setReference] = useState('');
+  // The transfer screenshot: shrunk and uploaded as soon as it is picked, deleted if the payment is never sent.
+  const [shot, setShot] = useState<string | null>(null);
+  const [viewShot, setViewShot] = useState<string | null>(null);
+  // "Not received": which payment, and what to tell the customer.
+  const [rejecting, setRejecting] = useState<'reject_payment' | 'reject_cover' | null>(null);
+  const [rejectNote, setRejectNote] = useState('');
   // "I've sent it" starts from the tracking number given on the form.
   const given = (key: 'awb' | 'origin_courier') => {
     const field = request.fields.find((row) => row.key === key);
@@ -560,23 +724,122 @@ export function RequestActions({ view, team, onChanged }: {
   const [awb, setAwb] = useState(given('awb'));
   const [stars, setStars] = useState(0);
   const [review, setReview] = useState('');
+  const [reviewPhotos, setReviewPhotos] = useState<string[]>([]);
   // Where it is delivered: the buyer may add or change it until they pay, and paying asks for it if missing.
-  const delivery = request.kind === 'forwarder' && request.billing === 'arrival' ? deliveryOf(request) : null;
+  const delivery = shipsHome(request) ? deliveryOf(request) : null;
   const missingAddress = side === 'customer' && needsDelivery(request);
   const [address, setAddress] = useState<AddressValue | null>(() => delivery);
   const [editingAddress, setEditingAddress] = useState(false);
+  // The buyer's saved addresses: offered first, and a new one is kept there for next time.
+  const [book, setBook] = useState<ShippingAddress[] | null>(null);
+  const [saveToBook, setSaveToBook] = useState(true);
+  const [registered, setRegistered] = useState<{ name: string; phone: string } | null>(null);
+  /** Which choice the saved-address menu was last set to: a saved address, 'new', or nothing yet. */
+  const [picked, setPicked] = useState('');
+  const [adding, setAdding] = useState(false);
+  const [addBusy, setAddBusy] = useState(false);
+  const [addError, setAddError] = useState<string | null>(null);
+  const wantsAddress = side === 'customer' && shipsHome(request) && (missingAddress || editingAddress);
+  useEffect(() => {
+    if (!wantsAddress || book) return;
+    void api.addresses().then((view) => {
+      setBook(view.addresses);
+      setRegistered(view.registered);
+      const first = defaultAddress(view.addresses);
+      if (first && missingAddress) setAddress((now) => (now && addressComplete(now) ? now : fromSaved(first)));
+      if (first) setPicked(first.id);
+      else if (missingAddress) setAddress((now) => now ?? { name: view.registered.name, phone: view.registered.phone, line: '', city: '', state: '', pincode: '' });
+    }).catch(() => setBook([]));
+  }, [wantsAddress, book, missingAddress]);
+  const unsaved = Boolean(address && addressComplete(address) && !(book ?? []).some((row) => fromSaved(row).line === address.line && row.pincode === address.pincode));
+  /** Keeps a new delivery address in the buyer's book, quietly: the order does not wait on it. */
+  async function remember() {
+    if (!saveToBook || !unsaved || !address || (book?.length ?? 0) >= 5) return;
+    try {
+      await api.addAddress({ label: book?.length ? 'Delivery' : 'Home', name: address.name, phone: address.phone, line1: address.line, city: address.city, state: address.state, pincode: address.pincode, isDefault: !book?.length });
+    } catch { /* not worth stopping the payment for */ }
+  }
+  // The menu shows the saved address the form holds, or "new" once it holds one of its own.
+  const matching = address ? (book ?? []).find((row) => fromSaved(row).line === address.line && row.pincode === address.pincode) : undefined;
+  const pickValue = matching?.id ?? (picked ? 'new' : '');
+  function pickAddress(id: string) {
+    if (id === 'new') { setAddError(null); setAdding(true); return; }
+    setPicked(id);
+    const pick = (book ?? []).find((row) => row.id === id);
+    if (pick) setAddress(fromSaved(pick));
+  }
+  /** A new address from the shipping-details form: kept in the address book, and used for this parcel. */
+  async function addNew(value: SavedAddressInput) {
+    const full = (book?.length ?? 0) >= 5;
+    if (full) {
+      setAddress(fromSaved(value as ShippingAddress));
+      setPicked('new');
+      setAdding(false);
+      return;
+    }
+    setAddBusy(true);
+    setAddError(null);
+    try {
+      const saved = await api.addAddress(value);
+      setBook(saved.addresses);
+      setAddress(fromSaved(saved.address));
+      setPicked(saved.address.id);
+      setAdding(false);
+    } catch (err) {
+      setAddError(err instanceof ApiRequestError ? err.message : 'That address did not save.');
+    } finally {
+      setAddBusy(false);
+    }
+  }
+  const addModal = adding && (
+    <Modal title="Add a new address" onClose={() => setAdding(false)}>
+      {(book?.length ?? 0) >= 5 && <p className="faint">Your address book is full (5), so this one is used for this parcel only.</p>}
+      <AddressForm
+        initial={{ ...emptyAddressInput(registered ?? { name: address?.name ?? '', phone: address?.phone ?? '' }), isDefault: !(book?.length) }}
+        registeredPhone={registered?.phone ?? ''} canDefault={(book?.length ?? 0) > 0 && (book?.length ?? 0) < 5}
+        busy={addBusy} error={addError} onCancel={() => setAdding(false)} onSave={(value) => void addNew(value)} />
+    </Modal>
+  );
+  const savedPicker = book && book.length === 0 ? (
+    <>
+      <button type="button" className="btn btn--ghost btn--sm svk-acts__wide" onClick={() => { setAddError(null); setAdding(true); }}>
+        <Icon name="plus" size={13} /> Add a new address
+      </button>
+    </>
+  ) : book && book.length > 0 && (
+    <>
+    <label className="field svk-acts__wide"><span>Deliver to which address</span>
+      <select value={pickValue} onChange={(e) => pickAddress(e.target.value)}>
+        {!pickValue && <option value="">Choose…</option>}
+        {book.map((row) => <option key={row.id} value={row.id}>{row.label || row.name} · {row.line1}, {row.city}</option>)}
+        <option value="new">+ Add a new address</option>
+      </select></label>
+    </>
+  );
+  const saveBox = unsaved && (book?.length ?? 0) < 5 && (
+    <label className="tick svk-acts__wide"><input type="checkbox" checked={saveToBook} onChange={(e) => setSaveToBook(e.target.checked)} /><span>Save to my addresses</span></label>
+  );
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
-  const words = ACTION_LABELS[kind];
+  const words = actionLabelsFor(request);
+
+  // Paying in parts: how much of it this transfer was.
+  const [part, setPart] = useState(false);
+  const [partMinor, setPartMinor] = useState(0);
+  const payMinor = part ? partMinor : view.left;
+  const partOk = !part || (payMinor >= smallestPartMinor(request) && payMinor <= view.left);
 
   async function act(action: RequestAction, extra: Record<string, unknown> = {}) {
     setBusy(true);
     setError(null);
     try {
-      const next = await api.actOnServiceRequest(kind, request.ownerId, request.id, { action, ...extra });
+      const next = await api.actOnServiceRequest(kind, request.ownerId, request.id, { action, ...(action === 'accept' ? { seenMinor: view.due } : {}), ...extra });
+      if (action === 'review') keepReviewPhotos(extra.photoUrls as string[] | undefined);
       setNote('');
       if (action === 'address') setEditingAddress(false);
       onChanged(next);
+      // Closed: ask for the rating straight away.
+      if (action === 'complete' && side === 'customer') askForReviewsNow();
     } catch (err) {
       setError(err instanceof ApiRequestError ? err.message : 'That did not save.');
     } finally {
@@ -589,9 +852,15 @@ export function RequestActions({ view, team, onChanged }: {
   };
 
   const simple = (['receive', 'start', 'deliver', 'complete', 'accept', 'confirm_payment', 'confirm_cover'] as const).filter((action) => actions.includes(action));
+  const closes = shipsHome(request) ? parcelClosesAt(request) : null;
+  const closesWords = closes ? new Date(closes).toLocaleDateString('en-IN', { day: 'numeric', month: 'short' }) : '';
+  const saidNot = request.notReceived?.length ?? 0;
+  const [cStars, setCStars] = useState(0);
+  const [cReview, setCReview] = useState('');
 
   return (
     <div className="svk-acts stack">
+      {addModal}
       {actions.includes('quote') && (
         <form className="svk-acts__form" onSubmit={submit('quote', { quoteMinor: quote, days: Number(days) || undefined, note })}>
           <label className="field"><span>Your price</span><MoneyInput label="Quote" value={quote} onChange={setQuote} /></label>
@@ -599,6 +868,7 @@ export function RequestActions({ view, team, onChanged }: {
           <label className="field svk-acts__wide"><span>Note to the customer</span>
             <input value={note} onChange={(e) => setNote(e.target.value)}
               placeholder={kind === 'forwarder' ? 'Billed on volumetric 6.2 kg. Flies Saturday.' : 'Includes priming and a gloss coat.'} /></label>
+          <span className="svk-acts__wide"><JobFee kind={kind} amountMinor={quote} kg={request.chargeableKg ?? null} terms={request.feeTerms ?? null} /></span>
           <div className="row svk-acts__wide">
             <button type="submit" className="btn" disabled={busy || !quote}>{request.status === 'quoted' ? 'Update quote' : words.quote}</button>
             {actions.includes('decline') && (
@@ -615,11 +885,17 @@ export function RequestActions({ view, team, onChanged }: {
         </form>
       )}
       {actions.includes('pay_cover') && (
-        <form className="svk-acts__form" onSubmit={submit('pay_cover', { reference })}>
+        <form className="svk-acts__form" onSubmit={submit('pay_cover', { reference, screenshotUrl: shot })}>
           <label className="field svk-acts__wide"><span>Payment reference for the cover</span>
             <input value={reference} onChange={(e) => setReference(e.target.value)} placeholder="UPI ref / UTR" /></label>
-          <button type="submit" className="btn svk-acts__wide" disabled={busy}>{words.pay_cover} · {formatMoney(view.coverDue)}</button>
+          <div className="field svk-acts__wide"><span>Payment screenshot *</span><ProofPicker value={shot} onChange={setShot} /></div>
+          <button type="submit" className="btn svk-acts__wide" disabled={busy || !shot}>{words.pay_cover} · {formatMoney(view.coverDue)}</button>
         </form>
+      )}
+      {actions.includes('land') && (
+        <button type="button" className="btn svk-acts__wide" disabled={busy} onClick={() => void act('land')}>
+          {busy ? <Spinner size={14} /> : <Icon name="check" size={14} />} {words.land}
+        </button>
       )}
       {actions.includes('bill') && <BillForm request={request} busy={busy} onSend={(extra) => void act('bill', extra)} />}
       {actions.includes('address') && !(missingAddress && actions.includes('pay')) && (
@@ -639,8 +915,10 @@ export function RequestActions({ view, team, onChanged }: {
             </p>
           )}
           {editingAddress && (
-            <form className="stack" onSubmit={submit('address', { address })}>
+            <form className="stack" onSubmit={(event) => { void remember(); submit('address', { address })(event); }}>
+              {savedPicker}
               <AddressInput value={address} onChange={setAddress} />
+              {saveBox}
               <div className="row">
                 <button type="submit" className="btn btn--sm" disabled={busy || !addressComplete(address)}>{words.address ?? 'Save address'}</button>
                 <button type="button" className="btn btn--quiet btn--sm" disabled={busy} onClick={() => setEditingAddress(false)}>Cancel</button>
@@ -649,16 +927,39 @@ export function RequestActions({ view, team, onChanged }: {
           )}
         </div>
       )}
+      {side === 'customer' && (actions.includes('pay') || actions.includes('pay_cover')) && /payment has not arrived/.test(request.history[request.history.length - 1]?.note ?? '') && (
+        <div className="svk-rejected svk-acts__wide" role="alert">
+          <Icon name="bell" size={16} />
+          <span><b>{request.storeName} has not received your payment.</b> {request.history[request.history.length - 1]!.note.split(' — ')[1]?.replace(/\.$/, '') ?? 'Check the transfer, then pay again with the screenshot.'}</span>
+        </div>
+      )}
       {actions.includes('pay') && (
-        <form className="svk-acts__form" onSubmit={submit('pay', missingAddress ? { reference, address } : { reference })}>
+        <form className="svk-acts__form" onSubmit={(event) => { if (!shot) { event.preventDefault(); return; } if (missingAddress) void remember(); submit('pay', { reference, screenshotUrl: shot, ...(missingAddress ? { address } : {}), ...(part ? { amountMinor: payMinor } : {}) })(event); }}>
           {missingAddress && (
             <div className="field svk-acts__wide"><span>Deliver to *</span>
+              {savedPicker}
               <AddressInput value={address} onChange={setAddress} />
-              <span className="field__hint">Where it goes once you have paid.</span></div>
+              {saveBox}
+              <span className="field__hint">{pickValue === 'new'
+                ? ((book?.length ?? 0) >= 5 ? 'A new address for this parcel. Your address book is full (5), so it is not kept.' : 'A new address — fill it in, and tick "Save to my addresses" to keep it for next time.')
+                : book?.length ? 'From your saved addresses — pick another or add a new one above.' : 'Where it goes once you have paid.'}</span></div>
+          )}
+          {smallestPartMinor(request) < view.left && (
+            <div className="field svk-acts__wide">
+              <label className="svk-part"><input type="checkbox" checked={part} onChange={(e) => { setPart(e.target.checked); setPartMinor(0); }} /> I paid part of it, not all {formatMoney(view.left)}</label>
+              {part && (
+                <>
+                  <MoneyInput label="How much you paid" value={partMinor} onChange={setPartMinor} />
+                  <span className="field__hint">At least {formatMoney(smallestPartMinor(request))}. They go ahead once the rest is paid too.</span>
+                </>
+              )}
+            </div>
           )}
           <label className="field svk-acts__wide"><span>Payment reference</span>
             <input value={reference} onChange={(e) => setReference(e.target.value)} placeholder="UPI ref / UTR" /></label>
-          <button type="submit" className="btn svk-acts__wide" disabled={busy || (missingAddress && !addressComplete(address))}>{words.pay} · {formatMoney(view.due)}</button>
+          <div className="field svk-acts__wide"><span>Payment screenshot *</span><ProofPicker value={shot} onChange={setShot} />
+            {!shot && <span className="field__hint">Attach the screenshot of your transfer so they can match it.</span>}</div>
+          <button type="submit" className="btn svk-acts__wide" disabled={busy || !shot || !partOk || (missingAddress && !addressComplete(address))}>{words.pay} · {formatMoney(payMinor)}</button>
         </form>
       )}
       {actions.includes('ship') && (
@@ -668,6 +969,24 @@ export function RequestActions({ view, team, onChanged }: {
           <button type="submit" className="btn svk-acts__wide" disabled={busy || !awb.trim()}>{words.ship}</button>
         </form>
       )}
+      {(['confirm_payment', 'confirm_cover'] as const).map((action) => {
+        const url = actions.includes(action) ? (action === 'confirm_payment' ? request.payment : request.coverPayment)?.screenshotUrl : null;
+        return url ? (
+          <button key={action} type="button" className="svk-acts__shot svk-acts__wide" onClick={() => setViewShot(url)}>
+            <img src={url} alt="Payment screenshot" loading="lazy" decoding="async" />
+            <span><b>Payment screenshot</b><span className="faint">Tap to check it before you confirm</span></span>
+          </button>
+        ) : null;
+      })}
+      {viewShot && <Lightbox photos={[viewShot]} start={0} plain onClose={() => setViewShot(null)} />}
+      {side === 'customer' && shipsHome(request) && request.status === 'shipped' && closes && (
+        <p className="faint svk-acts__wide">
+          {request.storeDeliveredAt ? `${request.storeName} says it was delivered. ` : ''}
+          Got it? Tap “{words.complete}” and it closes now. Not yet? Tap “{words.not_received}” and it stays open {NOT_RECEIVED_EXTRA_DAYS} more days
+          {saidNot < NOT_RECEIVED_MAX ? ` (${NOT_RECEIVED_MAX - saidNot} ${NOT_RECEIVED_MAX - saidNot === 1 ? 'time' : 'times'} left)` : ''}. Otherwise it counts as delivered on {closesWords}.
+          {saidNot >= NOT_RECEIVED_MAX && ' You have used both extensions — if it still has not come, raise a dispute below.'}
+        </p>
+      )}
       {simple.length > 0 && (
         <div className="row svk-acts__row">
           {simple.map((action) => (
@@ -675,14 +994,47 @@ export function RequestActions({ view, team, onChanged }: {
               {action === 'confirm_payment' && <Icon name="check" size={14} />} {words[action]}
             </button>
           ))}
+          {actions.includes('not_received') && (
+            <button type="button" className="btn btn--danger" disabled={busy} onClick={() => void act('not_received')}>
+              <Icon name="close" size={14} /> {words.not_received}
+            </button>
+          )}
+          {(['reject_payment', 'reject_cover'] as const).filter((action) => actions.includes(action)).map((action) => (
+            <button key={action} type="button" className="btn btn--danger" disabled={busy} aria-expanded={rejecting === action}
+              onClick={() => { setRejectNote(''); setRejecting(rejecting === action ? null : action); }}>
+              <Icon name="close" size={14} /> {action === 'reject_cover' ? 'Cover not received' : 'Not received'}
+            </button>
+          ))}
         </div>
       )}
+      {rejecting && actions.includes(rejecting) && (
+        <form className="svk-acts__form svk-reject" onSubmit={(event) => { event.preventDefault(); void act(rejecting, { note: rejectNote }); }}>
+          <label className="field svk-acts__wide"><span>What should they know? (optional)</span>
+            <input value={rejectNote} onChange={(e) => setRejectNote(e.target.value)} placeholder="Nothing came in with that reference / ₹500 short" maxLength={300} /></label>
+          <p className="faint svk-acts__wide">They are told the money has not arrived, and asked to pay again.{rejecting === 'reject_payment' && request.payment?.creditMinor ? ' The store credit it used goes back to them.' : ''}</p>
+          <div className="row svk-acts__wide">
+            <button type="submit" className="btn btn--danger" disabled={busy}>Tell them it has not arrived</button>
+            <button type="button" className="btn btn--quiet" disabled={busy} onClick={() => setRejecting(null)}>Cancel</button>
+          </div>
+        </form>
+      )}
       {actions.includes('review') && (
-        <form className="svk-acts__form" onSubmit={submit('review', { stars, text: review })}>
+        <form className="svk-acts__form" onSubmit={submit('review', { stars, text: review, photoUrls: reviewPhotos })}>
           <div className="field svk-acts__wide"><span>How did it go?</span><Stars value={stars} size={26} onPick={setStars} /></div>
-          <label className="field svk-acts__wide"><span>A few words for others</span>
-            <textarea rows={2} value={review} onChange={(e) => setReview(e.target.value)} /></label>
-          <button type="submit" className="btn svk-acts__wide" disabled={busy || !stars}>Post rating</button>
+          <div className="svk-acts__wide"><ReviewWords value={review} onChange={setReview} rows={2} max={1000} label="A few words for others"
+            placeholder={request.kind === 'forwarder' ? 'How fast it came, how it was packed, how well they kept you posted…' : 'How the work turned out, how they kept you posted…'} /></div>
+          <div className="field svk-acts__wide"><span>Photos <small className="faint">· optional, up to {REVIEW_PHOTO_MAX}</small></span>
+            <ReviewPhotoPicker value={reviewPhotos} onChange={setReviewPhotos} disabled={busy} /></div>
+          <button type="submit" className="btn svk-acts__wide" disabled={busy || !stars || !reviewWordsOk(review)}>Post rating</button>
+        </form>
+      )}
+      {actions.includes('review_customer') && (
+        <form className="svk-acts__form" onSubmit={submit('review_customer', { stars: cStars, text: cReview })}>
+          <div className="field svk-acts__wide"><span>How was {request.customerName} to work with?</span><Stars value={cStars} size={26} onPick={setCStars} /></div>
+          <div className="svk-acts__wide"><ReviewWords value={cReview} onChange={setCReview} rows={2} max={1000} label="A few words"
+            hint="They see it once they have rated you, or after a week."
+            placeholder="Paid on time? Clear about what they wanted? Easy to deal with?" /></div>
+          <button type="submit" className="btn svk-acts__wide" disabled={busy || !cStars || !reviewWordsOk(cReview)}>{busy ? <Spinner size={14} /> : null} Post rating</button>
         </form>
       )}
       {actions.includes('cancel') && (
@@ -696,8 +1048,44 @@ export function RequestActions({ view, team, onChanged }: {
           </select>
         </label>
       )}
+      {side === 'store' && shipsHome(request) && request.status === 'shipped' && request.tracking && (
+        <p className="faint svk-acts__wide">
+          {request.storeDeliveredAt ? 'You marked it delivered — we asked ' : 'Waiting for '}{request.customerName} to tap “{words.complete}”. They are reminded daily from day {PARCEL_REMIND_AFTER_DAYS} after dispatch, and it counts as delivered on {closesWords} if nobody raises a problem.
+          {saidNot > 0 && ` They said it has not arrived ${saidNot === 1 ? 'once' : `${saidNot} times`}, so it stays open ${saidNot * NOT_RECEIVED_EXTRA_DAYS} days longer.`}
+        </p>
+      )}
       {error && <ErrorNotice message={error} />}
+      {(request.kind === 'forwarder' || request.work) && <ParcelDispute request={request} side={side} />}
     </div>
+  );
+}
+
+/**
+ * "Raise a dispute" on a parcel, from either side and at any stage: the
+ * category its stage points to is already picked (a wrong bill once billed,
+ * "never arrived" once dispatched), and the customer's 10-day auto-close
+ * waits while it is open.
+ */
+function ParcelDispute({ request, side }: { request: ServiceRequest; side: 'store' | 'customer' }) {
+  const [open, setOpen] = useState(() => typeof window !== 'undefined' && new URLSearchParams(window.location.search).get('dispute') === '1');
+  if (request.status === 'cancelled' || request.status === 'declined') return null;
+  const againstId = side === 'customer' ? request.ownerId : request.customerId;
+  if (!againstId) return null;
+  const codes = side === 'customer' ? PARCEL_CUSTOMER_REASONS : PARCEL_STORE_REASONS;
+  const picked = parcelDisputeReason(request, side);
+  return (
+    <>
+      <button type="button" className="btn btn--quiet btn--sm svk-dispute" onClick={() => setOpen(true)}>
+        <Icon name="megaphone" size={13} /> Raise a dispute
+      </button>
+      {open && (
+        <RaiseDisputeModal
+          target={{ type: 'parcel', id: request.id, parentId: request.storeId, againstId, label: side === 'customer' ? `Parcel ${awbOf(request) || request.number} with ${request.storeName}` : `${request.customerName}'s parcel ${awbOf(request) || request.number}` }}
+          reasonChoices={codes.map((code) => ({ code, label: PARCEL_REASON_LABELS[code] ?? code }))}
+          initialReason={picked}
+          onClose={() => setOpen(false)} />
+      )}
+    </>
   );
 }
 
@@ -720,8 +1108,18 @@ function BillForm({ request, busy, onSend }: {
   const [error, setError] = useState<string | null>(null);
   const kg = Number(weight) || 0;
   const hasBox = box.l > 0 && box.w > 0 && box.h > 0;
-  const added = extraLabel.trim() && extraMinor ? [{ label: extraLabel.trim(), minor: extraMinor }] : [];
+  const domesticRate = request.rate?.domesticPerKgMinor ?? 0;
+  const [domestic, setDomestic] = useState(false);
+  const [domesticEdit, setDomesticEdit] = useState<number | null>(null);
+  const domesticMinor = domesticEdit ?? Math.round(domesticRate * kg);
+  const added = [
+    ...(domestic && domesticMinor ? [{ label: `Domestic shipping · ${kg} kg`, minor: domesticMinor }] : []),
+    ...(extraLabel.trim() && extraMinor ? [{ label: extraLabel.trim(), minor: extraMinor }] : []),
+  ];
   const preview = kg > 0 ? billFor(request, kg, hasBox ? box : null, added) : null;
+  const freightRate = request.rate?.ratePerKgMinor ?? 0;
+  const quoted = billQuote(request);
+  const fee = preview && request.feeTerms ? platformFee(request.feeTerms, { amountMinor: preview.totalMinor, kg: preview.chargeableKg }) : null;
 
   async function pick(files: FileList | null) {
     if (!files?.length) return;
@@ -744,8 +1142,12 @@ function BillForm({ request, busy, onSend }: {
       onSend({ weightKg: kg, box: hasBox ? box : null, photoUrls: photos, added, note });
     }}>
       <h3 className="svk-acts__wide">{request.bill ? 'Change the bill' : 'Arrived? Weigh it and send the bill'}</h3>
+      {quoted && <span className="svk-acts__wide"><QuoteRateStrip quote={quoted} /></span>}
       <label className="field"><span>Weight on the scale (kg)</span>
         <input inputMode="decimal" value={weight} onChange={(e) => setWeight(e.target.value)} placeholder="6.4" required /></label>
+      {preview && freightRate > 0 && (
+        <p className="svk-billform__calc svk-acts__wide">{preview.chargeableKg} kg{preview.by !== 'actual' ? ` (${preview.by})` : ''} × {formatMoney(freightRate)}/kg{quoted ? ' quoted' : ''} = <b>{formatMoney(Math.round(freightRate * preview.chargeableKg))}</b></p>
+      )}
       <div className="field"><span>Box (cm) · if charged by size</span>
         <span className="svk-billform__box">
           {(['l', 'w', 'h'] as const).map((side) => (
@@ -758,8 +1160,8 @@ function BillForm({ request, busy, onSend }: {
         <div className="svk-billform__photos">
           {photos.map((url) => (
             <span key={url} className="svk-billform__photo">
-              <img src={url} alt="" />
-              <button type="button" aria-label="Remove photo" onClick={() => setPhotos(photos.filter((row) => row !== url))}><Icon name="close" size={12} /></button>
+              <img src={url} alt="" loading="lazy" decoding="async" />
+              <button type="button" aria-label="Remove photo" onClick={() => { uploads.discard(url); setPhotos(photos.filter((row) => row !== url)); }}><Icon name="close" size={12} /></button>
             </span>
           ))}
           {photos.length < 4 && (
@@ -772,6 +1174,16 @@ function BillForm({ request, busy, onSend }: {
       </div>
       <label className="field"><span>Anything added</span><input value={extraLabel} onChange={(e) => setExtraLabel(e.target.value)} placeholder="Duty at actuals" /></label>
       <label className="field"><span>Amount</span><MoneyInput label="Amount added" value={extraMinor} onChange={setExtraMinor} /></label>
+      <label className="tick svk-acts__wide">
+        <input type="checkbox" checked={domestic} onChange={(e) => { setDomestic(e.target.checked); setDomesticEdit(null); }} />
+        <span>Domestic shipping in India <span className="faint">{domesticRate > 0 ? `· ${formatMoney(domesticRate)}/kg` : '· no rate set on this route'}</span></span>
+      </label>
+      {domestic && (
+        <div className="field svk-acts__wide"><span>Domestic shipping amount</span>
+          <MoneyInput label="Domestic shipping amount" value={domesticMinor} onChange={setDomesticEdit} />
+          {domesticRate > 0 && kg > 0 && <p className="svk-billform__calc">{kg} kg × {formatMoney(domesticRate)}/kg = <b>{formatMoney(Math.round(domesticRate * kg))}</b></p>}
+        </div>
+      )}
       <label className="field svk-acts__wide"><span>Note to the customer</span>
         <input value={note} onChange={(e) => setNote(e.target.value)} placeholder="Repacked to cut the size." /></label>
       {preview && (
@@ -782,6 +1194,11 @@ function BillForm({ request, busy, onSend }: {
           <span className="svk-estimate__total"><span>Bill</span><b>{formatMoney(preview.totalMinor)}</b></span>
         </div>
       )}
+      {fee && request.feeTerms?.perKgMinor ? (
+        <p className="svk-billform__fee svk-acts__wide">
+          You need to pay {formatMoney(request.feeTerms.perKgMinor)} × {preview!.chargeableKg} kg = <b>{formatMoney(fee.feeMinor)}</b> to Figmark as fees{fee.gstMinor > 0 ? ` (+ ${formatMoney(fee.gstMinor)} GST)` : ''}. It goes on your statement like the fee on a sale.
+        </p>
+      ) : null}
       {error && <span className="svk-acts__wide"><ErrorNotice message={error} /></span>}
       <button type="submit" className="btn svk-acts__wide" disabled={busy || uploading || !kg || photos.length === 0}>
         {photos.length === 0 ? 'Add the scale photo to send' : `Send the bill${preview ? ` · ${formatMoney(preview.totalMinor)}` : ''}`}
@@ -790,11 +1207,45 @@ function BillForm({ request, busy, onSend }: {
   );
 }
 
-export function RequestLog({ request }: { request: ServiceRequest }) {
+/**
+ * The one timeline of a request. A customer sees the company's moves under the
+ * company's name; the store's own team sees which person made each one.
+ */
+/**
+ * "Paid ₹10,150" as a link that opens the transfer screenshot, when there is one.
+ * Anything else passed through stays plain text.
+ */
+export function PaidLink({ payment, children }: { payment: RequestPayment | null | undefined; children: ReactNode }) {
+  const [open, setOpen] = useState(false);
+  const url = payment?.screenshotUrl;
+  if (!url) return <>{children}</>;
+  return (
+    <>
+      <button type="button" className="svk-paidlink" onClick={() => setOpen(true)} title="See the payment screenshot">
+        {children} <Icon name="image" size={12} />
+      </button>
+      {open && <Lightbox photos={[url]} start={0} plain onClose={() => setOpen(false)} />}
+    </>
+  );
+}
+
+export function RequestLog({ request, side = 'store' }: { request: ServiceRequest; side?: 'store' | 'customer' }) {
+  // The company speaks, not the person on its team: both sides see the company's name for its moves.
+  const who = (event: ServiceRequest['history'][number]) => (event.by !== request.customerId && event.by !== 'system' ? request.storeName : event.byName);
+  // Only the latest "Paid" line is the claim the screenshot belongs to: one taken back earlier has none.
+  const lastIndex = (match: RegExp) => request.history.map((event) => match.test(event.note)).lastIndexOf(true);
+  const payAt = request.payment ? lastIndex(/^Paid ₹/) : -1;
+  const coverAt = request.coverPayment ? lastIndex(/^Paid the cover ₹/) : -1;
+  const note = (event: ServiceRequest['history'][number], index: number) => {
+    const linked = index === payAt ? { match: /^Paid ₹[\d,.]+/, payment: request.payment } : index === coverAt ? { match: /^Paid the cover ₹[\d,.]+/, payment: request.coverPayment } : null;
+    const head = linked ? event.note.match(linked.match)?.[0] : undefined;
+    if (!linked || !head || !linked.payment?.screenshotUrl) return event.note;
+    return <><PaidLink payment={linked.payment}>{head}</PaidLink>{event.note.slice(head.length)}</>;
+  };
   return (
     <ol className="svk-log">
-      {[...request.history].reverse().map((event, index) => (
-        <li key={`${event.at}-${index}`}><span><b>{event.byName}</b> {event.note}</span><span className="faint">{timeAgo(event.at)}</span></li>
+      {request.history.map((event, index) => ({ event, index })).reverse().map(({ event, index }) => (
+        <li key={`${event.at}-${index}`}><span><b>{who(event)}</b> {note(event, index)}</span><span className="faint">{timeAgo(event.at)}</span></li>
       ))}
     </ol>
   );
@@ -829,7 +1280,12 @@ export function StoreChannel({ kind, ownerId, storeName, accentLogo }: { kind: S
   }, [kind, ownerId]);
 
   useEffect(() => { void load(); }, [load]);
-  useEffect(() => { end.current?.scrollIntoView({ block: 'nearest' }); }, [view?.messages.length]);
+  // The newest message, in view inside the channel's own list - never by scrolling the page,
+  // which would drag a store page down to its channel the moment it opens.
+  useEffect(() => {
+    const list = end.current?.parentElement;
+    if (list && list.scrollHeight > list.clientHeight) list.scrollTop = list.scrollHeight;
+  }, [view?.messages.length]);
   useEffect(() => { if (view?.me?.canSpeakAsCompany) setAsCompany(true); }, [view?.me?.canSpeakAsCompany]);
 
   async function send(event: FormEvent) {

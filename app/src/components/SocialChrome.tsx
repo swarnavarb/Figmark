@@ -1,7 +1,4 @@
-import {
-  useCallback, useEffect, useRef, useState,
-  type MouseEvent as ReactMouseEvent, type PointerEvent as ReactPointerEvent, type ReactNode,
-} from 'react';
+import { useEffect, useRef, useState, type ReactNode } from 'react';
 import { Link, useNavigate } from 'react-router-dom';
 import { ApiRequestError, api, type SocialSearchResult } from '../api';
 import { ProfileMenu } from '../AppShell';
@@ -11,6 +8,7 @@ import { Icon, type IconName } from './Icon';
 import { MESSAGES_NEWS_EVENT, Notifications } from './Notifications';
 import { VoicePicker, useVoice } from './SocialVoice';
 import { forumHasNews, seenMap, unreadOf } from './channelSeen';
+import '../styles/SocialChrome.css';
 
 /**
  * The social tab's own chrome: one gradient block for the header, a slim bar
@@ -144,7 +142,7 @@ export function SocialTop({ view, onView }: { view: SocialView; onView: (view: S
             <Link to="/" className="soctop__mark" aria-label="Figmark home" />
             <h1 className="soctop__title">Social</h1>
             <div className="soctop__tools">
-              <button type="button" className="soctop__icon" aria-label="Search people, shops and forums"
+              <button type="button" className="soctop__icon" aria-label="Search people, shops, forwarders, artists and forums"
                 onClick={() => setSearching(true)}>
                 <Icon name="search" size={18} />
               </button>
@@ -167,7 +165,7 @@ export function SocialTop({ view, onView }: { view: SocialView; onView: (view: S
             tabIndex={compact ? 0 : -1} onClick={() => window.scrollTo({ top: 0, behavior: 'smooth' })} />
           <nav className="soccompact__tabs" aria-label="Social sections" ref={slim}>{compact && tabRow(true)}</nav>
           <span className="soctop__voice"><VoicePicker size={34} switchOnly /></span>
-          <button type="button" className="soccompact__search" aria-label="Search people, shops and forums"
+          <button type="button" className="soccompact__search" aria-label="Search people, shops, forwarders, artists and forums"
             tabIndex={compact ? 0 : -1} onClick={() => setSearching(true)}>
             <Icon name="search" size={17} />
           </button>
@@ -226,15 +224,15 @@ export function SocialSearch({ onClose }: { onClose: () => void }) {
     navigate(to);
   };
 
-  const empty = result && result.people.length + result.shops.length + result.forums.length === 0;
+  const empty = result && result.people.length + result.shops.length + result.forums.length + (result.stores?.length ?? 0) === 0;
 
   return (
-    <div className="socsearch social" role="dialog" aria-modal="true" aria-label="Search people, shops and forums">
+    <div className="socsearch social" role="dialog" aria-modal="true" aria-label="Search people, shops, forwarders, artists and forums">
       <div className="socsearch__bar">
         <label className="socsearch__field">
           <Icon name="search" size={17} />
           <input autoFocus value={q} onChange={(event) => setQ(event.target.value)}
-            placeholder="People, shops, forums…" aria-label="Search people, shops and forums" />
+            placeholder="People, shops, forwarders, artists…" aria-label="Search people, shops, forwarders, artists and forums" />
           {busy && <span className="writer__spin socsearch__spin" aria-hidden="true" />}
         </label>
         <button type="button" className="socsearch__close" onClick={onClose}>Cancel</button>
@@ -322,6 +320,24 @@ export function SocialMatches({ result, open, onError }: {
                 </span>
               </button>
               {shop.mine ? <span className="faint">Yours</span> : followButton(shop.id, shop.following)}
+            </div>
+          ))}
+        </section>
+      )}
+
+      {(result.stores?.length ?? 0) > 0 && (
+        <section className="socsearch__group">
+          <h2>Forwarders and artists</h2>
+          {result.stores!.map((store) => (
+            <div key={`${store.kind}:${store.ownerId}`} className="socsearch__row">
+              <button type="button" className="socsearch__open" onClick={() => open(`/services/${store.kind}/${encodeURIComponent(store.slug)}`)}>
+                {store.logoUrl ? <img loading="lazy" decoding="async" className="socsearch__photo" src={store.logoUrl} alt="" /> : <Avatar name={store.name} size={44} />}
+                <span className="socsearch__who">
+                  <strong>{store.name} <span className="socsearch__kind">{store.kind === 'forwarder' ? 'Freight forwarder' : 'Artist'}</span></strong>
+                  {store.tagline && <span className="faint">{store.tagline}</span>}
+                </span>
+              </button>
+              {store.mine && <span className="faint">Yours</span>}
             </div>
           ))}
         </section>
@@ -424,64 +440,4 @@ export function useScrolledPast(px: number): boolean {
     return () => window.removeEventListener('scroll', check);
   }, [px]);
   return past;
-}
-
-/* ── Long press ────────────────────────────────────────────────────────── */
-
-const LONG_PRESS_MS = 420;
-const WANDER_PX = 10;
-
-/**
- * Hold to open a message's actions - reply, react, copy - as every messenger
- * does, and right-click to do the same with a mouse.
- *
- * A tap stays a tap: links, photos and the quote inside a bubble keep
- * working, and a finger that moves is scrolling, not holding.
- */
-export function useLongPress(onLong: () => void) {
-  const timer = useRef<number | null>(null);
-  const start = useRef<{ x: number; y: number } | null>(null);
-  const fired = useRef(false);
-
-  const cancel = useCallback(() => {
-    if (timer.current) window.clearTimeout(timer.current);
-    timer.current = null;
-    start.current = null;
-  }, []);
-
-  useEffect(() => cancel, [cancel]);
-
-  return {
-    onPointerDown: (event: ReactPointerEvent) => {
-      if (event.button !== 0) return;
-      fired.current = false;
-      start.current = { x: event.clientX, y: event.clientY };
-      timer.current = window.setTimeout(() => {
-        fired.current = true;
-        timer.current = null;
-        navigator.vibrate?.(12);
-        onLong();
-      }, LONG_PRESS_MS);
-    },
-    onPointerMove: (event: ReactPointerEvent) => {
-      if (!start.current) return;
-      if (Math.hypot(event.clientX - start.current.x, event.clientY - start.current.y) > WANDER_PX) cancel();
-    },
-    onPointerUp: cancel,
-    onPointerLeave: cancel,
-    onPointerCancel: cancel,
-    onContextMenu: (event: ReactMouseEvent) => {
-      event.preventDefault();
-      cancel();
-      onLong();
-    },
-    /** Swallows the click that ends a long press, so it does not also tap. */
-    onClickCapture: (event: ReactMouseEvent) => {
-      if (fired.current) {
-        event.preventDefault();
-        event.stopPropagation();
-        fired.current = false;
-      }
-    },
-  };
 }

@@ -23,7 +23,7 @@ import type { CosmosConfig } from '../config.js';
 import type { BackendStatus, CatalogQuery, OrderFigures, OrderPlaceFacts, PostPageOptions, Repository, SellerCardSource } from './repository.js';
 import { BUMP_COOLDOWN_MS, feedOrder, inPage, sessionDigest } from './repository.js';
 import { mapLimit } from './lot-view.js';
-import { identifiersOf, normaliseIdentifier } from './memory-repository.js';
+import { googleIdentifier, identifiersOf, normaliseIdentifier } from './memory-repository.js';
 import { photoNamesIn } from '../storage/unused.js';
 import { VIEW_LOG_DAYS, dayKey, type ViewSource } from '../../../shared/seller-data.js';
 import { ReadSnapshots, StaleWriteError, adopt, mergeChanges } from './concurrency.js';
@@ -42,6 +42,9 @@ function revocationId(token: string): string {
   return `revoked:${sessionDigest(token)}`;
 }
 
+/** More listings than any shop, or the site, holds: "no limit" for a query that has to name one. */
+const EVERY_LISTING = 100_000;
+
 /**
  * Cosmos DB (Core/SQL) implementation.
  *
@@ -56,6 +59,13 @@ const FEED_PARTITIONS_MAX = 40;
 /** Extra posts read past a page, so posts sharing a millisecond can be ordered by id before it is cut. */
 const FEED_TIE_SLACK = 5;
 const RECENT_TTL_MS = 15_000;
+/**
+ * Past its time, the window is still handed out for this long while a new one
+ * is read behind it, so no reader waits on the biggest query the feeds have.
+ */
+const RECENT_STALE_MS = 30_000;
+/** Posts always read at least, so a caller wanting few does not leave a window too short for the next. */
+const RECENT_MIN = 800;
 const FORUM_TTL_MS = 60_000;
 /** Accounts holding a service store of one kind, or of either. */
 const STORE_OWNERS: Record<StoreKind, string> = {
@@ -304,11 +314,11 @@ export class CosmosRepository implements Repository {
     }
   }
 
-  /** Accounts holding a password hash, i.e. accounts sign-in can resolve. */
+  /** Accounts with a password or a Google account, i.e. accounts sign-in can resolve. */
   private async countSignInAccounts(): Promise<number> {
     const { resources } = await this.container('users')
       .items.query<number>({
-        query: 'SELECT VALUE COUNT(1) FROM c WHERE IS_DEFINED(c.passwordHash) AND c.passwordHash != null',
+        query: 'SELECT VALUE COUNT(1) FROM c WHERE (IS_DEFINED(c.passwordHash) AND c.passwordHash != null) OR IS_STRING(c.googleSub)',
       })
       .fetchAll();
     return resources[0] ?? 0;
@@ -370,7 +380,7 @@ export class CosmosRepository implements Repository {
     if (!doc._etag) {
       const { resource } = name === 'users'
         ? await this.container(name).items.upsert<T>(doc)
-        : await item.replace<T>(doc);
+        : await item.replace<T>(stamped(name, doc));
       const saved = (resource as T | undefined) ?? doc;
       this.snapshots.remember(name, saved);
       return adopt(doc, saved);
@@ -381,7 +391,7 @@ export class CosmosRepository implements Repository {
     let etag = doc._etag;
     for (let attempt = 0; attempt < 5; attempt += 1) {
       try {
-        const { resource } = await item.replace<T>(next, { accessCondition: { type: 'IfMatch', condition: etag } });
+        const { resource } = await item.replace<T>(stamped(name, next), { accessCondition: { type: 'IfMatch', condition: etag } });
         const saved = (resource as T | undefined) ?? next;
         this.snapshots.remember(name, saved);
         return adopt(doc, saved);
@@ -498,7 +508,7 @@ export class CosmosRepository implements Repository {
     if (ids.length === 0) return [];
     const { resources } = await this.container('users')
       .items.query<SellerCardSource>({
-        query: 'SELECT c.id, c.displayName, c.createdAt, c.sellerProfile, c.sellerTrust, c.pro FROM c WHERE ARRAY_CONTAINS(@ids, c.id)',
+        query: 'SELECT c.id, c.displayName, c.createdAt, c.sellerProfile, c.sellerTrust, c.pro, c.verification FROM c WHERE ARRAY_CONTAINS(@ids, c.id)',
         parameters: [{ name: '@ids', value: [...ids] }],
       })
       .fetchAll();
@@ -764,20 +774,20 @@ export class CosmosRepository implements Repository {
     return joined;
   }
 
-  async getByHandle(username: string): Promise<{ user: User; isStore: boolean } | null> {
+  async getByHandle(username: string): Promise<{ user: User; isStore: boolean; service?: StoreKind } | null> {
     const reservation = await this.readReservation(handleKey(username));
     if (!reservation) return null;
     const user = await this.getUserById(reservation.userId);
-    return user ? { user, isStore: Boolean(reservation.isStore) } : null;
+    return user ? { user, isStore: Boolean(reservation.isStore), ...(reservation.service ? { service: reservation.service } : {}) } : null;
   }
 
-  async reserveHandle(username: string, userId: string, isStore: boolean): Promise<boolean> {
+  async reserveHandle(username: string, userId: string, isStore: boolean, service?: StoreKind): Promise<boolean> {
     const key = handleKey(username);
     const existing = await this.readReservation(key);
     // Re-claiming your own is not a clash; somebody else's is.
-    if (existing) return existing.userId === userId && Boolean(existing.isStore) === isStore;
+    if (existing) return existing.userId === userId && Boolean(existing.isStore) === isStore && existing.service === service;
     try {
-      await this.container('identifiers').items.create({ id: key, userId, isStore });
+      await this.container('identifiers').items.create({ id: key, userId, isStore, ...(service ? { service } : {}) });
       return true;
     } catch (error) {
       // Two claims racing: whoever lost simply did not get it.
@@ -795,8 +805,19 @@ export class CosmosRepository implements Repository {
     return this.moveIdentifier(user, user.phone, phone, () => { user.phone = phone; });
   }
 
+  async dropPhone(user: User): Promise<void> {
+    const previous = user.phone ? normaliseIdentifier(user.phone) : null;
+    user.phone = null;
+    await this.updateUser(user);
+    if (previous) await this.container('identifiers').item(previous, previous).delete().catch(() => {});
+  }
+
   async changeEmail(user: User, email: string): Promise<boolean> {
     return this.moveIdentifier(user, user.email, email, () => { user.email = email; });
+  }
+
+  async linkGoogle(user: User, sub: string): Promise<boolean> {
+    return this.moveIdentifier(user, user.googleSub ? googleIdentifier(user.googleSub) : null, googleIdentifier(sub), () => { user.googleSub = sub; });
   }
 
   /**
@@ -842,7 +863,7 @@ export class CosmosRepository implements Repository {
     return resources.reverse();
   }
 
-  async listMessagesForHandles(handles: readonly string[], limit = 300): Promise<Message[]> {
+  async listMessagesForHandles(handles: readonly string[], limit = 300, before = '~'): Promise<Message[]> {
     if (handles.length === 0) return [];
     const lowered = handles.map((handle) => handle.toLowerCase());
     const { resources } = await this.container('messages')
@@ -851,10 +872,11 @@ export class CosmosRepository implements Repository {
           // `from` and `to` are reserved words in Cosmos SQL, so they can only
           // be reached through the bracket form: `c.from` is a syntax error and
           // the whole query comes back 400.
-          'SELECT * FROM c WHERE ARRAY_CONTAINS(@handles, c["from"].handle) OR ARRAY_CONTAINS(@handles, c["to"].handle)' +
+          'SELECT * FROM c WHERE (ARRAY_CONTAINS(@handles, c["from"].handle) OR ARRAY_CONTAINS(@handles, c["to"].handle)) AND c.createdAt <= @before' +
             ' ORDER BY c.createdAt DESC OFFSET 0 LIMIT @limit',
         parameters: [
           { name: '@handles', value: lowered },
+          { name: '@before', value: before },
           { name: '@limit', value: limit },
         ],
       })
@@ -902,6 +924,27 @@ export class CosmosRepository implements Repository {
       .items.query<Review>({
         query: 'SELECT * FROM c WHERE c.orderId = @orderId',
         parameters: [{ name: '@orderId', value: orderId }],
+      })
+      .fetchAll();
+    return resources;
+  }
+
+  // Cross-partition, but bounded by what one person wrote, and read only after they leave a low rating.
+  async listReviewsByAuthor(authorId: string): Promise<Review[]> {
+    const { resources } = await this.container('reviews')
+      .items.query<Review>({
+        query: 'SELECT * FROM c WHERE c.authorId = @authorId',
+        parameters: [{ name: '@authorId', value: authorId }],
+      })
+      .fetchAll();
+    return resources;
+  }
+
+  async listStoreReviewsByAuthor(authorId: string): Promise<StoreReview[]> {
+    const { resources } = await this.container('storeReviews')
+      .items.query<StoreReview>({
+        query: 'SELECT * FROM c WHERE c.authorId = @authorId',
+        parameters: [{ name: '@authorId', value: authorId }],
       })
       .fetchAll();
     return resources;
@@ -1039,7 +1082,7 @@ export class CosmosRepository implements Repository {
     const paging = { maxItemCount: options.limit, continuationToken: options.cursor ?? undefined };
     const page = search
       ? users.items.query<User>({
-        query: 'SELECT * FROM c WHERE CONTAINS(LOWER(c.displayName), @q) OR CONTAINS(LOWER(c.email), @q)'
+        query: 'SELECT * FROM c WHERE CONTAINS(LOWER(c.displayName), @q) OR CONTAINS(LOWER(c.fullName), @q) OR CONTAINS(LOWER(c.email), @q)'
           + ' OR CONTAINS(c.phone, @q) OR CONTAINS(LOWER(c.username), @q)'
           + ' OR CONTAINS(LOWER(c.sellerProfile.storefrontName), @q) ORDER BY c.createdAt DESC',
         parameters: [{ name: '@q', value: search }],
@@ -1059,6 +1102,13 @@ export class CosmosRepository implements Repository {
       .items.query<User>({ query: 'SELECT * FROM c WHERE IS_DEFINED(c.reviewRequest) AND NOT IS_NULL(c.reviewRequest)' })
       .fetchAll();
     return resources.sort((a, b) => (a.reviewRequest?.at ?? '').localeCompare(b.reviewRequest?.at ?? ''));
+  }
+
+  async listBusinessRequests(): Promise<User[]> {
+    const { resources } = await this.container('users')
+      .items.query<User>({ query: "SELECT * FROM c WHERE c.verification.businessRegistration = 'pending'" })
+      .fetchAll();
+    return resources.sort((a, b) => (a.verification.business?.askedAt ?? '').localeCompare(b.verification.business?.askedAt ?? ''));
   }
 
   async findStoreBySlug(kind: StoreKind, slug: string): Promise<User | null> {
@@ -1340,8 +1390,22 @@ export class CosmosRepository implements Repository {
   }
 
   async saveServiceWork<T extends ServiceWorkDoc>(doc: T): Promise<T> {
-    const { resource } = await this.container('serviceWork').items.upsert<T>(doc);
-    return (resource as T | undefined) ?? doc;
+    // Read earlier, so written only if nobody else wrote it since: two people
+    // answering one parcel must not both be told it worked. A document with no
+    // etag was made here and is written as it is.
+    const etag = (doc as T & { _etag?: string })._etag;
+    if (!etag) {
+      const { resource } = await this.container('serviceWork').items.upsert<T>(doc);
+      return resource ? adopt(doc, resource as T) : doc;
+    }
+    try {
+      const { resource } = await this.container('serviceWork').item(doc.id, doc.storeId)
+        .replace<T>(doc, { accessCondition: { type: 'IfMatch', condition: etag } });
+      return resource ? adopt(doc, resource as T) : doc;
+    } catch (error) {
+      if ((error as { code?: number }).code === 412 || isNotFound(error)) throw new StaleWriteError();
+      throw error;
+    }
   }
 
   async deleteServiceWork(storeId: string, id: string): Promise<void> {
@@ -1390,6 +1454,38 @@ export class CosmosRepository implements Repository {
       .items.query<CustomQuote>({
         query: "SELECT TOP @limit * FROM c WHERE c.type = 'quote' AND c.expiresAt <= @now",
         parameters: [{ name: '@now', value: nowIso }, { name: '@limit', value: limit }],
+      })
+      .fetchAll();
+    return resources;
+  }
+
+  async listShippedServiceRequests(beforeIso: string, limit: number, fromIso = ''): Promise<ServiceRequest[]> {
+    // Cross-partition, but only what is out for delivery and past its window.
+    const { resources } = await this.container('serviceWork')
+      .items.query<ServiceRequest>({
+        query: "SELECT TOP @limit * FROM c WHERE c.type = 'request' AND c.status = 'shipped' AND c.tracking.at <= @before AND c.tracking.at >= @from ORDER BY c.tracking.at",
+        parameters: [{ name: '@from', value: fromIso }, { name: '@before', value: beforeIso }, { name: '@limit', value: limit }],
+      })
+      .fetchAll();
+    return resources;
+  }
+
+  async listStudioWorkInHand(): Promise<ServiceRequest[]> {
+    const { resources } = await this.container('serviceWork')
+      .items.query<ServiceRequest>({
+        query: "SELECT * FROM c WHERE c.type = 'request' AND c.kind = 'artist' AND c.status IN ('paid', 'received', 'in_progress') AND c.turnaroundDays > 0",
+      })
+      .fetchAll();
+    return resources;
+  }
+
+  async listLapsedPieceHolds(nowIso: string, madeBeforeIso: string, limit: number): Promise<ServiceRequest[]> {
+    // Cross-partition, but only artworks reserved and not paid for in time.
+    const { resources } = await this.container('serviceWork')
+      .items.query<ServiceRequest>({
+        query: "SELECT TOP @limit * FROM c WHERE c.type = 'request' AND c.work = 'piece' AND c.status = 'accepted' AND IS_NULL(c.payment)"
+          + " AND (c.holdUntil <= @now OR (NOT IS_DEFINED(c.holdUntil) AND c.createdAt <= @before)) ORDER BY c.createdAt",
+        parameters: [{ name: '@now', value: nowIso }, { name: '@before', value: madeBeforeIso }, { name: '@limit', value: limit }],
       })
       .fetchAll();
     return resources;
@@ -1600,6 +1696,18 @@ export class CosmosRepository implements Repository {
     return resources;
   }
 
+  async listPostsNaming(userId: string, postIds: readonly string[]): Promise<Post[]> {
+    const { resources } = await this.container('posts').items.query<Post>({
+      query: 'SELECT * FROM c WHERE EXISTS(SELECT VALUE r FROM r IN c.comments WHERE r.authorId = @userId)'
+        + ' OR EXISTS(SELECT VALUE r FROM r IN c.contest.entries WHERE r.userId = @userId)'
+        + ' OR EXISTS(SELECT VALUE r FROM r IN c.guess.guesses WHERE r.userId = @userId)'
+        + ' OR EXISTS(SELECT VALUE r FROM r IN c.referral.sharers WHERE r.userId = @userId)'
+        + ' OR ARRAY_CONTAINS(@postIds, c.replyTo.postId)',
+      parameters: [{ name: '@userId', value: userId }, { name: '@postIds', value: [...postIds] }],
+    }).fetchAll();
+    return resources;
+  }
+
   async deleteUser(id: string): Promise<void> {
     const user = await this.getUserById(id);
     if (!user) return;
@@ -1609,7 +1717,7 @@ export class CosmosRepository implements Repository {
     for (const identifier of identifiersOf(user)) {
       await this.container('identifiers').item(identifier, identifier).delete().catch(() => {});
     }
-    for (const handle of [user.username, user.sellerProfile?.username]) {
+    for (const handle of [user.username, user.sellerProfile?.username, user.forwarderProfile?.handle, user.artistProfile?.handle]) {
       if (!handle) continue;
       const key = handleKey(handle);
       await this.container('identifiers').item(key, key).delete().catch(() => {});
@@ -1690,6 +1798,7 @@ export class CosmosRepository implements Repository {
 
   async deletePost(channelId: string, id: string): Promise<void> {
     this.recentCache = null;
+    this.recentNext = null;
     await this.container('posts').item(id, channelId).delete().catch(() => {});
   }
 
@@ -1812,11 +1921,40 @@ export class CosmosRepository implements Repository {
   async listOrdersAwaitingBuyerWord(): Promise<Order[]> {
     const { resources } = await this.container('orders')
       .items.query<Order>({
-        query: "SELECT * FROM c WHERE c.status = 'delivered' AND (NOT IS_DEFINED(c.receivedAt) OR IS_NULL(c.receivedAt))"
+        query: "SELECT * FROM c WHERE (c.status = 'shipped' OR c.status = 'delivered') AND (NOT IS_DEFINED(c.receivedAt) OR IS_NULL(c.receivedAt))"
           + " AND (c.hold.state = 'held' OR (c.hold.state = 'none' AND (NOT IS_DEFINED(c.trustCountedAt) OR IS_NULL(c.trustCountedAt))))",
       })
       .fetchAll();
     return resources.filter(isPlaced);
+  }
+
+  // Cross-partition, once a day, over orders still on their way.
+  async listOrdersAwaitingDelivery(): Promise<Order[]> {
+    const { resources } = await this.container('orders')
+      .items.query<Order>({
+        query: "SELECT * FROM c WHERE c.status IN ('confirmed', 'in_fulfilment', 'shipped') AND IS_OBJECT(c.deliveryEta)"
+          + " AND (NOT IS_DEFINED(c.receivedAt) OR IS_NULL(c.receivedAt)) AND (NOT IS_DEFINED(c.completedAt) OR IS_NULL(c.completedAt))",
+      })
+      .fetchAll();
+    return resources.filter(isPlaced);
+  }
+
+  async listOrdersOwingRefund(): Promise<Order[]> {
+    const { resources } = await this.container('orders')
+      .items.query<Order>({
+        query: "SELECT * FROM c WHERE c.status = 'payment_reversal_pending'",
+      })
+      .fetchAll();
+    return resources;
+  }
+
+  async listOrdersWithStudioWork(): Promise<Order[]> {
+    const { resources } = await this.container('orders')
+      .items.query<Order>({
+        query: "SELECT * FROM c WHERE c.artistJob.status = 'working'",
+      })
+      .fetchAll();
+    return resources;
   }
 
   async listPosts(channelId: string, limit = 50): Promise<Post[]> {
@@ -1885,6 +2023,7 @@ export class CosmosRepository implements Repository {
 
   async createPost(post: Post): Promise<Post> {
     this.recentCache = null;
+    this.recentNext = null;
     if (post.channel === 'forum') this.forumCache = null;
     const { resource } = await this.container('posts').items.create(post);
     // The forum's own count is denormalised, so a room can show its size
@@ -1908,6 +2047,33 @@ export class CosmosRepository implements Repository {
    * instance clears it; one written elsewhere shows within the TTL.
    */
   private recentCache: { at: number; limit: number; posts: Promise<Post[]> } | null = null;
+  /** The window being read behind a stale one. Forgotten with the cache, so a post made meanwhile is never missing from it. */
+  private recentNext: { at: number; limit: number; posts: Promise<Post[]> } | null = null;
+
+  private readRecent(limit: number): { at: number; limit: number; posts: Promise<Post[]> } {
+    const posts = this.container('posts')
+      .items.query<Post>({
+        query: 'SELECT * FROM c ORDER BY c.createdAt DESC OFFSET 0 LIMIT @limit',
+        parameters: [{ name: '@limit', value: limit }],
+      })
+      .fetchAll()
+      .then(({ resources }) => resources);
+    return { at: Date.now(), limit, posts };
+  }
+
+  /** Read the window again behind the one being handed out, and swap it in when it lands. */
+  private refreshRecent(limit: number): void {
+    if (this.recentNext) return;
+    const next = this.readRecent(limit);
+    this.recentNext = next;
+    next.posts.then(() => {
+      if (this.recentNext?.at !== next.at) return;
+      this.recentCache = this.recentNext;
+      this.recentNext = null;
+    }, () => {
+      if (this.recentNext?.at === next.at) this.recentNext = null;
+    });
+  }
 
   /**
    * Swap one changed post into the recent-posts cache rather than dropping it.
@@ -1915,10 +2081,17 @@ export class CosmosRepository implements Repository {
    * the next feed for that would cost a query a hundred times the size.
    */
   private patchRecent(post: Post): void {
-    const cached = this.recentCache;
-    if (!cached) return;
     // A copy: whoever asked for the change keeps the one they were handed.
     const copy = structuredClone(post);
+    // One on its way may have been read before this change: patched the same.
+    if (this.recentNext) {
+      const posts = this.recentNext.posts.then((list) => list.map((entry) =>
+        (entry.id === post.id && entry.channelId === post.channelId ? copy : entry)));
+      posts.catch(() => undefined);
+      this.recentNext = { ...this.recentNext, posts };
+    }
+    const cached = this.recentCache;
+    if (!cached) return;
     const posts = cached.posts.then((list) => list.map((entry) =>
       (entry.id === post.id && entry.channelId === post.channelId ? copy : entry)));
     const entry = { ...cached, posts };
@@ -1930,22 +2103,18 @@ export class CosmosRepository implements Repository {
 
   async listRecentPosts(limit: number): Promise<Post[]> {
     const cached = this.recentCache;
-    if (cached && cached.limit >= limit && Date.now() - cached.at < RECENT_TTL_MS) {
+    const age = cached ? Date.now() - cached.at : Infinity;
+    if (cached && cached.limit >= limit && age < RECENT_STALE_MS) {
+      if (age >= RECENT_TTL_MS) this.refreshRecent(Math.max(limit, RECENT_MIN));
       return structuredClone((await cached.posts).slice(0, limit));
     }
-    const posts = this.container('posts')
-      .items.query<Post>({
-        query: 'SELECT * FROM c ORDER BY c.createdAt DESC OFFSET 0 LIMIT @limit',
-        parameters: [{ name: '@limit', value: limit }],
-      })
-      .fetchAll()
-      .then(({ resources }) => resources);
-    const entry = { at: Date.now(), limit, posts };
+    this.recentNext = null;
+    const entry = this.readRecent(Math.max(limit, RECENT_MIN));
     this.recentCache = entry;
-    posts.catch(() => {
+    entry.posts.catch(() => {
       if (this.recentCache === entry) this.recentCache = null;
     });
-    return structuredClone(await posts);
+    return structuredClone((await entry.posts).slice(0, limit));
   }
 
   async getPost(channelId: string, id: string): Promise<Post | null> {
@@ -2131,7 +2300,10 @@ export class CosmosRepository implements Repository {
    * query check reads like any other.
    */
   async listListings(query: CatalogQuery = {}): Promise<Listing[]> {
-    const limit = query.limit ?? 100;
+    // One shop's whole book - to delete an account, export it, or list it to its
+    // owner - is all of it unless the caller asks for less. Only the open
+    // catalog has a page size of its own.
+    const limit = query.limit ?? (query.includeHidden ? EVERY_LISTING : 100);
     // "Newest" means the later of listed and bumped, which Cosmos cannot ORDER BY.
     const ranked = !query.sort || query.sort === 'newest';
     // One clause per search word. Only the number of clauses follows the term;
@@ -2217,6 +2389,28 @@ export class CosmosRepository implements Repository {
     // At the price that applies now: a deal that has ended reads at its full price.
     const listing = await this.readById<Listing>('listings', id);
     return listing ? settleDeal(listing) : null;
+  }
+
+  /**
+   * Point reads for the listings whose shop is already known, and one query
+   * across partitions for all the rest - where asking one by one sent that
+   * query again for every item on a page of posts.
+   */
+  async listListingsByIds(ids: readonly string[]): Promise<Listing[]> {
+    const wanted = [...new Set(ids)];
+    const known = wanted.filter((id) => this.snapshots.whereIs('listings', id) !== undefined);
+    const unknown = wanted.filter((id) => this.snapshots.whereIs('listings', id) === undefined);
+    const [read, found] = await Promise.all([
+      Promise.all(known.map((id) => this.readById<Listing>('listings', id))),
+      unknown.length === 0 ? Promise.resolve([] as Listing[]) : this.container('listings')
+        .items.query<Listing>({
+          query: 'SELECT * FROM c WHERE ARRAY_CONTAINS(@ids, c.id)',
+          parameters: [{ name: '@ids', value: unknown }],
+        })
+        .fetchAll()
+        .then(({ resources }) => this.snapshots.rememberAll('listings', resources)),
+    ]);
+    return [...read.filter((listing): listing is Listing => listing !== null), ...found].map((listing) => settleDeal(listing));
   }
 
   async createListing(listing: Listing): Promise<Listing> {
@@ -2431,7 +2625,7 @@ export class CosmosRepository implements Repository {
       const next = change(settleDeal(resource));
       if (!next) return null;
       try {
-        const { resource: saved } = await item.replace<Listing>(next, {
+        const { resource: saved } = await item.replace<Listing>(withListingSearchKey(next), {
           accessCondition: { type: 'IfMatch', condition: etag ?? '' },
         });
         return this.snapshots.remember('listings', saved ?? next);
@@ -2697,17 +2891,40 @@ const CATALOG_ORDER: Record<string, string> = {
 /**
  * One search word's clause: the word, passed as the parameter `name`, somewhere
  * in the title, description, category or a tag - the four fields matchesSearch
- * in shared/catalog reads, matched the same way, ignoring case.
+ * in shared/catalog reads, matched the same way, ignoring case (the word is
+ * already lowercased by searchWords, and so is the stored key).
  */
 function searchClause(name: string): string {
-  return ' AND (CONTAINS(c.title, ' + name + ', true) OR CONTAINS(c.description, ' + name + ', true)' +
+  // The stored key when the row has one (see withListingSearchKey): one
+  // case-sensitive CONTAINS over one field. A row saved before it existed is
+  // read the old way, until its next save writes the key.
+  return ' AND (IS_DEFINED(c.searchKey) ? CONTAINS(c.searchKey, ' + name + ')' +
+    ' : (CONTAINS(c.title, ' + name + ', true) OR CONTAINS(c.description, ' + name + ', true)' +
     ' OR CONTAINS(c.category, ' + name + ', true)' +
-    ' OR EXISTS(SELECT VALUE t FROM t IN c.tags WHERE CONTAINS(t, ' + name + ', true)))';
+    ' OR EXISTS(SELECT VALUE t FROM t IN c.tags WHERE CONTAINS(t, ' + name + ', true))))';
 }
 
 /** A listing as it is stored: with the popularity the catalog orders by. */
 function withPopularity(listing: Listing): Listing {
-  return { ...listing, popularity: popularity(listing) };
+  return withListingSearchKey({ ...listing, popularity: popularity(listing) });
+}
+
+/**
+ * A listing as it is stored: with its searchable words lowercased once into
+ * one field (searchKey), so a search reads one field with a plain CONTAINS
+ * instead of lowercasing four of them, tags through a subquery, on every row
+ * it scans. Lines apart, so a word never matches across two fields - a search
+ * word never holds whitespace. Written on every save that can change the text;
+ * http.ts strips it from every answer, as it does a user's.
+ */
+function withListingSearchKey<T extends Listing>(listing: T): T {
+  const words = [listing.title, listing.description, listing.category, ...(listing.tags ?? [])];
+  return { ...listing, searchKey: words.filter((word) => typeof word === 'string').join('\n').toLowerCase() };
+}
+
+/** What writeChecked sends: a listing carries its search key; any other document goes as it is. */
+function stamped<T extends { id: string }>(name: string, doc: T): T {
+  return name === 'listings' ? withListingSearchKey(doc as unknown as Listing) as unknown as T : doc;
 }
 
 /** The clause for one sort, falling back to newest for anything unrecognised. */
@@ -2723,6 +2940,8 @@ interface IdentifierReservation {
   userId: string;
   /** Only on a `@handle` row: true when the handle belongs to a storefront. */
   isStore?: boolean;
+  /** On a store handle: set when the store is the account's forwarder or studio, not its shop. */
+  service?: StoreKind;
 }
 
 function isConflict(error: unknown): boolean {

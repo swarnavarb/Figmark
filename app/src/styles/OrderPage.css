@@ -162,7 +162,6 @@
 .os-ship { display: flex; align-items: center; gap: 6px; margin: 0; font-size: var(--t-sm); color: var(--ok); }
 .os-studio { display: grid; gap: var(--s1); padding: var(--s3) 14px; border-radius: var(--r-md); border: 1px solid var(--pink-line); background: var(--pink-soft); font-size: var(--t-sm); }
 .os-pay { display: grid; gap: 10px; padding: 14px; border-radius: var(--r-lg); background: var(--surface-2); }
-.os-payto { display: grid; gap: var(--s1); padding: var(--s3); border-radius: var(--r-md); border: 1px dashed var(--border-strong); font-size: var(--t-sm); }
 .os-total { display: flex; justify-content: space-between; align-items: baseline; font-size: var(--t-sm); color: var(--text-dim); }
 .os-log ol { margin-top: var(--s2); }
 .payqr { display: grid; justify-items: center; gap: 6px; margin: var(--s1) 0; }
@@ -241,3 +240,35 @@
 .arrask__alt:empty { display: none; }
 .arrask__no { justify-content: center; border: 1px solid var(--border-strong); }
 .arrask__note { margin: 0; font-size: var(--t-xs); color: var(--text-faint); line-height: 1.45; }
+
+/* Only pages/OrderPage.tsx draws these, so they load with it. */
+.lp > .orderpromise { margin-top: 14px; }
+.offr-warn { margin: 0; padding: var(--s2) var(--s3); border-radius: var(--r-md); background: var(--coral-soft); color: var(--coral); font-size: var(--t-sm); }
+.lot-alert {
+  position: relative;
+  display: inline-flex; align-items: center; gap: 10px;
+  min-height: 40px; padding: 8px 14px 8px 8px;
+  border-radius: 999px; border: 1px solid rgba(251, 191, 36, 0.75);
+  background: linear-gradient(90deg, rgba(251, 191, 36, 0.22), rgba(249, 115, 22, 0.14));
+  color: var(--gold-text); font: inherit; font-size: var(--t-sm); text-align: left;
+  cursor: pointer;
+  animation: lot-alert-ring 1.6s cubic-bezier(0.22, 1, 0.36, 1) infinite;
+  -webkit-tap-highlight-color: transparent;
+  transition: transform 160ms var(--ease, ease), background 160ms ease;
+}
+.lot-alert:hover { background: linear-gradient(90deg, rgba(251, 191, 36, 0.32), rgba(249, 115, 22, 0.22)); }
+.lot-alert:active { transform: scale(0.97); }
+.lot-alert:focus-visible { outline: 2px solid var(--warn); outline-offset: 3px; }
+.lot-alert b { color: var(--gold-pale); font-weight: 700; }
+.lot-alert__text { flex: 1; min-width: 0; }
+.lot-alert__icon {
+  flex: none; display: grid; place-items: center;
+  width: 24px; height: 24px; border-radius: 50%;
+  background: var(--warn); color: #1A1204;
+  font-weight: 800; font-size: var(--t-sm); line-height: 1;
+  animation: lot-alert-blink 1.6s steps(1, end) infinite;
+}
+.lot-alert--wide { display: flex; width: 100%; margin-top: 14px; border-radius: 14px; padding: 12px 14px 12px 10px; }
+@media (prefers-reduced-motion: reduce) {
+  .lot-alert, .lot-alert__icon { animation: none; }
+}

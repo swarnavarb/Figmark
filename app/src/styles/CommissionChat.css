@@ -1,0 +1,56 @@
+/* Styles only components/CommissionChat.tsx writes: commissions agreed and paid for in a chat. */
+
+/* The payment link card inside a message. */
+.cpl { display: grid; gap: 10px; min-width: min(300px, 70vw); margin: 2px 0 4px; padding: 12px; border-radius: var(--r-md);
+  border: 1px solid var(--pink-line, var(--border)); background: linear-gradient(150deg, var(--pink-soft, var(--surface-2)), transparent 70%), var(--surface); color: var(--text); }
+.cpl__top { display: flex; gap: 10px; align-items: flex-start; }
+.cpl__art { flex: none; position: relative; display: block; width: 54px; height: 54px; overflow: hidden; border-radius: var(--r-sm); }
+.cpl__art img { width: 100%; height: 100%; object-fit: cover; }
+.cpl__mark { flex: none; display: grid; place-items: center; width: 42px; height: 42px; border-radius: var(--r-sm); background: var(--pink-soft, var(--surface-2)); color: var(--pink-text, var(--text)); }
+.cpl__what { display: grid; gap: 2px; min-width: 0; }
+.cpl__what small { color: var(--text-faint); font-size: var(--t-2xs); letter-spacing: 0.06em; text-transform: uppercase; }
+.cpl__what b { font-size: var(--t-base); line-height: 1.3; }
+.cpl__what span { color: var(--text-dim); font-size: var(--t-xs); white-space: pre-line; }
+.cpl__facts { display: flex; gap: 1px; border-radius: var(--r-sm); overflow: hidden; background: var(--border); }
+.cpl__facts > span { flex: 1; display: grid; gap: 1px; padding: 7px 10px; background: var(--surface-2); }
+.cpl__facts small { color: var(--text-faint); font-size: var(--t-2xs); }
+.cpl__facts b { font-size: var(--t-md); }
+.cpl__go { display: flex; align-items: center; justify-content: center; gap: 6px; padding: 10px; border-radius: var(--r-sm);
+  background: var(--pink, var(--accent)); color: #fff; font-weight: var(--w-semi); text-decoration: none; }
+.cpl--mine .cpl__go { background: var(--surface-2); color: var(--text); border: 1px solid var(--border); }
+.cpl__note { display: flex; align-items: center; gap: 6px; color: var(--text-faint); font-size: var(--t-2xs); }
+
+/* The prompt over the message box when someone arrives to commission. */
+.ccx { display: grid; gap: 8px; padding: 12px 14px; border: 1px solid var(--pink-line, var(--border)); border-radius: var(--r-md); background: var(--pink-soft, var(--surface-2)); }
+.ccx__head { display: flex; align-items: center; gap: 6px; color: var(--pink-text, var(--text)); font-size: var(--t-sm); }
+.ccx__line { color: var(--text-dim); font-size: var(--t-xs); line-height: 1.5; }
+.ccx__chips { display: flex; flex-wrap: wrap; gap: 6px; }
+.ccx__chips button { padding: 5px 10px; border: 1px solid var(--border); border-radius: var(--r-pill); background: var(--surface); color: var(--text); font-size: var(--t-xs); cursor: pointer; }
+
+/* The artist's payment link sheet. */
+.cps { position: fixed; inset: 0; z-index: 70; display: grid; align-items: end; justify-items: center; }
+@media (min-width: 640px) { .cps { align-items: center; padding: 16px; } }
+.cps__scrim { position: absolute; inset: 0; border: 0; background: rgba(6, 6, 10, 0.7); backdrop-filter: blur(4px); }
+.cps__panel { position: relative; display: grid; grid-template-rows: auto 1fr auto; width: min(520px, 100%); max-height: 92dvh; overflow: hidden;
+  border: 1px solid var(--border); border-radius: var(--r-xl) var(--r-xl) 0 0; background: var(--surface); box-shadow: 0 30px 80px rgba(0, 0, 0, 0.6); }
+@media (min-width: 640px) { .cps__panel { border-radius: var(--r-xl); } }
+.cps__head { display: flex; align-items: flex-start; justify-content: space-between; gap: 10px; padding: 16px 18px 10px; }
+.cps__head small { color: var(--pink-text, var(--text-faint)); font-size: var(--t-xs); }
+.cps__head h2 { margin: 2px 0 0; font-size: var(--t-lg); }
+.cps__body { display: grid; gap: 12px; padding: 4px 18px 16px; overflow: auto; }
+.cps__body > .faint { margin: 0; font-size: var(--t-xs); }
+.cps__foot { display: grid; padding: 12px 18px calc(12px + env(safe-area-inset-bottom)); border-top: 1px solid var(--border); }
+.cpl__fee { display: flex; justify-content: space-between; gap: 10px; flex-wrap: wrap; padding: 7px 10px; border-radius: 10px; border: 1px dashed color-mix(in srgb, var(--warn) 45%, transparent); font-size: var(--t-xs); color: var(--text-dim); }
+.cpl__fee b { color: var(--text); font-variant-numeric: tabular-nums; }
+.cpl__fee span:last-child b { color: var(--ok); }
+
+/* A forwarder's custom quote card and form (QuoteCard, QuoteSheet) */
+.cqc__facts { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); }
+.cqc__acts { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; }
+.cqc__acts .btn { flex: 1 1 140px; justify-content: center; }
+.cqc__ship { text-decoration: none; }
+.cqc__ok { flex-basis: 100%; display: inline-flex; align-items: center; gap: 4px; font-size: var(--t-xs); color: var(--ok); }
+.cqc__state { display: inline-flex; align-items: center; gap: 6px; font-size: var(--t-xs); color: var(--text-dim); }
+.cqc__store { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; font-size: var(--t-xs); }
+.cqc__open { text-decoration: none; }
+.cqs__route { grid-template-columns: 1fr 1fr 1fr; }

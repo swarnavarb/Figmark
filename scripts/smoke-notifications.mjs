@@ -286,7 +286,7 @@ await check('a customer writing in a store’s channel tells the store; an annou
 });
 
 await check('a page review says which page, with the stars', async () => {
-  const wrote = await writePageReview(req({ headers: sana.auth, params: { id: arjun.id }, body: { rating: 4, body: 'Packed really well', side: 'store' } }), ctx);
+  const wrote = await writePageReview(req({ headers: sana.auth, params: { id: arjun.id }, body: { rating: 4, body: 'Packed really well and shipped on time.', side: 'store' } }), ctx);
   assert.ok([200, 201].includes(wrote.status), JSON.stringify(wrote.jsonBody));
   const row = (await bell(arjun)).notifications.find((entry) => entry.kind === 'review_received');
   assert.equal(row.title, 'Sana Tiwari reviewed Arjun Collects ★★★★☆');

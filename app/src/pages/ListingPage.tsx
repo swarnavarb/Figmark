@@ -1,9 +1,12 @@
-import { CreditChip, ProBadge } from '../components/Billing';
+import { HAS_KEYBOARD } from '../keyboard';
+import { CreditChip } from '../components/Billing';
+import { ProBadge } from '../components/ProBadge';
 import { OffersBlock } from '../components/OffersBlock';
 import { viewSourceFor } from '../cameFrom';
-import { useCallback, useEffect, useRef, useState } from 'react';
+import { Suspense, lazy, useCallback, useEffect, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
 import { Link, useLocation, useNavigate, useParams, useSearchParams } from 'react-router-dom';
+import { onDealChanged } from '../live';
 import { ApiRequestError, api, type ListingDetail, type PreOrderRoster, type WaitlistEntry } from '../api';
 import { Avatar, Icon, Modal, PersonLink, Thumb, useConfirm, PageError, PageMissing } from '../components/ui';
 import { useToast } from '../components/Feedback';
@@ -14,13 +17,13 @@ import { ServiceNudge } from '../components/ServiceCards';
 import { haptic } from '../haptics';
 import { BackLink } from '../components/ScrollManager';
 import { useSave } from '../components/useSave';
-import { Canopy, DetailBlocks, Gallery, Svg, Urgency } from '../components/ListingBlocks';
+import { Canopy, DetailBlocks, Gallery, Urgency } from '../components/ListingBlocks';
+import { Svg } from '../components/BlockIcons';
 import { PieceBoard, piecesCount } from '../components/Pieces';
 import { HeartPop, PixelHeart } from '../components/PixelHeart';
 import { ProtectedNote, SellerTick } from '../components/Trust';
 import { ListingPosts } from '../components/ListingPosts';
 import { ListingDna } from '../components/DnaKit';
-import { DnaCheckFlow } from '../components/DnaCheck';
 import { cameFromListing } from '../dnaCameFrom';
 import { Glyph, RarityRibbon } from '../components/Quest';
 import { BumpHelp, InfoTip, useBump } from '../components/QuestKit';
@@ -38,9 +41,10 @@ import { FULL_RULE_LABELS, SHORT_RULE_LABELS, allowsMultiple, isTakingBookings, 
 import { PRE_BUTTON, PRE_CHIP, PreStatusLine, PriceMath, preModeOf, type PreMode } from '../components/PreOrderBits';
 import { ifItFills, priceLine } from '../preorderPrice';
 import { useSession } from '../session';
+import { useBelowLater } from '../belowLater';
 import { shopStatusMessage } from '@shared/shop-status';
 import { advanceDueMinor, hasAdvance, isExpired, isMultiple } from '@shared/payments';
-import { EditListingDialog, StockChip } from '../components/Buy';
+import { StockChip } from '../components/MoneyParts';
 import { AffiliateCard, ReferredBy, SimilarItems, prefetchSimilar } from '../components/Affiliate';
 import { ShippingLine } from '../components/Offers';
 import { AFFILIATE_PARAM } from '@shared/affiliate';
@@ -49,21 +53,46 @@ import { themeOf } from '../components/momentCard';
 import { ShopDriveBanner, SpreadNudge, SpreadStudio } from '../components/SpreadKit';
 import { PayCard } from '../components/PayClock';
 import { WaitlistDecide } from '../components/WaitlistDecide';
-import { ItemCostDialog } from '../components/ItemCostDialog';
 import { CalcIcon } from '../components/CalcIcon';
 import { openFloatingCalc, useFloatingCalc } from '../components/FloatingCalcFab';
 import { sheetTotal } from '@shared/profit';
 import '../styles/ListingPage.css';
 
+/** The shop's own editor: only fetched when the shop opens it. */
+/* The seller's own tools: nobody else's phone fetches them. */
+const DnaCheckFlow = lazy(() => import('../components/DnaCheck').then((module) => ({ default: module.DnaCheckFlow })));
+const ItemCostDialog = lazy(() => import('../components/ItemCostDialog').then((module) => ({ default: module.ItemCostDialog })));
+const EditListingDialog = lazy(() => import('../components/Buy').then((module) => ({ default: module.EditListingDialog })));
+
 /** What each verification tier means, in a line. */
 const TIER_NOTES: Record<string, string> = {
   unverified: 'Not verified yet',
-  verified: 'ID, phone and bank checked',
-  pro: 'Registered business, deposit held',
+  verified: 'Aadhaar and mobile checked',
+  pro: 'Business registration checked',
 };
+
+/** An item that is gone: what is like it, and the shop it came from, instead of a dead end. */
+function MissingItem({ id }: { id: string }) {
+  const [shop, setShop] = useState<{ handle: string; name: string } | null>(null);
+  useEffect(() => {
+    let live = true;
+    void api.similar(id).then((found) => live && setShop(found.shop ?? null)).catch(() => undefined);
+    return () => { live = false; };
+  }, [id]);
+  return (
+    <>
+      <PageMissing title="This item is not here">
+        It may have been taken down, or the link is wrong or cut short.
+        {shop && <> <Link className="textlink" to={`/@${shop.handle}`}>See what else {shop.name} has</Link></>}
+      </PageMissing>
+      <div className="page page--under"><SimilarItems listingId={id} /></div>
+    </>
+  );
+}
 
 export function ListingPage() {
   const { id = '' } = useParams();
+  const below = useBelowLater();
   const { user, gate } = useSession();
   const navigate = useNavigate();
   const bumpItem = useBump();
@@ -128,6 +157,7 @@ export function ListingPage() {
     setMissing(false);
     setAction(null);
     setQuantity(1);
+    setDealEdited(false);
     // The shelf under the item is asked for at the same time, not after.
     if (id) void prefetchSimilar(id).catch(() => undefined);
     void api
@@ -143,6 +173,22 @@ export function ListingPage() {
     };
   // eslint-disable-next-line react-hooks/exhaustive-deps -- where they came from is read once, as the item opens
   }, [id, ref]);
+
+  // A private deal its buyer has open: when the shop edits it, the page becomes
+  // the new deal and says so, rather than selling the old one until a reload.
+  const [dealEdited, setDealEdited] = useState(false);
+  const dealFor = data && !data.isOwn && data.listing.privateFor && data.listing.privateFor === user?.id ? data.listing.id : null;
+  const dealStamp = data?.listing.dealEditedAt ?? null;
+  useEffect(() => {
+    if (!dealFor) return undefined;
+    return onDealChanged(dealFor, async () => {
+      if ((await api.dealStamp(dealFor)).editedAt === dealStamp) return;
+      setData(await api.listing(dealFor));
+      setQuantity(1);
+      setAction(null);
+      setDealEdited(true);
+    });
+  }, [dealFor, dealStamp]);
 
   // Remembered on this device for the Shop tab's "Recently viewed" - never somebody else's private deal.
   useEffect(() => {
@@ -180,14 +226,9 @@ export function ListingPage() {
   // The product's owners' reviews, which count toward the mood under the title.
   const [dnaReviews, setDnaReviews] = useState<OwnerReviews | null>(null);
 
-  if (missing) {
-    return (
-      <PageMissing title="This item is not here">
-        It may have been taken down, or the link is wrong or cut short.
-      </PageMissing>
-    );
-  }
   const [floatingOn] = useFloatingCalc();
+
+  if (missing) return <MissingItem id={id} />;
   if (error) return <PageError message={error} />;
   if (!data) return <PageLoading label="Loading the item" shape="listing" />;
 
@@ -430,7 +471,7 @@ export function ListingPage() {
         <div className="buybox__acts buybox__acts--own">
           <button className="btn buybox__buy" onClick={() => setEditing(true)}>
             {/* A pre-order comes back by reopening its bookings, in its panel below, not by this edit. */}
-            {isExpired(listing) && !listing.preOrder ? 'Make available again' : 'Edit, quantity or delete'}
+            {listing.privateFor && listing.status === 'active' ? (isExpired(listing) ? 'Edit and reopen the deal' : 'Edit the deal') : isExpired(listing) && !listing.preOrder ? 'Make available again' : 'Edit, quantity or delete'}
           </button>
           {byPiece && photos[0] && (
             <button type="button" className="btn btn--ghost buybox__see" onClick={openBoard}>
@@ -746,6 +787,11 @@ export function ListingPage() {
                 ))}
               </dl>
             )}
+            {dealEdited && (
+              <p className="notice notice--warn" role="status">
+                <b>✏️ The shop just edited this deal.</b> This is the new one, and its timer has started again.
+              </p>
+            )}
             {listing.privateFor && (
               <div className="lp__private">
                 <span className="lp__privateicon" aria-hidden="true">🤝</span>
@@ -797,8 +843,8 @@ export function ListingPage() {
                   : 'Buyers can find it now. Share it yourself - or Spread the word, and pay your buyers store credit for every new buyer they bring.'}
                 primary={listing.privateFor ? undefined : { label: 'Share it', onClick: () => shareSheet.open(shareSpec) }}
                 secondary={listing.privateFor ? undefined : { label: '📣 Spread the word', onClick: () => setSpreading(true) }}
-                extra={listing.privateFor ? undefined : <DnaCheckFlow listingId={listing.id} title={listing.title} compact
-                  onEdit={() => { setLive(null); setEditing(true); }} />}
+                extra={listing.privateFor ? undefined : <Suspense fallback={null}><DnaCheckFlow listingId={listing.id} title={listing.title} compact
+                  onEdit={() => { setLive(null); setEditing(true); }} /></Suspense>}
                 onClose={() => setLive(null)} />
             )}
             {spreading && (
@@ -809,14 +855,14 @@ export function ListingPage() {
             )}
             <DetailBlocks listing={listing} />
             {/* Its Product DNA: every shop with this product, its prices, demand and owners' reviews. */}
-            {!listing.privateFor && <ListingDna listingId={listing.id} onFound={(dna) => {
+            {below && !listing.privateFor && <ListingDna listingId={listing.id} onFound={(dna) => {
               setDnaId(dna?.id ?? null);
               setDnaReviews(dna ? { average: dna.rating, count: dna.ratings } : null);
             }} />}
             {/* The shop's own check, once the "It's live!" moment is gone - or opened from a notification. */}
             {data.isOwn && !listing.privateFor && !live && (
-              <div ref={checkRef}><DnaCheckFlow listingId={listing.id} title={listing.title}
-                onEdit={() => setEditing(true)} /></div>
+              <div ref={checkRef}><Suspense fallback={null}><DnaCheckFlow listingId={listing.id} title={listing.title}
+                onEdit={() => setEditing(true)} /></Suspense></div>
             )}
             {/* A loose figure is where a restorer or a painter earns their keep: the studios that do it. */}
             {listing.condition === 'LOOSE' && !listing.privateFor && (
@@ -841,9 +887,9 @@ export function ListingPage() {
             </div>
           </div>
 
-          <ListingPosts listingId={listing.id} preOrder={Boolean(listing.preOrder)} sellerId={listing.sellerId} posts={comments}
+          {below && <ListingPosts listingId={listing.id} preOrder={Boolean(listing.preOrder)} sellerId={listing.sellerId} posts={comments}
             barred={barred.has('comment')} shopName={seller?.storefrontName} dnaId={listing.privateFor ? null : dnaId}
-            onChange={(posts) => setData((prev) => (prev ? { ...prev, comments: posts } : prev))} />
+            onChange={(posts) => setData((prev) => (prev ? { ...prev, comments: posts } : prev))} />}
         </div>
 
         {/* ── Purchase rail ── */}
@@ -957,7 +1003,7 @@ export function ListingPage() {
           )}
         </aside>
       </div>
-      <SimilarItems listingId={listing.id} />
+      {below && <SimilarItems listingId={listing.id} />}
       {/* The price and Buy, kept in reach once the buy box has scrolled away.
           Sold piece by piece, Pick & buy floats from the start, until the photo
           to pick from is open: its own bar takes over from there. */}
@@ -988,21 +1034,21 @@ export function ListingPage() {
         document.body,
       )}
       {editing && (
-        <EditListingDialog listing={listing} onClose={() => setEditing(false)}
+        <Suspense fallback={null}><EditListingDialog listing={listing} onClose={() => setEditing(false)}
           onSaved={(saved) => {
             setEditing(false);
             if (!saved) navigate('/shop');
             else setData((prev) => (prev ? { ...prev, listing: { ...prev.listing, ...saved } } : prev));
-          }} />
+          }} /></Suspense>
       )}
       {costing && data.isOwn && (
-        <ItemCostDialog listingId={listing.id} title={listing.title} priceMinor={listing.priceMinor} sheet={listing.costSheet}
+        <Suspense fallback={null}><ItemCostDialog listingId={listing.id} title={listing.title} priceMinor={listing.priceMinor} sheet={listing.costSheet}
           shop={listing.sellerId} onClose={() => setCosting(false)}
           onSaved={(sheet) => {
             setCosting(false);
             setData((prev) => (prev ? { ...prev, listing: { ...prev.listing, costSheet: sheet } } : prev));
             toast(sheet ? 'Costs saved. Every order of this item counts them.' : 'Costs removed.', 'ok');
-          }} />
+          }} /></Suspense>
       )}
     </main>
   );
@@ -1760,7 +1806,7 @@ function OfferDialog({ priceMinor, currency, shop, onClose, onSend }: {
         </p>
         <label className="field">
           <span>Your offer (₹)</span>
-          <input type="number" inputMode="numeric" min="1" value={rupees} autoFocus
+          <input type="number" inputMode="numeric" min="1" value={rupees} autoFocus={HAS_KEYBOARD}
             onChange={(event) => setRupees(event.target.value)} aria-describedby="offer-note" />
         </label>
         <small id="offer-note" className={valid ? 'faint' : 'notice notice--warn'}>

@@ -28,3 +28,19 @@
 .rhead { display: flex; align-items: center; justify-content: space-between; gap: 10px; flex-wrap: wrap; }
 .rhead__help { display: inline-flex; align-items: center; gap: 10px; font-size: var(--t-sm); }
 .rlist__item { display: flex; align-items: center; gap: 6px; }
+
+/* Only pages/RoutesPage.tsx draws these, so they load with it. */
+.rrow {
+  display: flex; align-items: center; gap: var(--s3);
+  width: 100%; padding: 13px 14px;
+  border: 1px solid var(--border); border-radius: var(--r-md);
+  background: var(--surface); color: var(--text);
+  font: inherit; text-align: left; text-decoration: none; cursor: pointer;
+}
+.faq__item > summary {
+  cursor: pointer; font-size: var(--t-sm); font-weight: var(--w-semi);
+  list-style: none;
+}
+.faq__item > summary::before { content: '+ '; color: var(--accent-text); font-weight: var(--w-bold); }
+.faq__item > summary:hover { color: var(--accent-text); }
+.faq__item p { margin: var(--s2) 0 0; font-size: var(--t-xs); line-height: 1.5; }

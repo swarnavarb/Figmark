@@ -1,0 +1,39 @@
+/* The stock and expiry chips, the money bar and the payment history: components/MoneyParts.tsx. */
+.stockchip--multi { background: var(--violet-soft); color: var(--violet-text); box-shadow: inset 0 0 0 1px var(--violet-line); }
+.expchip--gone { background: var(--danger-soft); color: var(--danger-text); box-shadow: inset 0 0 0 1px rgba(244, 63, 94, 0.4); }
+.expchip--big { font-size: var(--t-sm); padding: 6px var(--s3); }
+.moneybar { display: grid; gap: var(--s2); }
+.moneybar__nums { display: grid; grid-template-columns: repeat(auto-fit, minmax(92px, 1fr)); gap: var(--s2); }
+.moneybar__due { border-color: var(--coral-line) !important; }
+.moneybar__credit { border-color: var(--pink-line) !important; }
+.moneybar__track { display: block; height: 8px; border-radius: var(--r-pill); background: var(--surface-2); overflow: hidden; }
+.payhist__list { list-style: none; margin: 0; padding: 0; display: grid; gap: 6px; }
+.payhist__row {
+  display: grid; grid-template-columns: auto 1fr auto; align-items: center; gap: 10px;
+  padding: var(--s2) 10px; border-radius: var(--r-md); background: var(--surface-2);
+  border-left: 3px solid var(--ok);
+}
+.payhist__row--advance { border-left-color: var(--aqua); }
+.payhist__row--additional { border-left-color: var(--violet-lit); }
+.payhist__row--refund { border-left-color: var(--pink); }
+.payhist__icon { font-size: calc(18px * var(--text-scale)); }
+.payhist__what { display: grid; }
+.payhist__amt { font-variant-numeric: tabular-nums; }
+.payhist__row--refund .payhist__amt { color: var(--pink-text); }
+.creditline {
+  display: grid; gap: 2px; padding: 10px var(--s3); border-radius: var(--r-md);
+  background: var(--pink-soft); box-shadow: inset 0 0 0 1px var(--pink-line);
+}
+.creditline.is-done { background: var(--surface-2); box-shadow: inset 0 0 0 1px var(--border); }
+/* ── Advance accepted: under a card's picture, and on the item page ── */
+.advstrip {
+  display: block; padding: 5px 10px; font-size: var(--t-xs); font-weight: var(--w-bold); letter-spacing: 0.01em;
+  color: var(--lime-ink); background: linear-gradient(90deg, var(--lime), #4ade80);
+}
+/* On a public card's picture: overlaid so the card keeps its size. */
+.droptag {
+  position: absolute; left: 8px; bottom: 8px; z-index: 2; max-width: calc(100% - 16px);
+  padding: 3px 7px; border-radius: var(--r-sm); overflow: hidden; text-overflow: ellipsis; white-space: nowrap;
+  font-size: var(--t-2xs); font-weight: var(--w-bold); letter-spacing: 0.04em; text-transform: uppercase;
+  color: var(--gold-ink); background: linear-gradient(90deg, var(--gold-text), var(--warn)); box-shadow: 0 2px 8px rgba(0, 0, 0, 0.35);
+}

@@ -1,6 +1,11 @@
+import { tooFast } from '../rate-limit.js';
+import { renameEverywhere } from '../public-name.js';
+import { firstNameOf, fullNameOf, setName, showFirstNameOnly } from '../../../shared/names.js';
+import { tipReviewer } from '../habits.js';
 import { randomUUID } from 'node:crypto';
+import { reviewTextProblem, cleanReviewText } from '../../../shared/review-text.js';
 import { app, type HttpRequest, type InvocationContext } from '@azure/functions';
-import { REVIEW_PHOTO_MAX, type Order, type Review, type StoreReview, type User } from '../../../shared/models.js';
+import { GENDERS, REVIEW_PHOTO_MAX, type Order, type Review, type StoreReview, type User } from '../../../shared/models.js';
 import { reviewRevealed, scoreFrom } from '../../../shared/orders.js';
 import { personRef } from '../../../shared/parties.js';
 import { actorName, gistOf, stars, toWhom, whose } from '../../../shared/notifications.js';
@@ -12,7 +17,7 @@ import { error, handler, json } from './http.js';
 import { confirmDetailsOn } from './order-routes.js';
 import { reviewSide } from '../../../shared/storefront.js';
 import { GONE_STATUSES } from '../../../shared/customers.js';
-import { verifiedChecks } from '../../../shared/verification.js';
+import { sellerTierOf, verifiedChecks } from '../../../shared/verification.js';
 import { ownPhotoName, ownPhotos } from '../storage/index.js';
 import { claimPhotos } from '../storage/release.js';
 
@@ -141,7 +146,7 @@ async function credit(request: HttpRequest, _context: InvocationContext) {
       governmentId: checks.aadhaar ? 'verified' : 'unverified',
       paymentMethod: user.verification.paymentMethod,
     },
-    tier: user.sellerProfile?.tier ?? null,
+    tier: user.sellerProfile ? sellerTierOf(user) : null,
   });
 }
 
@@ -216,10 +221,9 @@ async function writePageReview(request: HttpRequest, _context: InvocationContext
   if (!Number.isInteger(rating) || rating < 1 || rating > 5) {
     return error(400, 'invalid_rating', 'A rating is one to five stars.');
   }
-  const text = (body.body ?? '').trim();
-  if (text.length < 4) {
-    return error(400, 'invalid_body', 'Say something about them, not just a number.');
-  }
+  const wrong = reviewTextProblem(body.body);
+  if (wrong) return error(400, 'invalid_body', wrong);
+  const text = cleanReviewText(body.body);
   const photoUrls = await ownPhotos(body.photoUrls, REVIEW_PHOTO_MAX);
   if (!photoUrls) return error(400, 'invalid_body', `Up to ${REVIEW_PHOTO_MAX} photos, uploaded here.`);
 
@@ -250,6 +254,7 @@ async function writePageReview(request: HttpRequest, _context: InvocationContext
   // News to the page it was left on - said as which page, since one account
   // can have both, and with the stars, since that is what they will ask first.
   const who = actorName(review.authorName, review.authorHandle);
+  if (side === 'store') await tipReviewer(repository, user.id, rating);
   const store = side === 'store' ? subject.sellerProfile!.storefrontName : null;
   const handle = side === 'store' ? subject.sellerProfile!.username : subject.username;
   await notify(repository, [subject.id], {
@@ -277,8 +282,25 @@ async function tradeReviews(request: HttpRequest, _context: InvocationContext) {
   const id = request.params.id;
   if (!id) return error(400, 'invalid_request', 'A user id is required.');
 
-  const all = await repository.listReviewsAbout(id);
+  const [all, served] = await Promise.all([
+    repository.listReviewsAbout(id),
+    // Forwarders and artists rate the customers they served, too.
+    repository.listServiceRequestsBy(id).catch(() => []),
+  ]);
   const visible = all.filter((entry) => reviewRevealed(entry, false));
+  const fromStores = served
+    .filter((row) => row.customerId === id && row.customerReview)
+    .map((row) => ({
+      id: `svc_${row.id}`,
+      kind: row.kind,
+      storeName: row.storeName,
+      storeSlug: row.storeSlug,
+      rating: row.customerReview!.stars,
+      body: row.customerReview!.text,
+      createdAt: row.customerReview!.at,
+      about: row.number,
+    }))
+    .sort((a, b) => b.createdAt.localeCompare(a.createdAt));
   const [moderated, viewer] = await Promise.all([
     moderation(repository),
     getAuthService().then((auth) => auth.getCurrentUser(request)),
@@ -323,6 +345,7 @@ async function tradeReviews(request: HttpRequest, _context: InvocationContext) {
           : null,
       };
     }),
+    fromStores,
     asSeller: summarise(visible, 'buyer_to_seller'),
     asBuyer: summarise(visible, 'seller_to_buyer'),
     count: visible.length,
@@ -348,7 +371,7 @@ async function saveProfile(request: HttpRequest, _context: InvocationContext) {
   const record = await repository.getUserById(user.id);
   if (!record) return error(404, 'not_found', 'This account no longer exists.');
 
-  let body: { bio?: string; photoUrl?: string; coverUrl?: string; tags?: string[] };
+  let body: { bio?: string; photoUrl?: string; coverUrl?: string; tags?: string[]; firstNameOnly?: boolean };
   try {
     body = (await request.json()) as typeof body;
   } catch {
@@ -378,11 +401,81 @@ async function saveProfile(request: HttpRequest, _context: InvocationContext) {
       .slice(0, 6);
   }
 
+  // Every name old posts may be under, so asking again finishes one that stopped halfway.
+  const before = [record.displayName, fullNameOf(record), firstNameOf(fullNameOf(record))];
+  const renaming = typeof body.firstNameOnly === 'boolean';
+  if (renaming) {
+    const slow = await tooFast(user.id, 'feedpref');
+    if (slow) return slow;
+    showFirstNameOnly(record, body.firstNameOnly === true);
+  }
+
   record.updatedAt = new Date().toISOString();
   const saved = await repository.updateUser(record);
+  if (renaming) await renameEverywhere(repository, saved, before);
   return json(200, {
     profile: { bio: saved.bio ?? '', photoUrl: saved.photoUrl ?? null, coverUrl: saved.coverUrl ?? null, tags: saved.tags ?? [] },
   });
+}
+
+const HERE_TO = ['buy', 'sell', 'ship', 'create'] as const;
+
+/** YYYY-MM-DD, a day that exists, not in the future and not before 1900. */
+function isBirthDate(raw: string): boolean {
+  if (!/^\d{4}-\d{2}-\d{2}$/.test(raw)) return false;
+  const day = new Date(`${raw}T00:00:00Z`);
+  return !Number.isNaN(day.getTime()) && day.toISOString().startsWith(raw) && raw >= '1900-01-01' && day.getTime() <= Date.now();
+}
+
+/**
+ * POST /api/me/about - the last welcome step: what they came for, what they
+ * like, their PIN code, name, date of birth and gender - the last three only
+ * until an Aadhaar is verified, whose values then stand. All optional, and one left
+ * out keeps what was saved; interests shape Discover, and the PIN fills in
+ * most of their first delivery address.
+ */
+async function saveAbout(request: HttpRequest, _context: InvocationContext) {
+  const auth = await getAuthService();
+  const user = await auth.requireAuth(request);
+  const repository = await getRepository();
+  const record = await repository.getUserById(user.id);
+  if (!record) return error(404, 'not_found', 'This account no longer exists.');
+
+  let body: { hereTo?: unknown; interests?: unknown; pincode?: unknown; name?: unknown; dob?: unknown; gender?: unknown };
+  try {
+    body = (await request.json()) as typeof body;
+  } catch {
+    return error(400, 'invalid_body', 'Request body must be JSON.');
+  }
+  const words = (value: unknown) => (Array.isArray(value) ? value.filter((item): item is string => typeof item === 'string') : []);
+  const pincode = typeof body.pincode === 'string' ? body.pincode.trim() : '';
+  if (pincode && !/^[1-9]\d{5}$/.test(pincode)) return error(400, 'invalid_pincode', 'A PIN code is 6 digits.');
+  const typed = body.name !== undefined || body.dob !== undefined || body.gender !== undefined;
+  if (typed && verifiedChecks(record).aadhaar) {
+    return error(409, 'from_aadhaar', 'Your name, date of birth and gender come from your Aadhaar and cannot be changed.');
+  }
+  const name = typeof body.name === 'string' ? body.name.trim().slice(0, 80) : '';
+  if (body.name !== undefined && name.length < 2) return error(400, 'invalid_name', 'Enter your name.');
+  const dob = typeof body.dob === 'string' ? body.dob.trim() : '';
+  if (dob && !isBirthDate(dob)) return error(400, 'invalid_dob', 'Enter a real date of birth.');
+  const gender = GENDERS.find((entry) => entry === body.gender) ?? null;
+
+  const before = [record.displayName, fullNameOf(record)];
+  if (name) setName(record, name);
+  const was = record.about;
+  const now = new Date().toISOString();
+  record.about = {
+    hereTo: body.hereTo === undefined && was ? was.hereTo : HERE_TO.filter((role) => words(body.hereTo).includes(role)),
+    interests: body.interests === undefined && was ? was.interests : [...new Set(words(body.interests).map((item) => item.trim().slice(0, 40)).filter(Boolean))].slice(0, 12),
+    pincode: body.pincode === undefined ? was?.pincode ?? null : pincode || null,
+    dob: body.dob === undefined ? was?.dob ?? null : dob || null,
+    gender: body.gender === undefined ? was?.gender ?? null : gender,
+    at: now,
+  };
+  record.updatedAt = now;
+  await repository.updateUser(record);
+  if (name) await renameEverywhere(repository, record, before).catch((err: unknown) => console.error('Renaming old posts failed.', err));
+  return json(200, { about: record.about });
 }
 
 /**
@@ -452,6 +545,7 @@ async function reversalDetails(request: HttpRequest, _context: InvocationContext
 
 export const creditRoute = handler(credit);
 export const saveProfileRoute = handler(saveProfile);
+export const saveAboutRoute = handler(saveAbout);
 export const pageReviewsRoute = handler(pageReviews);
 export const writePageReviewRoute = handler(writePageReview);
 export const tradeReviewsRoute = handler(tradeReviews);
@@ -464,6 +558,7 @@ app.http('user-credit', { ...anon, methods: ['GET'], route: 'users/{id}/credit',
 app.http('page-reviews', { ...anon, methods: ['GET'], route: 'users/{id}/page-reviews', handler: pageReviewsRoute });
 app.http('page-review-write', { ...anon, methods: ['POST'], route: 'users/{id}/page-reviews/new', handler: writePageReviewRoute });
 app.http('user-reviews', { ...anon, methods: ['GET'], route: 'users/{id}/reviews', handler: tradeReviewsRoute });
+app.http('me-about', { ...anon, methods: ['POST'], route: 'me/about', handler: saveAboutRoute });
 app.http('me-profile-save', { ...anon, methods: ['POST'], route: 'me/profile', handler: saveProfileRoute });
 app.http('me-reversal-details-get', { ...anon, methods: ['GET'], route: 'me/reversal-details', handler: reversalDetailsRoute });
 app.http('me-reversal-details-save', { ...anon, methods: ['POST'], route: 'me/reversal-details/save', handler: saveReversalDetailsRoute });

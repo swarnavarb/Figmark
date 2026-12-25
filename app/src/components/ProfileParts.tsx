@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useState, type ReactNode } from 'react';
+import { ReviewWords, reviewWordsOk } from './ReviewWords';
 import { Link } from 'react-router-dom';
 import { REVIEW_PHOTO_MAX } from '@shared/models';
 import type { StickerView } from '@shared/quest';
@@ -9,14 +10,16 @@ import {
 } from '../api';
 import { formatMoney, timeAgo, formatCount } from '../format';
 import { useSession } from '../session';
-import { EarnPill, earnOf } from './Affiliate';
+import { EarnPill, earnOf } from './EarnPill';
 import { SkeletonText, useToast } from './Feedback';
 import { useShareSheet, type ShareSpec } from './ShareKit';
 import { Icon } from './Icon';
+import { ReviewWhen } from './ReviewKind';
 import { StarRow } from './ListingBlocks';
-import { Glyph, LevelRing, ShowcaseModal, Sticker, StickerSheet, XpBar, type HonourPage } from './Quest';
-import { ReviewPhotoPicker, ReviewPhotoStrip } from './ReviewPhotos';
+import type { HonourPage } from './Quest';
+import { ReviewPhotoPicker, ReviewPhotoStrip, keepReviewPhotos } from './ReviewPhotos';
 import { ReportButton } from './ReportButton';
+import { SaveStoreButton } from './SaveStore';
 import { Avatar, ErrorNotice, Modal, PersonLink, Thumb, leadPhoto } from './ui';
 import '../styles/CollectorProfile.css';
 
@@ -141,6 +144,7 @@ export function PageActions({ profile, isMe, edit, onFollow }: {
           <FollowButton id={profile.isStore ? profile.sellerId : `person:${profile.sellerId}`}
             following={profile.following} onChange={onFollow} />
           <MessagePill handle={profile.handle} />
+          {profile.isStore && <SaveStoreButton kind="shop" ownerId={profile.sellerId} variant="icon" />}
         </>
       )}
       <ShareProfileButton profile={profile} isMe={isMe} />
@@ -313,7 +317,7 @@ export function RatingSheet({ profile, rating, onClose, onReviews, record: given
                     <Icon name={state === 'verified' ? 'check' : 'close'} size={13} /> {label}
                   </span>
                 ))}
-              {profile.isStore && credit.tier && <span className="rsheet__check is-ok">{credit.tier} tier</span>}
+              {profile.isStore && credit.tier === 'pro' && <span className="rsheet__check is-ok"><Icon name="check" size={13} /> Business registration</span>}
             </div>
           </section>
         )}
@@ -347,72 +351,8 @@ function RatingPart({ icon, title, sub, part }: {
 
 /* ── Level and honours: one card for a shop and a person ──────────────── */
 
-/**
- * The level ring, the XP bar, and every honour in a row - earned ones lit,
- * the rest greyed - with "n/m earned" opening the whole showcase.
- *
- * A shop's page and a person's page show the same card, so a buyer reads
- * both the same way. `how` is the "How levels work" body: a shop's carries
- * where every point came from.
- */
-export function HonoursCard({ level, title, progress, line, stickers, whose = 'theirs', how, note, page = null, lead = null }: {
-  level: number;
-  title: string;
-  progress: number;
-  /** Under the title: points or XP, and what the next level needs. */
-  line: string;
-  stickers: StickerView[];
-  whose?: 'mine' | 'theirs';
-  /** What goes under "How levels work". */
-  how?: ReactNode;
-  /** One line under the stickers - XP lost, top-3 finishes. */
-  note?: ReactNode;
-  /** Whose page, so an earned honour can be shared from its sheet. */
-  page?: HonourPage | null;
-  /** Shown first in the honours row: a shop's sales badge. */
-  lead?: ReactNode;
-}) {
-  const [open, setOpen] = useState<StickerView | null>(null);
-  const [showcase, setShowcase] = useState(false);
-  const earned = stickers.filter((sticker) => sticker.earned).length;
-  // Earned first, highest tier first; a stable sort keeps the server's order within that.
-  const sorted = [...stickers].sort((a, b) => Number(b.earned) - Number(a.earned) || b.tier - a.tier);
-  return (
-    <section className="slevel" aria-label="Level and honours">
-      <div className="slevel__head">
-        <span className="slevel__ring"><LevelRing level={level} progress={progress} size={58} /></span>
-        <span className="slevel__who">
-          <b>Level {level} · {title}</b>
-          <small className="faint">{line}</small>
-          <XpBar progress={progress} tone="gold" />
-        </span>
-        <button type="button" className="slevel__count" onClick={() => setShowcase(true)}
-          aria-label={`${earned} of ${stickers.length} honours earned. Open all honours`}>
-          <b>{earned}</b><small>of {stickers.length}<br />honours</small>
-        </button>
-      </div>
-      <h3 className="slevel__bartitle"><Glyph name="crown" size={14} /> Honours</h3>
-      {(stickers.length > 0 || lead) && (
-        <div className="qstickers qstickers--row slevel__stickers" role="group" aria-label="Honours" tabIndex={0}>
-          {lead}
-          {sorted.map((sticker) => <Sticker key={sticker.id} sticker={sticker} onOpen={() => setOpen(sticker)} />)}
-        </div>
-      )}
-      {earned === 0 && (
-        <p className="faint slevel__empty">Nothing earned yet. Honours come from buying, reviewing, backing pre-orders, winning and trading well.</p>
-      )}
-      {note}
-      {how && (
-        <details className="slevel__how">
-          <summary>How levels work</summary>
-          {how}
-        </details>
-      )}
-      {open && <StickerSheet sticker={open} whose={whose} page={page} onClose={() => setOpen(null)} />}
-      {showcase && <ShowcaseModal stickers={stickers} whose={whose} page={page} onClose={() => setShowcase(false)} />}
-    </section>
-  );
-}
+export { HonoursCard } from './HonoursCard';
+import { HonoursCard } from './HonoursCard';
 
 /** Shops and buyers level on one scale: said the same on both pages. */
 export const LEVELS_EXPLAINED = (
@@ -535,6 +475,9 @@ export function ReviewsTab({ profile, canWrite, onWritten }: {
 
   const direction = profile.isStore ? 'buyer_to_seller' : 'seller_to_buyer';
   const listed = trade?.reviews.filter((review) => review.direction === direction) ?? [];
+  // Forwarders and artists rate the customers they served: shown on a person's page.
+  const served = profile.isStore ? [] : trade?.fromStores ?? [];
+  const pageKind = profile.isStore ? 'shop' : 'profile';
 
   if (!trade || !page) return <SkeletonText lines={4} />;
 
@@ -542,10 +485,10 @@ export function ReviewsTab({ profile, canWrite, onWritten }: {
     <div className="stack">
       <section className="stack">
         <h3 className="revhead">After orders <span className="badge badge--ok">Verified</span></h3>
-        {listed.length === 0 ? (
+        {listed.length === 0 && served.length === 0 ? (
           <p className="faint">
             No reviews yet{profile.isStore ? ' as a seller' : ' as a buyer'}.
-            {trade.pending > 0 && ` ${trade.pending} written and waiting on the other side.`}
+            {trade.pending > 0 && ` ${trade.pending} held while a dispute is sorted.`}
           </p>
         ) : (
           <div className="revlist">
@@ -555,7 +498,7 @@ export function ReviewsTab({ profile, canWrite, onWritten }: {
                   <Avatar name={review.author.name} size={36} />
                   <span className="revcard__who">
                     <PersonLink party={review.author} />
-                    <span className="faint">{timeAgo(review.createdAt)}</span>
+                    <span className="faint"><ReviewWhen kind={pageKind}>{timeAgo(review.createdAt)}</ReviewWhen></span>
                   </span>
                   <StarRow value={review.rating} />
                 </div>
@@ -578,7 +521,21 @@ export function ReviewsTab({ profile, canWrite, onWritten }: {
                 </div>
               </article>
             ))}
-            {trade.pending > 0 && <p className="faint">{trade.pending} more hidden until both sides have rated.</p>}
+            {served.map((rating, i) => (
+              <article key={rating.id} className="revcard" style={{ ['--i' as string]: listed.length + i }}>
+                <div className="revcard__head">
+                  <Avatar name={rating.storeName} size={36} />
+                  <span className="revcard__who">
+                    <Link to={`/services/${rating.kind}/${encodeURIComponent(rating.storeSlug)}`}>{rating.storeName}</Link>
+                    <span className="faint"><ReviewWhen kind="profile">{timeAgo(rating.createdAt)}</ReviewWhen></span>
+                  </span>
+                  <StarRow value={rating.rating} />
+                </div>
+                {rating.body && <p className="revcard__body">{rating.body}</p>}
+                <div className="revcard__foot"><span className="faint">{rating.kind === 'forwarder' ? 'Shipped' : 'Commissioned'} · {rating.about}</span></div>
+              </article>
+            ))}
+            {trade.pending > 0 && <p className="faint">{trade.pending} more held while a dispute is sorted.</p>}
           </div>
         )}
       </section>
@@ -602,7 +559,7 @@ export function ReviewsTab({ profile, canWrite, onWritten }: {
                       <PersonLink party={{ name: review.authorName, handle: review.authorHandle }} />
                       {review.mine && <span className="badge" style={{ marginLeft: 8 }}>yours</span>}
                     </span>
-                    <span className="faint">{timeAgo(review.createdAt)}</span>
+                    <span className="faint"><ReviewWhen kind={pageKind}>{timeAgo(review.createdAt)}</ReviewWhen></span>
                   </span>
                   <StarRow value={review.rating} />
                 </div>
@@ -644,6 +601,7 @@ function PageReviewForm({ subjectId, side, existing, onWritten }: {
     setError(null);
     try {
       await api.writePageReview(subjectId, { rating, body: body.trim(), side, photoUrls: photos });
+      keepReviewPhotos(photos);
       setOpen(false);
       setBody('');
       setPhotos([]);
@@ -690,18 +648,15 @@ function PageReviewForm({ subjectId, side, existing, onWritten }: {
           ))}
         </div>
       </div>
-      <label className="field">
-        <span>What you want to say</span>
-        <textarea value={body} onChange={(e) => setBody(e.target.value)} rows={3}
-          placeholder={side === 'store' ? 'Quick to reply, packs well, knows the range…' : 'Paid on time, easy to deal with…'} />
-      </label>
+      <ReviewWords value={body} onChange={setBody} max={600} label="What you want to say"
+        placeholder={side === 'store' ? 'Quick to reply, packs well, knows the range…' : 'Paid on time, easy to deal with…'} />
       <div className="field">
         <span>Photos <small className="faint">· optional, up to {REVIEW_PHOTO_MAX}</small></span>
         <ReviewPhotoPicker value={photos} onChange={setPhotos} disabled={busy} />
       </div>
       {error && <ErrorNotice message={error} />}
       <div className="row">
-        <button className="btn" disabled={busy || rating === 0 || body.trim().length < 4} onClick={() => void submit()}>
+        <button className="btn" disabled={busy || rating === 0 || !reviewWordsOk(body)} onClick={() => void submit()}>
           {busy ? 'Saving…' : 'Post it'}
         </button>
         <button type="button" className="btn btn--quiet" onClick={() => setOpen(false)}>Cancel</button>

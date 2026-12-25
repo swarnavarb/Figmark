@@ -18,7 +18,7 @@
 .sp-hero__card {
   position: relative; display: grid; gap: 14px; margin: -48px var(--s3) 0; padding: 18px;
   border: 1px solid var(--border); border-radius: var(--r-xl);
-  background: linear-gradient(160deg, var(--sk-soft), transparent 45%), rgba(15, 20, 32, 0.94); backdrop-filter: blur(14px);
+  background: linear-gradient(160deg, var(--sk-soft), transparent 45%), rgba(15, 20, 32, 0.94);
   box-shadow: var(--shadow);
 }
 @media (min-width: 720px) {
@@ -49,20 +49,7 @@
 .sp-tabs { margin-bottom: 18px; }
 .sp-tabs__count { margin-left: 6px; padding: 0 7px; border-radius: var(--r-pill); background: var(--surface-2); font-size: var(--t-2xs); }
 .sp-rating { display: inline-flex; align-items: center; gap: 6px; }
-.sp-review { display: grid; gap: 6px; padding: 12px 14px; border: 1px solid var(--border); border-radius: var(--r-lg); background: var(--surface); }
-.sp-review__head { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; font-size: var(--t-sm); }
-.sp-review p { margin: 0; font-size: var(--t-sm); color: var(--text-dim); line-height: 1.55; }
 /* Routes and services as short rows: where, how long, from what. */
-.sp-rows { display: grid; border: 1px solid var(--border); border-radius: var(--r-lg); background: var(--surface); overflow: hidden; }
-.sp-row { display: flex; align-items: center; gap: 12px; padding: 14px 16px; color: inherit; text-decoration: none; border-bottom: 1px solid var(--border); }
-.sp-row:last-child { border-bottom: 0; }
-.sp-row:hover { background: var(--sk-soft); }
-.sp-row__glyph { font-size: var(--t-lg); }
-.sp-row__body { flex: 1; display: grid; gap: 2px; min-width: 0; }
-.sp-row__body .faint { font-size: var(--t-xs); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.sp-row__price { font-size: var(--t-sm); color: var(--text-dim); white-space: nowrap; }
-.sp-row__price b { color: var(--sk-text); }
-.sp-row__tags { display: flex; flex-wrap: wrap; gap: 4px 10px; margin-top: 2px; color: var(--text-dim); font-size: var(--t-xs); }
 @media (max-width: 719px) {
   .sp-hero__link span { display: none; }
 }
@@ -70,3 +57,8 @@
 /* The way to a custom quote, under the routes. */
 .sp-askq { display: flex; flex-wrap: wrap; justify-content: space-between; align-items: center; gap: 10px; padding: 14px; border: 1px dashed var(--sk-line, var(--border)); border-radius: var(--r-lg); }
 .sp-askq > span { display: grid; gap: 2px; min-width: 0; font-size: var(--t-sm); }
+.sp-myq { border: 1px solid var(--sk-line, var(--border)); border-radius: var(--r-lg); overflow: hidden; }
+.sp-myq > summary { display: flex; justify-content: space-between; align-items: center; gap: 10px; padding: 12px 14px; cursor: pointer; list-style: none; }
+.sp-myq > summary::-webkit-details-marker { display: none; }
+.sp-myq > summary > span { display: grid; gap: 2px; min-width: 0; font-size: var(--t-sm); }
+.sp-myq__list { display: grid; gap: 8px; padding: 0 10px 10px; }

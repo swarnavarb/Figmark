@@ -6,7 +6,7 @@ import { ApiRequestError, api, lastRead, type DropCardData, type FillingLot } fr
 import { watchOnScreen } from '../pauseOffscreen';
 import { formatMoney } from '../format';
 import { useSession } from '../session';
-import { Svg } from './ListingBlocks';
+import { Svg } from './BlockIcons';
 import { Thumb } from './ui';
 import { useReducedMotion } from '../motion';
 

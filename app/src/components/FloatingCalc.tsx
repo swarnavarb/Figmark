@@ -1,3 +1,4 @@
+import { HAS_KEYBOARD } from '../keyboard';
 import { useEffect, useMemo, useState } from 'react';
 import { SkelRows } from './PageSkeletons';
 import { Link, useNavigate } from 'react-router-dom';
@@ -67,7 +68,7 @@ function BuyerPrompt({ onGo, onCancel }: { onGo: (handle: string) => void; onCan
   const [handle, setHandle] = useState('');
   return (
     <form className="pc__keep" onSubmit={(event) => { event.preventDefault(); if (handle.trim()) onGo(handle); }}>
-      <input autoFocus aria-label="Buyer's username" placeholder="Buyer's @username" value={handle}
+      <input autoFocus={HAS_KEYBOARD} aria-label="Buyer's username" placeholder="Buyer's @username" value={handle}
         onChange={(e) => setHandle(e.target.value)} />
       <button type="submit" className="btn btn--sm" disabled={!handle.trim()}>Open chat</button>
       <button type="button" className="btn btn--quiet btn--sm" onClick={onCancel}>✕</button>

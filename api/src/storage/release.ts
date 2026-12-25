@@ -58,6 +58,18 @@ export async function discardUpload(userId: string, entry: string): Promise<Disc
   return 'discarded';
 }
 
+/** Deletes the named photos no record anywhere still mentions. */
+async function removeUnnamed(names: Set<string>, repository: Repository): Promise<number> {
+  if (names.size === 0) return 0;
+  const stillUsed = await repository.blobReferences();
+  const store = await getPhotoStore();
+  let removed = 0;
+  for (const name of names) {
+    if (!stillUsed.has(name) && await store.remove('public', name)) removed += 1;
+  }
+  return removed;
+}
+
 /**
  * Release the photos of listings that have just been deleted.
  *
@@ -76,14 +88,7 @@ export async function releaseListingPhotos(deleted: Listing[], repository: Repos
         }
       }
     }
-    if (names.size === 0) return 0;
-    const stillUsed = await repository.blobReferences();
-    const store = await getPhotoStore();
-    let removed = 0;
-    for (const name of names) {
-      if (!stillUsed.has(name) && await store.remove('public', name)) removed += 1;
-    }
-    return removed;
+    return await removeUnnamed(names, repository);
   } catch {
     return 0;
   }
@@ -118,20 +123,13 @@ export async function releaseDraftPhotos(deleted: ListingDraft[], repository: Re
         if (name) names.add(name);
       }
     }
-    if (names.size === 0) return 0;
-    const stillUsed = await repository.blobReferences();
-    const store = await getPhotoStore();
-    let removed = 0;
-    for (const name of names) {
-      if (!stillUsed.has(name) && await store.remove('public', name)) removed += 1;
-    }
-    return removed;
+    return await removeUnnamed(names, repository);
   } catch {
     return 0;
   }
 }
 
-const carriesPhotos =(post: Post) => Boolean(post.photoUrl) || (post.photoUrls?.length ?? 0) > 0;
+const carriesPhotos = (post: Post) => Boolean(post.photoUrl) || (post.photoUrls?.length ?? 0) > 0;
 
 /**
  * Release the photos of posts that have just been deleted.

@@ -1,3 +1,4 @@
+import { HAS_KEYBOARD } from '../keyboard';
 import { useCallback, useEffect, useRef, useState, type ReactNode } from 'react';
 import { createPortal } from 'react-dom';
 import { Link } from 'react-router-dom';
@@ -90,7 +91,7 @@ export function TrustBadge({ score, tier }: { score: number; tier?: string }) {
   return (
     <span className={`badge badge--${tone}`} title={`Trust score ${score} of 100`}>
       <Icon name="star" size={11} /> {score}
-      {tier === 'pro' && ' · Pro'}
+      {tier === 'pro' && ' · Business'}
     </span>
   );
 }
@@ -163,6 +164,16 @@ export function PageMissing({ title, children }: { title: string; children?: Rea
 }
 
 export type { StepState };
+
+/** Something that went wrong, with a real button to put it away. */
+export function ErrorNote({ children, onClose, className = 'notice notice--error' }: { children: ReactNode; onClose: () => void; className?: string }) {
+  return (
+    <p className={`${className} errnote`} role="alert">
+      <span>{children}</span>
+      <button type="button" className="errnote__x" aria-label="Dismiss" onClick={onClose}><Icon name="close" size={14} /></button>
+    </p>
+  );
+}
 
 /**
  * How one step of a journey reads, drawn the same way everywhere a journey is
@@ -410,7 +421,7 @@ export function useConfirm() {
         {asking.body && <p className="confirm__body">{asking.body}</p>}
         <div className="confirm__actions">
           <button type="button" className="btn btn--ghost" onClick={() => answer(false)}>Cancel</button>
-          <button type="button" className={`btn${asking.danger ? ' btn--danger' : ''}`} autoFocus
+          <button type="button" className={`btn${asking.danger ? ' btn--danger' : ''}`} autoFocus={HAS_KEYBOARD}
             onClick={() => answer(true)}>
             {asking.action}
           </button>

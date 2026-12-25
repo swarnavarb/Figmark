@@ -5,3 +5,4 @@
  */
 .learntext { display: grid; gap: var(--s2); color: var(--text-dim); font-size: var(--t-sm); line-height: 1.6; }
 .learntext strong { color: var(--text); }
+.learntext a, .learn__intro a { text-decoration: underline; text-underline-offset: 2px; }

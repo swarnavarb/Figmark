@@ -1,4 +1,5 @@
 import { applyLearning } from './coach-learn.js';
+import { rupees } from './money.js';
 
 /**
  * The shop coach: what a seller should do next, and when.
@@ -644,8 +645,6 @@ export function coachTips(signals: CoachSignals): CoachTip[] {
 
 type AddTip = (tip: Omit<CoachTip, 'label'> & { label?: string }) => void;
 
-const rupeesText = (minor: number) => `₹${Math.round(minor / 100).toLocaleString('en-IN')}`;
-
 /** Tips from the feeds that came later: reviews, disputes, wants, shipments and the rest. */
 function feedTips(signals: CoachSignals, add: AddTip, now: number): void {
   const { orders } = signals;
@@ -689,7 +688,7 @@ function feedTips(signals: CoachSignals, add: AddTip, now: number): void {
   const wants = signals.wants ?? [];
   for (const want of wants.slice(0, 2)) {
     const people = want.seekers > 1 ? `${want.seekers} people want` : 'A buyer wants';
-    const budget = want.budgetMinor ? ` (budget ${rupeesText(want.budgetMinor)})` : '';
+    const budget = want.budgetMinor ? ` (budget ${rupees(want.budgetMinor)})` : '';
     if (want.match.kind === 'draft') {
       add({ id: `want:${want.id}`, area: 'sales', priority: 80, tool: 'drafts', label: 'Publish draft',
         link: `/sell?draft=${encodeURIComponent(want.match.id ?? '')}`,
@@ -767,7 +766,7 @@ function feedTips(signals: CoachSignals, add: AddTip, now: number): void {
   for (const entry of signals.market?.slice(0, 1) ?? []) {
     add({ id: `price:${entry.item.id}`, area: 'listing', priority: 61, tool: 'edit_item', item: entry.item, label: 'Check price',
       title: `"${entry.item.title}" costs more than similar items`,
-      why: `Similar items sell for ${rupeesText(entry.lowMinor)}–${rupeesText(entry.highMinor)}. Yours is ${rupeesText(entry.item.priceMinor)}. Lower it, or say in the description why it is worth more.` });
+      why: `Similar items sell for ${rupees(entry.lowMinor)}–${rupees(entry.highMinor)}. Yours is ${rupees(entry.item.priceMinor)}. Lower it, or say in the description why it is worth more.` });
   }
 
   /* Restock what sold fast. */
@@ -811,8 +810,8 @@ function feedTips(signals: CoachSignals, add: AddTip, now: number): void {
       const left = goal - month.salesMinor;
       const days = Math.max(1, month.daysInMonth - month.dayOfMonth + 1);
       add({ id: 'goal', area: 'sales', priority: 58, tool: 'offers', label: 'Run an offer',
-        title: `${rupeesText(left)} to go for this month's goal`,
-        why: `That is about ${rupeesText(left / days)} a day for ${count(days, 'day')}. A short offer at your busy time helps you catch up.` });
+        title: `${rupees(left)} to go for this month's goal`,
+        why: `That is about ${rupees(left / days)} a day for ${count(days, 'day')}. A short offer at your busy time helps you catch up.` });
     }
   }
 }
@@ -823,12 +822,12 @@ function moreFeedTips(signals: CoachSignals, add: AddTip, now: number): void {
   const fees = signals.fees;
   if (fees && fees.overdueMinor > 0) {
     add({ id: 'feesdue', area: 'urgent', priority: 99, tool: 'money', label: 'Pay fees', link: '/fees',
-      title: `${rupeesText(fees.overdueMinor)} in fees is overdue`,
+      title: `${rupees(fees.overdueMinor)} in fees is overdue`,
       why: fees.locked ? 'Your listings are hidden until it is paid. Pay it now to open your shop again.' : 'Pay it now, or your listings will be hidden.' });
   } else if (fees && fees.owedMinor > 0 && fees.nextDueAt && Date.parse(fees.nextDueAt) - now < 7 * DAY_MS) {
     const days = Math.max(0, Math.ceil((Date.parse(fees.nextDueAt) - now) / DAY_MS));
     add({ id: 'feesdue', area: 'sales', priority: 62, tool: 'money', label: 'See fees', link: '/fees',
-      title: `${rupeesText(fees.owedMinor)} in fees due ${days === 0 ? 'today' : `in ${count(days, 'day')}`}`,
+      title: `${rupees(fees.owedMinor)} in fees due ${days === 0 ? 'today' : `in ${count(days, 'day')}`}`,
       why: 'Pay it on time so your listings stay up.' });
   }
 
@@ -902,8 +901,8 @@ function moreFeedTips(signals: CoachSignals, add: AddTip, now: number): void {
   const thin = signals.margins?.[0];
   if (thin) {
     add({ id: `margin:${thin.item.id}`, area: 'sales', priority: thin.profitMinor <= 0 ? 73 : 53, tool: 'edit_item', item: thin.item, label: 'Check price',
-      title: thin.profitMinor <= 0 ? `"${thin.item.title}" sells at a loss` : `"${thin.item.title}" makes only ${rupeesText(thin.profitMinor)}`,
-      why: `It costs you ${rupeesText(thin.costMinor)} by its cost sheet and sells for ${rupeesText(thin.item.priceMinor)}. Raise the price, or cut a cost.` });
+      title: thin.profitMinor <= 0 ? `"${thin.item.title}" sells at a loss` : `"${thin.item.title}" makes only ${rupees(thin.profitMinor)}`,
+      why: `It costs you ${rupees(thin.costMinor)} by its cost sheet and sells for ${rupees(thin.item.priceMinor)}. Raise the price, or cut a cost.` });
   }
 
   /* Free shipping that adds up. */
@@ -911,8 +910,8 @@ function moreFeedTips(signals: CoachSignals, add: AddTip, now: number): void {
   if (shipping && shipping.freeOrders30 >= 5) {
     const minimum = Math.max(100_00, Math.ceil((shipping.averageOrderMinor * 1.5) / 100_00) * 100_00);
     add({ id: 'shipping', area: 'sales', priority: 46, tool: 'offers', label: 'Set a minimum',
-      title: shipping.costMinor30 ? `Free shipping cost you ${rupeesText(shipping.costMinor30)} this month` : `${count(shipping.freeOrders30, 'order')} shipped free this month`,
-      why: `Offer free shipping only above ${rupeesText(minimum)}. Buyers add one more item, and that covers it.` });
+      title: shipping.costMinor30 ? `Free shipping cost you ${rupees(shipping.costMinor30)} this month` : `${count(shipping.freeOrders30, 'order')} shipped free this month`,
+      why: `Offer free shipping only above ${rupees(minimum)}. Buyers add one more item, and that covers it.` });
   }
 
   /* Buyers who keep coming back. */
@@ -1238,7 +1237,7 @@ export const GUIDES: readonly Guide[] = [
     steps: 'Spread the word brings new people to Figmark through your own buyers:\n1. Open Grow, then Engage, then Spread the word. Set how long it runs and the store credit for each new person.\n2. Each person who shares gets their own link. They post it on WhatsApp, Instagram and in their groups.\n3. When someone new joins Figmark through that link and checks their phone number, the sharer earns your store credit. The new person does not have to buy.\n4. Store credit is spent in your shop, so it brings the sharer back too.\n5. Want more people? Spread the word. Want more sales of one item? Affiliate commission.\n6. Tell the new people to follow your shop and channel, so they hear about each new item.' },
   { id: 'reviews', level: 'everyday', ask: 'How do I get more reviews?', title: 'Getting reviews', tools: ['orders', 'customers'],
     words: ['review', 'reviews', 'rating', 'stars', 'feedback', 'trust', 'reputation'],
-    steps: '1. Only buyers with a finished order can review. So deliver on time first - your on-time rate is public.\n2. Mark orders as delivered quickly.\n3. When the item arrives, thank the buyer and ask for a review.\n4. Got a bad review? Reply calmly and say what you fixed.' },
+    steps: '1. Reviews from finished orders are marked Verified, and buyers trust those most. People can also review your shop without an order, but those are not marked. So deliver on time first - your on-time rate is public.\n2. Mark orders as delivered quickly.\n3. When the item arrives, thank the buyer and ask for a review.\n4. Got a bad review? Reply calmly and say what you fixed.' },
   { id: 'storefront', level: 'basics', ask: 'How do I set up my shop page?', title: 'Setting up the shop page', tools: ['storefront'],
     words: ['shop page', 'storefront', 'logo', 'cover', 'bio', 'setup', 'set up', 'profile', 'upi', 'bank', 'payment details', 'username', 'handle'],
     steps: '1. Press the gear icon on your shop, then Storefront.\n2. Add a logo, a cover photo and one line about what you sell.\n3. Add your UPI ID or bank account. Without it, nobody can pay you.\n4. Pick a short username, so your link is easy to share.' },
@@ -1722,7 +1721,6 @@ export function quoted(text: string | null | undefined, max = 80): string {
 
 export function coachBrief(signals: CoachSignals, plan: CoachPlan): string {
   const { shop, listings, orders, money, activity } = signals;
-  const rupees = (minor: number) => `₹${Math.round(minor / 100).toLocaleString('en-IN')}`;
   const items = (list: CoachItem[]) => list.slice(0, 3).map((item) => `"${quoted(item.title)}" (${rupees(item.priceMinor)}, ${item.views30} views/30d, ${item.sold30} sold/30d)`).join('; ') || 'none';
   const lines = [
     `Shop: ${quoted(shop.name)}${shop.handle ? ` (@${quoted(shop.handle)})` : ''}, ${shop.followers} followers, ${shop.pro ? 'Pro' : 'free plan'}.`,

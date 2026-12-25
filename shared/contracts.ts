@@ -25,6 +25,8 @@ import type {
 export interface AuthUser {
   id: string;
   displayName: string;
+  /** The whole name, when only the first is shown to others; null when `displayName` is it. */
+  fullName?: string | null;
   /**
    * This person's own handle - their page at `/username`, and the voice they
    * speak in. Null for accounts created before handles existed, which is why
@@ -69,6 +71,8 @@ export interface AuthUser {
   standing?: { warnings: string[]; appealedAt: string | null; appealWith?: string | null; freeAppeal?: boolean } | null;
   /** Whether sign-in asks this account for an authenticator code. */
   mfaEnabled: boolean;
+  /** False for an account made with Google that has not set a password. */
+  hasPassword: boolean;
   /**
    * Operators and community managers must turn two-factor on before they can
    * act as such; true while this one has not. The app says so where it matters.
@@ -99,7 +103,6 @@ export interface SignupRequest {
    */
   usernameSuggested?: boolean;
   email: string;
-  phone: string;
   password: string;
   /** Ticked "I agree to the Terms and the Privacy Policy". Sign-up is refused without it. */
   acceptTerms?: boolean;
@@ -123,6 +126,23 @@ export interface SignupResponse extends LoginResponse {
    */
   emailCode: { sent: boolean; devCode?: string; error?: string };
 }
+
+export interface GoogleAuthRequest {
+  /** The ID token Google's button gave the page. Checked on the server. */
+  credential: string;
+  /** For an account with two-factor on. */
+  otp?: string;
+  /** Make the account when there is none: sent once the person has agreed to the Terms. */
+  create?: boolean;
+  displayName?: string;
+  acceptTerms?: boolean;
+}
+
+/** Signed in, or `new`: nobody has this Google account yet, so ask before making one. */
+export type GoogleAuthResponse =
+  | ({ status: 'signed_in' } & LoginResponse)
+  | ({ status: 'created' } & SignupResponse)
+  | { status: 'new'; name: string; email: string };
 
 export interface MeResponse {
   /** Null when no valid session is present, rather than a 401 - callers render a logged-out view. */
@@ -155,6 +175,8 @@ export interface HealthResponse {
     demoAccounts: DemoAccount[];
     /** Cloudflare Turnstile's public site key when sign-up asks for a CAPTCHA; null when it does not. */
     captchaSiteKey: string | null;
+    /** Google's public client ID when "Continue with Google" is on here; null when it is not. */
+    googleClientId: string | null;
     /**
      * Where the session signing key came from. 'development' means the constant
      * published in this repository - sessions are forgeable and this must never

@@ -25,6 +25,7 @@ import { storeKey, type ServiceRequest } from '../../../shared/service-work.js';
 import { notify } from './notify.js';
 import { error, handler, json } from './http.js';
 import { simulatedMoneyRefused } from '../simulated-money.js';
+import { money as amountOf, text } from './fields.js';
 
 /**
  * Figmark's money, as the people paying it and the operators setting it see it:
@@ -48,11 +49,8 @@ async function body<T>(request: HttpRequest): Promise<T | null> {
   }
 }
 
-const text = (value: unknown, max: number): string => (typeof value === 'string' ? value.trim().slice(0, max) : '');
-const money = (value: unknown): number => {
-  const amount = Math.round(Number(value));
-  return Number.isFinite(amount) && amount > 0 ? Math.min(amount, 1_00_00_000) : 0;
-};
+/** No single platform payment is more than a crore of paise. */
+const money = (value: unknown): number => amountOf(value, 1_00_00_000);
 const gatewayRef = () => `gw_${randomUUID().replace(/-/g, '').slice(0, 16)}`;
 
 /** Pro and platform fees are paid through a gateway that is simulated: refused on production (simulated-money.ts). */
@@ -60,7 +58,7 @@ const simulatedBillingRefused = simulatedMoneyRefused;
 
 /** What a visitor may read of the pricing: everything but who last edited it. */
 function publicPricing(pricing: Pricing) {
-  const { updatedBy: _by, ...rest } = pricing;
+  const { updatedBy: _by, limits: _limits, ...rest } = pricing;
   return rest;
 }
 
@@ -307,9 +305,9 @@ async function startTrial(request: HttpRequest, _context: InvocationContext) {
 /* ── Paying or crediting anybody ─────────────────────────────────────────── */
 
 const GIFTS_PREFIX = 'store-gifts-';
-const GIFTS_IN_PREFIX = 'gifts-in-';
+export const GIFTS_IN_PREFIX = 'gifts-in-';
 
-async function loadGifts(repository: Repo, id: string): Promise<StoreGift[]> {
+export async function loadGifts(repository: Repo, id: string): Promise<StoreGift[]> {
   const saved = await repository.getSiteContent(id);
   const list = (saved?.data as { gifts?: StoreGift[] } | undefined)?.gifts;
   return Array.isArray(list) ? list : [];
@@ -538,6 +536,13 @@ async function opsPricing(request: HttpRequest, _context: InvocationContext) {
   return json(200, await loadPricing(await getRepository()));
 }
 
+/** The limits saved, with whatever part of them was sent laid over; checked by cleanPricing after. */
+function mergeLimits(current: Pricing['limits'], sent: unknown) {
+  const input = (sent ?? {}) as { habits?: Record<string, object> };
+  const habits = Object.fromEntries(Object.entries(current.habits).map(([kind, row]) => [kind, { ...row, ...input.habits?.[kind] }]));
+  return { ...current, ...input, habits };
+}
+
 /** POST /api/ops/pricing/save - the whole document, or any part of it. */
 async function opsSavePricing(request: HttpRequest, _context: InvocationContext) {
   const user = await operator(request);
@@ -552,6 +557,8 @@ async function opsSavePricing(request: HttpRequest, _context: InvocationContext)
     gst: { ...current.gst, ...(input.gst as object | undefined), applyTo: { ...current.gst.applyTo, ...((input.gst as { applyTo?: object } | undefined)?.applyTo) } },
     pro: { ...current.pro, ...(input.pro as object | undefined), features: { ...current.pro.features, ...((input.pro as { features?: object } | undefined)?.features) } },
     cancels: { ...current.cancels, ...(input.cancels as object | undefined) },
+    behaviour: { ...current.behaviour, ...(input.behaviour as object | undefined) },
+    limits: mergeLimits(current.limits, input.limits),
     loyalty: {
       ...current.loyalty, ...(input.loyalty as object | undefined),
       rewardKinds: { ...current.loyalty.rewardKinds, ...((input.loyalty as { rewardKinds?: object } | undefined)?.rewardKinds) },

@@ -516,8 +516,8 @@
 .dnap__bars { list-style: none; margin: 0; padding: 0; display: grid; gap: 4px; }
 .dnap__bars li { display: grid; grid-template-columns: 26px 1fr 22px; align-items: center; gap: 8px; font-size: calc(12px * var(--text-scale)); color: var(--text-dim); }
 .dnap__bar { height: 6px; border-radius: 999px; background: rgba(255, 255, 255, 0.06); overflow: hidden; }
-.dnap__bar span { display: block; height: 100%; width: 0; border-radius: inherit; background: linear-gradient(90deg, var(--gold), #F97316); }
-.dnap__strand.is-in .dnap__bar span { width: var(--w); transition: width 900ms var(--ease-out) 200ms; }
+.dnap__bar span { display: block; height: 100%; clip-path: inset(0 100% 0 0 round 999px); border-radius: inherit; background: linear-gradient(90deg, var(--gold), #F97316); }
+.dnap__strand.is-in .dnap__bar span { clip-path: inset(0 calc(100% - var(--w, 0%)) 0 0 round 999px); transition: clip-path 900ms var(--ease-out) 200ms; }
 .dnap__barcount { text-align: right; font-family: 'IBM Plex Mono', ui-monospace, monospace; }
 .dnap__write {
   justify-self: start;
@@ -555,17 +555,7 @@
 .dnap__starbtn.is-on { color: var(--gold); animation: dnap-star 360ms var(--ease-out); animation-delay: calc(var(--i) * 30ms); }
 .dnap__starbtn:active { transform: scale(0.85); }
 @keyframes dnap-star { 40% { transform: scale(1.3) rotate(-8deg); } }
-.dnap__textarea {
-  width: 100%;
-  padding: 10px 12px;
-  border-radius: 12px;
-  border: 1px solid var(--border);
-  background: var(--bg);
-  color: var(--text);
-  font: inherit;
-  font-size: calc(16px * var(--text-scale));
-  resize: vertical;
-}
+
 .dnap__error { margin: 0; color: var(--danger-text); font-size: calc(13px * var(--text-scale)); }
 .dnap__formacts { display: flex; justify-content: flex-end; gap: 8px; }
 .dnap__reviewlist { list-style: none; margin: 0; padding: 0; display: grid; gap: 10px; }
@@ -679,8 +669,6 @@
   text-transform: uppercase;
   color: var(--text);
   background: rgba(8, 11, 18, 0.7);
-  backdrop-filter: blur(6px);
-  -webkit-backdrop-filter: blur(6px);
   border: 1px solid rgba(255, 255, 255, 0.12);
 }
 .dnap__shotdot { width: 6px; height: 6px; border-radius: 50%; background: currentColor; box-shadow: 0 0 6px currentColor; }

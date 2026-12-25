@@ -16,6 +16,7 @@ import { EmptyState, ErrorNotice, Modal, PersonLink, Thumb } from '../components
 import { NudgeButton } from '../components/NudgeButton';
 import { InsightsPanel } from './InsightsPanel';
 import { ProfitBook } from './ProfitBook';
+import { ReviewWhen } from '../components/ReviewKind';
 import '../styles/DataSections.css';
 
 /**
@@ -100,7 +101,7 @@ function DayBars({ days, label }: { days: { day: string; views: number }[]; labe
   const shown = days.find((row) => row.day === picked);
   return (
     <div className="dbars-wrap">
-      <div className="dbars" role="img" aria-label={label}>
+      <div className="dbars" role="group" aria-label={label}>
         {days.map((row) => (
           <button key={row.day} type="button" className={`dbars__bar${picked === row.day ? ' is-on' : ''}`}
             style={{ height: `${Math.max(4, Math.round((row.views / peak) * 100))}%` }}
@@ -648,8 +649,8 @@ function CustomerSheet({ buyerId, shop, asStore, onClose }: { buyerId: string; s
           {(data.reviews.aboutShop.length > 0 || data.reviews.aboutThem.length > 0) && (
             <section className="stack">
               <h3>Reviews</h3>
-              {data.reviews.aboutShop.map((row) => <p key={`s${row.orderId}`}><b>{'★'.repeat(row.rating)}</b> they wrote: {row.body || '(no words)'}</p>)}
-              {data.reviews.aboutThem.map((row) => <p key={`t${row.orderId}`}><b>{'★'.repeat(row.rating)}</b> you wrote: {row.body || '(no words)'}</p>)}
+              {data.reviews.aboutShop.map((row) => <p key={`s${row.orderId}`}><b>{'★'.repeat(row.rating)}</b> they wrote: {row.body || '(no words)'} <span className="faint"><ReviewWhen kind="shop">{timeAgo(row.at)}</ReviewWhen></span></p>)}
+              {data.reviews.aboutThem.map((row) => <p key={`t${row.orderId}`}><b>{'★'.repeat(row.rating)}</b> you wrote: {row.body || '(no words)'} <span className="faint"><ReviewWhen kind="profile">{timeAgo(row.at)}</ReviewWhen></span></p>)}
             </section>
           )}
         </div>

@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useState } from 'react';
 import { VOUCHER_DETAILS_MAX, VOUCHER_TITLE_MAX, type ProVoucher } from '@shared/billing';
 import { ApiRequestError, admin } from './api';
+import { useOpsFocus, useOpsTarget } from './nav';
 import { formatMoney, timeAgo } from '../format';
 import { SkelFigures, SkelRows } from '../components/PageSkeletons';
 
@@ -251,6 +252,7 @@ export function CancelsAdminView() {
   const [error, setError] = useState<string | null>(null);
   const [busy, setBusy] = useState<string | null>(null);
   const [filter, setFilter] = useState<'flagged' | 'all'>('flagged');
+  useOpsFocus(useOpsTarget(), Boolean(data));
   const load = useCallback(() => admin.cancels().then(setData).catch((err) => setError(message(err, 'Could not load cancellations.'))), []);
   useEffect(() => { void load(); }, [load]);
 
@@ -297,7 +299,7 @@ export function CancelsAdminView() {
               const flag = row.flag;
               const flagged = flag && flag.status !== 'cleared';
               return (
-                <div key={row.userId} className="userrow" style={{ cursor: 'default', alignItems: 'flex-start' }}>
+                <div key={row.userId} id={`ops-${row.userId}`} className="userrow" style={{ cursor: 'default', alignItems: 'flex-start' }}>
                   <div className="userrow__main">
                     <span className="userrow__name">
                       {row.name} · <span className={row.over ? 'cancelrate is-over' : 'cancelrate'}>{row.ratePct}%</span> cancelled

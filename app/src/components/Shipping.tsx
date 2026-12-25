@@ -1,15 +1,16 @@
-import { useEffect, useState, type CSSProperties, type FormEvent } from 'react';
+import { useEffect, useRef, useState, type CSSProperties, type FormEvent } from 'react';
 import { Link } from 'react-router-dom';
 import {
   INDIAN_STATES, addressLines, addressProblems, defaultAddress, shortPlace, stateForPin,
   type AddressField,
   type AddressChangeRequest, type AddressInput, type OrderPlaces, type OrderShipTo, type ShippingAddress,
 } from '@shared/shipping';
-import { ApiRequestError, api, type AddressBook } from '../api';
+import { ApiRequestError, api, type AddressBook, type PinPlace } from '../api';
 import { formatMoney, timeAgo } from '../format';
 import { Icon } from './Icon';
 import { Select } from './Select';
 import { ErrorNotice, Modal } from './ui';
+import '../styles/Shipping.css';
 
 /**
  * Shipping details, wherever they show: the form for one address, an address
@@ -18,11 +19,33 @@ import { ErrorNotice, Modal } from './ui';
 
 const message = (err: unknown, fallback: string) => (err instanceof ApiRequestError ? err.message : fallback);
 
-export function emptyAddressInput(registered: { name: string; phone: string }): AddressInput {
+export function emptyAddressInput(registered: { name: string; phone: string; pincode?: string }): AddressInput {
   return {
     label: 'Home', name: registered.name, phone: registered.phone, altPhone: '',
-    line1: '', line2: '', locality: '', city: '', state: '', pincode: '', isDefault: false,
+    line1: '', line2: '', locality: '', city: '', state: '', pincode: registered.pincode ?? '', isDefault: false,
   };
+}
+
+/**
+ * What a PIN code says, looked up once six digits are typed: the state at
+ * once from its first digits, then the city and the localities from India Post.
+ */
+export function usePinPlace(pin: string): { place: PinPlace | null; finding: boolean } {
+  const [place, setPlace] = useState<PinPlace | null>(null);
+  const [finding, setFinding] = useState(false);
+  useEffect(() => {
+    if (!/^[1-9]\d{5}$/.test(pin)) { setPlace(null); setFinding(false); return; }
+    let live = true;
+    const state = stateForPin(pin);
+    setPlace({ pincode: pin, state, city: null, localities: [], source: 'prefix' });
+    setFinding(true);
+    api.pinPlace(pin)
+      .then((found) => { if (live) setPlace(found); })
+      .catch(() => undefined)
+      .finally(() => { if (live) setFinding(false); });
+    return () => { live = false; };
+  }, [pin]);
+  return { place, finding };
 }
 
 /** One address, typed in. Locality, city, state and PIN are separate on purpose: Insights counts by them. */
@@ -44,6 +67,8 @@ export function AddressForm({ initial, registeredPhone, onSave, onCancel, busy, 
   const set = (key: keyof AddressInput) => (event: { target: { value: string } }) => setV((now) => ({ ...now, [key]: event.target.value }));
   const submit = (event: FormEvent) => {
     event.preventDefault();
+    // Shown in a popup over another form (a payment, a booking): its Save must not submit that one too.
+    event.stopPropagation();
     setTried(true);
     const found = addressProblems(v);
     const first = Object.keys(found)[0];
@@ -53,12 +78,27 @@ export function AddressForm({ initial, registeredPhone, onSave, onCancel, busy, 
     }
     onSave(v);
   };
-  /** The PIN decides the state: filled in as soon as six digits are typed. */
+  /** The PIN comes first: the state, city and area are filled in from it. */
   const setPin = (raw: string) => {
     const pincode = raw.replace(/\D/g, '').slice(0, 6);
-    const state = stateForPin(pincode);
-    setV((now) => ({ ...now, pincode, ...(state ? { state } : {}) }));
+    setV((now) => ({ ...now, pincode }));
   };
+  const { place, finding } = usePinPlace(v.pincode ?? '');
+  // What the PIN last filled in: a field still holding that (or nothing) follows a new PIN; one typed over is left be.
+  const filled = useRef<{ city: string; state: string; locality: string }>({ city: '', state: '', locality: '' });
+  useEffect(() => {
+    if (!place) return;
+    setV((now) => {
+      const next = { ...now };
+      const follows = (key: 'city' | 'state' | 'locality') => !now[key] || now[key] === filled.current[key];
+      if (place.state && follows('state')) { next.state = place.state; filled.current.state = place.state; }
+      if (place.city && follows('city')) { next.city = place.city; filled.current.city = place.city; }
+      const only = place.localities.length === 1 ? place.localities[0]! : '';
+      if (follows('locality') && (only || filled.current.locality)) { next.locality = only; filled.current.locality = only; }
+      return next;
+    });
+  }, [place]);
+  const areas = place?.localities ?? [];
   const problem = (field: AddressField) => problems[field]
     ? <span className="field__error" role="alert">{problems[field]}</span>
     : null;
@@ -96,35 +136,46 @@ export function AddressForm({ initial, registeredPhone, onSave, onCancel, busy, 
           <Icon name="plus" size={14} /> Add another phone number
         </button>
       )}
-      <label className="field"><span>House / flat, building, street</span>
-        <input data-field="line1" {...bad('line1')} value={v.line1 ?? ''} onChange={set('line1')} autoComplete="address-line1" required maxLength={160} />
-        {problem('line1')}
-      </label>
-      <label className="field"><span>Landmark (optional)</span>
-        <input value={v.line2 ?? ''} onChange={set('line2')} autoComplete="address-line2" maxLength={160} />
-      </label>
-      <label className="field"><span>Locality / area</span>
-        <input data-field="locality" {...bad('locality')} value={v.locality ?? ''} onChange={set('locality')} autoComplete="address-level3" required maxLength={80} />
-        {problem('locality')}
+      <label className="field"><span>PIN code</span>
+        <input data-field="pincode" {...bad('pincode')} value={v.pincode ?? ''} onChange={(event) => setPin(event.target.value)}
+          inputMode="numeric" autoComplete="postal-code" required maxLength={6} placeholder="6 digits" />
+        {problem('pincode') ?? <span className="field__hint">
+          {finding ? 'Finding the place…' : place?.city ? `${place.city}, ${place.state ?? ''} — filled in below. Change anything that is off.`
+            : place?.state ? `${place.state} — type the city below.` : 'Type the PIN first: the city and state fill themselves in.'}
+        </span>}
       </label>
       <div className="field-row">
         <label className="field"><span>City</span>
           <input data-field="city" {...bad('city')} value={v.city ?? ''} onChange={set('city')} autoComplete="address-level2" required maxLength={60} />
           {problem('city')}
         </label>
-        <label className="field"><span>PIN code</span>
-          <input data-field="pincode" {...bad('pincode')} value={v.pincode ?? ''} onChange={(event) => setPin(event.target.value)}
-            inputMode="numeric" autoComplete="postal-code" required maxLength={6} />
-          {problem('pincode')}
+        <label className="field"><span>State</span>
+          <Select value={v.state ?? ''} onChange={(event) => setV((now) => ({ ...now, state: event.target.value }))} aria-label="State">
+            <option value="">Choose the state</option>
+            {INDIAN_STATES.map((state) => <option key={state} value={state}>{state}</option>)}
+          </Select>
+          {problem('state')}
         </label>
       </div>
-      <label className="field"><span>State</span>
-        <Select value={v.state ?? ''} onChange={(event) => setV((now) => ({ ...now, state: event.target.value }))} aria-label="State">
-          <option value="">Choose the state</option>
-          {INDIAN_STATES.map((state) => <option key={state} value={state}>{state}</option>)}
-        </Select>
-        {problem('state') ?? (v.state && stateForPin(v.pincode ?? '') === v.state
-          ? <span className="field__hint">Filled in from the PIN code.</span> : null)}
+      <label className="field"><span>Locality / area</span>
+        <input data-field="locality" {...bad('locality')} value={v.locality ?? ''} onChange={set('locality')} autoComplete="address-level3" required maxLength={80}
+          list={areas.length > 1 ? 'shipform-areas' : undefined} />
+        {areas.length > 1 && <datalist id="shipform-areas">{areas.map((area) => <option key={area} value={area} />)}</datalist>}
+        {problem('locality')}
+        {areas.length > 1 && !areas.includes(v.locality ?? '') && (
+          <span className="shipform__areas">
+            {areas.slice(0, 8).map((area) => (
+              <button key={area} type="button" className="chip" onClick={() => setV((now) => ({ ...now, locality: area }))}>{area}</button>
+            ))}
+          </span>
+        )}
+      </label>
+      <label className="field"><span>House / flat, building, street</span>
+        <input data-field="line1" {...bad('line1')} value={v.line1 ?? ''} onChange={set('line1')} autoComplete="address-line1" required maxLength={160} />
+        {problem('line1')}
+      </label>
+      <label className="field"><span>Landmark (optional)</span>
+        <input value={v.line2 ?? ''} onChange={set('line2')} autoComplete="address-line2" maxLength={160} />
       </label>
       {canDefault && (
         <label className="shipform__check">

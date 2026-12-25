@@ -75,10 +75,13 @@ check('the API is matched before anything that would rewrite it', () => {
 });
 
 check('both bundles are reachable: one served, one fallen back to', () => {
-  // The marketplace falls through to index.html; the console is a bundle of its
+  // The marketplace falls through to app.html; the console is a bundle of its
   // own and has to be excluded from that fallback and routed to its own file.
   const fallback = config.navigationFallback ?? {};
-  assert.equal(fallback.rewrite, '/index.html');
+  assert.equal(fallback.rewrite, '/app.html');
+  // Azure answers `/` with index.html and ignores a rewrite of it, so Home's
+  // own page has to be index.html itself (app/vite.first-screen.ts).
+  assert.ok(!config.routes.some((route) => route.route === '/' && route.rewrite), 'a rewrite of / does nothing on Azure');
   assert.ok(
     (fallback.exclude ?? []).some((pattern) => pattern.startsWith('/admin')),
     'the console must be excluded from the marketplace fallback',
@@ -123,13 +126,14 @@ check('every page is sent with the security headers', () => {
     return [directive, values];
   }));
   // The point of the policy: a script that got into the page by way of
-  // somebody's listing or message does not run. Two other origins are allowed:
-  // Cloudflare Turnstile, the sign-up CAPTCHA, and Puter.js, loaded only when
-  // someone taps "Scan with AI" on a photo; nothing inline.
+  // somebody's listing or message does not run. Three other origins are allowed:
+  // Cloudflare Turnstile, the sign-up CAPTCHA; Puter.js, loaded only when
+  // someone taps "Scan with AI" on a photo; and Google's sign-in button, the
+  // one path of accounts.google.com it needs. Nothing inline.
   // 'wasm-unsafe-eval' lets WebAssembly from this site compile (the ZXing QR
   // reader); it does not allow eval() or inline script.
-  assert.deepEqual(csp['script-src'], ["'self'", "'wasm-unsafe-eval'", 'https://challenges.cloudflare.com', 'https://js.puter.com'], 'scripts come from this site, Turnstile and Puter.js only, none inline');
-  assert.deepEqual(csp['frame-src'], ['https://challenges.cloudflare.com', 'https://puter.com'], 'only the Turnstile and Puter frames');
+  assert.deepEqual(csp['script-src'], ["'self'", "'wasm-unsafe-eval'", 'https://challenges.cloudflare.com', 'https://js.puter.com', 'https://accounts.google.com/gsi/client'], 'scripts come from this site, Turnstile, Puter.js and Google sign-in only, none inline');
+  assert.deepEqual(csp['frame-src'], ['https://challenges.cloudflare.com', 'https://puter.com', 'https://accounts.google.com/gsi/'], 'only the Turnstile, Puter and Google sign-in frames');
   assert.deepEqual(csp['object-src'], ["'none'"]);
   assert.deepEqual(csp['frame-ancestors'], ["'none'"]);
   assert.match(headers['Strict-Transport-Security'], /max-age=\d{7,}/);

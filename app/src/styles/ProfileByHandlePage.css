@@ -14,7 +14,7 @@
 .storefront__open {
   position: absolute; right: 14px; bottom: 44px; z-index: 1; display: inline-flex; align-items: center; gap: 6px;
   padding: 5px var(--s3); border-radius: var(--r-pill); font-size: var(--t-xs); font-weight: var(--w-bold); color: #fff;
-  background: rgba(0, 0, 0, 0.45); backdrop-filter: blur(8px); box-shadow: inset 0 0 0 1px rgba(255, 255, 255, 0.25);
+  background: rgba(0, 0, 0, 0.45); box-shadow: inset 0 0 0 1px rgba(255, 255, 255, 0.25);
 }
 .storefront--shop .storefront__avatar { width: 64px; height: 64px; border-radius: var(--r-lg); border-width: 2px; }
 .storefront--shop .storefront__avatar { display: grid; place-items: center; }

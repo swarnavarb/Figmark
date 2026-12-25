@@ -2,6 +2,7 @@ import { useCallback, useEffect, useState } from 'react';
 import { DISPUTE_REASON_LABELS, DISPUTE_STATUS_LABELS } from '@shared/enums';
 import { DISPUTE_SUBJECT_LABELS, DISPUTE_TOPIC_LABELS } from '@shared/disputes';
 import { ApiRequestError, admin, type AdminDisputeRow } from './api';
+import { useOpsFocus, useOpsTarget } from './nav';
 import { formatDate, formatMoney, timeAgo } from '../format';
 import { SkelRows } from '../components/PageSkeletons';
 
@@ -12,7 +13,7 @@ import { SkelRows } from '../components/PageSkeletons';
  * watches here is the clock: a manager past their deadline - to decide a
  * round, or to release a held payment once the result is agreed - comes
  * first, to be reassigned. Operators are notified at the deadline; if nobody
- * reassigns it within two days, the system does, to whoever is available.
+ * reassigns it within a day, the system does, to whoever is available.
  * Everything else is here to be read.
  */
 export function DisputesView() {
@@ -20,6 +21,10 @@ export function DisputesView() {
   const [error, setError] = useState<string | null>(null);
   const [busy, setBusy] = useState<string | null>(null);
   const [filter, setFilter] = useState<'open' | 'overdue' | 'all'>('open');
+  const target = useOpsTarget();
+  // Decided ones waiting to be paid out are not under Open.
+  useEffect(() => { if (target) setFilter('all'); }, [target]);
+  useOpsFocus(target, Boolean(rows));
 
   const load = useCallback(async () => {
     setError(null);
@@ -75,7 +80,7 @@ export function DisputesView() {
               : dispute.reasonCode && dispute.reasonCode !== 'other' ? DISPUTE_REASON_LABELS[dispute.reasonCode]
               : DISPUTE_TOPIC_LABELS[dispute.topic ?? 'held_payment'];
             return (
-              <div key={dispute.id} className="userrow" style={{ cursor: 'default' }}>
+              <div key={dispute.id} id={`ops-${dispute.id}`} className="userrow" style={{ cursor: 'default' }}>
                 <div className="userrow__main">
                   <span className="userrow__name">{about} · {row.itemName}</span>
                   <span className="userrow__meta">

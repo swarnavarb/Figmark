@@ -1,10 +1,12 @@
 import { useCallback, useEffect, useState } from 'react';
+import { BackButton, useOpsPath } from './nav';
 import type { StoreStatus } from '@shared/models';
 import { STORE_KIND_LABELS, type StoreKind } from '@shared/service-stores';
 import { ApiRequestError, admin } from './api';
 import type { OpsStoreRow } from '../api';
 import { formatDate, timeAgo } from '../format';
-import { LaneTicket, OfferingCard, PlanCard, PortfolioGrid, StatusPill, StoreCover, StoreMark, accentStyle } from '../components/StoreKit';
+import { LaneTicket, OfferingCard, PlanCard, PortfolioGrid, StatusPill, StoreCover, StoreMark } from '../components/StoreKit';
+import { accentStyle } from '../components/storeAccent';
 import { Timeline } from '../pages/StoreApplyPage';
 import { SkelRows } from '../components/PageSkeletons';
 
@@ -44,6 +46,20 @@ export function StoresView() {
     void load();
   }, [load]);
 
+  /*
+   * Opened from the alert bell as stores/{kind}/{ownerId}: that application,
+   * unfolded and scrolled to, whatever the filter was.
+   */
+  const { path } = useOpsPath();
+  const [, linkKind, linkOwner] = path.split('/');
+  const linked = linkKind && linkOwner ? `${linkKind}-${linkOwner}` : null;
+  useEffect(() => {
+    if (!linked || !rows) return;
+    setFilter('all');
+    setOpen(linked);
+    window.setTimeout(() => document.getElementById(`store-${linked}`)?.scrollIntoView({ block: 'start', behavior: 'smooth' }), 60);
+  }, [linked, rows]);
+
   // Demo stores belong to the development site only: production never shows
   // the button, and the server refuses it there too.
   const [testSite, setTestSite] = useState(false);
@@ -60,6 +76,7 @@ export function StoresView() {
 
   return (
     <div className="stack">
+      {linked && <BackButton to="stores" label="All service stores" />}
       <div className="ops-st__head">
         <div>
           <h2>Service stores</h2>
@@ -108,7 +125,7 @@ function StoreReview({ row, open, onToggle, onDecided }: { row: OpsStoreRow; ope
   }
 
   return (
-    <article className={`ops-st${open ? ' is-open' : ''}`} style={accentStyle(store.accent)}>
+    <article id={`store-${row.kind}-${row.owner.id}`} className={`ops-st${open ? ' is-open' : ''}`} style={accentStyle(store.accent)}>
       <button type="button" className="ops-st__row" onClick={onToggle} aria-expanded={open}>
         <StoreMark name={store.name} logoUrl={store.logoUrl} accent={store.accent} size={42} />
         <span className="ops-st__id">
@@ -145,6 +162,7 @@ function StoreReview({ row, open, onToggle, onDecided }: { row: OpsStoreRow; ope
             <aside className="stack">
               <dl className="ops-st__facts">
                 <div><dt>Registration</dt><dd>{row.businessId || <span className="faint">not given</span>}</dd></div>
+                {row.kind === 'forwarder' && <div><dt>Address</dt><dd>{row.address || <span className="faint">not given</span>}</dd></div>}
                 <div><dt>Based</dt><dd>{[store.city, store.country].filter(Boolean).join(', ') || '—'}</dd></div>
                 <div><dt>Since</dt><dd>{store.since ?? '—'}</dd></div>
                 <div><dt>Contact</dt><dd>{[store.contactEmail, store.contactPhone].filter(Boolean).join(' · ') || '—'}</dd></div>

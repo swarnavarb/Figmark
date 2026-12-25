@@ -1,7 +1,7 @@
 import { useState } from 'react';
 import { REPORT_TARGET_LABELS, type ModerationMark, type ReportTarget } from '@shared/moderation';
 import { useSession } from '../session';
-import { ContentMenu } from './DisputeFlows';
+import { ContentMenu } from './ContentMenu';
 
 /**
  * The ⋮ under every review, comment and post.

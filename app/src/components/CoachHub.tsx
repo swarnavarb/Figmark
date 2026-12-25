@@ -14,9 +14,11 @@ import { waitingOnShop } from '../engage';
 import { formatDate, formatMoney, timeAgo } from '../format';
 import { EditListingDialog } from './Buy';
 import { Icon, type IconName } from './Icon';
-import { PrimeBadge, ProBadge } from './Billing';
+import { PrimeBadge } from './Billing';
+import { ProBadge } from './ProBadge';
 import { Modal } from './ui';
 import { shopBadge, useShareSheet } from './ShareKit';
+import { jumpToShopTabs } from '../shopJump';
 
 /**
  * The shop coach's business dashboard: everything that needs the seller, in
@@ -62,30 +64,7 @@ const HOUR = 3_600_000;
 
 const plural = (count: number, one: string, many = `${one}s`) => `${count} ${count === 1 ? one : many}`;
 
-/**
- * After a tap moves the shop console to another tab, bring that tab into
- * view: the tabs sit under the coach, so without this the page changed
- * off-screen and the tap looked like it did nothing.
- */
-export function jumpToShopTabs(target?: string) {
-  const scrollTo = (el: Element) => {
-    const top = el.getBoundingClientRect().top + window.scrollY - 72;
-    window.scrollTo({ top: Math.max(0, top), behavior: 'smooth' });
-  };
-  window.setTimeout(() => {
-    const tabs = document.querySelector('.selltabs');
-    if (!target) { if (tabs) scrollTo(tabs); return; }
-    // A block inside the tab loads after it opens: wait for it a little, else stop at the tabs.
-    let tries = 0;
-    const look = () => {
-      const el = document.querySelector(target);
-      if (el) return scrollTo(el);
-      if (++tries < 25) return void window.setTimeout(look, 120);
-      if (tabs) scrollTo(tabs);
-    };
-    look();
-  }, 140);
-}
+export { jumpToShopTabs };
 
 /** What needs the shop, worst first. Empty until the coach's signals are in. */
 export function useAttention(store: StoreAccess, signals: CoachSignals | null, onLeave: () => void) {
@@ -331,8 +310,11 @@ export function useUpdates() {
  * The panel's first tab: what needs the shop, then the latest sell news.
  * Two short lists one under the other, never tabs inside a tab.
  */
-export function AttentionView({ rows, updates, onLeave, onAction }: {
+export function AttentionView({ rows, updates, onLeave, onAction, newsTitle = 'Sell updates', newsWhat = 'New orders, payments and disputes' }: {
   rows: AttentionRow[]; updates: AppNotification[] | null; onLeave: () => void;
+  /** The news list's heading, and what shows up in it - worded for the business. */
+  newsTitle?: string;
+  newsWhat?: string;
   /** Opens a row's fix or messages, in the panel. */
   onAction?: (action: RowAction) => void;
 }) {
@@ -378,11 +360,11 @@ export function AttentionView({ rows, updates, onLeave, onAction }: {
         </ul>
       )}
 
-      <h3 className="coachhub__kicker">Sell updates</h3>
+      <h3 className="coachhub__kicker">{newsTitle}</h3>
       {updates === null ? (
         <div className="coachhub__wait" aria-hidden="true"><i /><i /><i /></div>
       ) : updates.length === 0 ? (
-        <p className="coachhub__quiet">No sell news in the last {UPDATE_DAYS} days. New orders, payments and disputes show here.</p>
+        <p className="coachhub__quiet">Nothing new in the last {UPDATE_DAYS} days. {newsWhat} show here.</p>
       ) : (
         <>
           <ul className="coachhub__list">
@@ -399,7 +381,7 @@ export function AttentionView({ rows, updates, onLeave, onAction }: {
               </li>
             ))}
           </ul>
-          <p className="coachhub__quiet">Copies of your bell's sell news - the bell keeps every one.</p>
+          <p className="coachhub__quiet">Copies of your bell's news - the bell keeps every one.</p>
         </>
       )}
     </section>
@@ -550,5 +532,81 @@ export function PrimeLocked({ store, prime, folded, onFold, fees = null }: {
       </div>
       {sheet}
     </section>
+  );
+}
+
+const reducedMotion = () => {
+  try {
+    return window.matchMedia('(prefers-reduced-motion: reduce)').matches;
+  } catch {
+    return false;
+  }
+};
+
+/** One line of the card's summary: what it is, where it stands, a tap into the panel. */
+export function GlanceRow({ icon, tone, label, value, onOpen, action }: {
+  icon: IconName; tone: string; label: string; value: string; onOpen: () => void;
+  /** A way to do it right here, beside the row: the next step's own button. */
+  action?: ReactNode;
+}) {
+  return (
+    <li className={`coachglance__item coachglance__item--${tone}`}>
+      <button type="button" className="coachglance__row" onClick={onOpen} aria-label={`${label}: ${value}`}>
+        <span className="coachglance__icon" aria-hidden="true"><Icon name={icon} size={12} /></span>
+        <small>{label}</small>
+        <b>{value}</b>
+        {!action && <Icon name="right" size={12} />}
+      </button>
+      {action}
+    </li>
+  );
+}
+
+/**
+ * Shop health in colour: the number counts up and the marker slides along a
+ * red-to-green scale as the panel opens - the one moment of motion here.
+ */
+export function HealthScore({ health, tone, noun = 'shop' }: {
+  health: number; tone: 'good' | 'fair' | 'low';
+  /** What is being scored: "shop", "store", "studio". */
+  noun?: string;
+}) {
+  const still = reducedMotion();
+  const [shown, setShown] = useState(still ? health : 0);
+  useEffect(() => {
+    if (still) { setShown(health); return; }
+    let frame = 0;
+    const start = performance.now();
+    const tick = (now: number) => {
+      const t = Math.min(1, (now - start) / 650);
+      // Ease out: quick at first, settling on the number.
+      setShown(Math.round(health * (1 - (1 - t) ** 3)));
+      if (t < 1) frame = requestAnimationFrame(tick);
+    };
+    frame = requestAnimationFrame(tick);
+    return () => cancelAnimationFrame(frame);
+  }, [health, still]);
+  const label = tone === 'good' ? 'Strong' : tone === 'fair' ? 'Getting there' : 'Needs work';
+  // Says what the score means - not the urgent-or-not headline, which can read
+  // "all good" beside a low score.
+  const meaning = tone === 'good'
+    ? `Your ${noun} is in great shape. Keep following the plan.`
+    : tone === 'fair'
+      ? 'A good start. The tips below will raise your score.'
+      : 'Some basics are missing. Do the tips below to raise your score.';
+  return (
+    <div className={`shopcoach__health shopcoach__health--${tone}`}>
+      <div className="shopcoach__score">
+        <span className="shopcoach__ring"><b className={`shopcoach__num shopcoach__num--${tone}`}>{shown}</b></span>
+        <span>{noun} health</span>
+      </div>
+      <div className="shopcoach__healthtext">
+        <span className={`shopcoach__tone shopcoach__tone--${tone}`}>{label}</span>
+        <div className="shopcoach__scale" role="meter" aria-valuemin={0} aria-valuemax={100} aria-valuenow={health} aria-label={`${noun} health`}>
+          <i style={{ left: `${shown}%` }} />
+        </div>
+        <p>{meaning}</p>
+      </div>
+    </div>
   );
 }

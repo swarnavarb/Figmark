@@ -1,0 +1,96 @@
+/* Only components/PieceEditor.tsx draws these, so they load with it. */
+
+.pcs-pick .pcs-tile { gap: 2px; padding: 12px; }
+.pcs-pick .pcs-tile span { color: var(--text-dim); font-size: var(--t-sm); }
+.pcs-pick__ways--3 .pcs-tile { display: flex; flex-wrap: wrap; align-items: baseline; justify-content: space-between; gap: 4px 12px; }
+.pcs-pick .pcs-tile.is-first { border-color: var(--lime-line); background: var(--lime-soft); }
+.pcs-pick .pcs-link { justify-self: center; font-size: var(--t-sm); }
+.pcs-read {
+  display: flex; flex-wrap: wrap; align-items: center; gap: 8px 10px; margin-top: 10px; padding: 10px 12px; border: 1px dashed var(--accent-line);
+  border-radius: 12px; background: var(--accent-soft); color: var(--text-dim); font-size: var(--t-sm);
+}
+.pcs-read.is-done { border-style: solid; border-color: var(--border); background: var(--surface); }
+.pcs-read b { color: var(--text); }
+.pcs-read .pcs-note { flex-basis: 100%; }
+.pcs-read__note { flex-basis: 100%; color: var(--text-faint); }
+.pcs-tile {
+  display: grid; gap: 4px; align-content: start; padding: 14px; border: 1px solid var(--border-strong); border-radius: 14px;
+  background: var(--surface); color: var(--text); text-align: left; font: inherit; cursor: pointer;
+  transition: border-color 0.15s, transform 0.15s;
+}
+.pcs-tile:hover { border-color: var(--accent-text); }
+.pcs-tile:active { transform: scale(0.98); }
+.pcs-note { margin: 0; color: var(--text-dim); font-size: var(--t-sm); }
+.pcs-note--warn { padding: 8px 10px; border-radius: 10px; background: var(--warn-soft); color: var(--warn); }
+.pcs-note--ok { padding: 8px 10px; border-radius: 10px; background: var(--ok-soft); color: var(--ok); }
+.pcs-check { display: flex; align-items: center; gap: 8px; font-size: var(--t-sm); color: var(--text); cursor: pointer; }
+.pcs-check input { width: 18px; height: 18px; margin: 0; flex: none; accent-color: var(--lime); }
+.pcs-link { padding: 0; border: 0; background: none; color: var(--accent-text); font: inherit; font-weight: 600; cursor: pointer; }
+
+.pcs-tools { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 8px; }
+.pcs-tools__all { display: inline-flex; gap: 6px; align-items: center; }
+.pcs-tools__all input { width: 120px; }
+.pcs-reset {
+  display: inline-grid; place-items: center; width: 34px; height: 34px; flex: none; padding: 0; border: 1px solid var(--border);
+  border-radius: 10px; background: var(--bg); color: var(--text-dim); cursor: pointer;
+}
+.pcs-reset:hover:not(:disabled) { color: var(--text); border-color: var(--accent-line); }
+.pcs-reset:disabled { opacity: 0.4; cursor: default; }
+.pcs-paste { display: grid; gap: 8px; }
+.pcs-paste textarea { width: 100%; font: inherit; }
+.pcs-paste__go { display: flex; align-items: center; justify-content: space-between; gap: 8px; font-size: var(--t-xs); }
+
+.pcs-pricebox {
+  display: inline-flex; flex: 0 0 auto; align-items: center; gap: 4px; width: 108px; height: 40px; padding: 0 0 0 10px; border: 1px solid var(--border);
+  border-radius: 10px; background: var(--bg); color: var(--text-dim); font-weight: 700;
+}
+.pcs-pricebox:focus-within { border-color: var(--accent-line); }
+.pcs-pricebox input { flex: 1; width: 100%; min-width: 0; height: 100%; border: 0; background: transparent; padding: 0 8px 0 0; box-shadow: none; }
+.pcs-pricebox--sm { width: 130px; }
+.pcs-pricebox--row { width: 100%; padding-left: 8px; }
+.pcs-pricebox--tag { width: 92px; flex: none; }
+.pcs-tag {
+  display: flex; flex-wrap: nowrap; align-items: center; gap: 8px; padding: 8px; border: 1px solid var(--lime-line);
+  border-radius: 12px; background: var(--surface);
+}
+.pcs-tag__n { color: var(--lime); font-weight: 800; font-size: var(--t-sm); }
+.pcs-tag__title { flex: 1 1 120px; min-width: 0; height: 40px; }
+.pcs-tag__done {
+  width: 40px; height: 40px; padding: 0; border: 0; border-radius: 10px; background: var(--lime); color: var(--lime-ink);
+  font: inherit; font-size: var(--t-md); font-weight: 700; cursor: pointer; flex: none;
+}
+.pcs-erows { list-style: none; margin: 0; padding: 0; display: grid; grid-template-columns: minmax(0, 1fr); gap: 6px; }
+.pcs-erows--set .pcs-erow { grid-template-columns: 44px minmax(0, 1fr) auto 36px; }
+.pcs-bulk { display: grid; gap: 12px; padding: 10px 12px; border: 1px solid var(--border); border-radius: 12px; background: var(--bg); }
+.pcs-bulk__head { display: flex; align-items: center; justify-content: space-between; gap: 8px; min-width: 0; }
+.pcs-bulk__head .pcs-bulk__all { flex: 0 1 140px; min-height: 32px; padding: 4px 10px; border-radius: 8px; font-size: var(--t-xs); font-weight: 600; }
+.pcs-erow__facts .pcs-fact {
+  flex: 1 1 0; min-height: 32px; padding: 4px 8px 4px 10px; border-radius: 8px; background: var(--bg);
+  font-size: var(--t-xs); font-weight: 600;
+}
+.pcs-more {
+  width: 36px; height: 40px; padding: 0; border: 1px solid var(--border); border-radius: 10px; background: var(--bg);
+  color: var(--text-dim); font-size: var(--t-md); font-weight: 700; text-align: center; text-align-last: center;
+  appearance: none; -webkit-appearance: none; cursor: pointer;
+}
+.pcs-tag .pcs-more { height: 40px; }
+.pcs-status { display: flex; align-items: center; gap: 8px; color: var(--text-dim); font-size: var(--t-sm); }
+.pcs-status b { color: var(--text); }
+.pcs-setprice { display: grid; gap: 6px; }
+.pcs-setprice > span:first-child { font-weight: 600; }
+.pcs-setprice__box {
+  display: flex; align-items: center; gap: 8px; padding-left: 14px; border: 1px solid var(--accent-line); border-radius: 12px;
+  background: var(--bg); font-size: var(--t-lg); font-weight: 700; color: var(--text-dim);
+}
+.pcs-setprice__box input { flex: 1; min-width: 0; border: 0; background: transparent; font-size: var(--t-lg); font-weight: 700; box-shadow: none; }
+.pcs-setprice__split { color: var(--text-dim); font-size: var(--t-sm); }
+.pcs-fee {
+  display: grid; grid-template-columns: auto 1fr; align-items: baseline; column-gap: 10px; row-gap: 2px;
+  padding: 10px 12px; border-radius: 12px; background: var(--bg); border: 1px solid var(--border);
+}
+.pcs-fee__label { color: var(--text-dim); font-size: var(--t-sm); }
+.pcs-fee__sum { justify-self: end; font-size: var(--t-md); }
+.pcs-fee__how { grid-column: 1 / -1; color: var(--text-faint); font-size: var(--t-xs); }
+.pcs-confirm { display: grid; gap: 8px; padding-top: 4px; border-top: 1px solid var(--border); }
+.pcs-setprice__box input:focus, .pcs-pricebox input:focus { outline: none; border: 0; box-shadow: none; }
+.pcs-setprice__box:focus-within { border-color: var(--accent-text); }

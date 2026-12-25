@@ -5,6 +5,7 @@ import { ApiRequestError, api } from '../api';
 import { formatMoney } from '../format';
 import { haptic } from '../haptics';
 import { useToast } from './Feedback';
+import '../styles/OfferRefundChoice.css';
 
 /**
  * Money an offer made owed back after it was paid, and how it goes back.

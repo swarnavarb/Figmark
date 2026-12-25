@@ -1,5 +1,5 @@
 import type { AddressValue, ServiceRequest } from './service-work.js';
-import { answerFor, requestDueMinor } from './service-work.js';
+import { answerFor, requestDueMinor, requestPartsMinor } from './service-work.js';
 
 /**
  * What a forwarder's or artist's own work says about the business: how many
@@ -33,8 +33,8 @@ const WEEKS = 12;
 
 // A parcel booked on a listed route has its price already: it counts as quoted.
 const reachedQuote = (row: ServiceRequest) => row.quoteMinor !== null || row.origin === 'link' || row.billing === 'arrival';
-const reachedAccept = (row: ServiceRequest) => ['accepted', 'booked', 'sent_in', 'paid', 'received', 'in_progress', 'billed', 'shipped', 'delivered'].includes(row.status);
-const paidMinor = (row: ServiceRequest) => (row.payment?.confirmedAt ? (row.payment.amountMinor || requestDueMinor(row)) : 0);
+const reachedAccept = (row: ServiceRequest) => ['accepted', 'booked', 'sent_in', 'paid', 'received', 'in_progress', 'arrived', 'billed', 'shipped', 'delivered'].includes(row.status);
+const paidMinor = (row: ServiceRequest) => (row.payment?.confirmedAt ? (row.payment.amountMinor || requestDueMinor(row)) : 0) + requestPartsMinor(row);
 
 /** Monday of the week a moment falls in, as a date. */
 function weekStart(at: number): number {

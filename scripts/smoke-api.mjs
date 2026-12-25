@@ -144,7 +144,7 @@ const {
   startRefundRoute: startRefundRaw, myRefundsRoute: myRefunds, flagDisputeRoute: flagDisputeNow, myDisputesRoute: myDisputes,
   slipRefundRoute: slipRefund,
 } = await import(new URL('order-routes.js', fns));
-const { editListingRoute: editListing, deleteListingRoute: deleteListing } =
+const { editListingRoute: editListing, dealStampRoute: dealStamp, deleteListingRoute: deleteListing } =
   await import(new URL('catalog-routes.js', fns));
 const {
   wantsBoardRoute: wantsBoard, wantPostRoute: postWant, wantReadRoute: readWant,
@@ -208,6 +208,7 @@ const {
   storePageRoute: storePage, lotForwarderOptionsRoute: lotForwarderOptions, bookForwarderRoute: bookForwarder,
   orderServicesRoute: orderServices, setInsuranceRoute: setInsurance, commissionRoute: commission,
   commissionActRoute: commissionAct, crewLotRoute: crewLot, opsStoresRoute: opsStores, opsReviewRoute: opsReview,
+  rateStoreRoute: rateStore, forgetPageStats,
 } = await import(new URL('store-routes.js', fns));
 const { orderMoney } = await import(new URL('../api/dist/shared/payments.js', import.meta.url));
 const { setCrewRoute: setCrew } = await import(new URL('fulfilment-routes.js', fns));
@@ -381,7 +382,7 @@ const expireCampaign = async (id) => {
  */
 const PAY_SHOT = 'data:image/png;base64,iVBORw0KGgo=';
 /** The same for a refund the seller sends: its screenshot, uploaded first, arrives as an address. */
-const TRANSFER_SHOT = 'https://example.com/transfer-screenshot.jpg';
+const TRANSFER_SHOT = '/api/photos/cccccccc-cccc-4ccc-8ccc-cccccccccccc.jpg';
 const withShot = (request, field = 'screenshot', value = PAY_SHOT) => {
   const read = request.json;
   return { ...request, json: async () => {
@@ -412,6 +413,17 @@ const req = ({ headers = {}, body, query = {}, params = {}, bytes, method } = {}
     return bytes.buffer.slice(bytes.byteOffset, bytes.byteOffset + bytes.byteLength);
   },
 });
+
+/** Paying a store needs a screenshot: one is uploaded and attached unless the check says otherwise. */
+const { getPhotoStore: proofStore } = await import(new URL('../api/dist/api/src/storage/index.js', import.meta.url));
+const actOnServiceRequest = async (request, context) => {
+  const body = await request.json();
+  if (['pay', 'pay_cover'].includes(body?.action) && !('screenshotUrl' in body)) {
+    const { url } = await (await proofStore()).upload(new Uint8Array(Buffer.from('PNG')), 'image/png');
+    return actOnServiceRequestRaw({ ...request, json: async () => ({ ...body, screenshotUrl: url }) }, context);
+  }
+  return actOnServiceRequestRaw(request, context);
+};
 
 let passed = 0;
 const check = async (name, fn) => {
@@ -3053,12 +3065,11 @@ await check('"Not received yet" tells the shop how long it has been and keeps th
   assert.ok(told, 'the seller is told');
   assert.match(told.body, /4 days since dispatch/);
 
-  // A few times, then a dispute is the way on.
+  // Twice, then a dispute is the way on.
   assert.equal((await notReceived(req({ headers: auth, params: { id: 'ord_nr_1' } }), ctx)).status, 200);
-  assert.equal((await notReceived(req({ headers: auth, params: { id: 'ord_nr_1' } }), ctx)).status, 200);
-  const fourth = await notReceived(req({ headers: auth, params: { id: 'ord_nr_1' } }), ctx);
-  assert.equal(fourth.status, 409);
-  assert.match(fourth.jsonBody.message, /raise a dispute/i);
+  const third = await notReceived(req({ headers: auth, params: { id: 'ord_nr_1' } }), ctx);
+  assert.equal(third.status, 409);
+  assert.match(third.jsonBody.message, /raise a dispute/i);
 
   const { sendClosingReminders } = await import(new URL('../delivery.js', fns));
   // The buyer's daily word that it closes soon: once, then not again the same day.
@@ -3572,10 +3583,18 @@ console.log('\ntwo-sided reviews');
 
 await check('a review needs a completed order, not an opinion', async () => {
   const early = await reviewOrder(req({
-    headers: auth, params: { id: 'ord_1001' }, body: { rating: 1, body: 'Slow.' },
+    headers: auth, params: { id: 'ord_1001' }, body: { rating: 1, body: 'Slow to ship and no updates for weeks.' },
   }), ctx);
   assert.equal(early.status, 409);
   assert.equal(early.jsonBody.error, 'not_reviewable');
+});
+
+await check('a review needs real words, not stars alone or keyboard noise', async () => {
+  for (const words of ['', '   ', 'asdf asdf asdf jkl', 'good good good good good', '!!!!!!!!!!!!!!!!!!!!!!!!', 'aaaaaaaaaa']) {
+    const sent = await reviewOrder(req({ headers: auth, params: { id: 'ord_1004' }, body: { rating: 5, body: words } }), ctx);
+    assert.equal(sent.status, 400, JSON.stringify(words));
+    assert.equal(sent.jsonBody.error, 'invalid_review');
+  }
 });
 
 await check('a rating outside one to five is refused', async () => {
@@ -3610,7 +3629,7 @@ await check('a review is public the moment it is written', async () => {
 
 await check('reviewing twice is refused', async () => {
   const again = await reviewOrder(req({
-    headers: auth, params: { id: 'ord_1004' }, body: { rating: 1, body: 'Changed my mind.' },
+    headers: auth, params: { id: 'ord_1004' }, body: { rating: 1, body: 'Changed my mind about the packing here.' },
   }), ctx);
   assert.equal(again.status, 409);
 });
@@ -3634,13 +3653,13 @@ await check('a review carries up to six of our own uploaded photos, and they sho
   const pixel = 'data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAAC0lEQVR4nGNgAAIAAAUAAXpeqz8AAAAASUVORK5CYII=';
   const mine = (await upload(req({ headers: auth, body: { dataUrl: pixel } }), ctx)).jsonBody;
   const put = (photoUrls) => reviewOrder(req({ method: 'PUT',
-    headers: auth, params: { id: 'ord_1004' }, body: { rating: 5, body: 'With photos.', photoUrls },
+    headers: auth, params: { id: 'ord_1004' }, body: { rating: 5, body: 'Arrived safely, here are the photos.', photoUrls },
   }), ctx);
   assert.equal((await put(Array(7).fill(mine.url))).status, 400, 'seven is one too many');
   assert.equal((await put(['https://tracker.example/pixel.gif'])).status, 400, 'only photos uploaded here');
   assert.equal((await put([mine.url, mine.url])).status, 200);
   // Left out on the next edit, the photos stay.
-  await reviewOrder(req({ method: 'PUT', headers: auth, params: { id: 'ord_1004' }, body: { rating: 5, body: 'Still with photos.' } }), ctx);
+  await reviewOrder(req({ method: 'PUT', headers: auth, params: { id: 'ord_1004' }, body: { rating: 5, body: 'Still happy with it, photos kept.' } }), ctx);
   const state = (await orderState(req({ headers: auth, params: { id: 'ord_1004' } }), ctx)).jsonBody;
   assert.deepEqual(state.myReview.photoUrls, [mine.url, mine.url]);
   const about = (await reviewsAbout(req({ params: { id: state.myReview.subjectId } }), ctx)).jsonBody;
@@ -3951,7 +3970,7 @@ await check('a manager past their deadline is flagged, and an operator can reass
   assert.equal(now.reassigned.at(-1).fromId, before);
 });
 
-await check('two days past the deadline with no operator, the system reassigns it', async () => {
+await check('a day past the deadline with no operator, the system reassigns it', async () => {
   const opened = (await orderState(req({ headers: auth, params: { id: 'ord_2004' } }), ctx)).jsonBody;
   const id = opened.order.hold.disputeId;
   const record = await repository_dispute(id);
@@ -4045,7 +4064,7 @@ await check('a rating with nothing said is refused', async () => {
 await check('a page review takes at most six photos, all uploaded here', async () => {
   for (const photoUrls of [Array(7).fill('/api/photos/a.jpg'), ['https://tracker.example/pixel.gif'], 'not a list']) {
     const bad = await writePageReview(req({
-      headers: visitorAuth, params: { id: 'usr_kaiju' }, body: { rating: 5, body: 'Nice shop', photoUrls },
+      headers: visitorAuth, params: { id: 'usr_kaiju' }, body: { rating: 5, body: 'Nice shop with quick and friendly replies', photoUrls },
     }), ctx);
     assert.equal(bad.status, 400, JSON.stringify(photoUrls));
   }
@@ -4053,7 +4072,7 @@ await check('a page review takes at most six photos, all uploaded here', async (
 
 await check('nobody reviews their own page', async () => {
   const self = await writePageReview(req({
-    headers: auth, params: { id: 'usr_demo' }, body: { rating: 5, body: 'I am wonderful' },
+    headers: auth, params: { id: 'usr_demo' }, body: { rating: 5, body: 'I am wonderful and always ship on time' },
   }), ctx);
   assert.equal(self.status, 400);
   assert.equal(self.jsonBody.error, 'self_review');
@@ -4070,7 +4089,7 @@ await check('anybody can leave one without having bought anything', async () => 
 
 await check('writing again replaces it rather than stacking another on', async () => {
   const again = await writePageReview(req({
-    headers: visitorAuth, params: { id: 'usr_kaiju' }, body: { rating: 5, body: 'Better than I said.' },
+    headers: visitorAuth, params: { id: 'usr_kaiju' }, body: { rating: 5, body: 'Better than I said, really careful packing.' },
   }), ctx);
   assert.equal(again.status, 200);
 
@@ -5774,6 +5793,164 @@ await check('items set aside and left unpaid warn the buyer at the limit; one bo
   assert.ok((await noticesFor(buyer.id)).some((n) => /orders left unpaid - Figmark's team is reviewing/.test(n.title)));
 });
 
+await check('an unpaid warning is taken back once the buyer pays, on a deal edited or sent again too', async () => {
+  const repository = await getRepository();
+  const { tellHoldsLapsed } = await import(new URL('stock-alert-routes.js', fns));
+  const buyer = await newBuyer('Paid In The End');
+  await setUsername(req({ headers: buyer.headers, body: { username: 'paid_in_the_end' } }), ctx);
+  const source = (await createListing(req({ headers: auth, body: { title: 'Shelf Widow', priceMinor: 50_000 } }), ctx)).jsonBody.listing;
+  const deal = async (title, body = {}) => (await createListing(req({ headers: auth, body: {
+    title, priceMinor: 40_000, quantityAvailable: 3, privateFor: buyer.id, ...body,
+  } }), ctx)).jsonBody.listing;
+  /** Set aside for them, then left to run out. */
+  const lapse = async (listing) => {
+    const order = (await openCheckout(req({ headers: buyer.headers, body: { listingId: listing.id } }), ctx)).jsonBody.order;
+    assert.equal((await holdForPayment(req({ headers: buyer.headers, params: { id: order.id } }), ctx)).status, 200);
+    const past = new Date(Date.now() - 60_000).toISOString();
+    const held = await repository.changeListing(listing.id, listing.sellerId, (row) => ({
+      ...row, stockHolds: row.stockHolds.map((hold) => ({ ...hold, until: past })),
+    }));
+    await repository.updateOrder({ ...(await repository.getOrder(order.id)), stockHold: { until: past } });
+    await tellHoldsLapsed(repository, [held]);
+    return order;
+  };
+  const pay = async (listing) => {
+    const order = (await openCheckout(req({ headers: buyer.headers, body: { listingId: listing.id } }), ctx)).jsonBody.order;
+    const paid = await claimPayment(req({ headers: buyer.headers, params: { id: order.id }, body: { reference: 'PAID' } }), ctx);
+    assert.equal(paid.status, 200, JSON.stringify(paid.jsonBody));
+    return order;
+  };
+  const count = async () => (await repository.getUserById(buyer.id)).behaviour.counts.unpaid_orders;
+  const told = async () => (await noticesFor(buyer.id)).filter((n) => n.kind === 'behaviour_warning');
+  const cleared = async () => (await told()).filter((n) => /^Warning (cleared|reduced): orders left unpaid/.test(n.title));
+
+  // Edited: the old checkout is gone and they pay through a new one.
+  const first = await deal('Edited Widow');
+  const old = await lapse(first);
+  assert.equal(await count(), 1);
+  await editListing(req({ headers: auth, params: { id: first.id }, body: { priceMinor: 41_000 } }), ctx);
+  const order = await pay(first);
+  assert.notEqual(order.id, old.id);
+  assert.equal(await count(), 0, 'no longer counts');
+  assert.match((await cleared())[0].title, /Warning cleared: orders left unpaid \(0 of 3\)/);
+  assert.match((await cleared())[0].body, /You went on to buy Edited Widow/);
+  const stored = (await repository.listNotifications(buyer.id)).filter((n) => /^Warning: orders left unpaid/.test(n.title));
+  assert.ok(stored.length === 1 && stored.every((n) => n.readAt), 'the old warning stops alarming the bell');
+  await settleClaim(req({ headers: auth, params: { id: order.id }, body: { accept: true } }), ctx);
+  assert.equal((await cleared()).length, 1, 'said once, not again when the shop confirms');
+
+  // Sent again: a new deal from the same item, and one written afresh under the same name.
+  await lapse(await deal('Widow deal', { dealFromId: source.id }));
+  await lapse(await deal('Fresh  Widow'));
+  await lapse(await deal('Something else'));
+  assert.equal(await count(), 3);
+  await pay(await deal('Widow, better price', { dealFromId: source.id }));
+  assert.equal(await count(), 2);
+  assert.ok((await cleared()).some((n) => /Warning reduced: .*\(2 of 3\)/.test(n.title)));
+  await pay(await deal('fresh widow'));
+  assert.equal(await count(), 1, 'the item never bought still counts');
+
+  // The clock noticing late, after they bought it, warns about nothing.
+  const late = await deal('Noticed Late');
+  await pay(late);
+  const before = (await told()).length;
+  await watch.noteUnpaidHolds(repository, [{ buyerId: buyer.id, orderId: 'ord_gone', at: new Date(Date.now() - 60_000).toISOString(), listingId: late.id }]);
+  assert.equal(await count(), 1);
+  assert.equal((await told()).length, before);
+});
+
+await check('a warning left standing by an edited deal already paid for is taken back when the bell is opened', async () => {
+  const repository = await getRepository();
+  const buyer = await newBuyer('Paid Before');
+  await setUsername(req({ headers: buyer.headers, body: { username: 'paid_before' } }), ctx);
+  const deal = (await createListing(req({ headers: auth, body: {
+    title: 'Old Widow', priceMinor: 40_000, quantityAvailable: 3, privateFor: buyer.id,
+  } }), ctx)).jsonBody.listing;
+  const hour = 3_600_000;
+  const ago = (ms) => new Date(Date.now() - ms).toISOString();
+  // As it was stored then: no item on the hold, and its checkout deleted by the edit.
+  await repository.changeListing(deal.id, deal.sellerId, (row) => ({ ...row, createdAt: ago(3 * hour) }));
+  await watch.noteUnpaidHolds(repository, [{ buyerId: buyer.id, orderId: 'ord_deleted_by_edit', at: ago(2 * hour) }]);
+  const order = (await openCheckout(req({ headers: buyer.headers, body: { listingId: deal.id } }), ctx)).jsonBody.order;
+  await claimPayment(req({ headers: buyer.headers, params: { id: order.id }, body: { reference: 'BEFORE' } }), ctx);
+  await settleClaim(req({ headers: auth, params: { id: order.id }, body: { accept: true } }), ctx);
+  const count = async () => (await repository.getUserById(buyer.id)).behaviour.counts.unpaid_orders;
+  // Paid for before any of this was done: the hold is as it was, and nobody was told.
+  const back = async (id) => {
+    for (const row of (await repository.listNotifications(id)).filter((n) => /^Warning (cleared|reduced)/.test(n.title))) {
+      await repository.deleteNotification(id, row.id);
+    }
+  };
+  await back(buyer.id);
+  const paidBefore = await repository.getUserById(buyer.id);
+  await repository.updateUser({
+    ...paidBefore,
+    unpaidHolds: paidBefore.unpaidHolds.map(({ orderId, at }) => ({ orderId, at })),
+    behaviour: { ...paidBefore.behaviour, counts: { ...paidBefore.behaviour.counts, unpaid_orders: 1 } },
+  });
+  const page = (await notifications(req({ headers: buyer.headers }), ctx)).jsonBody.notifications;
+  assert.ok(page.some((n) => /^Warning cleared: orders left unpaid \(0 of 3\)/.test(n.title) && !n.read), JSON.stringify(page.map((n) => n.title)));
+  assert.equal(await count(), 0);
+  const again = (await notifications(req({ headers: buyer.headers }), ctx)).jsonBody.notifications;
+  assert.equal(again.filter((n) => /^Warning cleared/.test(n.title)).length, 1, 'said once');
+
+  // The count already lowered by another check without a word: they are still told.
+  const quiet = await newBuyer('Quiet Clear');
+  await setUsername(req({ headers: quiet.headers, body: { username: 'quiet_clear' } }), ctx);
+  await watch.noteUnpaidHolds(repository, [{ buyerId: quiet.id, orderId: 'ord_quiet', at: ago(hour) }]);
+  const lapsed = await repository.getUserById(quiet.id);
+  await repository.updateUser({ ...lapsed, unpaidHolds: lapsed.unpaidHolds.map((hold) => ({ ...hold, boughtAt: ago(hour / 2) })) });
+  await watch.checkBehaviour(repository, quiet.id);
+  assert.equal((await repository.getUserById(quiet.id)).behaviour.counts.unpaid_orders, 0);
+  const bell = async () => (await notifications(req({ headers: quiet.headers }), ctx)).jsonBody.notifications.filter((n) => /^Warning cleared/.test(n.title));
+  assert.equal((await bell()).length, 1, 'told though the count did not move');
+  assert.equal((await bell()).length, 1);
+
+  // Nothing on the account says there was a lapse, only the warning in the bell: answered all the same.
+  const bare = await newBuyer('Only The Warning');
+  await setUsername(req({ headers: bare.headers, body: { username: 'only_the_warning' } }), ctx);
+  await watch.noteUnpaidHolds(repository, [{ buyerId: bare.id, orderId: 'ord_bare', at: ago(hour) }]);
+  const other = (await createListing(req({ headers: auth, body: {
+    title: 'Bare Widow', priceMinor: 40_000, quantityAvailable: 1, privateFor: bare.id,
+  } }), ctx)).jsonBody.listing;
+  await new Promise((resolve) => setTimeout(resolve, 5));
+  const bareOrder = (await openCheckout(req({ headers: bare.headers, body: { listingId: other.id } }), ctx)).jsonBody.order;
+  await claimPayment(req({ headers: bare.headers, params: { id: bareOrder.id }, body: { reference: 'BARE' } }), ctx);
+  await settleClaim(req({ headers: auth, params: { id: bareOrder.id }, body: { accept: true } }), ctx);
+  await back(bare.id);
+  await repository.updateUser({ ...(await repository.getUserById(bare.id)), unpaidHolds: [] });
+  const bareBell = async () => (await notifications(req({ headers: bare.headers }), ctx)).jsonBody.notifications
+    .filter((n) => /^Warning cleared: orders left unpaid \(0 of 3\)/.test(n.title));
+  assert.equal((await bareBell()).length, 1);
+  assert.equal((await bareBell()).length, 1);
+
+  // Deleted by the shop after it ran out, then sent again as a new deal.
+  const again2 = await newBuyer('Sent Again');
+  await setUsername(req({ headers: again2.headers, body: { username: 'sent_again' } }), ctx);
+  const send = async (title) => (await createListing(req({ headers: auth, body: {
+    title, priceMinor: 40_000, quantityAvailable: 3, privateFor: again2.id,
+  } }), ctx)).jsonBody.listing;
+  const gone = await send('Deleted Widow');
+  await watch.noteUnpaidHolds(repository, [
+    { buyerId: again2.id, orderId: 'ord_gone_1', at: ago(hour), listingId: gone.id, sellerId: gone.sellerId, title: gone.title },
+  ]);
+  await repository.deleteListing(gone.sellerId, gone.id);
+  assert.equal(await repository.getListing(gone.id), null);
+  const buy = async (listing) => {
+    const opened = (await openCheckout(req({ headers: again2.headers, body: { listingId: listing.id } }), ctx)).jsonBody.order;
+    assert.equal((await claimPayment(req({ headers: again2.headers, params: { id: opened.id }, body: { reference: 'R' } }), ctx)).status, 200);
+    return (await repository.getUserById(again2.id)).behaviour.counts.unpaid_orders;
+  };
+  assert.equal(await buy(await send('Another thing')), 1, 'another item does not make up for it');
+  assert.equal(await buy(await send('Deleted widow')), 0);
+  assert.equal((await noticesFor(again2.id)).filter((n) => /^Warning cleared/.test(n.title)).length, 1);
+
+  const centre = await import(new URL('action-centre-routes.js', fns));
+  const history = (await centre.opsUserHistoryRoute(req({ headers: auth, params: { id: buyer.id } }), ctx)).jsonBody;
+  assert.equal(history.summary.warningsSent, 1, 'taking one back is not another warning');
+  assert.equal(history.events.find((event) => /Warning cleared/.test(event.text)).tone, 'good');
+});
+
 await check('accepted waitlist spots left unpaid warn the buyer at the limit', async () => {
   const repository = await getRepository();
   const late = await newBuyer('Waitlist No Show');
@@ -7126,7 +7303,7 @@ await check('the buyer cannot turn down their own order, and neither side can on
 
   // The buyer is a party to it, but rejecting is the seller's word.
   const wrongSide = await rejectOrder(req({
-    headers: buyer.headers, params: { id: orderId }, body: { reason: 'Changed my mind.' },
+    headers: buyer.headers, params: { id: orderId }, body: { reason: 'Changed my mind about the packing here.' },
   }), ctx);
   assert.equal(wrongSide.status, 409);
 
@@ -7579,9 +7756,10 @@ await check('naming a supplier on one lot hands over that lot and no other', asy
 
 /** A complete forwarder application, as the wizard sends it. */
 const forwarderApplication = (name) => ({
-  kind: 'forwarder', companyName: name, city: 'Guangzhou', country: 'China', contactPhone: '+8613800009999',
+  kind: 'forwarder', companyName: name, address: 'Unit 5, 88 Airport Road, Baiyun District', city: 'Guangzhou', country: 'China', contactPhone: '+8613800009999',
   description: 'Consolidated air freight from Guangzhou to Mumbai, customs cleared at both ends, weekly.',
-  lanes: [{ originCity: 'Guangzhou', destinationCity: 'Mumbai', mode: 'air', ratePerKgMinor: 50_000, minChargeKg: 5, transitDaysMin: 8, transitDaysMax: 11, customsIncluded: true }],
+  lanes: [{ originCity: 'Guangzhou', destinationCity: 'Mumbai', mode: 'air', ratePerKgMinor: 50_000, minChargeKg: 5, transitDaysMin: 8, transitDaysMax: 11, customsIncluded: true,
+    warehouses: [{ name: 'Baiyun', address: 'Gate 3, 12 Konggang Road, Baiyun, Guangzhou', contact: 'Li Wei +8613800009999', hours: 'Mon-Sat 9-6' }] }],
   insurance: [{ name: 'Transit cover', coverPercent: 100, premiumBasisPoints: 200, minPremiumMinor: 5_000 }],
 });
 
@@ -9530,7 +9708,7 @@ await check('an additional payment asks the seller before it counts, same as the
   assert.equal(claimed.jsonBody.method, 'direct', 'the original method is kept');
   const claimedOrder = claimed.jsonBody.orders.find((o) => o.id === oA.id);
   assert.equal(claimedOrder.paymentStatus, 'claimed');
-  assert.equal(claimedOrder.paymentClaim.screenshot, 'data:image/png;base64,UE5H', 'the screenshot goes to the seller with the claim');
+  assert.match(claimedOrder.paymentClaim.screenshot, /^\/api\/proofs\/[\w-]+\.png$/, 'the screenshot goes to the seller with the claim, by its private address');
   const state = (await orderState(req({ headers: auth, params: { id: oA.id } }), ctx)).jsonBody;
   assert.ok(state.actions.includes('settle_claim'), 'the seller is asked whether it arrived');
   const denied = await settleClaim(req({ headers: auth, params: { id: oA.id }, body: { accept: false, reason: 'Never landed' } }), ctx);
@@ -9659,7 +9837,7 @@ await check('an extra payment can be kept for later, then moved onto the buyer\'
 await check('the rest is returned, the buyer confirms, and only then is it a refund', async () => {
   const id = oC.id;
   // A screenshot alone is proof enough.
-  const sent = (await refundCredit(req({ headers: auth, params: { id }, body: { screenshotUrl: '/api/photos/rtn2.jpg' } }), ctx)).jsonBody;
+  const sent = (await refundCredit(req({ headers: auth, params: { id }, body: { screenshotUrl: '/api/photos/aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa.jpg' } }), ctx)).jsonBody;
   assert.equal(sent.sentMinor, 60_000, 'only what was not moved elsewhere');
   const got = (await ackCreditRefund(req({ headers: payAuth, params: { id }, body: { received: true } }), ctx)).jsonBody;
   const credit = got.order.credits[0];
@@ -9894,7 +10072,7 @@ await check('a delivered order still owed money stays open until paid, or the se
   assert.ok(!seller.actions.includes('review'), 'not finished while owed for');
   const buyerSide = (await orderState(req({ headers: buyer.headers, params: { id: orderId } }), ctx)).jsonBody;
   assert.ok(buyerSide.actions.includes('pay'), 'the buyer can still pay what is owed');
-  const early = await reviewOrder(req({ headers: buyer.headers, params: { id: orderId }, body: { rating: 5, body: 'Lovely.' } }), ctx);
+  const early = await reviewOrder(req({ headers: buyer.headers, params: { id: orderId }, body: { rating: 5, body: 'Lovely figure, packed with lots of care.' } }), ctx);
   assert.equal(early.status, 409);
 
   assert.equal((await closeOrder(req({ headers: buyer.headers, params: { id: orderId }, body: { reason: 'Not mine to close' } }), ctx)).status, 409,
@@ -10162,9 +10340,9 @@ await check('a cancelled paid order lands on Refunds, and part-refunds leave the
 
   // The rest, and the reversal finishes on its own.
   await refundCredit(req({ headers: auth, params: { id: orderId },
-    body: { creditId: listed.creditId, amountMinor: 20_000, screenshotUrl: '/api/photos/p2.jpg' } }), ctx);
+    body: { creditId: listed.creditId, amountMinor: 20_000, screenshotUrl: '/api/photos/bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb.jpg' } }), ctx);
   const shots = (await sales(req({ headers: auth }), ctx)).jsonBody.refundHistory.filter((h) => h.orderId === orderId);
-  assert.ok(shots.some((h) => h.screenshotUrl === '/api/photos/p2.jpg'), 'the screenshot is kept in the history');
+  assert.ok(shots.some((h) => h.screenshotUrl === '/api/photos/bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb.jpg'), 'the screenshot is kept in the history');
   const done = (await ackCreditRefund(req({ headers: buyer.headers, params: { id: orderId }, body: { received: true } }), ctx)).jsonBody.order;
   assert.equal(done.status, 'cancelled_reversed');
   assert.equal(done.paymentStatus, 'refunded');
@@ -10239,7 +10417,7 @@ await check('a direct payment needs its screenshot, and a big one is compressed 
     body: { screenshot: `data:image/jpeg;base64,${big.toString('base64')}` } }), ctx);
   assert.equal(claimed.status, 200, JSON.stringify(claimed.jsonBody));
   const kept = (await (await getRepository()).getOrder(orderId)).paymentClaim.screenshot;
-  const keptBytes = Buffer.from(kept.split(',')[1], 'base64').byteLength;
+  const keptBytes = (await (await proofStore()).readPrivate(kept.split('/').pop())).bytes.byteLength;
   assert.ok(keptBytes <= 150 * 1024 && keptBytes < big.byteLength, `compressed: ${big.byteLength} -> ${keptBytes}`);
 });
 
@@ -10271,7 +10449,7 @@ await check('a payment turned down, then paid and confirmed, no longer counts as
   // The turned-down claim is kept, reference and all, for the timeline's proof link.
   const reclaimed = await repository.getOrder(orderId);
   assert.deepEqual(reclaimed.pastClaims.map((claim) => [claim.reference, claim.decision]), [['UTR-CW-1', 'denied']]);
-  assert.equal(reclaimed.paymentClaim.screenshot, 'data:image/jpeg;base64,QUJD');
+  assert.match(reclaimed.paymentClaim.screenshot, /^\/api\/proofs\//);
   await settleClaim(req({ headers: auth, params: { id: orderId }, body: { accept: true } }), ctx);
   // A shop with sales behind it is not told this one is its first.
   const tracked = (await orderTracking(req({ headers: auth, params: { id: orderId } }), ctx)).jsonBody;
@@ -11129,6 +11307,16 @@ await check('social search finds people, shops and forums by name or handle', as
   assert.deepEqual((await socialSearch(req({ headers: auth, query: { q: '' } }), ctx)).jsonBody.people, []);
 });
 
+await check('social search finds freight forwarders and artist studios by their company name', async () => {
+  const forwarder = (await socialSearch(req({ headers: auth, query: { q: 'lotus freight' } }), ctx)).jsonBody;
+  const lotus = forwarder.stores.find((row) => row.ownerId === 'usr_fwd_lotus');
+  assert.ok(lotus, JSON.stringify(forwarder.stores));
+  assert.equal(lotus.kind, 'forwarder');
+  assert.equal(lotus.slug, 'lotus-freight');
+  const artist = (await socialSearch(req({ headers: auth, query: { q: 'inkwell' } }), ctx)).jsonBody;
+  assert.ok(artist.stores.some((row) => row.kind === 'artist' && row.name === 'Inkwell Figure Studio'), JSON.stringify(artist.stores));
+});
+
 await check('a message can answer another, and take a reaction', async () => {
   const buyer = await newBuyer('Reply Buyer');
   await setUsername(req({ headers: buyer.headers, body: { username: 'reply_buyer' } }), ctx);
@@ -11820,13 +12008,33 @@ const {
   learnRoute: learnRead, opsLearnRoute: opsLearnRead, opsLearnSaveRoute: opsLearnSave, opsLearnResetRoute: opsLearnReset,
 } = await import(new URL('learn-routes.js', fns));
 
-await check('the guide ships with Buy, Sell, Services and Social, and anybody can read it', async () => {
+const GUIDE_TABS = ['start', 'buy', 'orders', 'sell', 'services', 'social', 'quests', 'help'];
+
+await check('the guide ships whole, and anybody can read it', async () => {
   const guide = (await learnRead(req(), ctx)).jsonBody;
-  assert.deepEqual(guide.tabs.map((tab) => tab.id), ['buy', 'sell', 'services', 'social']);
+  assert.deepEqual(guide.tabs.map((tab) => tab.id), GUIDE_TABS);
   assert.equal(guide.customised, false);
-  const buy = guide.tabs[0];
+  const buy = guide.tabs.find((tab) => tab.id === 'buy');
   assert.ok(buy.sections.length >= 8, 'the Buy guide is complete');
   assert.ok(buy.sections.some((section) => section.steps.some((entry) => entry.image?.startsWith('/learn/'))), 'with pictures');
+});
+
+await check('every picture and link in the guide goes somewhere', async () => {
+  const { access, readFile } = await import('node:fs/promises');
+  const app = new URL('../app/', import.meta.url);
+  const guide = (await learnRead(req(), ctx)).jsonBody;
+  for (const entry of guide.tabs.flatMap((tab) => tab.sections).flatMap((section) => section.steps)) {
+    if (entry.image) await access(new URL(`public${entry.image}`, app));
+  }
+  // The guide's own links, and the ones the app has into it.
+  const links = [JSON.stringify(guide), await readFile(new URL('src/components/Trust.tsx', app), 'utf8')]
+    .flatMap((text) => [...text.matchAll(/\/learn\?tab=([\w-]+)(?:#([\w-]+))?/g)]);
+  assert.ok(links.length > 0);
+  for (const [link, tabId, sectionId] of links) {
+    const tab = guide.tabs.find((one) => one.id === tabId);
+    assert.ok(tab, link);
+    if (sectionId) assert.ok(tab.sections.some((section) => section.id === sectionId), link);
+  }
 });
 
 await check('only an operator can change the guide', async () => {
@@ -11858,7 +12066,7 @@ await check('an operator can add a tab, hide one, and reset to the default', asy
 
   const back = (await opsLearnReset(req({ headers: auth }), ctx)).jsonBody;
   assert.equal(back.customised, false);
-  assert.deepEqual(back.tabs.map((tab) => tab.id), ['buy', 'sell', 'services', 'social']);
+  assert.deepEqual(back.tabs.map((tab) => tab.id), GUIDE_TABS);
 });
 
 await check('a guide that could not be drawn is refused with the reason', async () => {
@@ -12684,7 +12892,7 @@ await check('both parties agreeing makes a decision final at once; the manager s
   assert.equal((await agreeDispute(req({ headers: auth, params: { id } }), ctx)).status, 409);
 });
 
-await check('a manager who does not release in time is reported, then replaced after two days', async () => {
+await check('a manager who does not release in time is reported, then replaced after a day', async () => {
   const repository = await getRepository();
   const order = await repository.getOrder('ord_1005');
   const id = order.hold.disputeId;
@@ -12699,7 +12907,7 @@ await check('a manager who does not release in time is reported, then replaced a
   assert.equal((await opsAlerts()).filter((alert) => alert.kind === 'dispute' && /released a held payment/.test(alert.title)).length > 0, true);
   assert.equal((await opsAlerts()).filter((alert) => alert.kind === 'dispute').length, alertsBefore + 1);
   assert.ok(!(await noticesFor('usr_demo')).some((notice) => notice.kind === 'dispute_overdue' && notice.link === `/dispute/${id}`));
-  assert.equal((await repository_dispute(id)).releaseDuty.managerId, first, 'not moved yet: the operators get their two days');
+  assert.equal((await repository_dispute(id)).releaseDuty.managerId, first, 'not moved yet: the operators get their day');
 
   const stale = await repository_dispute(id);
   stale.releaseDuty.dueBy = new Date(Date.now() - 3 * 86_400_000).toISOString();
@@ -12765,6 +12973,142 @@ await check('a settlement on held money waits for the manager to release the agr
     kaiju.managerRights = rights;
     await repository.updateUser(kaiju);
   }
+});
+
+/** A direct purchase, paid, with the buyer's dispute open on it. */
+async function directDispute(title, priceMinor, before = async () => {}) {
+  const { orderId, buyer } = await paidAcceptedOrder(title, priceMinor);
+  await before(orderId, buyer);
+  await new Promise((done) => setTimeout(done, 5));
+  const order = await (await getRepository()).getOrder(orderId);
+  const { openDisputeRecord } = await import(new URL('dispute-routes.js', fns));
+  const dispute = await openDisputeRecord(await getRepository(), order, {
+    raisedBy: buyer.id, side: 'buyer', topic: 'general', reasonCode: 'damaged', reason: 'The left arm is chipped.',
+  });
+  await (await getRepository()).updateOrder(order);
+  // Heard by the manager this suite signs in as, whoever was free.
+  Object.assign(dispute.rounds[0], { managerId: meeraId });
+  dispute.managerIds = [meeraId];
+  await (await getRepository()).updateDispute(dispute);
+  return { id: dispute.id, orderId, buyer };
+}
+await check('all three see the purchase, what was paid, and refunds from before and during the dispute', async () => {
+  const send = (orderId, amountMinor, reason) => startRefund(req({ headers: auth, params: { id: orderId },
+    body: { amountMinor, reason, reference: 'At the shop, today', inPerson: true } }), ctx);
+  const { id, orderId, buyer } = await directDispute('Seen by all three', 20_000, async (order) => {
+    assert.equal((await send(order, 1_000, 'Late dispatch')).status, 201);
+  });
+  await new Promise((done) => setTimeout(done, 5));
+  await ackCreditRefund(req({ headers: buyer.headers, params: { id: orderId }, body: { received: true } }), ctx);
+  assert.equal((await send(orderId, 2_000, 'For the arm')).status, 201);
+  for (const headers of [auth, buyer.headers, manager]) {
+    const view = (await readDispute(req({ headers, params: { id } }), ctx)).jsonBody;
+    const { purchase } = view;
+    assert.equal(purchase.itemName, 'Seen by all three');
+    assert.match(purchase.link, /^\/listing\//);
+    assert.deepEqual([purchase.totalMinor, purchase.paidMinor, purchase.outstandingMinor], [20_000, 20_000, 0]);
+    assert.ok(purchase.payments.length >= 1);
+    assert.deepEqual(purchase.back.map((entry) => [entry.amountMinor, entry.status, entry.during]),
+      [[1_000, 'received', false], [2_000, 'awaiting', true]]);
+    assert.equal(purchase.settle.maxMinor, 17_000, 'what is left to give back');
+    assert.ok(view.actions.includes('propose_settlement'), 'any of the three can propose');
+  }
+});
+
+await check('an agreed refund on a direct payment goes onto the shop\'s refunds, once', async () => {
+  const { id, orderId, buyer } = await directDispute('Settled by refund', 20_000);
+  const propose = (headers, body) => offerDispute(req({ headers, params: { id }, body }), ctx);
+  for (const bad of [{ kind: 'refund', amountMinor: 20_001 }, { kind: 'refund', amountMinor: 0 }, { kind: 'gold' }, { kind: 'replacement' }]) {
+    assert.equal((await propose(auth, bad)).status, 400, JSON.stringify(bad));
+  }
+  const offered = await propose(buyer.headers, { kind: 'refund', amountMinor: 8_000, returnItem: true });
+  assert.equal(offered.status, 200, JSON.stringify(offered.jsonBody));
+  assert.equal(offered.jsonBody.dispute.offer.refundMinor, 0, 'Figmark holds nothing to move');
+  assert.match(offered.jsonBody.dispute.messages.at(-1).body, /₹80 refund.*sends the item back/);
+  const taken = await acceptDispute(req({ headers: auth, params: { id }, body: { offerId: offered.jsonBody.dispute.offer.id } }), ctx);
+  assert.equal(taken.status, 200, JSON.stringify(taken.jsonBody));
+  const credits = (await (await getRepository()).getOrder(orderId)).credits;
+  assert.deepEqual(credits.map((entry) => [entry.amountMinor, entry.status, entry.origin]), [[8_000, 'open', 'manual']]);
+  assert.ok((await myRefunds(req({ headers: buyer.headers }), ctx)).jsonBody.refunds.some((row) => row.orderId === orderId && row.leftMinor === 8_000));
+});
+
+await check('store credit the manager proposed is in the wallet only once both sides accept', async () => {
+  const { id, orderId, buyer } = await directDispute('Settled by credit', 20_000);
+  const offered = await offerDispute(req({ headers: manager, params: { id }, body: { kind: 'store_credit', amountMinor: 5_000 } }), ctx);
+  assert.equal(offered.status, 200, JSON.stringify(offered.jsonBody));
+  const body = { offerId: offered.jsonBody.dispute.offer.id };
+  await acceptDispute(req({ headers: buyer.headers, params: { id }, body }), ctx);
+  assert.equal(((await repository_user(buyer.id)).storeCredits ?? []).length, 0, 'the shop has not agreed yet');
+  const taken = await acceptDispute(req({ headers: auth, params: { id }, body }), ctx);
+  assert.equal(taken.jsonBody.dispute.result.how, 'settled', JSON.stringify(taken.jsonBody));
+  assert.match(taken.jsonBody.dispute.messages.at(-1).body, /added to the buyer's wallet automatically/, 'said to all three');
+  const credits = (await repository_user(buyer.id)).storeCredits;
+  assert.deepEqual(credits.map((entry) => [entry.amountMinor, entry.expiresAt]), [[5_000, null]]);
+  const view = (await readDispute(req({ headers: manager, params: { id } }), ctx)).jsonBody;
+  assert.deepEqual(view.purchase.back.map((entry) => [entry.kind, entry.amountMinor, entry.status]), [['store_credit', 5_000, 'credited']]);
+  assert.equal((await (await getRepository()).getOrder(orderId)).credits[0].status, 'refunded', 'nothing left owing');
+});
+
+await check('a settlement cannot give back more than is left when it is accepted', async () => {
+  const { id, orderId, buyer } = await directDispute('Gone stale', 20_000);
+  const offered = await offerDispute(req({ headers: buyer.headers, params: { id }, body: { kind: 'refund', amountMinor: 20_000 } }), ctx);
+  await startRefund(req({ headers: auth, params: { id: orderId },
+    body: { amountMinor: 15_000, reason: 'Sent already', reference: 'Counter', inPerson: true } }), ctx);
+  const taken = await acceptDispute(req({ headers: auth, params: { id }, body: { offerId: offered.jsonBody.dispute.offer.id } }), ctx);
+  assert.equal(taken.status, 409);
+  assert.equal(taken.jsonBody.error, 'offer_stale');
+});
+
+await check('settling a cancelled order changes what is owed instead of adding to it', async () => {
+  const { refundableMinor } = await import(new URL('../../../shared/disputes.js', fns));
+  const { carryOutSettlement } = await import(new URL('../settlement.js', fns));
+  const repository = await getRepository();
+  for (const [title, lost] of [['Cancelled and owed', false], ['Cancelled, never arrived', true]]) {
+    const { orderId, buyer } = await paidAcceptedOrder(title, 10_000);
+    await cancelOrder(req({ headers: auth, params: { id: orderId }, body: { reason: 'Gone.' } }), ctx);
+    const order = await repository.getOrder(orderId);
+    if (lost) {
+      const now = new Date().toISOString();
+      Object.assign(order.credits[0], { refundedMinor: 10_000, status: 'refunded' });
+      order.reversal = { ...order.reversal, reversedAt: now, amountMinor: 10_000, buyerResponse: 'not_received', buyerRespondedAt: now };
+      await repository.updateOrder(order);
+    }
+    assert.equal(refundableMinor(order), 10_000, title);
+    await carryOutSettlement(repository, { id: `dsp_${orderId}`, orderId }, { kind: 'refund', amountMinor: 7_000, fromUserId: buyer.id }, false);
+    const after = await repository.getOrder(orderId);
+    assert.deepEqual(after.credits.map((entry) => [entry.amountMinor - entry.refundedMinor, entry.status]), [[7_000, 'open']], title);
+  }
+});
+
+await check('a round moves by itself three days after a manager is given it, the ones already open too', async () => {
+  const { id } = await contestedComment('Three days, not seven');
+  const repository = await getRepository();
+  const DAY = 86_400_000;
+  const held = async (days) => {
+    const record = await repository_dispute(id);
+    const round = record.rounds.at(-1);
+    // As a round handed over under the old five-day window was stored.
+    round.reassigned = [{ fromId: 'usr_gone', fromName: 'Gone', at: round.assignedAt, by: 'system' }];
+    round.assignedAt = new Date(Date.now() - days * DAY).toISOString();
+    round.decideBy = new Date(Date.now() + (5 - days) * DAY).toISOString();
+    await repository.updateDispute(record);
+    const holder = round.managerId;
+    const read = (await readDispute(req({ headers: auth, params: { id } }), ctx)).jsonBody.dispute.rounds.at(-1);
+    return { holder, read };
+  };
+  const early = await held(2.9);
+  assert.equal(early.read.managerId, early.holder, 'still theirs just before three days');
+  // The wait is the admin's to change, and takes effect on open rounds.
+  await saveSettings(req({ headers: auth, body: { reassignGraceDays: 2 } }), ctx);
+  const waiting = await held(3.5);
+  assert.equal(waiting.read.managerId, waiting.holder, 'a longer wait is honoured');
+  const back = await saveSettings(req({ headers: auth, body: { reassignGraceDays: 1 } }), ctx);
+  assert.deepEqual([back.jsonBody.decisionDays, back.jsonBody.reassignGraceDays], [2, 1]);
+  const five = await saveSettings(req({ headers: auth, body: { decisionDays: 5 } }), ctx);
+  assert.equal(five.jsonBody.decisionDays, 5, 'five days chosen now is kept');
+  await saveSettings(req({ headers: auth, body: { decisionDays: 2 } }), ctx);
+  const late = await held(3.01);
+  assert.notEqual(late.read.managerId, late.holder, 'moved at three days');
 });
 
 await check('a manager past their decision deadline is reported to the operators', async () => {
@@ -12840,6 +13184,88 @@ await check('a private deal never pays commission and runs on a clock of at most
 
   const posted = await createPost(req({ headers: auth, body: { body: 'Look', storeId: 'usr_demo', listingId: plain.id } }), ctx);
   assert.equal(posted.status, 404, 'a private deal is never posted');
+});
+
+await check('editing a private deal tells the buyer, restarts its clock, and starts their checkout again', async () => {
+  const buyer = await newBuyer('Edited Deal Buyer');
+  await setUsername(req({ headers: buyer.headers, body: { username: 'edited_deal_buyer' } }), ctx);
+  const repository = await getRepository();
+  const made = (await createListing(req({ headers: auth, body: {
+    title: 'Deal To Edit', priceMinor: 9_000, quantityAvailable: 1, privateFor: buyer.id,
+    expiresAt: new Date(Date.now() + 4 * 3_600_000).toISOString(),
+  } }), ctx)).jsonBody.listing;
+  assert.equal(made.dealMinutes, 240);
+  await sendMessage(req({ headers: auth, params: { handle: 'edited_deal_buyer' },
+    body: { as: 'arjun_collects', deal: { kind: 'offer', listingId: made.id } } }), ctx);
+  // Three hours in, with an hour left, and the buyer part-way through paying.
+  await repository.changeListing(made.id, 'usr_demo', (row) => ({ ...row, expiresAt: new Date(Date.now() + 3_600_000).toISOString() }));
+  const old = (await openCheckout(req({ headers: buyer.headers, body: { listingId: made.id } }), ctx)).jsonBody.order;
+  const held = await holdForPayment(req({ headers: buyer.headers, params: { id: old.id } }), ctx);
+  assert.equal(held.status, 200, JSON.stringify(held.jsonBody));
+  assert.ok(held.jsonBody.until, 'set aside');
+
+  // The clock it has, sent back by an older form, is not a new one: it starts again in full.
+  const stored = await repository.getListing(made.id);
+  const edit = await editListing(req({ headers: auth, params: { id: made.id }, body: {
+    priceMinor: 8_000, expiresAt: stored.expiresAt, shippingMinor: 0, offers: [], description: '', advancePercent: null,
+  } }), ctx);
+  assert.equal(edit.status, 200, JSON.stringify(edit.jsonBody));
+  assert.equal(edit.jsonBody.buyerTold, true);
+  const left = Date.parse(edit.jsonBody.listing.expiresAt) - Date.now();
+  assert.ok(left > 3.9 * 3_600_000 && left <= 4 * 3_600_000, `the full four hours again, got ${left}`);
+  assert.deepEqual((await repository.getListing(made.id)).stockHolds, [], 'nothing is set aside on the old terms');
+
+  const chat = (await thread(req({ headers: buyer.headers, params: { handle: 'arjun_collects' } }), ctx)).jsonBody.messages;
+  assert.equal(chat.length, 2);
+  assert.equal(chat[1].deal.priceMinor, 8_000);
+  assert.equal(chat[1].deal.state, 'live');
+  assert.equal(chat[1].deal.edited.length, 1, 'only the price changed');
+  assert.match(chat[1].body, /edited your private deal.*timer starts again: 4 hours/);
+  const bell = (await notifications(req({ headers: buyer.headers }), ctx)).jsonBody.notifications;
+  assert.ok(bell.some((notice) => /edited a private deal for you/.test(notice.title)), JSON.stringify(bell.map((notice) => notice.title)));
+
+  // The old checkout is closed at every door.
+  const quote = (await checkout(req({ headers: buyer.headers, params: { id: old.id } }), ctx)).jsonBody;
+  assert.equal(quote.deal.edited, true);
+  assert.equal(quote.sellerPayment, null, 'nowhere to send money on the old terms');
+  assert.equal(quote.holdUntil, null);
+  assert.equal((await holdForPayment(req({ headers: buyer.headers, params: { id: old.id } }), ctx)).status, 409);
+  const claim = await claimPayment(req({ headers: buyer.headers, params: { id: old.id }, body: { reference: 'OLD' } }), ctx);
+  assert.equal(claim.status, 409);
+  assert.match(claim.jsonBody.message, /edited this deal.*message the shop/);
+
+  // Buying again is a new checkout at the new price, and the old one has not cost them a lapse.
+  const fresh = (await openCheckout(req({ headers: buyer.headers, body: { listingId: made.id } }), ctx)).jsonBody.order;
+  assert.notEqual(fresh.id, old.id);
+  assert.equal(fresh.unitPriceMinor, 8_000);
+  assert.equal(await repository.getOrder(old.id), null, 'nothing of the old one is left in the cart');
+  assert.equal((await dealStamp(req({ headers: buyer.headers, params: { id: made.id } }), ctx)).jsonBody.editedAt, edit.jsonBody.listing.dealEditedAt);
+  const nosy = await newBuyer('Nosy About Deals');
+  assert.equal((await dealStamp(req({ headers: nosy.headers, params: { id: made.id } }), ctx)).status, 404);
+  assert.equal((await holdForPayment(req({ headers: buyer.headers, params: { id: fresh.id } }), ctx)).status, 200);
+  const paid = await claimPayment(req({ headers: buyer.headers, params: { id: fresh.id }, body: { reference: 'NEW' } }), ctx);
+  assert.equal(paid.status, 200, JSON.stringify(paid.jsonBody));
+
+  // Bought: the order is safe from a later edit, which starts nothing again and says nothing.
+  const after = await editListing(req({ headers: auth, params: { id: made.id }, body: { description: 'Boxed.' } }), ctx);
+  assert.equal(after.status, 200);
+  assert.equal(after.jsonBody.buyerTold, undefined);
+  assert.equal(after.jsonBody.listing.dealEditedAt, edit.jsonBody.listing.dealEditedAt);
+  assert.equal((await repository.getOrder(fresh.id)).unitPriceMinor, 8_000);
+  assert.equal((await thread(req({ headers: buyer.headers, params: { handle: 'arjun_collects' } }), ctx)).jsonBody.messages.length, 2);
+});
+
+await check('an ended private deal opens again when it is edited, for as long as the shop picks', async () => {
+  const buyer = await newBuyer('Reopened Deal Buyer');
+  await setUsername(req({ headers: buyer.headers, body: { username: 'reopened_deal' } }), ctx);
+  const made = (await createListing(req({ headers: auth, body: { title: 'Deal To Reopen', priceMinor: 9_000, privateFor: buyer.id } }), ctx)).jsonBody.listing;
+  await (await getRepository()).changeListing(made.id, 'usr_demo', (row) => ({ ...row, expiresAt: new Date(Date.now() - 60_000).toISOString() }));
+  const edit = (await editListing(req({ headers: auth, params: { id: made.id }, body: {
+    title: 'Deal To Reopen', expiresAt: new Date(Date.now() + 6 * 3_600_000).toISOString(),
+  } }), ctx)).jsonBody;
+  assert.equal(edit.listing.dealMinutes, 360);
+  assert.equal(edit.buyerTold, true);
+  assert.equal((await openCheckout(req({ headers: buyer.headers, body: { listingId: made.id } }), ctx)).status, 201);
 });
 
 await check('a deal made from an item shows what it took off', async () => {
@@ -13419,9 +13845,28 @@ await check('a store opens only when an operator approves it, and says why when 
   assert.equal(unpriced.status, 400);
   assert.match(unpriced.jsonBody.error?.message ?? JSON.stringify(unpriced.jsonBody), /minimum kg on every route/);
 
+  // A forwarder applies with the company's registered or operating address.
+  const unplaced = await applyStore(req({ headers: applicant.headers, body: { ...forwarderApplication('Pearl River Freight'), address: '' } }), ctx);
+  assert.equal(unplaced.status, 400);
+  assert.match(unplaced.jsonBody.error?.message ?? JSON.stringify(unplaced.jsonBody), /registered or operating address/);
+
+  // ...and every route says where customers drop their parcels.
+  const nowhere = forwarderApplication('Pearl River Freight');
+  nowhere.lanes = nowhere.lanes.map((lane) => ({ ...lane, warehouses: [] }));
+  const undropped = await applyStore(req({ headers: applicant.headers, body: nowhere }), ctx);
+  assert.equal(undropped.status, 400);
+  assert.match(undropped.jsonBody.error?.message ?? JSON.stringify(undropped.jsonBody), /drop their parcels/);
+
   const sent = await applyStore(req({ headers: applicant.headers, body: forwarderApplication('Pearl River Freight') }), ctx);
   assert.equal(sent.status, 200);
   assert.equal(sent.jsonBody.store.status, 'pending');
+
+  // The operators hear about it in the console's alert bell, linked to this application.
+  const reviewLink = `stores/forwarder/${applicant.id}`;
+  const raised = (await opsAlerts()).filter((alert) => alert.link === reviewLink);
+  assert.equal(raised.length, 1);
+  assert.match(raised[0].title, /New freight forwarder application: Pearl River Freight/);
+  assert.equal(raised[0].doneAt ?? null, null);
 
   // Nothing public while it waits: not listed, no page for a stranger.
   const listed = (await serviceDirectory(req({ params: { kind: 'forwarder' } }), ctx)).jsonBody.providers;
@@ -13441,9 +13886,15 @@ await check('a store opens only when an operator approves it, and says why when 
   assert.equal((await opsReview(req({ headers: auth, params: { kind: 'forwarder', ownerId: applicant.id }, body: { decision: 'changes', note: 'Add your GST number.' } }), ctx)).status, 200);
   const told = await noticesFor(applicant.id);
   assert.ok(told.some((notice) => notice.kind === 'service_store' && notice.body.includes('GST')));
+  // Decided: the alert is done for everyone.
+  assert.ok((await opsAlerts()).filter((alert) => alert.link === reviewLink).every((alert) => alert.doneAt));
 
   // Fixed and resent, then approved: listed, and the page is public.
   assert.equal((await applyStore(req({ headers: applicant.headers, body: { ...forwarderApplication('Pearl River Freight'), businessId: 'GST-1' } }), ctx)).jsonBody.store.status, 'pending');
+  // Sent again: one fresh alert, saying it is an update.
+  const resent = (await opsAlerts()).filter((alert) => alert.link === reviewLink && !alert.doneAt);
+  assert.equal(resent.length, 1);
+  assert.match(resent[0].title, /Updated freight forwarder application/);
   assert.equal((await opsReview(req({ headers: auth, params: { kind: 'forwarder', ownerId: applicant.id }, body: { decision: 'approved' } }), ctx)).status, 200);
   const live = (await serviceDirectory(req({ params: { kind: 'forwarder' } }), ctx)).jsonBody.providers;
   assert.ok(live.some((row) => row.userId === applicant.id && row.slug === slug));
@@ -13455,6 +13906,18 @@ await check('a store opens only when an operator approves it, and says why when 
 
   // A live store edits in place, and applying again is refused.
   const edited = await saveStore(req({ headers: applicant.headers, params: { kind: 'forwarder', ownerId: applicant.id }, body: { tagline: 'Faster now' } }), ctx);
+  // Its own username, like a shop's: given at application, changed from the console, its page at /<username>.
+  const repository = await getRepository();
+  const named = (await repository.getUserById(applicant.id)).forwarderProfile.handle;
+  assert.ok(named, 'applying gave it a username');
+  assert.equal((await saveStore(req({ headers: applicant.headers, params: { kind: 'forwarder', ownerId: applicant.id }, body: { username: 'Bad Name!' } }), ctx)).status, 400);
+  assert.equal((await saveStore(req({ headers: applicant.headers, params: { kind: 'forwarder', ownerId: applicant.id }, body: { username: 'lotusfreight' } }), ctx)).status, 409, 'taken');
+  const renamed = await saveStore(req({ headers: applicant.headers, params: { kind: 'forwarder', ownerId: applicant.id }, body: { username: 'pearlriverfwd' } }), ctx);
+  assert.equal(renamed.status, 200, JSON.stringify(renamed.jsonBody));
+  assert.equal(renamed.jsonBody.handle, 'pearlriverfwd', 'the crew writes as the new username');
+  assert.equal(await repository.getByHandle(named), null, 'the old one is let go');
+  const opened = (await publicProfile(req({ params: { handle: 'pearlriverfwd' } }), ctx)).jsonBody;
+  assert.match(opened.redirect, /^\/services\/forwarder\//, '/<username> opens the store page');
   assert.equal(edited.jsonBody.status, 'approved');
   assert.equal((await applyStore(req({ headers: applicant.headers, body: forwarderApplication('Pearl River Freight') }), ctx)).status, 409);
 });
@@ -14077,9 +14540,9 @@ await check('a buyer shows off what arrived in the shop\'s channel, without a ra
 
 /* ── shops by what they are about ──────────────────────────────────────── */
 const {
-  submitRequestRoute: submitServiceRequest, requestActRoute: actOnServiceRequest, assignedRequestsRoute: assignedRequests,
-  askQuoteRoute: askQuote, quoteActRoute: actOnQuote, myQuotesRoute: myQuotes, storeQuotesRoute: storeQuotes, sweepExpiredQuotes,
-  myRequestsRoute: myServiceRequests,
+  submitRequestRoute: submitServiceRequest, requestActRoute: actOnServiceRequestRaw, assignedRequestsRoute: assignedRequests,
+  askQuoteRoute: askQuote, quoteActRoute: actOnQuote, sendQuoteRoute: sendQuote, paymentLinkRoute: paymentLink, myQuotesRoute: myQuotes, storeQuotesRoute: storeQuotes, sweepExpiredQuotes,
+  myRequestsRoute: myServiceRequests, parcelLotsRoute, parcelLotsChangeRoute, sweepShippedParcels,
 } = await import(new URL('service-work-routes.js', fns));
 const {
   serviceSearchRoute: serviceSearch, storeInsightsRoute: storeInsights, myServiceStoresRoute: myServiceStores,
@@ -14204,6 +14667,10 @@ await check('pay on arrival: booked, sent in, weighed with a photo, billed, paid
   await act(lotusTeam, { action: 'receive' });
   await act(lotusTeam, { action: 'start' });
 
+  // It is marked received in India before it goes on the scale.
+  assert.equal((await act(lotusTeam, { action: 'bill', weightKg: 7, photoUrls: ['/api/photos/scale.jpg'] })).status, 409, 'not weighed before it is received here');
+  assert.equal((await act(lotusTeam, { action: 'land' })).jsonBody.request.status, 'arrived');
+
   // The bill needs the weight and a photo of the scale.
   assert.equal((await act(lotusTeam, { action: 'bill', weightKg: 7 })).status, 400, 'no photo, no bill');
   const billed = await act(lotusTeam, { action: 'bill', weightKg: 7, photoUrls: ['/api/photos/scale.jpg'], added: [{ label: 'Duty', minor: 50000 }] });
@@ -14249,6 +14716,7 @@ await check('the delivery address can wait: added or changed from My Purchases u
   await act(buyer.headers, { action: 'send_in' });
   await act(lotusTeam, { action: 'receive' });
   await act(lotusTeam, { action: 'start' });
+  await act(lotusTeam, { action: 'land' });
   const home = { name: 'Address Tester', phone: '9876500000', line: '4 Park Street', city: 'Kolkata', state: 'West Bengal', pincode: '700016' };
   const changed = await act(buyer.headers, { action: 'address', address: home });
   assert.equal(changed.status, 200, JSON.stringify(changed.jsonBody));
@@ -14257,7 +14725,7 @@ await check('the delivery address can wait: added or changed from My Purchases u
 
   // The bill carries the address and asks the buyer to change it if need be.
   await act(lotusTeam, { action: 'bill', weightKg: 3, photoUrls: ['/api/photos/scale.jpg'] });
-  const notice = (await noticesFor(buyer.id)).find((row) => row.title?.includes(stored.number) && /to pay/.test(row.title));
+  const notice = (await noticesFor(buyer.id)).find((row) => /to pay/.test(row.title) && /Kolkata/.test(row.body));
   assert.ok(notice, 'the buyer is sent the bill');
   assert.match(notice.body, /Kolkata/);
   assert.match(notice.body, /Change it before you pay/);
@@ -14273,8 +14741,10 @@ await check('the delivery address can wait: added or changed from My Purchases u
   }), ctx);
   const actBare = (headers, body) => actOnServiceRequest(req({ headers, params: { kind: 'forwarder', ownerId: 'usr_fwd_lotus', id: bare.jsonBody.request.id }, body }), ctx);
   await actBare(lotusTeam, { action: 'receive' });
+  await actBare(lotusTeam, { action: 'start' });
+  await actBare(lotusTeam, { action: 'land' });
   await actBare(lotusTeam, { action: 'bill', weightKg: 3, photoUrls: ['/api/photos/scale.jpg'] });
-  const asked = (await noticesFor(buyer.id)).find((row) => row.title?.includes(bare.jsonBody.request.number) && /to pay/.test(row.title));
+  const asked = (await noticesFor(buyer.id)).find((row) => /to pay/.test(row.title) && /add it when you pay/.test(row.body));
   assert.match(asked.body, /add it when you pay/);
   assert.equal((await actBare(buyer.headers, { action: 'pay', reference: 'UPI-1' })).status, 400, 'no address, no payment');
   const paid = await actBare(buyer.headers, { action: 'pay', reference: 'UPI-1', address: home });
@@ -14282,10 +14752,182 @@ await check('the delivery address can wait: added or changed from My Purchases u
   assert.ok(paid.jsonBody.request.payment);
 });
 
+await check('a forwarder\'s lot: parcels ride together, arrive, are received and weighed one by one, close by themselves, and both sides rate', async () => {
+  resetRateLimits();
+  const buyer = await newMember('Lot Tester', 'lot.tester@figmark.example', '+919000078940');
+  const page = (await storePage(req({ params: { kind: 'forwarder', slug: 'lotus-freight' } }), ctx)).jsonBody.store;
+  const storeParams = { kind: 'forwarder', ownerId: 'usr_fwd_lotus' };
+  const book = async (awb) => {
+    const answers = lotusAnswers(page.form);
+    answers[page.form.find((field) => field.key === 'awb').id] = awb;
+    const made = await submitServiceRequest(req({ headers: buyer.headers, params: storeParams, body: { subjectId: 'lane_gz_blr', answers } }), ctx);
+    assert.equal(made.status, 201, JSON.stringify(made.jsonBody));
+    return made.jsonBody.request.id;
+  };
+  const act = (id, headers, body) => actOnServiceRequest(req({ headers, params: { ...storeParams, id }, body }), ctx);
+  const [one, two] = [await book('LOTTEST-1'), await book('LOTTEST-2')];
+  for (const id of [one, two]) {
+    await act(id, buyer.headers, { action: 'send_in', courier: 'SF', awb: `SENT-${id.slice(-4)}` });
+    await act(id, lotusTeam, { action: 'receive' });
+  }
+  const lots = (headers, params, body) => parcelLotsChangeRoute(req({ headers, params, body }), ctx);
+
+  assert.equal((await lots(buyer.headers, storeParams, { name: 'X', add: [one] })).status, 403, 'only the store\'s team makes lots');
+  assert.equal((await lots(lotusTeam, storeParams, { name: 'Nobody', add: [] })).status, 400, 'a lot needs a parcel');
+  const made = await lots(lotusTeam, storeParams, { name: 'Saturday flight', add: [one, two] });
+  assert.equal(made.status, 201, JSON.stringify(made.jsonBody));
+  const lotId = made.jsonBody.lotId;
+  const lotParams = { ...storeParams, lotId };
+  assert.equal((await lots(lotusTeam, storeParams, { name: 'Second', add: [one] })).status, 409, 'a parcel in a lot cannot go in another until taken out');
+
+  // In a lot, the parcel cannot be received here until the lot arrives.
+  assert.equal((await act(one, lotusTeam, { action: 'land' })).status, 409, 'not before its lot arrives');
+  assert.equal((await lots(lotusTeam, lotParams, { stage: 'arrived' })).status, 400, 'arriving has its own button');
+  assert.equal((await lots(lotusTeam, lotParams, { arrived: true })).status, 409, 'it cannot arrive before it left');
+  assert.equal((await act(one, lotusTeam, { action: 'start' })).status, 409, 'a parcel in a lot is moved with its lot');
+  const moved = await lots(lotusTeam, lotParams, { stage: 'in_transit', courier: 'DHL', awb: 'LOT-777' });
+  assert.equal(moved.status, 200, JSON.stringify(moved.jsonBody));
+  const rider = (await act(one, lotusTeam, { action: 'assign', assigneeId: null })).jsonBody.request;
+  assert.equal(rider.status, 'in_progress', 'a parcel waiting at the origin leaves with its lot');
+  assert.ok(rider.history.some((row) => /In transit/.test(row.note) && row.byName === 'Lotus Freight'), 'the move is on the parcel\'s own timeline, under the company');
+  assert.ok((await noticesFor(buyer.id)).some((row) => /In transit/.test(row.title)), 'the customer is told');
+
+  const arrived = await lots(lotusTeam, lotParams, { arrived: true });
+  assert.equal(arrived.status, 200, JSON.stringify(arrived.jsonBody));
+  assert.ok(arrived.jsonBody.lots[0].lot.arrivedAt);
+  assert.equal((await lots(lotusTeam, lotParams, { stage: 'customs' })).status, 409, 'nothing moves after it arrived');
+
+  // Each parcel is received, weighed and billed on its own.
+  const bill = { action: 'bill', weightKg: 2, photoUrls: ['/api/photos/scale.jpg'] };
+  assert.equal((await act(one, lotusTeam, bill)).status, 409, 'received before weighed');
+  for (const id of [one, two]) {
+    assert.equal((await act(id, lotusTeam, { action: 'land' })).jsonBody.request.status, 'arrived');
+    assert.equal((await act(id, lotusTeam, bill)).status, 200);
+    await act(id, buyer.headers, { action: 'address', address: { name: 'Lot Tester', phone: '9876500000', line: '4 Park Street', city: 'Kolkata', state: 'West Bengal', pincode: '700016' } });
+    await act(id, buyer.headers, { action: 'pay', reference: `UPI-${id.slice(-4)}` });
+    await act(id, lotusTeam, { action: 'confirm_payment' });
+    assert.equal((await act(id, lotusTeam, { action: 'ship', courier: 'Delhivery', awb: `DEL-${id.slice(-4)}` })).jsonBody.request.status, 'shipped');
+  }
+  const open = (await parcelLotsRoute(req({ headers: lotusTeam, params: storeParams }), ctx)).jsonBody.lots.find((row) => row.lot.id === lotId);
+  assert.equal(open.completed, false, 'still active while the parcels are out for delivery');
+
+  // One is confirmed by the customer; the other is left alone and closes itself a week after dispatch.
+  assert.equal((await act(one, buyer.headers, { action: 'complete' })).jsonBody.request.status, 'delivered');
+  assert.equal(await sweepShippedParcels(await getRepository()), 0, 'too soon');
+  const repository = await getRepository();
+  // The forwarder's "delivered" closes nothing: it asks the customer, and is on the tracking.
+  const said = await act(two, lotusTeam, { action: 'deliver' });
+  assert.equal(said.status, 200, JSON.stringify(said.jsonBody));
+  assert.equal(said.jsonBody.request.status, 'shipped', 'only the customer, or the clock, closes a parcel');
+  assert.ok(said.jsonBody.request.storeDeliveredAt);
+  assert.match(said.jsonBody.request.history.at(-1).note, /waiting for the customer/i);
+  assert.ok((await noticesFor(buyer.id)).some((row) => /did you get it\?/.test(row.title)), 'the customer is asked');
+  assert.equal((await act(two, lotusTeam, { action: 'deliver' })).status, 409, 'said once');
+  {
+    const row = await repository.getServiceWork('forwarder:usr_fwd_lotus', two);
+    row.receiptAskedAt = undefined;
+    await repository.saveServiceWork(row);
+  }
+  // From the third day after dispatch the customer is asked once a day whether it came.
+  const asked = async () => (await noticesFor(buyer.id)).filter((row) => /reached you\?/.test(row.title)).length;
+  const early = await repository.getServiceWork('forwarder:usr_fwd_lotus', two);
+  early.tracking = { ...early.tracking, at: new Date(Date.now() - 3 * 86_400_000).toISOString() };
+  await repository.saveServiceWork(early);
+  const before = await asked();
+  assert.equal(await sweepShippedParcels(repository), 0, 'three days is not ten');
+  assert.equal(await asked(), before + 1, 'reminded on day three');
+  await sweepShippedParcels(repository);
+  assert.equal(await asked(), before + 1, 'once a day, not every run');
+  // "Not received yet": five more days each time, twice; then a dispute is the way on.
+  const ten = new Date(Date.now() - 11 * 86_400_000).toISOString();
+  const late = await repository.getServiceWork('forwarder:usr_fwd_lotus', two);
+  late.tracking = { ...late.tracking, at: ten };
+  await repository.saveServiceWork(late);
+  const nr = await act(two, buyer.headers, { action: 'not_received' });
+  assert.equal(nr.status, 200, JSON.stringify(nr.jsonBody));
+  assert.equal(nr.jsonBody.request.closeExtraDays, 5);
+  assert.match(nr.jsonBody.request.history.at(-1).note, /11 days since dispatch/);
+  assert.equal(await sweepShippedParcels(repository), 0, 'eleven days, but it was extended to fifteen');
+  assert.equal((await act(two, buyer.headers, { action: 'not_received' })).status, 200);
+  assert.equal((await act(two, buyer.headers, { action: 'not_received' })).status, 409, 'twice only');
+  const waiting = await repository.getServiceWork('forwarder:usr_fwd_lotus', two);
+  waiting.tracking = { ...waiting.tracking, at: new Date(Date.now() - 21 * 86_400_000).toISOString() };
+  await repository.saveServiceWork(waiting);
+  // A dispute about it holds the week's clock; once it is withdrawn the clock runs again.
+  const parcelSubject = { type: 'parcel', id: two, parentId: 'forwarder:usr_fwd_lotus' };
+  const why = 'The courier says delivered but nothing reached me, checked with neighbours too.';
+  const unpicked = await raiseSubjectDispute(req({ headers: buyer.headers, body: { subject: parcelSubject, reason: why, reasonCode: 'buyer_unresponsive' } }), ctx);
+  assert.equal(unpicked.status, 400, 'a customer picks from the customer list');
+  const raised = await raiseSubjectDispute(req({ headers: buyer.headers, body: { subject: parcelSubject, reason: why, reasonCode: 'not_received' } }), ctx);
+  assert.equal(raised.status, 201, JSON.stringify(raised.jsonBody));
+  assert.equal(raised.jsonBody.dispute.againstUserId, 'usr_fwd_lotus');
+  assert.equal(raised.jsonBody.dispute.reasonCode, 'not_received');
+  assert.equal((await raiseSubjectDispute(req({ headers: buyer.headers, body: { subject: parcelSubject, reason: why, reasonCode: 'damaged' } }), ctx)).status, 409, 'one open at a time');
+  assert.equal(await sweepShippedParcels(repository), 0, 'held while disputed');
+  assert.equal((await withdrawDispute(req({ headers: buyer.headers, params: { id: raised.jsonBody.dispute.id } }), ctx)).status, 200);
+  assert.equal(await sweepShippedParcels(repository), 1);
+  const closed = await repository.getServiceWork('forwarder:usr_fwd_lotus', two);
+  assert.equal(closed.status, 'delivered');
+  assert.ok((await noticesFor(buyer.id)).some((row) => /rate/i.test(row.body)), 'both sides are asked to rate');
+  const done = (await parcelLotsRoute(req({ headers: lotusTeam, params: storeParams }), ctx)).jsonBody.lots.find((row) => row.lot.id === lotId);
+  assert.equal(done.completed, true, 'the lot completes by itself');
+
+  // Ratings both ways, the store\'s hidden from the customer until they have rated back.
+  assert.equal((await act(one, lotusTeam, { action: 'review_customer', stars: 0 })).status, 400);
+  const theirs = await act(one, lotusTeam, { action: 'review_customer', stars: 4, text: 'Easy to deal with and paid on time' });
+  assert.equal(theirs.status, 200, JSON.stringify(theirs.jsonBody));
+  assert.equal(theirs.jsonBody.actions.includes('review_customer'), false);
+  assert.equal((await act(one, lotusTeam, { action: 'review_customer', stars: 5, text: 'Paid quickly and replied to every message' })).status, 409, 'once');
+  const view = (await actOnServiceRequest(req({ headers: buyer.headers, params: { ...storeParams, id: one }, body: { action: 'review', stars: 5, text: 'Fast shipping and clear updates throughout' } }), ctx)).jsonBody;
+  assert.equal(view.request.review.stars, 5);
+  assert.equal(view.request.customerReview?.stars, 4, 'visible once they have rated back');
+  assert.equal((await act(two, buyer.headers, { action: 'review', stars: 3 })).status, 400, 'words are required');
+  assert.equal((await act(two, buyer.headers, { action: 'review', stars: 3, text: 'Took longer', photoUrls: ['https://elsewhere.example/x.jpg'] })).status, 400, 'only photos uploaded here');
+  const withPhoto = await act(two, buyer.headers, { action: 'review', stars: 3, text: 'Took longer than quoted but arrived fine', photoUrls: ['/api/photos/parcel-review.jpg'] });
+  assert.equal(withPhoto.status, 200, JSON.stringify(withPhoto.jsonBody));
+  assert.deepEqual(withPhoto.jsonBody.request.review.photoUrls, ['/api/photos/parcel-review.jpg'], 'a review keeps its photos');
+  await act(two, lotusTeam, { action: 'review_customer', stars: 5, text: 'Clear instructions and paid on time' });
+  assert.equal((await act(two, buyer.headers, { action: 'review', stars: 3, text: 'Took longer than quoted but arrived fine' })).status, 409, 'rated once');
+
+  // On the store page: ratings from these jobs are verified and say only how much was ordered.
+  forgetPageStats('forwarder', 'usr_fwd_lotus');
+  const shown = (await storePage(req({ headers: buyer.headers, params: { kind: 'forwarder', slug: 'lotus-freight' } }), ctx)).jsonBody;
+  const fromJob = shown.stats.reviews.find((row) => row.id === one);
+  assert.ok(fromJob?.verified, 'a rating after a job is verified');
+  assert.match(fromJob.tag, /^Ordered [\d.]+ kg of goods$|^Ordered a shipment$/);
+  assert.equal('subject' in fromJob, false, 'no route, goods or tracking number');
+  assert.equal('authorId' in fromJob, false);
+  assert.equal(fromJob.mine, true);
+});
+
+await check('anyone may rate a forwarder\'s page directly, once, and the team may not', async () => {
+  resetRateLimits();
+  const visitor = await newMember('Page Rater', 'page.rater@figmark.example', '+919000078992');
+  const at = { kind: 'forwarder', ownerId: 'usr_fwd_lotus' };
+  assert.equal((await rateStore(req({ headers: visitor.headers, params: at, body: { stars: 6, text: 'Great' } }), ctx)).status, 400);
+  assert.equal((await rateStore(req({ headers: visitor.headers, params: at, body: { stars: 4, text: '' } }), ctx)).status, 400, 'words are required');
+  assert.equal((await rateStore(req({ headers: lotusTeam, params: at, body: { stars: 5, text: 'We are great at shipping parcels fast' } }), ctx)).status, 400, 'not your own');
+  assert.equal((await rateStore(req({ headers: visitor.headers, params: at, body: { stars: 4, text: 'Answered every question quickly' } }), ctx)).status, 201);
+  const again = await rateStore(req({ headers: visitor.headers, params: at, body: { stars: 5, text: 'Answered every question quickly, twice' } }), ctx);
+  assert.equal(again.status, 200);
+  assert.equal(again.jsonBody.updated, true, 'replaced, not added');
+  const page = (await storePage(req({ headers: visitor.headers, params: { kind: 'forwarder', slug: 'lotus-freight' } }), ctx)).jsonBody;
+  const mine = page.stats.reviews.filter((row) => row.mine);
+  assert.equal(mine.length, 1);
+  assert.equal(mine[0].verified, false, 'a page rating is not verified');
+  assert.equal(mine[0].tag, null);
+  assert.equal(page.viewer.review.stars, 5);
+  assert.ok(page.stats.standing.reviews >= 1);
+});
+
 await check('custom quotes: asked, priced with an expiry of at most three months, shipped on, and deleted once expired', async () => {
   resetRateLimits();
   const buyer = await newMember('Quote Tester', 'quote.tester@figmark.example', '+919000078934');
   const page = (await storePage(req({ params: { kind: 'forwarder', slug: 'lotus-freight' } }), ctx)).jsonBody.store;
+  assert.equal((await askQuote(req({
+    headers: buyer.headers, params: { kind: 'forwarder', ownerId: 'usr_fwd_lotus' },
+    body: { originCountry: 'Japan', destinationCountry: 'India', mode: 'air', what: 'Gunpla every month', battery: 'none' },
+  }), ctx)).status, 400, 'a rough weight is needed');
   const asked = await askQuote(req({
     headers: buyer.headers, params: { kind: 'forwarder', ownerId: 'usr_fwd_lotus' },
     body: { originCountry: 'Japan', destinationCountry: 'India', mode: 'air', what: 'Gunpla, 20 kg a month', weightKg: 20, battery: 'none' },
@@ -14302,7 +14944,17 @@ await check('custom quotes: asked, priced with an expiry of at most three months
   }), ctx);
   assert.equal(priced.status, 200, JSON.stringify(priced.jsonBody));
   assert.ok(Date.parse(priced.jsonBody.quote.expiresAt) <= Date.now() + 90 * 86_400_000 + 60_000, 'capped at three months');
-  assert.equal(priced.jsonBody.usable, true);
+  assert.equal(priced.jsonBody.usable, false, 'not shippable until the customer accepts');
+  assert.equal(priced.jsonBody.open, true);
+  assert.equal((await submitServiceRequest(req({
+    headers: buyer.headers, params: { kind: 'forwarder', ownerId: 'usr_fwd_lotus' }, body: { quoteId: quote.id, answers: lotusAnswers(page.form) },
+  }), ctx)).status, 409, 'cannot ship on a quote not yet accepted');
+  assert.equal((await actOnQuote(req({ headers: lotusTeam, params: at, body: { action: 'accept' } }), ctx)).status, 403, 'only the customer accepts');
+  const accepted = await actOnQuote(req({ headers: buyer.headers, params: at, body: { action: 'accept' } }), ctx);
+  assert.equal(accepted.status, 200, JSON.stringify(accepted.jsonBody));
+  assert.equal(accepted.jsonBody.quote.status, 'accepted');
+  assert.equal(accepted.jsonBody.usable, true);
+  assert.equal((await actOnQuote(req({ headers: buyer.headers, params: at, body: { action: 'reject' } }), ctx)).status, 409, 'answered once');
   assert.ok((await storeQuotes(req({ headers: lotusTeam, params: { kind: 'forwarder', ownerId: 'usr_fwd_lotus' } }), ctx)).jsonBody.quotes.some((row) => row.quote.id === quote.id));
 
   const booked = await submitServiceRequest(req({
@@ -14325,6 +14977,58 @@ await check('custom quotes: asked, priced with an expiry of at most three months
   }), ctx)).status, 404);
   const parcel = await repository.getServiceWork('forwarder:usr_fwd_lotus', booked.jsonBody.request.id);
   assert.ok(parcel, 'a parcel already booked on it stays');
+});
+
+await check('forwarders send no payment links: a per-kg quote in chat, accepted or rejected there, then shipped on like any parcel', async () => {
+  resetRateLimits();
+  const buyer = await newMember('Chat Quote Tester', 'chatquote.tester@figmark.example', '+919000078991');
+  const handle = (await (await getRepository()).getUserById(buyer.id)).username;
+  const store = { kind: 'forwarder', ownerId: 'usr_fwd_lotus' };
+  const link = await paymentLink(req({ headers: lotusTeam, params: store, body: { title: 'Sea freight', amountMinor: 820000, customer: handle } }), ctx);
+  assert.equal(link.status, 403, 'no payment links for forwarders');
+  const expiresAt = new Date(Date.now() + 30 * 86_400_000).toISOString();
+  const bad = await sendQuote(req({ headers: lotusTeam, params: store, body: { customer: handle, originCountry: 'China', destinationCountry: 'India', mode: 'sea', what: 'Statues', ratePerKgMinor: 45000, minChargeKg: 5, volumetricDivisor: 50, expiresAt } }), ctx);
+  assert.equal(bad.status, 400, 'a silly divisor is refused');
+  const sent = await sendQuote(req({ headers: lotusTeam, params: store, body: { customer: handle, originCountry: 'China', destinationCountry: 'India', mode: 'sea', what: '3 statue boxes', ratePerKgMinor: 45000, minChargeKg: 5, volumetricDivisor: 5000, transitDaysMin: 20, transitDaysMax: 30, expiresAt } }), ctx);
+  assert.equal(sent.status, 201, JSON.stringify(sent.jsonBody));
+  assert.equal(sent.jsonBody.sentInChat, true, 'it lands in the chat');
+  // ...from the forwarder itself, not from whoever on the crew pressed send.
+  const lotus = await (await getRepository()).getUserById('usr_fwd_lotus');
+  const storeHandle = lotus.forwarderProfile.handle ?? `ff-${lotus.forwarderProfile.directorySlug}`;
+  const theirInbox = (await inbox(req({ headers: buyer.headers }), ctx)).jsonBody;
+  const storeRow = theirInbox.threads.find((row) => row.them.handle === storeHandle);
+  assert.ok(storeRow, `the quote is in a thread with ${storeHandle}`);
+  assert.equal(storeRow.them.isStore, true);
+  assert.equal(storeRow.them.service.kind, 'forwarder');
+  assert.equal(storeRow.them.displayName, lotus.forwarderProfile.companyName);
+  const reply = await sendMessage(req({ headers: buyer.headers, params: { handle: storeHandle }, body: { body: 'Can you take a 4th box?' } }), ctx);
+  assert.equal(reply.status, 201, JSON.stringify(reply.jsonBody));
+  assert.equal(reply.jsonBody.message.to.handle, storeHandle, 'the Message button reaches the store');
+  const crewInbox = (await inbox(req({ headers: lotusTeam }), ctx)).jsonBody;
+  assert.ok(crewInbox.handles.some((party) => party.handle === storeHandle), 'the crew speaks as the store');
+  assert.ok(crewInbox.threads.some((row) => row.us.handle === storeHandle && row.them.handle === handle && row.unread > 0), 'and reads its chats');
+  assert.equal((await thread(req({ headers: buyer.headers, params: { handle: 'ff-no-such-store' } }), ctx)).status, 404);
+  assert.equal(sent.jsonBody.quote.status, 'quoted');
+  assert.equal(sent.jsonBody.quote.offer.volumetric.divisor, 5000);
+  const at = { ...store, id: sent.jsonBody.quote.id };
+  const rejected = await actOnQuote(req({ headers: buyer.headers, params: at, body: { action: 'reject' } }), ctx);
+  assert.equal(rejected.jsonBody.quote.status, 'rejected');
+  // Priced again, then accepted.
+  const again = await actOnQuote(req({ headers: lotusTeam, params: at, body: { action: 'offer', ratePerKgMinor: 42000, minChargeKg: 5, volumetricDivisor: 6000, expiresAt } }), ctx);
+  assert.equal(again.jsonBody.quote.status, 'quoted');
+  assert.equal((await actOnQuote(req({ headers: buyer.headers, params: at, body: { action: 'accept' } }), ctx)).jsonBody.usable, true);
+  const page = (await storePage(req({ params: { kind: 'forwarder', slug: 'lotus-freight' } }), ctx)).jsonBody.store;
+  const booked = await submitServiceRequest(req({ headers: buyer.headers, params: store, body: { quoteId: at.id, answers: lotusAnswers(page.form) } }), ctx);
+  assert.equal(booked.status, 201, JSON.stringify(booked.jsonBody));
+  const parcel = booked.jsonBody.request;
+  assert.equal(parcel.billing, 'arrival', 'weighed and billed like any parcel');
+  assert.equal(parcel.rate.ratePerKgMinor, 42000);
+  assert.equal(parcel.rate.volumetric.divisor, 6000, 'the quote\'s volumetric rule');
+  assert.equal(parcel.feeTerms.perKgMinor > 0, true, 'Figmark earns per kg');
+  assert.match(parcel.history[0].note, /custom quote QT-.*₹420\/kg · min 5 kg · volumetric ÷6000/);
+  const { billQuote } = await import(new URL('../api/dist/shared/service-work.js', import.meta.url));
+  assert.equal(parcel.quoteNumber, sent.jsonBody.quote.number, 'the parcel keeps the quote number');
+  assert.deepEqual(billQuote(parcel), { number: sent.jsonBody.quote.number, ratePerKgMinor: 42000, minChargeKg: 5, volumetricDivisor: 6000 }, 'its bill carries the quoted terms');
 });
 
 await check('routes are found by country, and filters narrow them', async () => {
@@ -14788,6 +15492,13 @@ await check('Discover pages on, carries rising posts, topics and the rails, and 
   assert.ok(topic.posts.some((card) => card.post.id === tagged.id), 'the topic page finds it, for a guest too');
   const guest = (await discover(req(), ctx)).jsonBody;
   assert.ok(guest.rising.every((card) => !card.social.mine));
+});
+
+await check('the hunts are read alone for the column beside Social, the same as on Discover', async () => {
+  const whole = (await discover(req({ headers: auth, query: { lists: '1' } }), ctx)).jsonBody;
+  const alone = (await discover(req({ headers: auth, query: { hunts: '1' } }), ctx)).jsonBody;
+  assert.deepEqual(alone, { wants: whole.wants });
+  assert.equal((await discover(req({ query: { hunts: '1' } }), ctx)).status, 200, 'for a guest too');
 });
 
 await check('the item tagged for sale on a shelf is spotted on Discover', async () => {
@@ -15953,7 +16664,7 @@ await check('a shop changing its offers later cannot reprice an order already pl
   assert.equal(second.shipPerItemMinor, 50_000);
 });
 
-await check('pending reviews: a recent completed order is asked for once, on both sides, and stops when reviewed', async () => {
+await check('pending reviews: a completed order is asked for on both sides until reviewed, and let go after a month', async () => {
   const { pendingReviewsRoute: pendingReviews } = await import(new URL('order-routes.js', fns));
   const buyer = await newBuyer('Review Prompt Buyer');
   const listing = await offerListing('Review prompt figure');
@@ -15970,13 +16681,16 @@ await check('pending reviews: a recent completed order is asked for once, on bot
   const sellerSees = (await pendingReviews(req({ headers: auth }), ctx)).jsonBody;
   assert.ok(sellerSees.pending.some((row) => row.orderId === placed.id && row.side === 'seller'), 'the shop is asked to review the buyer too');
 
-  const reviewed = await reviewOrder(req({ headers: buyer.headers, params: { id: placed.id }, body: { rating: 5, body: 'Great.' } }), ctx);
+  const reviewed = await reviewOrder(req({ headers: buyer.headers, params: { id: placed.id }, body: { rating: 5, body: 'Great seller, fast and well packed.' } }), ctx);
   assert.equal(reviewed.status, 201, JSON.stringify(reviewed.jsonBody));
   assert.equal(reviewed.jsonBody.review.item.name, 'Review prompt figure', 'the review keeps the item it was about');
   assert.equal((await pendingReviews(req({ headers: buyer.headers }), ctx)).jsonBody.pending.length, 0, 'asked no more once reviewed');
 
-  // A week on, the app lets go of it.
-  const old = new Date(Date.now() - 9 * 86_400_000).toISOString();
+  // It keeps asking until rated - a week on, still asked; a month on, the app lets go of it.
+  const weekOn = new Date(Date.now() - 9 * 86_400_000).toISOString();
+  await repo.updateOrder({ ...(await repo.getOrder(placed.id)), completedAt: weekOn });
+  assert.equal((await pendingReviews(req({ headers: auth }), ctx)).jsonBody.pending.some((row) => row.orderId === placed.id), true, 'still unrated, still asked');
+  const old = new Date(Date.now() - 31 * 86_400_000).toISOString();
   await repo.updateOrder({ ...(await repo.getOrder(placed.id)), completedAt: old });
   assert.equal((await pendingReviews(req({ headers: auth }), ctx)).jsonBody.pending.some((row) => row.orderId === placed.id), false);
 });

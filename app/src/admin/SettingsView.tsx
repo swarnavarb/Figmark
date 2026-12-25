@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react';
+import { useEffect, useState, type ReactNode } from 'react';
 import { SETTING_RULES, type MarketSettings } from '@shared/settings';
 import { ApiRequestError, admin } from './api';
 import { formatMoney, timeAgo } from '../format';
@@ -15,7 +15,10 @@ const FIELDS: { key: Editable; unit: 'rupees' | 'percent' | 'days'; hint: string
   { key: 'commissionBasisPoints', unit: 'percent', hint: 'Figmark\'s cut of every fee above. The rest goes to the community manager on the case.' },
   { key: 'autoReleaseDays', unit: 'days', hint: 'After an item leaves for the buyer, a protected payment goes to the seller if the buyer neither confirms nor disputes. Applies to clocks that start from now on.' },
   { key: 'responseDays', unit: 'days', hint: 'How long the other party has to answer a new dispute before the manager may decide without them.' },
-  { key: 'decisionDays', unit: 'days', hint: 'How long a community manager has to decide a round. Past it the round is flagged here; two days later it is reassigned automatically.' },
+  { key: 'decisionDays', unit: 'days', hint: 'How long a community manager has to decide a dispute once it is theirs. A shorter time also applies to disputes already open; a longer one from the next manager on.' },
+  { key: 'reassignGraceDays', unit: 'days', hint: 'After a manager misses a deadline, how long you have to reassign it yourself before it moves to another manager automatically. 0 moves it straight away.' },
+  { key: 'releaseDays', unit: 'days', hint: 'Once a dispute over money Figmark holds is agreed, how long the manager has to press Release. Late ones are reassigned the same way.' },
+  { key: 'appealDays', unit: 'days', hint: 'How long a manager has to decide a paid appeal from somebody whose buying or selling was paused. Appeals are not reassigned automatically.' },
   { key: 'escalationWindowDays', unit: 'days', hint: 'How long the losing side has to escalate a decision before it is final.' },
 ];
 
@@ -72,9 +75,10 @@ export function SettingsView() {
     }
   }
 
-  const group = (title: string, keys: Editable[]) => (
+  const group = (title: string, keys: Editable[], extra?: ReactNode) => (
     <div className="card card--pad stack">
       <h2>{title}</h2>
+      {extra}
       {FIELDS.filter(({ key }) => keys.includes(key)).map(({ key, unit, hint }) => {
         const rule = SETTING_RULES[key];
         const bad = invalid.some((entry) => entry.key === key);
@@ -97,7 +101,12 @@ export function SettingsView() {
     <div className="stack">
       {group('Fees', ['protectionFeeMinor', 'disputeFeeMinor', 'escalationFeeMinor', 'secondEscalationFeeMinor', 'commissionBasisPoints'])}
       {group('Buyer protection', ['autoReleaseDays'])}
-      {group('Dispute deadlines', ['responseDays', 'decisionDays', 'escalationWindowDays'])}
+      {group('Dispute deadlines', ['responseDays', 'decisionDays', 'reassignGraceDays', 'releaseDays', 'escalationWindowDays', 'appealDays'], (
+        <p className="notice notice--info" style={{ margin: 0 }}>
+          A slow manager is replaced automatically after {values.decisionDays + values.reassignGraceDays} days in all
+          ({values.decisionDays} to decide + {values.reassignGraceDays} to wait).
+        </p>
+      ))}
       <div className="card card--pad stack">
         <p className="field__hint" style={{ margin: 0 }}>
           Every fee goes through the payment gateway and is not refunded, whatever the outcome. Changes apply from now

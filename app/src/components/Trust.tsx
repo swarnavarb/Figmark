@@ -1,8 +1,9 @@
-import type { ReactNode } from 'react';
+import { useState, type ReactNode } from 'react';
 import { Link } from 'react-router-dom';
 import { useSession } from '../session';
-import { LevelChip } from './ui';
+import { LevelChip, Modal } from './ui';
 import { BlueTick } from './BlueTick';
+import { BUSINESS_TICK } from './businessTick';
 import '../styles/Trust.css';
 
 /**
@@ -10,8 +11,8 @@ import '../styles/Trust.css';
  * runs it, how a payment is kept safe, and how a seller earned their mark.
  */
 
-/** Where the guide explains the three ways to pay, Buyer Protection among them. */
-export const PROTECTION_HELP = '/learn?tab=buy#buying';
+/** Where the guide explains paying directly and Buyer Protection. */
+export const PROTECTION_HELP = '/learn?tab=buy#protection';
 /** Where a buyer writes to a person. The same address the push service signs with. */
 export const SUPPORT_EMAIL = 'support@figmark.in';
 
@@ -28,19 +29,19 @@ export function ShieldCheck({ size = 14 }: { size?: number }) {
   );
 }
 
-const TICK_NOTES: Record<string, { label: string; note: string }> = {
-  verified: { label: 'Verified seller', note: 'Verified seller: ID, phone and bank have been checked.' },
-  pro: { label: 'Verified business', note: 'Verified business: a registered business, with a deposit held.' },
+const TICK_NOTES: Record<string, { label: string; note: string; business?: boolean }> = {
+  verified: { label: 'Verified seller', note: 'Verified seller: Aadhaar and mobile number have been checked.' },
+  pro: BUSINESS_TICK,
 };
 
 /**
- * The blue tick beside a shop's name, for a shop whose identity has been
- * checked. Nothing otherwise. A tap says what it stands for.
+ * The tick beside a shop's name: blue once its owner's identity has been
+ * checked, green for a registered business as well. Nothing otherwise. A tap says what it stands for.
  */
 export function SellerTick({ tier, size = 16 }: { tier?: string | null; size?: number }) {
   const what = tier ? TICK_NOTES[tier] : undefined;
   if (!what) return null;
-  return <BlueTick size={size} label={what.label} note={what.note} />;
+  return <BlueTick size={size} {...what} />;
 }
 
 /**
@@ -82,7 +83,7 @@ const FEATURES: { title: string; text: string; motion: string; upcoming?: boolea
   },
   {
     title: 'Honest reviews', motion: 'twinkle',
-    text: 'Only from delivered orders',
+    text: 'Order reviews marked Verified',
     icon: <svg viewBox="0 0 24 24" width="22" height="22" {...stroke}><path className="fmfeat__star" d="m12 3 2.7 5.6 6.1.9-4.4 4.3 1 6.1L12 17l-5.4 2.9 1-6.1-4.4-4.3 6.1-.9L12 3Z" /></svg>,
   },
   {
@@ -121,6 +122,70 @@ export function WelcomePanel() {
   );
 }
 
+/**
+ * The footer's seals, and what each one does and does not promise. Selling
+ * needs Aadhaar; buyers are asked for it at sign-up but can skip it (see
+ * @shared/verification), so the first says which checks apply to whom.
+ */
+const SEALS: { label: string; upcoming?: boolean; points: ReactNode[]; more: { to: string; text: string } }[] = [
+  {
+    label: 'Verified users',
+    points: [
+      <><b>Sellers</b> have their Aadhaar and mobile number checked before they can sell, and get a <b>blue tick</b>.</>,
+      <><b>Registered businesses</b> can also send us their registration details. Once we have checked them, their shop gets a <b>green tick</b>.</>,
+      <><b>Buyers</b> have their mobile number checked before they can buy. They get a <b>blue tick</b> when their Aadhaar is verified too.</>,
+      <>Anyone can sell on Figmark, not only registered businesses. A shop without a green tick has not had a business registration checked.</>,
+      <>A check tells you who the person is. It does not guarantee an item or an order, so read the reviews before you pay.</>,
+    ],
+    more: { to: '/learn?tab=buy#safety', text: 'How to buy safely' },
+  },
+  {
+    label: 'Reviews from real orders',
+    points: [
+      <>The buyer and the seller of a completed order can review each other, once per order. These reviews are marked <b>Verified</b>.</>,
+      <>People can also review a shop or a person directly, without an order. These are listed separately and are <b>not</b> marked Verified.</>,
+    ],
+    more: { to: '/learn?tab=orders#reviews', text: 'How reviews work' },
+  },
+  {
+    label: 'Buyer Protection', upcoming: true,
+    points: [
+      <><b>Not available yet.</b> Today you pay the seller directly. Figmark does not hold that money and cannot make the seller return it.</>,
+      <>Once it opens, Figmark will hold your payment until you confirm the item arrived.</>,
+      <>If something goes wrong, the money can come back to you.</>,
+      <>There will be a small fee, shown before you pay.</>,
+    ],
+    more: { to: PROTECTION_HELP, text: 'Direct payment and Buyer Protection' },
+  },
+];
+
+/** The seals as buttons: a tap opens what that one means. */
+function FooterSeals() {
+  const [open, setOpen] = useState<(typeof SEALS)[number] | null>(null);
+  const close = () => setOpen(null);
+  return (
+    <>
+      <ul className="sitefoot__seals">
+        {SEALS.map((seal) => (
+          <li key={seal.label}>
+            <button type="button" aria-haspopup="dialog" onClick={() => setOpen(seal)}>
+              <ShieldCheck size={14} /> {seal.label} {seal.upcoming && <em>{UPCOMING}</em>}
+            </button>
+          </li>
+        ))}
+      </ul>
+      {open && (
+        <Modal title={open.upcoming ? `${open.label} ${UPCOMING}` : open.label} onClose={close}>
+          <ul className="sealinfo">
+            {open.points.map((point, index) => <li key={index}>{point}</li>)}
+          </ul>
+          <Link className="sealinfo__more" to={open.more.to} onClick={close}>{open.more.text}</Link>
+        </Modal>
+      )}
+    </>
+  );
+}
+
 /** The bottom of every marketplace page: who runs this, and how to reach them. */
 export function SiteFooter() {
   const year = new Date().getFullYear();
@@ -134,11 +199,7 @@ export function SiteFooter() {
             <span className="brand__name">Figmark</span>
           </Link>
           <p className="sitefoot__tag">Import pre-orders, bought together, from sellers you can check.</p>
-          <ul className="sitefoot__seals">
-            <li><ShieldCheck size={14} /> Verified sellers</li>
-            <li><ShieldCheck size={14} /> Reviews from real orders</li>
-            <li><ShieldCheck size={14} /> Buyer Protection <em>{UPCOMING}</em></li>
-          </ul>
+          <FooterSeals />
           <a className="sitefoot__mail" href={`mailto:${SUPPORT_EMAIL}`}>
             <span>Questions? Write to us</span>
             <b>{SUPPORT_EMAIL}</b>

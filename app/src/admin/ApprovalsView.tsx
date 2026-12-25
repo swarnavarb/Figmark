@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useState } from 'react';
 import { NEEDS_WORDS, SANCTION_LABELS, XP_PENALTY } from '@shared/disputes';
 import { ApiRequestError, admin, type ActionChange, type PendingAction, type RepeatedTarget } from './api';
+import { useOpsFocus, useOpsTarget } from './nav';
 import { api as marketplace, type ForumRow } from '../api';
 import { timeAgo } from '../format';
 import { SkelRows } from '../components/PageSkeletons';
@@ -24,6 +25,8 @@ export function ApprovalsView() {
   const [forums, setForums] = useState<ForumRow[]>([]);
   const [error, setError] = useState<string | null>(null);
   const [busy, setBusy] = useState<string | null>(null);
+
+  useOpsFocus(useOpsTarget(), Boolean(actions));
 
   const load = useCallback(async () => {
     try {
@@ -83,8 +86,10 @@ export function ApprovalsView() {
       {error && <p className="notice notice--error">{error}</p>}
       {pending.length === 0 && <p className="muted">Nothing waiting.</p>}
       {ordered.map((action) => (
-        <ApprovalCard key={action.id} action={action} forums={forums} busy={busy === action.id}
-          repeat={repeated.find((entry) => entry.targetUserId === action.sanction.targetUserId) ?? null} onDecide={decide} />
+        <div key={action.id} id={`ops-${action.id}`}>
+          <ApprovalCard action={action} forums={forums} busy={busy === action.id}
+            repeat={repeated.find((entry) => entry.targetUserId === action.sanction.targetUserId) ?? null} onDecide={decide} />
+        </div>
       ))}
       {done.length > 0 && (
         <div className="card">

@@ -30,10 +30,11 @@ const {
   verifyStatusRoute: status, verifyEmailSendRoute: emailSend, verifyEmailConfirmRoute: emailConfirm,
   verifyPhoneStartRoute: phoneStart, verifyPhoneNumberRoute: phoneNumber, verifyAadhaarRoute: aadhaar,
   whatsappWebhookRoute: webhook, verifyEmailChangeRoute: emailChange, verifyEmailChangeConfirmRoute: emailChangeConfirm,
-  verifyReviewRoute: review,
+  verifyReviewRoute: review, verifyBusinessRoute: business,
 } = await import(new URL('verify-routes.js', fns));
+const { saveAboutRoute: saveAbout } = await import(new URL('profile-routes.js', fns));
 const { createOrderRoute: createOrder } = await import(new URL('catalog-routes.js', fns));
-const { adminRightsRoute: rights, adminUsersRoute: adminUsers, adminReviewsRoute: adminReviews } = await import(new URL('admin-routes.js', fns));
+const { adminRightsRoute: rights, adminUsersRoute: adminUsers, adminReviewsRoute: adminReviews, adminBusinessRequestsRoute: businessQueue, adminBusinessRoute: decideBusiness } = await import(new URL('admin-routes.js', fns));
 const { publicProfileRoute: publicProfile } = await import(new URL('message-routes.js', fns));
 await useFixtures();
 const { getRepository } = await import(new URL('api/src/data/index.js', dist));
@@ -98,12 +99,15 @@ function whatsappDelivery(from, text, secret = 'test-app-secret') {
   return req({ raw, headers: { 'x-hub-signature-256': signature } });
 }
 
+/** A new account, with `phone` typed in but not verified, as accounts made before sign-up stopped asking have. */
 async function newAccount(name, phone) {
   const made = await signup(req({
-    body: { acceptTerms: true, displayName: name, email: `${name.toLowerCase().replace(/\W/g, '')}@verify.example`, phone, password: 'longenough1' },
+    body: { acceptTerms: true, displayName: name, email: `${name.toLowerCase().replace(/\W/g, '')}@verify.example`, password: 'longenough1' },
   }), ctx);
   assert.equal(made.status, 201, JSON.stringify(made.jsonBody));
-  return { id: made.jsonBody.user.id, made, headers: { authorization: `Bearer ${made.jsonBody.token}` } };
+  const who = { id: made.jsonBody.user.id, made, headers: { authorization: `Bearer ${made.jsonBody.token}` } };
+  if (phone) assert.equal((await phoneNumber(req({ headers: who.headers, body: { phone } }), ctx)).status, 200);
+  return who;
 }
 
 const statusOf = async (who) => (await status(req({ method: 'GET', headers: who.headers }), ctx)).jsonBody;
@@ -114,19 +118,25 @@ console.log('sign-up and email');
 
 const priya = await newAccount('Priya', '+91 98765 43210');
 
-await check('sign-up verifies nothing, and stores the phone in one canonical form', async () => {
+await check('sign-up verifies nothing, and a number typed later is stored in one canonical form', async () => {
   const user = priya.made.jsonBody.user;
-  assert.equal(user.phone, '+919876543210');
+  assert.equal((await repository.getUserById(priya.id)).phone, '+919876543210');
   assert.equal(user.verification.phone, 'unverified');
   assert.equal(user.verification.email, 'pending');
   assert.equal(user.capabilities.canBuy, false);
   assert.equal(user.capabilities.canSell, false);
 });
 
-await check('sign-up refuses a number that is not an Indian mobile', async () => {
-  const bad = await signup(req({ body: { acceptTerms: true, displayName: 'Abroad', email: 'abroad@verify.example', phone: '+1 415 555 0100', password: 'longenough1' } }), ctx);
+await check('sign-up takes no number, so nobody can hold one that is not theirs', async () => {
+  const made = await signup(req({ body: { acceptTerms: true, displayName: 'Typed', email: 'typed@verify.example', phone: '9800011122', password: 'longenough1' } }), ctx);
+  assert.equal(made.status, 201);
+  assert.equal((await repository.getUserById(made.jsonBody.user.id)).phone, null);
+  assert.equal(await repository.getUserByIdentifier('+919800011122'), null);
+});
+
+await check('a number typed later must be an Indian mobile', async () => {
+  const bad = await phoneNumber(req({ headers: priya.headers, body: { phone: '+1 415 555 0100' } }), ctx);
   assert.equal(bad.status, 400);
-  assert.match(bad.jsonBody.message, /Aadhaar/);
 });
 
 await check('an unverified account cannot buy, and is told how to fix it', async () => {
@@ -172,7 +182,8 @@ await check('starting gives a wa.me link to the business number with the message
   const started = await phoneStart(req({ headers: priya.headers }), ctx);
   assert.equal(started.status, 200, JSON.stringify(started.jsonBody));
   assert.ok(started.jsonBody.link.startsWith('https://wa.me/919000000001?text='));
-  assert.ok(started.jsonBody.message.includes(priya.id));
+  assert.match(started.jsonBody.message, /: [A-Z0-9]{6}-/);
+  assert.ok(started.jsonBody.message.endsWith(priya.id.replace('usr_', '')));
   phoneMessage = started.jsonBody.message;
 });
 
@@ -190,18 +201,32 @@ await check('a delivery not signed with the app secret is refused unread', async
   assert.equal((await statusOf(priya)).checks.phone, false);
 });
 
-await check('the code sent from a different number does not verify, and says why', async () => {
+await check("the code sent from a number on somebody else's account does not verify, and says why", async () => {
+  const holder = await newAccount('Holder', '9811111111');
+  const theirs = await phoneStart(req({ headers: holder.headers }), ctx);
+  assert.deepEqual((await webhook(whatsappDelivery('919811111111', theirs.jsonBody.message), ctx)).jsonBody.results, ['verified']);
   const other = await webhook(whatsappDelivery('919811111111', phoneMessage), ctx);
   assert.equal(other.status, 200);
   assert.deepEqual(other.jsonBody.results, ['refused']);
   const now = await statusOf(priya);
   assert.equal(now.checks.phone, false);
-  assert.match(now.phoneChallenge.error, /1111/);
-  assert.match(now.phoneChallenge.error, /3210/);
+  assert.equal(now.phone, '+919876543210');
+  assert.match(now.phoneChallenge.error, /1111.*another Figmark account/);
+});
+
+await check('the code sent from a foreign number does not verify', async () => {
+  const abroad = await webhook(whatsappDelivery('14155550100', phoneMessage), ctx);
+  assert.deepEqual(abroad.jsonBody.results, ['refused']);
+  assert.equal((await statusOf(priya)).checks.phone, false);
+});
+
+await check('any other message is ignored', async () => {
+  const chat = await webhook(whatsappDelivery('919876543210', 'Hi, is this Figmark?'), ctx);
+  assert.deepEqual(chat.jsonBody.results, ['ignored']);
 });
 
 await check('a made-up code does not verify', async () => {
-  const guessed = await webhook(whatsappDelivery('919876543210', phoneMessage.replace(/code \w+/, 'code ZZZZZZ')), ctx);
+  const guessed = await webhook(whatsappDelivery('919876543210', phoneMessage.replace(/: \w{6}-/, ': ZZZZZZ-')), ctx);
   assert.deepEqual(guessed.jsonBody.results, ['refused']);
 });
 
@@ -293,6 +318,15 @@ await check('the matching Aadhaar verifies, keeping only name, birth date, gende
   const ok = await aadhaar(req({ headers: priya.headers, body: { qr: secureQr({ mobile: '9876543210' }), consent: true } }), ctx);
   assert.equal(ok.status, 200, JSON.stringify(ok.jsonBody));
   assert.equal(ok.jsonBody.status.checks.aadhaar, true);
+  const row = await repository.getUserById(priya.id);
+  assert.equal(row.displayName, 'Priya Nair', "the Aadhaar's name replaces the one typed");
+  assert.equal(row.about.dob, '1990-02-01');
+  assert.equal(row.about.gender, 'female');
+  for (const body of [{ name: 'Somebody Else' }, { dob: '1999-01-01' }, { gender: 'male' }]) {
+    const edit = await saveAbout(req({ headers: priya.headers, body }), ctx);
+    assert.equal(edit.jsonBody.error, 'from_aadhaar');
+  }
+  assert.equal((await saveAbout(req({ headers: priya.headers, body: { pincode: '411001' } }), ctx)).jsonBody.about.dob, '1990-02-01');
   const stored = (await repository.getUserById(priya.id)).verification.proofs.aadhaar;
   assert.deepEqual(Object.keys(stored).sort(), ['at', 'dob', 'gender', 'last4', 'mobile', 'mobileMatch', 'name', 'qrVersion', 'via']);
   assert.equal(stored.last4, '5678');
@@ -403,6 +437,51 @@ await check('an older account with its number stored as typed can still verify i
   assert.deepEqual(sent.jsonBody.results, ['verified']);
 });
 
+await check('the number the message came from replaces the one typed at sign-up, with nothing sent back', async () => {
+  const typo = await newAccount('Typo', '9844455566');
+  const started = await phoneStart(req({ headers: typo.headers }), ctx);
+  const { config } = await import(new URL('../api/dist/api/src/config.js', import.meta.url));
+  const whatsapp = config.verification.whatsapp;
+  const was = { accessToken: whatsapp.accessToken, phoneNumberId: whatsapp.phoneNumberId, fetch: globalThis.fetch };
+  let calls = 0;
+  Object.assign(whatsapp, { accessToken: 'token', phoneNumberId: '1' });
+  globalThis.fetch = async () => { calls += 1; return new Response('{}'); };
+  try {
+    const sent = await webhook(whatsappDelivery('919844455567', started.jsonBody.message), ctx);
+    assert.deepEqual(sent.jsonBody.results, ['verified']);
+  } finally {
+    Object.assign(whatsapp, { accessToken: was.accessToken, phoneNumberId: was.phoneNumberId });
+    globalThis.fetch = was.fetch;
+  }
+  assert.equal(calls, 0, 'WhatsApp charges for replies');
+  const now = await statusOf(typo);
+  assert.equal(now.checks.phone, true);
+  assert.equal(now.phone, '+919844455567');
+  assert.equal((await repository.getUserByIdentifier('+919844455567')).id, typo.id);
+  assert.equal(await repository.getUserByIdentifier('+919844455566'), null);
+});
+
+await check('a number only typed on another account goes to whoever proves it on WhatsApp', async () => {
+  const typed = await newAccount('Typed First', '9866677788');
+  const owner = await newAccount('Real Owner');
+  const started = await phoneStart(req({ headers: owner.headers }), ctx);
+  const sent = await webhook(whatsappDelivery('919866677788', started.jsonBody.message), ctx);
+  assert.deepEqual(sent.jsonBody.results, ['verified']);
+  assert.equal((await repository.getUserByIdentifier('+919866677788')).id, owner.id);
+  assert.equal((await statusOf(typed)).phone, null);
+});
+
+await check('an account with no number gets the one its WhatsApp message came from', async () => {
+  const fresh = await newAccount('Fresh');
+  assert.equal((await statusOf(fresh)).phone, null);
+  const started = await phoneStart(req({ headers: fresh.headers }), ctx);
+  const sent = await webhook(whatsappDelivery('919855566677', started.jsonBody.message), ctx);
+  assert.deepEqual(sent.jsonBody.results, ['verified']);
+  assert.equal((await statusOf(fresh)).phone, '+919855566677');
+  const signedIn = await login(req({ body: { identifier: '98555 66677', password: 'longenough1' } }), ctx);
+  assert.equal(signedIn.status, 200);
+});
+
 /* ── Operators ─────────────────────────────────────────────────────────── */
 console.log('\noperators');
 
@@ -509,6 +588,63 @@ await check('turning one down passes the reason on', async () => {
 await check('a fully verified account has nothing to review', async () => {
   const done = await review(req({ headers: priya.headers, body: { stuckOn: 'aadhaar', note: 'Just checking this out' } }), ctx);
   assert.equal(done.status, 409);
+});
+
+/* ── Registered business: the green tick ───────────────────────────────── */
+console.log('\nregistered business');
+
+const DETAILS = { legalName: 'Priya Imports', idKind: 'gstin', idNumber: '29abcde1234f1z5', address: '12 MG Road, Bengaluru 560001' };
+const sendBusiness = (who, body) => business(req({ headers: who.headers, body }), ctx);
+const decide = (who, body, headers = operator) => decideBusiness(req({ headers, params: { id: who.id }, body }), ctx);
+const { sellerTierOf } = await import(new URL('shared/verification.js', dist));
+const tierOf = async (who) => sellerTierOf(await repository.getUserById(who.id));
+
+await check('it needs the person verified first, and a number that looks right', async () => {
+  assert.equal((await sendBusiness(meera, DETAILS)).status, 409);
+  for (const wrong of [{ idNumber: '1234' }, { idKind: 'toString' }, { legalName: '' }, { address: 'x' }]) {
+    assert.equal((await sendBusiness(priya, { ...DETAILS, ...wrong })).status, 400, JSON.stringify(wrong));
+  }
+  assert.equal(await tierOf(priya), 'verified', 'the blue tick stands on the three checks alone');
+});
+
+let askedAt;
+await check('sending it waits for an operator and gives nothing yet', async () => {
+  const sent = await sendBusiness(priya, DETAILS);
+  assert.equal(sent.status, 200, JSON.stringify(sent.jsonBody));
+  assert.equal(sent.jsonBody.status.business.status, 'pending');
+  assert.equal(sent.jsonBody.status.business.idNumber, '29ABCDE1234F1Z5');
+  assert.equal(await tierOf(priya), 'verified');
+  const queue = (await businessQueue(req({ method: 'GET', headers: operator }), ctx)).jsonBody.users;
+  askedAt = queue.find((row) => row.id === priya.id).business.askedAt;
+});
+
+await check('only an operator decides, on the details they read', async () => {
+  assert.equal((await decide(priya, { approve: true, askedAt }, priya.headers)).status, 403);
+  assert.equal((await businessQueue(req({ method: 'GET', headers: priya.headers }), ctx)).status, 403);
+  assert.equal((await decide(priya, { approve: true, askedAt: 'earlier' })).status, 409);
+  assert.equal((await decide(priya, { approve: false, askedAt })).status, 400, 'turning down needs a note');
+});
+
+await check('approving gives the green tick, and the operator is not named to the person', async () => {
+  assert.equal((await decide(priya, { approve: true, askedAt })).status, 200);
+  assert.equal(await tierOf(priya), 'pro');
+  const seen = (await statusOf(priya)).business;
+  assert.equal(seen.status, 'verified');
+  assert.ok(!('decidedBy' in seen));
+});
+
+await check('it goes with a lost check, with new details, and when taken back', async () => {
+  const row = await repository.getUserById(priya.id);
+  assert.equal(sellerTierOf({ verification: { ...row.verification, phone: 'unverified' } }), 'unverified');
+  assert.equal((await decide(priya, { approve: false, note: 'GSTIN cancelled', askedAt })).status, 200);
+  assert.equal(await tierOf(priya), 'verified');
+  // Looked for rather than read off the top: the approval can carry the same millisecond.
+  const notices = await repository.listNotifications(priya.id, 5);
+  assert.ok(notices.some((notice) => /GSTIN cancelled/.test(notice.body)), 'the reason reaches them');
+  await sendBusiness(priya, DETAILS);
+  assert.equal(await tierOf(priya), 'verified');
+  const gone = await sendBusiness(priya, { withdraw: true });
+  assert.equal(gone.jsonBody.status.business, null);
 });
 
 /* ── The session key ───────────────────────────────────────────────────── */

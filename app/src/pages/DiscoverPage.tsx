@@ -4,18 +4,22 @@ import {
   useCallback, useEffect, useMemo, useRef, useState, type ReactNode,
   type KeyboardEvent as ReactKeyboardEvent, type MouseEvent as ReactMouseEvent, type PointerEvent as ReactPointerEvent,
 } from 'react';
-import { Link, useLocation, useSearchParams } from 'react-router-dom';
+import { Link, useLocation, useNavigationType, useSearchParams } from 'react-router-dom';
 import { contestPhase } from '@shared/play';
 import { factsOf } from '@shared/catalog';
 import type { FindWhy } from '@shared/discover-finds';
 import { hashtagsIn, type Leaderboard, type SpottedItem, type TopicChip, type WantRow } from '@shared/feed';
 import { tagKey, tagSlug } from '@shared/shop-tags';
 import { ApiRequestError, api, type DiscoverResponse, type FeedListing, type PostCard } from '../api';
+import { remembered } from '../cardMemory';
+import { keepVisit, lastVisit } from '../discoverVisit';
 import { ContentBadge, SocialPostCard, postHref } from '../components/SocialPost';
 import { VoiceProvider } from '../components/SocialVoice';
+import { DeskColumns } from '../components/DeskColumns';
 import { FollowSuggestions } from '../components/FollowSuggestions';
 import { SpreadRow } from '../components/SpreadKit';
-import { ShopsForYou, useShopsForYou } from '../components/ShopCards';
+import { ShopsForYou } from '../components/ShopCards';
+import { useShopsForYou } from '../components/useShopsForYou';
 import { DnaProductsView, DnaRail } from '../components/DnaKit';
 import { Icon } from '../components/Icon';
 import { StoryTag, useStory } from '../components/Story';
@@ -193,6 +197,10 @@ const FIRST_SHOWN = 6;
 const REVEAL = 6;
 /** Cards still undrawn when the next page is fetched in the background. */
 const PREFETCH_AHEAD = 12;
+/** This many new posts on a first page are worth drawing before the next page is in. */
+const ENOUGH_NEW = 3;
+/** Coming back after this long, whether anything new has come is asked at once. */
+const ASK_AFTER_MS = 60_000;
 /** Share of a first page already scrolled past before the next page is read straight away. */
 const STALE_SHARE = 0.6;
 
@@ -287,6 +295,49 @@ function merge(current: Stream, page: DiscoverResponse): Stream {
   };
 }
 
+/** Everything Discover had read when it was left. */
+interface Left {
+  flow: FlowItem[];
+  shown: number;
+  cursor: string | null;
+  stream: Stream | null;
+  next: number | null;
+  live: PostCard[];
+  contests: PostCard[];
+  spreads: PostCard[];
+  rails: { topics: TopicChip[]; wants: WantRow[]; spotted: SpottedItem[] };
+  finds: Find[];
+  leaning: string[];
+}
+
+/**
+ * Discover as it was left, for drawing at once: with what the reader has done
+ * to its posts since. Going back finds the same posts in the same places.
+ * Opened again from its tab, it starts at the top, so the posts read ahead and
+ * not reached yet come first.
+ */
+function pickUp(who: string | null, back: boolean): (Left & { at: number }) | null {
+  const visit = lastVisit<Left>(who);
+  if (!visit) return null;
+  const { at, state } = visit;
+  const cards = (list: PostCard[]) => remembered(list, at);
+  const fix = (list: FlowItem[]) => list.flatMap((item) => cards([item.card]).map((card) => ({ ...item, card })));
+  const onward = !back && state.flow.length - state.shown >= FIRST_SHOWN;
+  return {
+    ...state,
+    at,
+    flow: fix(onward ? [...state.flow.slice(state.shown), ...state.flow.slice(0, state.shown)] : state.flow),
+    shown: back ? state.shown : FIRST_SHOWN,
+    stream: state.stream && {
+      debates: cards(state.stream.debates), threads: cards(state.stream.threads),
+      flexes: cards(state.stream.flexes), rising: cards(state.stream.rising),
+    },
+    live: cards(state.live),
+    contests: cards(state.contests),
+    spreads: cards(state.spreads),
+  };
+}
+
 const EMPTY: Stream = { debates: [], threads: [], flexes: [], rising: [] };
 
 export function DiscoverPage() {
@@ -321,20 +372,29 @@ function DiscoverBody() {
     window.scrollTo({ top: 0 });
   }, [setParam]);
 
-  const [live, setLive] = useState<PostCard[]>([]);
-  const [contests, setContests] = useState<PostCard[]>([]);
-  const [spreads, setSpreads] = useState<PostCard[]>([]);
-  const [stream, setStream] = useState<Stream | null>(null);
+  const who = user?.id ?? null;
+  const back = useNavigationType() === 'POP';
+  const [left] = useState(() => pickUp(who, back));
+  const [live, setLive] = useState<PostCard[]>(left?.live ?? []);
+  const [contests, setContests] = useState<PostCard[]>(left?.contests ?? []);
+  const [spreads, setSpreads] = useState<PostCard[]>(left?.spreads ?? []);
+  const [stream, setStream] = useState<Stream | null>(left?.stream ?? null);
   /** The endless stream, in the order the server gave it, and where to read on from. */
-  const [flow, setFlow] = useState<FlowItem[]>([]);
-  const [flowReady, setFlowReady] = useState(false);
-  const [shown, setShown] = useState(FIRST_SHOWN);
-  const [cursor, setCursor] = useState<string | null>(null);
-  const [rails, setRails] = useState<{ topics: TopicChip[]; wants: WantRow[]; spotted: SpottedItem[] }>({ topics: [], wants: [], spotted: [] });
-  const [next, setNext] = useState<number | null>(null);
+  const [flow, setFlow] = useState<FlowItem[]>(left?.flow ?? []);
+  const [flowReady, setFlowReady] = useState(left !== null);
+  const [shown, setShown] = useState(left?.shown ?? FIRST_SHOWN);
+  const [cursor, setCursor] = useState<string | null>(left?.cursor ?? null);
+  /** What is drawn of the stream now, by key and by post. */
+  const drawn = useRef<{ keys: ReadonlySet<string>; ids: string[] }>({ keys: new Set(), ids: [] });
+  /** What this device had scrolled past before this visit. */
+  const seenBefore = useRef<ReadonlySet<string>>(new Set());
+  /** When the stream on screen was read. */
+  const readAt = useRef(left?.at ?? 0);
+  const [rails, setRails] = useState<Left['rails']>(left?.rails ?? { topics: [], wants: [], spotted: [] });
+  const [next, setNext] = useState<number | null>(left?.next ?? null);
   const [more, setMore] = useState(false);
-  const [finds, setFinds] = useState<Find[]>([]);
-  const [leaning, setLeaning] = useState<string[]>([]);
+  const [finds, setFinds] = useState<Find[]>(left?.finds ?? []);
+  const [leaning, setLeaning] = useState<string[]>(left?.leaning ?? []);
   const [error, setError] = useState<string | null>(null);
   /** A guest scrolled past the first page: asked to join rather than shown more. */
   const [guestWall, setGuestWall] = useState(false);
@@ -352,12 +412,15 @@ function DiscoverBody() {
     const posts = api.discoverStream({ interests: user ? [] : guestInterests() }).then(
       async (page) => {
         // What this device already scrolled past goes behind what is new. If
-        // most of a page is old news, the next one is read at once so the
-        // first screen is not a repeat.
+        // nearly all of a page is old news, the next one is read first so the
+        // first screen is not a repeat; with a few new posts to open on, they
+        // are drawn now and the next page is read behind them (loadMore).
         const seen = readSeen();
+        seenBefore.current = seen;
         let items = flowItems(page.stream, page.lap ?? 0);
         let more = page.nextCursor ?? null;
-        if (user && more && items.length && items.filter((item) => seen.has(item.card.post.id)).length / items.length >= STALE_SHARE) {
+        const old = items.filter((item) => seen.has(item.card.post.id)).length;
+        if (user && more && items.length && old / items.length >= STALE_SHARE && items.length - old < ENOUGH_NEW) {
           try {
             const again = await api.discoverMore(more);
             const have = new Set(items.map((item) => item.key));
@@ -367,6 +430,7 @@ function DiscoverBody() {
             // The first page stands on its own.
           }
         }
+        readAt.current = Date.now();
         setFlow(newFirst(items, seen));
         setShown(FIRST_SHOWN);
         setCursor(more);
@@ -398,22 +462,39 @@ function DiscoverBody() {
     await Promise.all([posts, lists]);
   }, [user]);
 
+  // Not read again when it was picked up from where it was left; still read
+  // when somebody signs in or out while it is open.
+  const pickedUpFor = useRef(left ? who : undefined);
   useEffect(() => {
+    if (pickedUpFor.current === who) return;
+    pickedUpFor.current = undefined;
     void load();
-  }, [load]);
+  }, [load, who]);
+
+  useEffect(() => {
+    // Not one that stopped on an error: coming back should try again.
+    if (!flowReady || !flow.length || !stream || error) return;
+    keepVisit(who, readAt.current, { flow, shown, cursor, stream, next, live, contests, spreads, rails, finds, leaning } satisfies Left);
+  }, [who, flowReady, flow, shown, cursor, stream, next, live, contests, spreads, rails, finds, leaning, error]);
 
   // Every so often, while Discover is open and visible, ask whether anything
   // new has reached the top. Nothing moves under the reader: a button says so.
   const flowIds = useMemo(() => new Set(flow.map((item) => item.card.post.id)), [flow]);
+  const askedBack = useRef(!left || Date.now() - left.at < ASK_AFTER_MS);
   useEffect(() => {
     if (!flowReady || lens !== 'all') return undefined;
-    const timer = window.setInterval(() => {
+    const ask = () => {
       if (document.visibilityState !== 'visible' || fresh) return;
       void api.discoverStream({ interests: user ? [] : guestInterests() }).then((page) => {
         const seen = readSeen();
         if (page.stream.some((card) => !flowIds.has(card.post.id) && !seen.has(card.post.id))) setFresh(true);
       }, () => undefined);
-    }, FRESH_EVERY_MS);
+    };
+    if (!askedBack.current) {
+      askedBack.current = true;
+      ask();
+    }
+    const timer = window.setInterval(ask, FRESH_EVERY_MS);
     return () => window.clearInterval(timer);
   }, [flowReady, lens, fresh, flowIds, user]);
 
@@ -428,9 +509,9 @@ function DiscoverBody() {
     setMore(true);
     try {
       if (endless) {
-        // Everything on screen so far has been scrolled to the end of: it goes
-        // behind what is new the next time this device opens Discover.
-        rememberSeen(flow.map((item) => item.card.post.id));
+        // Everything drawn so far goes behind what is new the next time this
+        // device opens Discover. Posts read ahead and not drawn do not: nobody saw them.
+        rememberSeen(drawn.current.ids);
         // A page that adds nothing new (all of it already shown) is not the end: read on.
         let from: string | null = cursor;
         let added: FlowItem[] = [];
@@ -440,7 +521,11 @@ function DiscoverBody() {
           added = flowItems(page.stream, page.lap ?? 0).filter((item) => !have.has(item.key));
           from = page.nextCursor;
         }
-        setFlow((current) => [...current, ...added]);
+        // Under what is drawn, which never moves: new posts, then ones seen on an earlier visit.
+        setFlow((current) => [
+          ...current.filter((item) => drawn.current.keys.has(item.key)),
+          ...newFirst([...current.filter((item) => !drawn.current.keys.has(item.key)), ...added], seenBefore.current),
+        ]);
         setCursor(from);
       } else {
         const page = await api.discover(next ?? 0);
@@ -483,6 +568,11 @@ function DiscoverBody() {
     const kept = narrowed ? flow.filter((item) => narrow([item.card]).length > 0) : flow;
     return deferSpotlit(kept, spotlit);
   }, [flow, narrowed, narrow, spotlit]);
+
+  useEffect(() => {
+    const on = flowShown.slice(0, shown);
+    drawn.current = { keys: new Set(on.map((item) => item.key)), ids: on.map((item) => item.card.post.id) };
+  }, [flowShown, shown]);
 
   const shopsForYou = useShopsForYou();
   // Only the first few are drawn; the rest are added as the reader nears the end of them.
@@ -608,6 +698,7 @@ function DiscoverBody() {
         ))}
       </nav>
 
+      {!stream && lens === 'all' && <div className="discats" aria-hidden="true"><span className="discat">All</span></div>}
       {showChips && (
         <nav className="discats" aria-label="Categories">
           <button type="button" className={`discat${!category ? ' is-on' : ''}`} aria-pressed={!category} onClick={() => setParam('cat', null)}>
@@ -626,6 +717,9 @@ function DiscoverBody() {
         </nav>
       )}
 
+      <DeskColumns hunts={stream ? rails.wants : null} topics={rails.topics.slice(0, 10).map((topic) => ({
+        key: topic.key, label: topic.label.replace(/ /g, ''), posts: topic.posts, to: `/tags/${encodeURIComponent(tagSlug(topic.key))}`,
+      }))}>
       {error && <ErrorNotice message={error} />}
 
       {fresh && (
@@ -635,9 +729,11 @@ function DiscoverBody() {
       )}
 
       {loading ? (
-        <DiscoverSkeleton />
+        <>{lens === 'all' && !narrowed && <DeckSkeleton />}<DiscoverSkeleton /></>
       ) : lens === 'all' ? (
         <>
+          {/* The lists come after the first posts: their place is held, so nothing jumps. */}
+          {!stream && !narrowed && <DeckSkeleton />}
           {spots.length > 0 && !words.length && <SpotlightDeck spots={spots} />}
           {spreads.length > 0 && !narrowed && (
             <SpreadChapter cards={spreads} onAll={() => setLens('spread')} />
@@ -748,6 +844,7 @@ function DiscoverBody() {
           </button>
         </div>
       ))}
+      </DeskColumns>
     </main>
   );
 }
@@ -1640,6 +1737,11 @@ function WeeklyBest() {
 }
 
 /** Shapes where the stream is about to be, so it does not jump in. */
+/** Where the spotlight goes, held open while it is read. */
+function DeckSkeleton() {
+  return <div className="deckhold" aria-hidden="true"><span className="skel" /></div>;
+}
+
 function DiscoverSkeleton() {
   return (
     <div className="discover__stream" aria-hidden="true">

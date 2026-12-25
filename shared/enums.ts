@@ -26,13 +26,20 @@ export const VERIFICATION_STATUSES = ['unverified', 'pending', 'verified', 'reje
 export type VerificationStatus = (typeof VERIFICATION_STATUSES)[number];
 
 /**
- * Seller trust tiers. Gates listing ability, lot caps and search placement.
- *  - unverified: cannot list
- *  - verified:   phone + govt ID + address confirmed, bank/UPI matched to ID holder
- *  - pro:        business registration + buying-agent proof + refundable deposit
+ * What has been checked about a shop, worked out from its owner's checks by
+ * `sellerTierOf` (shared/verification.ts), never stored.
+ *  - unverified: not all checks passed
+ *  - verified:   Aadhaar and mobile number checked - the blue tick
+ *  - pro:        a registered business as well, checked by an operator - the
+ *                green tick. Not the Pro subscription.
  */
 export const SELLER_TIERS = ['unverified', 'verified', 'pro'] as const;
 export type SellerTier = (typeof SELLER_TIERS)[number];
+
+/** Each tier as people read it. */
+export const SELLER_TIER_LABELS: Record<SellerTier, string> = {
+  unverified: 'Not verified', verified: 'Verified', pro: 'Verified business',
+};
 
 /** Condition grading, carried over from the AxisTwelve manifest model. */
 export const CONDITION_TAGS = ['MISB', 'MIB', 'BIB', 'LOOSE'] as const;
@@ -226,7 +233,10 @@ export const SELLER_DISPUTE_REASONS = [
  * from a rejected payment or a free-form complaint rather than the protection
  * claim form, whose topic already says what they are about.
  */
-export const DISPUTE_REASONS = [...BUYER_DISPUTE_REASONS, ...SELLER_DISPUTE_REASONS, 'other'] as const;
+/** A parcel with a freight forwarder can also be billed wrongly or stall. */
+export const PARCEL_ONLY_DISPUTE_REASONS = ['overcharged', 'delayed'] as const;
+
+export const DISPUTE_REASONS = [...BUYER_DISPUTE_REASONS, ...SELLER_DISPUTE_REASONS, ...PARCEL_ONLY_DISPUTE_REASONS, 'other'] as const;
 export type DisputeReason = (typeof DISPUTE_REASONS)[number];
 
 export const DISPUTE_REASON_LABELS: Record<DisputeReason, string> = {
@@ -240,6 +250,8 @@ export const DISPUTE_REASON_LABELS: Record<DisputeReason, string> = {
   false_claim: 'The claim against me is untrue',
   returned_damaged: 'Came back damaged',
   delivery_refused: 'Buyer refused the delivery',
+  overcharged: 'Charged too much - the weight or the bill is wrong',
+  delayed: 'Taking too long, or no update',
   other: 'Something else',
 };
 

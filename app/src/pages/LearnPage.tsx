@@ -1,10 +1,10 @@
-import { useEffect, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { PageLoading } from '../components/Feedback';
-import { useSearchParams } from 'react-router-dom';
+import { useLocation, useNavigationType, useSearchParams } from 'react-router-dom';
 import type { LearnDoc, LearnTab } from '@shared/learn';
 import { ApiRequestError, api } from '../api';
 import { LearnText } from '../components/LearnText';
-import { Lightbox } from '../components/SocialPost';
+import { Lightbox } from '../components/Lightbox';
 import { PageError } from '../components/ui';
 import '../styles/LearnPage.css';
 
@@ -19,6 +19,10 @@ import '../styles/LearnPage.css';
  */
 export function LearnPage() {
   const [params, setParams] = useSearchParams();
+  const { hash } = useLocation();
+  const navigationType = useNavigationType();
+  const rail = useRef<HTMLElement>(null);
+  const shown = useRef<string | null>(null);
   const [doc, setDoc] = useState<LearnDoc | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [photo, setPhoto] = useState<{ url: string; title: string; caption: string } | null>(null);
@@ -29,21 +33,34 @@ export function LearnPage() {
       .catch((err: unknown) => setError(err instanceof ApiRequestError ? err.message : 'Could not load the guide.'));
   }, []);
 
+  // A link straight to a section ("How it works" beside Buy) lands on it: the
+  // browser looked for it before the guide had loaded. A link from one guide
+  // to another starts at its top - except going back, which returns to where
+  // you were (ScrollManager).
+  const asked = params.get('tab');
+  useEffect(() => {
+    if (!doc) return;
+    const moved = shown.current !== null && shown.current !== (asked ?? '');
+    shown.current = asked ?? '';
+    if (hash) document.getElementById(decodeURIComponent(hash.slice(1)))?.scrollIntoView({ block: 'start' });
+    else if (moved && navigationType !== 'POP') window.scrollTo({ top: 0 });
+    // On a phone the tabs are a row that scrolls sideways: keep the chosen one in view.
+    const row = rail.current;
+    const on = row?.querySelector<HTMLElement>('.is-on');
+    if (row && on) row.scrollLeft += on.getBoundingClientRect().left - row.getBoundingClientRect().left - (row.clientWidth - on.offsetWidth) / 2;
+  }, [doc, asked, hash, navigationType]);
+
   if (error) return <PageError message={error} />;
   if (!doc) return <PageLoading label="Loading the guide" shape="learn" />;
 
-  const asked = params.get('tab');
   const tab: LearnTab | undefined = doc.tabs.find((entry) => entry.id === asked) ?? doc.tabs[0];
   if (!tab) return <main className="page"><p className="muted">Nothing to learn here yet.</p></main>;
 
-  const choose = (id: string) => {
-    setParams({ tab: id }, { replace: true });
-    window.scrollTo({ top: 0 });
-  };
+  const choose = (id: string) => setParams({ tab: id }, { replace: true });
 
   return (
     <main className="page learn">
-      <nav className="learn__rail" aria-label="Guide sections">
+      <nav ref={rail} className="learn__rail" aria-label="Guide sections">
         <p className="learn__railhead">Learn</p>
         {doc.tabs.map((entry) => (
           <button key={entry.id} type="button" aria-current={entry.id === tab.id ? 'page' : undefined}
@@ -58,7 +75,7 @@ export function LearnPage() {
         <header className="learn__head">
           <span className="learn__bigicon" aria-hidden="true">{tab.icon}</span>
           <div>
-            <h1>{tab.title}</h1>
+            <h1>Learn: {tab.title}</h1>
             {tab.intro && <p className="learn__intro">{tab.intro}</p>}
           </div>
         </header>

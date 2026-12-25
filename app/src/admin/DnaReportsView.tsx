@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useState } from 'react';
 import { ApiRequestError, admin } from './api';
+import { useOpsFocus, useOpsTarget } from './nav';
 import { timeAgo } from '../format';
 import { SkelRows } from '../components/PageSkeletons';
 
@@ -30,6 +31,8 @@ export function DnaReportsView() {
   const [error, setError] = useState<string | null>(null);
   const [showDone, setShowDone] = useState(false);
 
+  useOpsFocus(useOpsTarget(), Boolean(rows));
+
   const load = useCallback(async () => {
     setError(null);
     try {
@@ -48,7 +51,7 @@ export function DnaReportsView() {
     <div className="stack">
       <p className="faint">{open.length} waiting · {done.length} settled</p>
       {open.length === 0 && <p className="muted">Nothing waiting. Nobody has said a listing is on the wrong product.</p>}
-      {open.map((row) => <ReportCard key={row.id} row={row} onDone={load} />)}
+      {open.map((row) => <div key={row.id} id={`ops-${row.id}`}><ReportCard row={row} onDone={load} /></div>)}
       {done.length > 0 && (
         <button type="button" className="btn btn--quiet" style={{ justifySelf: 'start' }} onClick={() => setShowDone((now) => !now)}>
           {showDone ? 'Hide settled' : `Show settled (${done.length})`}
@@ -86,7 +89,7 @@ function ReportCard({ row, onDone }: { row: Row; onDone: () => Promise<void> }) 
         </span>
       </div>
       <div className="row" style={{ gap: 12, alignItems: 'center' }}>
-        {row.photoUrl && <img src={row.photoUrl} alt="" width={56} height={56} style={{ borderRadius: 10, objectFit: 'cover', flex: 'none' }} />}
+        {row.photoUrl && <img src={row.photoUrl} alt="" loading="lazy" decoding="async" width={56} height={56} style={{ borderRadius: 10, objectFit: 'cover', flex: 'none' }} />}
         <div className="stack" style={{ gap: 2, minWidth: 0 }}>
           <span><b>Listing</b> “{row.listingTitle}”</span>
           <span><b>On product</b> “{row.dnaNow?.name ?? row.dnaName}”{moved ? ' (since merged)' : ''}</span>

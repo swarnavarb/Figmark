@@ -2,6 +2,7 @@ import { Link } from 'react-router-dom';
 import { boardInfo, seasonLabel } from '@shared/boards';
 import { BADGE_META, type Badge, type BadgeKind } from '@shared/play';
 import { monthKey } from '@shared/quest';
+import '../styles/WinStrip.css';
 
 /**
  * Your own wins, small: the profile's Wins tab in a strip that sits above a

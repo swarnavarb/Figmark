@@ -84,6 +84,54 @@ routes need both. `lot-routes.ts` shows the pattern.
 It signs its own tokens and stores its own password hashes, which a real
 provider will not do. Everything about it is expected to be deleted.
 
+## Google sign-in
+
+`POST /api/auth/google` takes the ID token Google's own button hands the page
+(`app/src/google.ts`). `api/src/auth/google.ts` checks its signature against
+Google's published keys, its issuer, audience, expiry and that the email is
+confirmed. There is no client secret and no redirect address. The account then
+gets the same session as a password sign-in, two-factor included.
+
+- A Google account is matched by its ID (`User.googleSub`), never by email alone.
+  An existing account with the same email is linked when Google runs that
+  mailbox. If the account never confirmed the email, its password, two-factor
+  and open sessions are cleared first, as anybody could have made it. If it was
+  proved by phone or Aadhaar instead, or Google does not run the mailbox, the
+  person is sent to support.
+- A new person confirms their name and the Terms, then goes through WhatsApp,
+  Aadhaar and a few profile questions (`app/src/welcome/`). `/verify` uses the
+  same steps. Every step can be left for later.
+- `GOOGLE_CLIENT_ID` turns it on, per environment, with no rebuild. It is public.
+  **Set, Google is the only way in**: the password form is gone and the password
+  routes answer 403 `google_only`. Unset, sign-in is email and password, so a
+  site is never left with no way in; unsetting it is also the way back.
+- Deleting the account, changing its email and two-factor ask for a Google
+  sign-in made in the last 10 minutes, to the same account, in place of a password.
+- Before setting it on a site with password accounts: each needs a Google account
+  with the same email, operators included.
+
+Setting it up needs no domain. In the [Google Cloud console](https://console.cloud.google.com/auth/clients):
+
+1. Google Auth Platform → Branding: app name, support email. Audience: External,
+   then Publish app. Only name, email and profile are asked for, so there is no
+   app review.
+2. Clients → Create client → Web application, twice, with these under
+   "Authorised JavaScript origins" (no path, no trailing slash, no wildcard) and
+   nothing under redirect URIs:
+
+| Client | Origins |
+|---|---|
+| Figmark development | `https://icy-stone-0498a9900.6.azurestaticapps.net` (development), `https://icy-stone-0498a9900-preview.eastasia.6.azurestaticapps.net` (preview), `http://localhost`, `http://localhost:5173` |
+| Figmark production | `https://proud-flower-00cef0800.4.azurestaticapps.net`, and the real domain with and without `www` once it exists |
+
+3. Set each client ID as `GOOGLE_CLIENT_ID` on its Static Web App
+   (`stapp-figuremarket-dev`, `stapp-figmark-prod`). Set it on the development
+   app's `preview` environment too, if the portal lists that separately.
+
+A change of origins can take from five minutes to a few hours. Google shows the
+app's name and logo on its consent screen only after brand verification, which
+does need a domain of our own.
+
 ## What is ready for the swap
 
 `StaticWebAppsAuthProvider` — `api/src/auth/swa-provider.ts`, selected by

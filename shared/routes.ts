@@ -236,22 +236,6 @@ export function learnedStepDays(
 }
 
 /**
- * Roughly how many days are left once a lot is at `at`: what is left of the
- * step it is on, plus every later step's usual time. Null when any step
- * still to come has no time given, since a total that silently skips one
- * would promise an arrival too early.
- */
-export function daysLeftOn(route: HasSteps, at: number, daysIntoStep = 0): number | null {
-  let total = 0;
-  for (let index = Math.max(0, at); index < route.steps.length - 1; index += 1) {
-    const days = route.steps[index]!.typicalDays;
-    if (!days) return null;
-    total += index === at ? Math.max(0, days - daysIntoStep) : days;
-  }
-  return total;
-}
-
-/**
  * The crew a button can be handed to. A forwarder can also be handed a step
  * inside the lot - the whole crate moving - since moving the crate is their job.
  */
@@ -949,35 +933,6 @@ export const ROUTE_TEMPLATES: readonly RouteTemplate[] = [
   },
 ];
 
-/**
- * The tracking statuses a seller reaches for most often.
- *
- * Offered as a dropdown so a step is one tap to name rather than a blank field
- * every route repeats slightly differently - "Received at warehouse" typed once
- * as "warehouse received" is a step nobody's search or preset recognises later.
- * `'Custom'` is not a status; it is the sentinel that opens the free-text field
- * for the one in twenty steps that needs its own words.
- */
-export const TRACKING_STATUS_OPTIONS = [
-  'Order placed',
-  'Payment received',
-  'Supplier accepted',
-  'Preparing order',
-  'Accumulating orders',
-  'Ready for dispatch',
-  'Dispatched',
-  'Received at warehouse',
-  'Consolidating',
-  'Shipment booked',
-  'In transit',
-  'Arrived at {dest}',
-  'Customs clearance',
-  'Customs cleared',
-  'Received by domestic handler',
-  'Out for delivery',
-  'Delivered',
-] as const;
-
 /** Ids that are stable for a saved step and unique within a route. */
 export function stepId(seed: number): string {
   return `st_${seed.toString(36)}${Math.random().toString(36).slice(2, 7)}`;
@@ -1038,33 +993,6 @@ export interface StageGroup {
   stageName: string;
   stageIcon: StageIcon | undefined;
   steps: { step: RouteStep; index: number }[];
-}
-
-/**
- * Steps folded into their stage boxes, for the builder and for the buyer's
- * timeline alike - one grouping, read the same way everywhere it is drawn.
- *
- * A step with no `stageId` is a box of one, named after itself: routes
- * written before stages existed, and the built-in route, still draw
- * correctly, just as one box per step.
- */
-export function groupStages(steps: readonly RouteStep[]): StageGroup[] {
-  const groups: StageGroup[] = [];
-  steps.forEach((step, index) => {
-    const id = step.stageId ?? step.id;
-    const last = groups[groups.length - 1];
-    if (last && last.stageId === id) {
-      last.steps.push({ step, index });
-      return;
-    }
-    groups.push({
-      stageId: id,
-      stageName: step.stageName ?? step.name,
-      stageIcon: step.stageIcon,
-      steps: [{ step, index }],
-    });
-  });
-  return groups;
 }
 
 /** The route this lot travels: its own, or the one that has always been here. */
@@ -1227,30 +1155,6 @@ export const WAITING_FOR_LOT = 'Prepping for dispatch from the warehouse';
 
 /** The same wait, before the item has a lot at all to be prepped into. */
 export const WAITING_FOR_A_LOT = 'Waiting for a shipment to travel in';
-
-/**
- * A name to open a lot under, when the seller has not thought of one.
- *
- * Prefilled rather than defaulted: a name that appears in the field is a name
- * the seller reads and corrects, and one applied silently when the field is
- * left blank is how a shop ends up with "Lot for Marvel Legends Rivals
- * Punisher" holding thirty other people's parcels.
- *
- * The month, because that is how consolidation runs are actually talked about,
- * and the origin when there is one.
- */
-/**
- * Where a lot travels, by country: "China → India".
- *
- * A route template says "Origin → Destination" because the same template
- * serves every lane a shop runs; this is what fills those words in for one
- * particular lot, falling back to the generic word when the seller has not
- * picked a country yet.
- */
-export function laneOf(lot: Pick<Lot, 'originCountry' | 'destinationCountry'>): string {
-  return `${lot.originCountry?.trim() || 'Origin'} → ${lot.destinationCountry?.trim() || 'Destination'}`;
-}
-
 
 /**
  * A button's name short enough for a small pill or "Packed all 3". The

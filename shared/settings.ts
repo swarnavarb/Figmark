@@ -36,8 +36,18 @@ export interface MarketSettings {
   commissionBasisPoints: number;
   /** Days the other party has to answer a new dispute. */
   responseDays: number;
-  /** Days a community manager has to decide a round once it is theirs. */
+  /**
+   * Days a community manager has to decide a round once it is theirs. Past it
+   * and `reassignGraceDays`, the round moves to another manager by itself: two
+   * and one by default, so three days in all.
+   */
   decisionDays: number;
+  /** Days an operator has to step in after a manager's deadline before it is reassigned automatically. */
+  reassignGraceDays: number;
+  /** Days a community manager has to release a held payment once the result is agreed. */
+  releaseDays: number;
+  /** Days a community manager has to decide a paid appeal against a pause or warning. */
+  appealDays: number;
   /** Days the losing side has to escalate a decision before it is final. */
   escalationWindowDays: number;
   /**
@@ -66,7 +76,10 @@ export const DEFAULT_SETTINGS: MarketSettings = {
   secondEscalationFeeMinor: 29_900,
   commissionBasisPoints: 2_000,
   responseDays: 3,
-  decisionDays: 5,
+  decisionDays: 2,
+  reassignGraceDays: 1,
+  releaseDays: 2,
+  appealDays: 5,
   escalationWindowDays: 3,
   auditTrail: false,
 };
@@ -82,7 +95,10 @@ export const SETTING_RULES: Record<Numeric, { min: number; max: number; label: s
   secondEscalationFeeMinor: { min: 0, max: FEE_MAX_MINOR, label: 'Second escalation fee' },
   commissionBasisPoints: { min: 0, max: 10_000, label: 'Figmark commission' },
   responseDays: { min: DAYS_MIN, max: DAYS_MAX, label: 'Response window' },
-  decisionDays: { min: DAYS_MIN, max: DAYS_MAX, label: 'Decision window' },
+  decisionDays: { min: DAYS_MIN, max: DAYS_MAX, label: 'Time to decide a dispute' },
+  reassignGraceDays: { min: 0, max: DAYS_MAX, label: 'Wait before auto-reassign' },
+  releaseDays: { min: DAYS_MIN, max: DAYS_MAX, label: 'Time to release a held payment' },
+  appealDays: { min: DAYS_MIN, max: DAYS_MAX, label: 'Time to decide an appeal' },
   escalationWindowDays: { min: DAYS_MIN, max: DAYS_MAX, label: 'Escalation window' },
 };
 

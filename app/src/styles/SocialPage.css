@@ -122,8 +122,6 @@
 .isoanswer__tag--person { background: rgba(212, 255, 58, 0.14); color: #D4FF3A; }
 
 /* ── Following: the way out of an empty feed ────────────────────────────── */
-
-.feed__empty-go { display: flex; justify-content: center; flex-wrap: wrap; gap: var(--s2); margin-top: var(--s3); }
 .feed__start {
   display: grid; gap: var(--s2); padding: var(--s3);
   border: 1px solid var(--border); border-radius: var(--r-lg); background: var(--surface-2);

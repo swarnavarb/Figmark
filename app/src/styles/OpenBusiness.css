@@ -1,7 +1,7 @@
 /* Styles only components/OpenBusiness.tsx writes: the three businesses to open. */
 .obz-head { display: grid; gap: 6px; margin: 4px 0 18px; }
 .obz-head__kicker {
-  margin: 0; color: var(--accent); font-size: var(--t-2xs); font-weight: var(--w-bold);
+  margin: 0; color: var(--accent-text); font-size: var(--t-2xs); font-weight: var(--w-bold);
   letter-spacing: 0.08em; text-transform: uppercase;
 }
 .obz-head__title { margin: 0; font-size: var(--t-2xl); font-weight: var(--w-bold); letter-spacing: -0.03em; line-height: 1.05; }

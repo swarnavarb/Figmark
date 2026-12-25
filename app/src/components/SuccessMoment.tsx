@@ -3,6 +3,7 @@ import { createPortal } from 'react-dom';
 import { haptic } from '../haptics';
 import { useDialog } from './ui';
 import { Confetti } from './Confetti';
+import '../styles/SuccessMoment.css';
 
 /**
  * The beat after something that mattered went through: an order placed, an

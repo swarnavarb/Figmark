@@ -25,6 +25,8 @@ export function HobbyBoards() {
   const [list, setList] = useState<BoardList | null>(null);
   const [chosen, setChosen] = useState<string | null>(null);
   const [view, setView] = useState<BoardView | null>(null);
+  // A board that would not load says so, instead of shimmering forever.
+  const [boardFailed, setBoardFailed] = useState(false);
   const [season, setSeason] = useState<string | null>(null);
   const [picking, setPicking] = useState(false);
   const [scope, setScope] = useState<BoardScope>('all');
@@ -69,7 +71,8 @@ export function HobbyBoards() {
     if (!chosen) return;
     let live = true;
     setView(null);
-    api.board(chosen, season ?? undefined, scope).then((next) => live && setView(next)).catch(() => live && setView(null));
+    setBoardFailed(false);
+    api.board(chosen, season ?? undefined, scope).then((next) => live && setView(next)).catch(() => live && setBoardFailed(true));
     return () => { live = false; };
   }, [chosen, season, scope, stamp]);
 
@@ -167,7 +170,12 @@ export function HobbyBoards() {
             </div>
           )}
 
-          {chosen && <Standings view={view} onLeave={leave} busy={busy} onSeason={setSeason} onJoin={(id) => void join({ board: id })}
+          {chosen && boardFailed && (
+            <p className="muted">Could not load this board.{' '}
+              <button type="button" className="btn btn--sm btn--quiet" onClick={() => setStamp((n) => n + 1)}>Try again</button>
+            </p>
+          )}
+          {chosen && !boardFailed && <Standings view={view} onLeave={leave} busy={busy} onSeason={setSeason} onJoin={(id) => void join({ board: id })}
             canJoin={Boolean(user) && !full} scope={scope} onScope={user ? setScope : null} />}
         </>
       )}

@@ -7,7 +7,7 @@ three checks below, or an operator's grant.
 | Check | How it is proved | Cost |
 |---|---|---|
 | Email | A 6-digit code is emailed at sign-up and typed back. | Free (Brevo: 300 emails/day) |
-| WhatsApp number | The person taps **Verify on WhatsApp**; WhatsApp opens with a message holding a one-time code; they send it to Figmark's WhatsApp number. WhatsApp tells us which number sent it, so it must be the account's number. | Free (messages people send you cost nothing) |
+| WhatsApp number | The person taps **Verify on WhatsApp**; WhatsApp opens with a message holding a one-time code; they send it to Figmark's WhatsApp number. WhatsApp tells us which number sent it, and that number becomes the account's verified number, unless another account has verified it (one only typed on another account moves). The sign-up form asks for no number; someone who puts this step off types their 10-digit number, which stays unverified. | Free (messages people send you cost nothing, and Figmark sends no reply) |
 | Aadhaar | The person scans their Aadhaar **Secure QR** (letter, e-Aadhaar PDF or mAadhaar). The API checks UIDAI's RSA signature offline, then matches the Aadhaar-linked mobile to the WhatsApp-verified number: QRs from 2022 on (V2, V3, V5) carry only its last 4 digits, which must be the same; older QRs carry a hash of the whole number, which the API recomputes the way UIDAI does. The proof records which (`mobileMatch`: `last4` or `hash`). | Free (offline, no licence) |
 
 **The WhatsApp number and the Aadhaar-linked mobile must be the same number.**
@@ -19,7 +19,11 @@ before it is verified (Verification → Change); changing it resets the phone an
 Aadhaar checks.
 
 Kept from the Aadhaar: name, date of birth, gender, last 4 digits, the matched
-number and the date. Never the full number, address or photo. Consent is a
+number and the date. On verifying, the account's name (`displayName`), date of birth and gender (`about`) become
+the Aadhaar's, over anything typed before, and can no longer be edited (`from_aadhaar`).
+With "Show only my first name" on (Settings, off by default), `displayName` holds the first name
+and `fullName` the whole one, for the person and operators only; copies on old posts, comments,
+reviews and wants are rewritten (`api/src/public-name.ts`). Never the full number, address or photo. Consent is a
 required checkbox.
 
 Code: `shared/verification.ts` (the rules), `api/src/verification/` (email,
@@ -74,7 +78,7 @@ it is not set up yet and points to a manual review, which an operator answers by
 | `WHATSAPP_BUSINESS_NUMBER` | The WhatsApp Business number people message, e.g. `+91 90000 00001`. |
 | `WHATSAPP_VERIFY_TOKEN` | Any string; typed into Meta's webhook settings too. |
 | `WHATSAPP_APP_SECRET` | Meta app → App settings → Basic → App secret. Checks each webhook's signature. |
-| `WHATSAPP_ACCESS_TOKEN`, `WHATSAPP_PHONE_NUMBER_ID` | Optional: lets Figmark reply "verified" in the chat. |
+| `WHATSAPP_ACCESS_TOKEN`, `WHATSAPP_PHONE_NUMBER_ID` | Optional: only for shipment updates (see OPERATIONS.md). Verification sends no WhatsApp messages. |
 | `AADHAAR_QR_CERT` | Optional. UIDAI's signing certificates ship with the API in `api/assets/uidai/`: the offline e-KYC keys DS 03 to DS 06 (2017 to 2029) and the Secure QR Code keys DS 4 and DS 7 (2017 to 2021, which still sign older e-Aadhaar QRs), plus UIDAI's authentication signing keys DS UIDAI 01 (2020 to 2023) and the 2023 to 2026 one, kept in case they signed QRs in those years, so Aadhaar works without this. Use it only for a new key UIDAI publishes before the next deploy: PEM blocks one after another, or base64 values separated by commas. It adds to the shipped keys, and a value that can't be read is logged and skipped. |
 
 ### Email: three free tiers, one after another

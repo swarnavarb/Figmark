@@ -6,11 +6,13 @@ import {
   type DisputeStatus,
 } from './enums.js';
 import type {
-  Dispute, DisputeDecision, DisputeRound, ReleaseDuty, DisputeSanctionKind, DisputeSubjectType, DisputeTopic,
+  Dispute, DisputeDecision, DisputeRound, ReleaseDuty, DisputeSanctionKind, DisputeSubjectType, DisputeTopic, DisputeOffer,
 } from './models.js';
 import { ACTION_XP } from './quest.js';
 import type { OrderSide } from './orders.js';
-import type { Order } from './models.js';
+import type { Order, SettlementKind } from './models.js';
+import { rupees } from './money.js';
+import { creditLeft, orderMoney } from './payments.js';
 
 /**
  * How a contested order gets settled.
@@ -77,8 +79,6 @@ export function reasonsFor(side: OrderSide): readonly DisputeReason[] {
  */
 
 export const MAX_ROUNDS = 3;
-/** Days past a manager's deadline before the system reassigns, if no operator did. */
-export const REASSIGN_GRACE_DAYS = 2;
 
 const DAY_MS = 86_400_000;
 
@@ -90,7 +90,13 @@ export const DISPUTE_SUBJECT_LABELS: Record<DisputeSubjectType, string> = {
   post: 'Feed post',
   forum_post: 'Forum post',
   user: 'Member',
+  parcel: 'Parcel',
 };
+
+/** Whether a dispute's subject is something written, which can be hidden and taken down. A person or a parcel is not. */
+export function subjectIsContent(type: DisputeSubjectType): boolean {
+  return type !== 'user' && type !== 'parcel';
+}
 
 /**
  * Actions a community manager can ask for on the losing side's profile - or
@@ -137,11 +143,6 @@ export function sanctionLabel(kind: DisputeSanctionKind, shop = false): string {
   if (shop && kind === 'rating_reduction') return 'Reduce their shop rating';
   return SANCTION_LABELS[kind];
 }
-
-/** Every action against a person waits for an admin: the manager requests, Figmark decides. */
-export const NEEDS_ADMIN: readonly DisputeSanctionKind[] = [
-  'warning_post', 'flag', 'rating_reduction', 'alert_banner', 'xp_deduction',
-];
 
 /** Actions an admin must put words to before approving, if the manager left none. */
 export const NEEDS_WORDS: readonly DisputeSanctionKind[] = ['warning_post', 'alert_banner'];
@@ -285,10 +286,25 @@ export function decisionOverdue(round: Pick<DisputeRound, 'decideBy' | 'decision
   return Boolean(round && !round.decision && new Date(round.decideBy).getTime() <= now.getTime());
 }
 
-/** Two days past the deadline with no operator acting: the system reassigns. */
-export function autoReassignDue(round: Pick<DisputeRound, 'decideBy' | 'decision'> | null, now = new Date()): boolean {
+/** The grace days (`reassignGraceDays`) past the deadline with no operator acting: the system reassigns. */
+export function autoReassignDue(round: Pick<DisputeRound, 'decideBy' | 'decision'> | null, graceDays: number, now = new Date()): boolean {
   return Boolean(round && !round.decision
-    && new Date(round.decideBy).getTime() + REASSIGN_GRACE_DAYS * DAY_MS <= now.getTime());
+    && new Date(round.decideBy).getTime() + graceDays * DAY_MS <= now.getTime());
+}
+
+/**
+ * When a round is due under the settings as they are now, if that is sooner
+ * than the date it was given: shortening the decision window reaches rounds
+ * already open, instead of leaving them on the old, longer clock. Round one as
+ * first assigned also waits out the other side's days to answer.
+ */
+export function tightenedDecideBy(
+  round: Pick<DisputeRound, 'n' | 'assignedAt' | 'reassigned' | 'decideBy'>,
+  settings: { responseDays: number; decisionDays: number },
+): string {
+  const firstHolder = round.n === 1 && !(round.reassigned ?? []).length;
+  const due = inDays(settings.decisionDays + (firstHolder ? settings.responseDays : 0), new Date(round.assignedAt));
+  return Date.parse(due) < Date.parse(round.decideBy) ? due : round.decideBy;
 }
 
 /** The release is past due: the operators are told. */
@@ -296,9 +312,9 @@ export function releaseOverdue(duty: Pick<ReleaseDuty, 'dueBy'> | null | undefin
   return Boolean(duty && new Date(duty.dueBy).getTime() <= now.getTime());
 }
 
-/** Two days past the release deadline with no operator acting: another manager takes it. */
-export function releaseReassignDue(duty: Pick<ReleaseDuty, 'dueBy'> | null | undefined, now = new Date()): boolean {
-  return Boolean(duty && new Date(duty.dueBy).getTime() + REASSIGN_GRACE_DAYS * DAY_MS <= now.getTime());
+/** The same grace days past the release deadline with no operator acting: another manager takes it. */
+export function releaseReassignDue(duty: Pick<ReleaseDuty, 'dueBy'> | null | undefined, graceDays: number, now = new Date()): boolean {
+  return Boolean(duty && new Date(duty.dueBy).getTime() + graceDays * DAY_MS <= now.getTime());
 }
 
 /** Whether a settlement on the table came from the manager, and so needs both parties to take it. */
@@ -334,7 +350,7 @@ export function canTakeDown(
   viewerId: string,
 ): boolean {
   const subject = dispute.subjectRef;
-  if (!subject || subject.type === 'user') return false;
+  if (!subject || !subjectIsContent(subject.type)) return false;
   if (dispute.subjectState === 'taken_down') return false;
   if (dispute.status === 'resolved' ? dispute.result?.how !== 'decided' : dispute.status !== 'decided') return false;
   const latest = [...roundsOf(dispute)].reverse().find((round) => round.decision);
@@ -415,6 +431,127 @@ export function communityActionsFor(
   return actions;
 }
 
+/* ── Settlements ─────────────────────────────────────────────────────────── */
+
+/** One thing given back to the buyer, or still owed to them. */
+export interface MoneyBack {
+  id: string;
+  at: string;
+  /** `moved` - put towards another of the buyer's orders. */
+  kind: 'refund' | 'store_credit' | 'moved';
+  amountMinor: number;
+  status: 'awaiting' | 'received' | 'not_received' | 'credited' | 'owed' | 'kept' | 'choosing';
+  why: string;
+  reference: string | null;
+  proofUrl: string | null;
+  /** Given by the shop without naming this order when false. */
+  onOrder: boolean;
+  /** After the dispute was raised, rather than before. */
+  during: boolean;
+}
+
+/** The purchase behind a dispute, for the two sides and the community manager alike. */
+export interface DisputePurchase {
+  itemName: string;
+  /** The item's page, when this viewer can open it. */
+  link: string | null;
+  photoUrl: string | null;
+  condition: Order['condition'];
+  quantity: number;
+  unitPriceMinor: number;
+  boughtAt: string;
+  method: 'direct' | 'protected';
+  protectionFeeMinor: number | null;
+  /** What the total is made of, the goods first. */
+  lines: { label: string; amountMinor: number }[];
+  totalMinor: number;
+  paidMinor: number;
+  outstandingMinor: number;
+  payments: { id: string; at: string; label: string; amountMinor: number; reference: string | null }[];
+  /** The buyer's last word that they paid, and what the shop said to it. */
+  claim: {
+    at: string; amountMinor: number | null; reference: string | null; proofUrl: string | null;
+    decision: 'accepted' | 'denied' | null; reason: string | null;
+  } | null;
+  /** Every refund and credit, before the dispute and during it, oldest first. */
+  back: MoneyBack[];
+  settle: SettlementOptions;
+}
+
+/** What may be proposed on this dispute, and up to how much. */
+export interface SettlementOptions {
+  kinds: SettlementKind[];
+  /** The most a refund or store credit can be. */
+  maxMinor: number;
+  /** Figmark holds the payment, so a refund comes out of it. */
+  held: boolean;
+}
+
+/**
+ * A return the buyer said never arrived, on an order whose record already
+ * counts it as sent: money still to come back, whatever the record says.
+ */
+export function lostReversalMinor(order: Pick<Order, 'reversal' | 'credits'>): number {
+  const { reversal } = order;
+  if (!reversal?.reversedAt || reversal.buyerResponse !== 'not_received' || reversal.redoneFor) return 0;
+  const cancelled = (order.credits ?? []).find((credit) => credit.origin === 'cancelled');
+  return cancelled ? Math.min(reversal.amountMinor, cancelled.refundedMinor) : 0;
+}
+
+/**
+ * What the shop could still give back on an order paid directly: everything
+ * paid, less what has gone back, is on its way back, or was moved elsewhere.
+ * Money owed but not sent yet still counts - agreeing on it is the point. An
+ * extra payment is not part of the price, so it is left out both ways.
+ */
+export function refundableMinor(order: Order): number {
+  const gone = (order.credits ?? []).filter((credit) => credit.origin && credit.origin !== 'overpaid')
+    .reduce((sum, credit) => sum + (credit.status === 'choosing' ? credit.amountMinor
+      : credit.amountMinor - creditLeft(credit) + (credit.pendingRefund?.amountMinor ?? 0)), 0);
+  return Math.max(0, orderMoney(order).paidMinor - gone + lostReversalMinor(order));
+}
+
+export function settlementOptions(dispute: Pick<Dispute, 'topic'>, order: Order | null): SettlementOptions {
+  if (!order) return { kinds: ['other'], maxMinor: 0, held: false };
+  const held = holdsMoney(dispute) && order.hold.state === 'disputed';
+  // Held, but not by this dispute: neither side has it to give.
+  const elsewhere = !held && (order.hold.state === 'held' || order.hold.state === 'disputed');
+  const maxMinor = held ? order.hold.amountMinor : elsewhere ? 0 : refundableMinor(order);
+  return { kinds: maxMinor > 0 ? ['refund', 'store_credit', 'replacement', 'other'] : ['replacement', 'other'], maxMinor, held };
+}
+
+/** A settlement in one line, the same words in the chat, the bell and the button that accepts it. */
+export function settlementLine(
+  offer: Pick<DisputeOffer, 'kind' | 'amountMinor' | 'refundMinor' | 'returnItem'>, held: boolean, shop: string,
+): string {
+  const amount = rupees(offer.amountMinor ?? offer.refundMinor);
+  const back = offer.returnItem ? '. The buyer sends the item back' : '';
+  const kept = held ? '. The held payment goes to the shop' : '';
+  switch (offer.kind) {
+    case 'refund': return held
+      ? `${amount} back to the buyer from the payment Figmark holds${back}`
+      : `${amount} refund, sent by ${shop} to the buyer's UPI or bank${back}`;
+    case 'store_credit': return `${amount} store credit from ${shop}, added to the buyer's wallet automatically${kept}${back}`;
+    case 'replacement': return `${shop} sends a replacement${kept}${back}`;
+    case 'other': return held ? 'No money back. The held payment goes to the shop' : '';
+    // From before there was a choice.
+    default: return held ? `${amount} back to the buyer, the rest to the seller` : '';
+  }
+}
+
+/** What happens once it is accepted, and who has to do it: said to both sides before they agree, and again after. */
+export function settlementNext(offer: Pick<DisputeOffer, 'kind'>, held: boolean, shop: string): string {
+  if (offer.kind === 'store_credit') {
+    return `Once accepted, the credit is added to the buyer's wallet automatically on behalf of ${shop}. ${shop} sends nothing, and it never expires.`;
+  }
+  if (offer.kind === 'refund') {
+    return held
+      ? 'Once accepted, the community manager releases it from the payment Figmark holds.'
+      : `Once accepted, ${shop} sends the refund directly to the buyer, with a screenshot. The buyer then confirms it was received.`;
+  }
+  return '';
+}
+
 /** The synthetic partition a dispute about something other than an order lives in. */
 export function subjectPartition(type: DisputeSubjectType, id: string): string {
   return `subject:${type}:${id}`;
@@ -424,4 +561,49 @@ export function subjectPartition(type: DisputeSubjectType, id: string): string {
 /** Days from now, as an ISO date: deadlines are stored, never re-derived. */
 export function inDays(days: number, from = new Date()): string {
   return new Date(from.getTime() + days * DAY_MS).toISOString();
+}
+
+/* ── Disputes about a parcel with a freight forwarder ───────────────────── */
+
+/** What a customer can raise about a parcel, in the order the popup lists them. */
+export const PARCEL_CUSTOMER_REASONS = ['payment_not_accepted', 'delayed', 'overcharged', 'not_received', 'damaged', 'wrong_item', 'other'] as const;
+/** What the forwarder can raise about a customer's parcel. */
+export const PARCEL_STORE_REASONS = ['buyer_unresponsive', 'false_claim', 'other'] as const;
+
+/** The same reasons in a parcel's words. */
+export const PARCEL_REASON_LABELS: Partial<Record<DisputeReason, string>> = {
+  payment_not_accepted: 'Payment dispute - they say my payment did not arrive',
+  delayed: 'Taking too long, or no update',
+  overcharged: 'Charged too much - the weight or the bill is wrong',
+  not_received: 'Dispatched, but it never reached me',
+  damaged: 'Arrived damaged',
+  wrong_item: 'Items missing or wrong',
+  buyer_unresponsive: 'Customer will not pay or reply',
+  false_claim: 'The claim against us is untrue',
+  other: 'Something else',
+};
+
+/**
+ * The reason a parcel's stage points to, picked for the raiser before they
+ * open the list: a bill they say is wrong once it is sent, "never arrived"
+ * once it is dispatched, and so on. They can still pick another.
+ */
+export function parcelDisputeReason(
+  request: { status: string; history: { note: string }[]; payment?: { confirmedAt: string | null } | null },
+  side: 'customer' | 'store',
+): DisputeReason {
+  const last = request.history[request.history.length - 1]?.note ?? '';
+  if (side === 'store') {
+    if (request.status === 'billed' || request.status === 'shipped') return 'buyer_unresponsive';
+    return 'other';
+  }
+  if (/payment has not arrived/.test(last)) return 'payment_not_accepted';
+  switch (request.status) {
+    case 'billed': return request.payment && !request.payment.confirmedAt ? 'payment_not_accepted' : 'overcharged';
+    case 'paid': return 'delayed';
+    case 'shipped': return 'not_received';
+    case 'delivered': return 'damaged';
+    case 'booked': case 'sent_in': case 'received': case 'in_progress': case 'arrived': return 'delayed';
+    default: return 'other';
+  }
 }

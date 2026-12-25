@@ -22,8 +22,9 @@ function hostOf(element: Element): Element {
   return element.closest(HOSTS) ?? element;
 }
 
-function loops(element: Element): boolean {
-  return getComputedStyle(element).animationIterationCount.split(',').some((count) => count.trim() === 'infinite');
+/** `pseudo` is the '::before' or '::after' it plays on, or '' for the element itself. */
+function loops(element: Element, pseudo: string): boolean {
+  return getComputedStyle(element, pseudo || null).animationIterationCount.split(',').some((count) => count.trim() === 'infinite');
 }
 
 export function pauseOffscreenAnimations(): void {
@@ -34,7 +35,7 @@ export function pauseOffscreenAnimations(): void {
   }, { rootMargin: '80px 0px' });
   const watch = (event: AnimationEvent) => {
     const target = event.target;
-    if (!(target instanceof Element) || !loops(target)) return;
+    if (!(target instanceof Element) || !loops(target, event.pseudoElement)) return;
     const host = hostOf(target);
     if (watched.has(host)) return;
     watched.add(host);

@@ -1,7 +1,9 @@
+import { HAS_KEYBOARD } from '../keyboard';
 import { useCallback, useEffect, useRef, useState, type FormEvent } from 'react';
 import { CommunityNotices } from '../components/CommunityAlerts';
 import { Link, useParams, useSearchParams } from 'react-router-dom';
-import { ApiRequestError, api, type FollowingKind, type ForumRow, type ForumsResponse, type PostCard } from '../api';
+import { ApiRequestError, FEED_PAGE, api, followingPath, lastRead, type FollowingKind, type FollowingPage, type ForumRow, type ForumsResponse, type PostCard } from '../api';
+import { remembered } from '../cardMemory';
 import { Avatar, EmptyState, ErrorNotice, Icon } from '../components/ui';
 import { SocialPostCard } from '../components/SocialPost';
 import { PersonVoice, VoicePicker, VoiceProvider, useVoice } from '../components/SocialVoice';
@@ -15,6 +17,7 @@ import { WantedPage } from './WantedPage';
 import { VerifyNudge } from '../components/VerifyNudges';
 import { useToast } from '../components/Feedback';
 import { Spinner } from '../components/Spinner';
+import { DeskColumns } from '../components/DeskColumns';
 import { FollowSuggestions } from '../components/FollowSuggestions';
 import { useSession } from '../session';
 import { PostDna } from '../components/DnaKit';
@@ -49,7 +52,7 @@ export function SocialPage() {
         <VerifyNudge />
         <main className="page social">
           <div className="tab-view" key={view}>
-            {view === 'feed' && <><CommunityNotices /><FollowingFeed /></>}
+            {view === 'feed' && <DeskColumns><CommunityNotices /><FollowingFeed /></DeskColumns>}
             {view === 'wanted' && <WantedPage />}
             {view === 'channels' && <ChannelList />}
             {view === 'forums' && <Forums />}
@@ -77,8 +80,6 @@ const FILTERS: { id: FeedFilter; label: string }[] = [
 
 /** How often the feed asks whether anything new has been posted, while it is open and on screen. */
 const NEW_POSTS_EVERY_MS = 60_000;
-/** Posts per page: enough to fill a phone twice, small enough to arrive at once. */
-const FEED_PAGE = 12;
 /** How far ahead of the bottom the next page is asked for, so scrolling never meets the end. */
 const AHEAD = '900px 0px';
 /** Posts from one channel this close together are one run. */
@@ -111,6 +112,12 @@ function foldRuns(cards: PostCard[]): FeedEntry[] {
     index = end;
   }
   return out;
+}
+
+/** The first page this view showed last in this visit, to draw while it is asked again. */
+function lastShown(as: string | null, kind: FollowingKind | null): FollowingPage | null {
+  const page = lastRead<FollowingPage>(followingPath({ as, kind, limit: FEED_PAGE }));
+  return page ? { ...page, posts: remembered(page.posts) } : null;
 }
 
 /** A message that stays in a shop's channel or a forum, as opposed to a broadcast. */
@@ -155,8 +162,8 @@ function FollowingFeed() {
   const { voice } = useVoice();
   const { user } = useSession();
   const as = voice.storeId;
-  const [posts, setPosts] = useState<PostCard[] | null>(null);
-  const [next, setNext] = useState<string | null>(null);
+  const [posts, setPosts] = useState<PostCard[] | null>(() => lastShown(as, null)?.posts ?? null);
+  const [next, setNext] = useState<string | null>(() => lastShown(as, null)?.next ?? null);
   const [more, setMore] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [filter, setFilter] = useState<FeedFilter>('all');
@@ -220,10 +227,12 @@ function FollowingFeed() {
 
   useEffect(() => {
     if (own) return;
-    setPosts(null);
-    setNext(null);
+    // What it showed last, if it has been open this visit; asked again either way.
+    const known = lastShown(as, kind);
+    setPosts(known?.posts ?? null);
+    setNext(known?.next ?? null);
     void load();
-  }, [load, own]);
+  }, [load, own, as, kind]);
 
   // Saved is its own list: posts saved from anywhere, not only from this feed.
   useEffect(() => {
@@ -758,7 +767,7 @@ function Forums() {
 
       {creating && (
         <form className="forumnew" onSubmit={create}>
-          <input value={name} onChange={(e) => setName(e.target.value)} placeholder="Name it - Customs and duty" required autoFocus
+          <input value={name} onChange={(e) => setName(e.target.value)} placeholder="Name it - Customs and duty" required autoFocus={HAS_KEYBOARD}
             aria-label="Forum name" />
           <input value={description} onChange={(e) => setDescription(e.target.value)}
             placeholder="One line on what it is for" aria-label="What it is for" />

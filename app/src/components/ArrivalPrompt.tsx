@@ -6,6 +6,7 @@ import { formatDate, formatMoney } from '../format';
 import { haptic } from '../haptics';
 import { useSession } from '../session';
 import { ErrorNotice, Modal, Thumb } from './ui';
+import { askForReviewsNow } from './PendingReviewsPrompt';
 import '../styles/ArrivalPrompt.css';
 
 /**
@@ -98,6 +99,7 @@ export function ArrivalPrompt() {
       window.removeEventListener('pointerdown', touch);
       window.removeEventListener('keydown', touch);
     };
+  // eslint-disable-next-line react-hooks/exhaustive-deps -- once per account, not per refresh of it
   }, [user?.id]);
 
   if (!queue || queue.length === 0) return null;
@@ -109,14 +111,17 @@ export function ArrivalPrompt() {
     setQueue((current) => (current && current.length > 1 ? current.slice(1) : null));
   };
   const go = (to: string) => { close(); navigate(to); };
-  const order = `/order/${encodeURIComponent(item.orderId)}`;
+  const order = item.link ?? `/order/${encodeURIComponent(item.orderId)}`;
+  const parcel = item.parcel;
+  const sep = order.includes('?') ? '&' : '?';
   const left = item.closesAt ? Math.max(1, daysLeft(item.closesAt)) : null;
 
   async function received() {
     setBusy(true);
     setError(null);
     try {
-      await api.confirmOrder(item.orderId);
+      if (parcel) await api.actOnServiceRequest(parcel.kind, parcel.ownerId, parcel.id, { action: 'complete' });
+      else await api.confirmOrder(item.orderId);
       haptic('success');
       setStep('review');
     } catch (err) {
@@ -131,8 +136,14 @@ export function ArrivalPrompt() {
     setBusy(true);
     setError(null);
     try {
-      await api.notReceived(item.orderId);
+      if (parcel) await api.actOnServiceRequest(parcel.kind, parcel.ownerId, parcel.id, { action: 'not_received' });
+      else await api.notReceived(item.orderId);
       haptic('success');
+      // It stays open longer now: show the new date.
+      if (item.closesAt) {
+        const later = new Date(Date.parse(item.closesAt) + NOT_RECEIVED_EXTRA_DAYS * 86_400_000).toISOString();
+        setQueue((current) => current && [{ ...item, closesAt: later }, ...current.slice(1)]);
+      }
       setStep('told');
     } catch (err) {
       haptic('error');
@@ -142,7 +153,7 @@ export function ArrivalPrompt() {
     }
   }
 
-  const title = step === 'review' ? 'Enjoy it!' : step === 'told' ? 'We told the shop' : 'Did it arrive?';
+  const title = step === 'review' ? 'Enjoy it!' : step === 'told' ? 'We told them' : 'Did it arrive?';
 
   return (
     <Modal title={title} onClose={close}>
@@ -155,7 +166,7 @@ export function ArrivalPrompt() {
             <small>
               {step === 'review' ? 'Marked as received ✓'
                 : left !== null && item.closesAt ? `Closes on its own in ${left} ${left === 1 ? 'day' : 'days'} (${formatDate(item.closesAt)})`
-                : 'The shop marked it delivered'}
+                : parcel ? 'Package dispatched' : 'The shop marked it delivered'}
             </small>
           </span>
           {queue.length > 1 && <span className="arrpop__count">1 of {queue.length}</span>}
@@ -164,7 +175,9 @@ export function ArrivalPrompt() {
         {step === 'ask' && (
           <>
             <p className="arrpop__lead">
-              The shop says it was delivered. Is it in your hands? Tell us either way
+              {parcel
+                ? (item.storeSaysDelivered ? 'Your forwarder says the package was delivered.' : 'Your package was dispatched a few days ago.')
+                : 'The shop says it was delivered.'} Is it in your hands? Tell us either way
               {item.held ? ' - if you say nothing, the payment goes to the seller when it closes.' : ' - if you say nothing, it closes as received.'}
             </p>
             <button type="button" className="btn btn--lg btn--block arrpop__yes" disabled={busy} onClick={() => setStep('sure')}>
@@ -176,7 +189,7 @@ export function ArrivalPrompt() {
                   {busy ? 'Saving…' : '📭 Not received yet'}
                 </button>
               ) : (
-                <button type="button" className="btn btn--ghost" onClick={() => go(`${order}?dispute=1`)}>
+                <button type="button" className="btn btn--ghost" onClick={() => go(`${order}${sep}dispute=1`)}>
                   ⚖️ Raise a dispute
                 </button>
               )}
@@ -204,11 +217,11 @@ export function ArrivalPrompt() {
         {step === 'review' && (
           <>
             <p className="arrpop__lead">
-              Thanks for confirming - it counts as a completed order on your record. Rate the shop while it is fresh:
+              Thanks for confirming - it counts as a completed order on your record. Rate {parcel ? 'your forwarder' : 'the shop'} while it is fresh:
               your review is what the next buyer reads, and it counts toward your quests.
             </p>
-            <button type="button" className="btn btn--lg btn--block arrpop__yes" onClick={() => go(`${order}?review=1`)}>
-              ⭐ Rate the shop
+            <button type="button" className="btn btn--lg btn--block arrpop__yes" onClick={() => { if (queue.length > 1) next(); else close(); askForReviewsNow(); }}>
+              ⭐ Rate {parcel ? 'the forwarder' : 'the shop'}
             </button>
             <button type="button" className="btn btn--quiet btn--block" onClick={queue.length > 1 ? next : close}>
               {queue.length > 1 ? 'Later · next order' : 'Later'}
@@ -219,10 +232,10 @@ export function ArrivalPrompt() {
         {step === 'told' && (
           <>
             <p className="arrpop__lead">
-              The shop knows it has not reached you, and the order stays open {NOT_RECEIVED_EXTRA_DAYS} more days.
+              {parcel ? 'Your forwarder knows' : 'The shop knows'} it has not reached you, and {parcel ? 'it' : 'the order'} stays open {NOT_RECEIVED_EXTRA_DAYS} more days.
               If something is wrong - lost, damaged, or not what you ordered - raise a dispute and a community manager will look into it.
             </p>
-            <button type="button" className="btn btn--ghost btn--block" onClick={() => go(`${order}?dispute=1`)}>
+            <button type="button" className="btn btn--ghost btn--block" onClick={() => go(`${order}${sep}dispute=1`)}>
               ⚖️ Raise a dispute
             </button>
             <button type="button" className="btn btn--block" onClick={queue.length > 1 ? next : close}>

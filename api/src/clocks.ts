@@ -21,7 +21,7 @@ import { tickPowerSales } from './functions/power-sale.js';
 import { closeDuePreOrders } from './functions/preorder.js';
 import { settleDueGames } from './play.js';
 import { sendHeldPushes } from './push.js';
-import { sweepExpiredQuotes } from './functions/service-work-routes.js';
+import { sweepExpiredQuotes, sweepLapsedPieces, sweepShippedParcels } from './functions/service-work-routes.js';
 import { refreshAllSellerStats } from './seller-stats.js';
 import { sweepFees } from './billing.js';
 import { refreshBoards } from './functions/board-routes.js';
@@ -34,6 +34,7 @@ import { sendCoachBriefs } from './functions/coach-routes.js';
 import { sweepLapsedHolds } from './functions/stock-alert-routes.js';
 import { sweepFreeAppeals, sweepOverdueRefunds } from './behaviour-watch.js';
 import { sendClosingReminders } from './delivery.js';
+import { sweepDueOrders, sweepRefundReminders, sweepStudioWork } from './deadlines.js';
 
 /**
  * How old an unsaved photo must be before the nightly sweep deletes it. Forms
@@ -79,6 +80,12 @@ app.timer('clock', {
     /* Forwarders' custom quotes past the date they set are deleted. */
     await run(context, 'quote-clock', () => sweepExpiredQuotes(repository), (n) => `deleted ${n} expired quote(s)`);
 
+    /* A parcel out for delivery for a week with nobody objecting counts as delivered, and both sides are asked to rate. */
+    await run(context, 'parcel-clock', () => sweepShippedParcels(repository), (n) => `closed ${n} delivered parcel(s)`);
+
+    /* An artwork reserved by a buyer who never paid goes back on sale. */
+    await run(context, 'piece-clock', () => sweepLapsedPieces(repository), (n) => `released ${n} unpaid artwork(s)`);
+
     /* Hunts past the end their poster chose are deleted with their answers and photos. */
     await run(context, 'want-clock', () => sweepEndedWants(repository), (n) => `deleted ${n} ended hunt(s)`);
 
@@ -88,6 +95,7 @@ app.timer('clock', {
     }
     /* Sellers whose refunds have waited too long: warned once, and the warning lifted once sent. Daily. */
     if (new Date().getUTCHours() === 3 && new Date().getUTCMinutes() < 5) {
+      await run(context, 'refund-reminder-clock', () => sweepRefundReminders(repository), (n) => `reminded about ${n} refund(s)`);
       await run(context, 'refund-watch-clock', () => sweepOverdueRefunds(repository), (n) => `warned ${n} seller(s) about overdue refunds`);
     }
     /* Dispute deadlines and the release of money they hold: once an hour, on the first run of it. */
@@ -113,6 +121,11 @@ app.timer('clock', {
     /* Delivered orders still waiting on the buyer's word: "closes in N days - did it arrive?", once a day at 10am India time. */
     if (at.getUTCHours() === 4 && at.getUTCMinutes() >= 30 && at.getUTCMinutes() < 35) {
       await run(context, 'closing-reminder-clock', () => sendClosingReminders(repository), (n) => `reminded ${n} buyer(s)`);
+    }
+    /* Orders and studio work near or past the date they were promised by, once a day a little later. */
+    if (at.getUTCHours() === 4 && at.getUTCMinutes() >= 40 && at.getUTCMinutes() < 45) {
+      await run(context, 'due-order-clock', () => sweepDueOrders(repository), (n) => `told about ${n} due order(s)`);
+      await run(context, 'studio-work-clock', () => sweepStudioWork(repository), (n) => `told about ${n} commission(s)`);
     }
     /* Listing drafts past three months: deleted for good with their photos, once a day before the photo sweep. */
     if (at.getUTCHours() === 21 && at.getUTCMinutes() < 5) {

@@ -1,6 +1,8 @@
+import { tipReviewer } from '../habits.js';
 import { releasePieces } from '../../../shared/pieces.js';
+import { reviewTextProblem, cleanReviewText } from '../../../shared/review-text.js';
 import { shopRefusal } from '../../../shared/shop-status.js';
-import { randomUUID } from 'node:crypto';
+import { createHash, randomUUID } from 'node:crypto';
 import { app, type HttpRequest, type InvocationContext } from '@azure/functions';
 import { REVIEW_DIRECTIONS, type DisputeReason } from '../../../shared/enums.js';
 import { threadIdFor } from '../../../shared/handles.js';
@@ -27,10 +29,11 @@ import {
 
   disputeSubjects,
   isCancelledLike,
-  REVIEW_PROMPT_DAYS,
+  REVIEW_ASK_DAYS,
   NOT_RECEIVED_EXTRA_DAYS,
   NOT_RECEIVED_MAX,
   closesAt,
+  CONFIRM_PROMPT_AFTER_DAYS,
   daysSince,
   isOpenUnpaid,
   awaitingBuyerConfirm,
@@ -49,7 +52,7 @@ import { getRepository } from '../data/index.js';
 import { confirmReceived, settleDue } from '../delivery.js';
 import { compressPhotoAsync } from '../storage/compress.js';
 import { autoReleaseDays, marketSettings } from '../settings.js';
-import { availableManagers, bringUpToDate, feeGst, managerName, pickManager, quoteFee, recordFee, type FeeInput } from '../community.js';
+import { availableManagers, bringUpToDate, feeGst, managerName, pickManager, quoteFee, recordFee } from '../community.js';
 import { actorName, gistOf, stars, toWhom } from '../../../shared/notifications.js';
 import { notify, orderNames, storeCrew } from './notify.js';
 import { openDisputeRecord } from './dispute-routes.js';
@@ -60,13 +63,18 @@ import { releaseWindow } from '../../../shared/preorder.js';
 import { error, handler, json } from './http.js';
 import { simulatedMoneyRefused } from '../simulated-money.js';
 import { callOffOrder } from './call-off.js';
-import { checkBehaviour } from '../behaviour-watch.js';
-import { ownPhotos } from '../storage/index.js';
+import { checkBehaviour, settleUnpaidHolds } from '../behaviour-watch.js';
+import { ownPhotoName, ownPhotos } from '../storage/index.js';
+import { dropPublicCopy, keepInlineProof, keepUploadedProof, orderProof } from '../storage/proofs.js';
+import { StaleWriteError } from '../data/concurrency.js';
 import { claimPhotos } from '../storage/release.js';
 import { tooFast } from '../rate-limit.js';
 import { badgeIdOf, badgePagePath, milestone } from '../play.js';
 import { tellRestocked } from './stock-alert-routes.js';
-import { MAX_DENIED_CLAIMS } from '../../../shared/orders.js';
+import { parcelClosesAt, requestActions, type ServiceRequest } from '../../../shared/service-work.js';
+import { awbOn } from './service-work-routes.js';
+import { MAX_DENIED_CLAIMS, reviewRevealed } from '../../../shared/orders.js';
+import { dealMovedOn } from '../../../shared/deals.js';
 import { blockedByHold, holdsStock, soonestHoldEnd } from '../../../shared/stock-holds.js';
 import { SALE_MILESTONES, SALE_TIER_NAMES } from '../../../shared/play.js';
 
@@ -342,8 +350,11 @@ async function checkout(request: HttpRequest, _context: InvocationContext) {
   // Spots the seller accepted this buyer for off a pre-order's waitlist: when they must be paid for by.
   let acceptedPayBy: string | null = null;
   let acceptedPayFrom: string | null = null;
+  // A private deal: when the shop last edited it, and whether that was after this checkout opened.
+  let deal: { editedAt: string | null; edited: boolean } | null = null;
   if (order.placedAt === null) {
     let listing = await repository.getListing(order.listingId);
+    if (listing?.privateFor) deal = { editedAt: listing.dealEditedAt ?? null, edited: dealMovedOn(listing, order) };
     if (listing && blockedByHold(listing, order)) heldUntil = soonestHoldEnd(listing, order.id);
     if (listing?.preOrder) listing = (await reconcilePreOrder(repository, listing)).listing;
     const place = await acceptedPlace(repository, listing, order.buyerId);
@@ -419,6 +430,8 @@ async function checkout(request: HttpRequest, _context: InvocationContext) {
     holdUntil: order.placedAt === null && holdsStock(order) ? order.stockHold!.until : null,
     /** Somebody else is paying for it right now; when their hold ends. */
     heldUntil,
+    /** Set on a private deal; `edited` once the shop changed it after this checkout opened. */
+    deal,
     /** Accepted off a pre-order's waitlist: the deadline to pay for the spots held for them. */
     acceptedPayBy,
     /** When that time to pay began. */
@@ -520,18 +533,13 @@ async function notReceived(request: HttpRequest, _context: InvocationContext) {
 /**
  * POST /api/orders/{id}/review - rate the other party.
  *
- * Blind: neither review is visible until both are written or the window passes.
- * A rating the counterparty can read before writing their own is a rating they
- * can answer, and retaliation is what makes two-sided feedback worthless.
+ * Public the moment it is written, whether or not the other side has said theirs.
  */
 /**
- * The news of an order review, to whoever it is about.
- *
- * Reviews are blind until both sides have written, so the first one cannot
- * say what it says: it says one is waiting, and that writing yours opens
- * both. The second says what the other side gave, now it can be seen.
- * Addressed to the side it is about - "Arjun reviewed Kaiju Imports" to a
- * shop, "Kaiju Imports reviewed you" to a buyer.
+ * The news of an order review, to whoever it is about, with the stars: a
+ * review is public the moment it is written. Addressed to the side it is
+ * about - "Arjun reviewed Kaiju Imports" to a shop, "Kaiju Imports reviewed
+ * you" to a buyer.
  */
 async function announceReview(order: Order, written: Review, repository: Awaited<ReturnType<typeof getRepository>>) {
   const [buyer, seller] = await Promise.all([repository.getUserById(order.buyerId), repository.getUserById(order.sellerId)]);
@@ -540,19 +548,12 @@ async function announceReview(order: Order, written: Review, repository: Awaited
   const who = byBuyer ? actorName(buyer?.displayName ?? 'Your buyer', buyer?.username) : actorName(storeName, seller?.sellerProfile?.username);
   const whom = toWhom(byBuyer ? storeName : null);
   const item = gistOf(order.itemName, 'your order', 40);
-  await notify(repository, [written.subjectId], written.revealed
-    ? {
-      kind: 'review_received',
-      title: `${who} reviewed ${whom} ${stars(written.rating)}`,
-      body: written.body ? `${item}: ${gistOf(written.body, '', 70)}` : item,
-      link: `/order/${encodeURIComponent(order.id)}`,
-    }
-    : {
-      kind: 'review_received',
-      title: `${who} reviewed ${whom}`,
-      body: `Review ${item} too and both reviews open`,
-      link: `/order/${encodeURIComponent(order.id)}`,
-    }, { except: written.authorId });
+  await notify(repository, [written.subjectId], {
+    kind: 'review_received',
+    title: `${who} reviewed ${whom} ${stars(written.rating)}`,
+    body: written.body ? `${item}: ${gistOf(written.body, '', 70)}` : item,
+    link: `/order/${encodeURIComponent(order.id)}`,
+  }, { except: written.authorId });
 }
 
 async function review(request: HttpRequest, _context: InvocationContext) {
@@ -575,8 +576,9 @@ async function review(request: HttpRequest, _context: InvocationContext) {
   if (!Number.isInteger(rating) || rating < 1 || rating > 5) {
     return error(400, 'invalid_review', 'A rating is a whole number from 1 to 5.');
   }
-  const text = (body.body ?? '').trim();
-  if (text.length > 2000) return error(400, 'invalid_review', 'Keep a review under 2000 characters.');
+  const wrong = reviewTextProblem(body.body);
+  if (wrong) return error(400, 'invalid_review', wrong);
+  const text = cleanReviewText(body.body);
   const photoUrls = await ownPhotos(body.photoUrls, REVIEW_PHOTO_MAX);
   if (!photoUrls) return error(400, 'invalid_review', `Up to ${REVIEW_PHOTO_MAX} photos, uploaded here.`);
 
@@ -624,6 +626,7 @@ async function review(request: HttpRequest, _context: InvocationContext) {
 
   await rescore(written.subjectId, repository);
   await announceReview(order, written, repository);
+  if (side === 'buyer') await tipReviewer(repository, user.id, rating);
 
   return json(201, { review: written });
 }
@@ -651,8 +654,9 @@ async function editReview(request: HttpRequest, _context: InvocationContext) {
   if (!Number.isInteger(rating) || rating < 1 || rating > 5) {
     return error(400, 'invalid_review', 'A rating is a whole number from 1 to 5.');
   }
-  const text = (body.body ?? '').trim();
-  if (text.length > 2000) return error(400, 'invalid_review', 'Keep a review under 2000 characters.');
+  const wrong = reviewTextProblem(body.body);
+  if (wrong) return error(400, 'invalid_review', wrong);
+  const text = cleanReviewText(body.body);
   // Left out, the photos stay as they were; sent, they are the new set.
   const photoUrls = body.photoUrls === undefined ? undefined : await ownPhotos(body.photoUrls, REVIEW_PHOTO_MAX);
   if (photoUrls === null) return error(400, 'invalid_review', `Up to ${REVIEW_PHOTO_MAX} photos, uploaded here.`);
@@ -671,6 +675,7 @@ async function editReview(request: HttpRequest, _context: InvocationContext) {
   mine.updatedAt = mine.editedAt;
   await repository.updateReview(mine);
   await rescore(mine.subjectId, repository);
+  if (mine.direction === 'buyer_to_seller') await tipReviewer(repository, user.id, rating);
   return json(200, { review: mine });
 }
 
@@ -679,9 +684,8 @@ async function editReview(request: HttpRequest, _context: InvocationContext) {
  *
  * The buyer's photos and words, in the shop's channel and on its followers'
  * feeds, with the item attached so the next person can buy it from there.
- * Separate from the review on purpose: a review is blind until both sides have
- * written, and a public post of it would give the rating away. This carries no
- * rating at all. Once per order, buyer only, after it is complete.
+ * Separate from the review on purpose: this is a post to followers, not a
+ * rating, and carries no stars at all. Once per order, buyer only, after it is complete.
  */
 async function unboxing(request: HttpRequest, _context: InvocationContext) {
   const auth = await getAuthService();
@@ -762,7 +766,7 @@ async function rescore(subjectId: string, repository: Repo): Promise<void> {
 
   const reviews = await repository.listReviewsAbout(subjectId);
   for (const direction of ['buyer_to_seller', 'seller_to_buyer'] as const) {
-    const ratings = reviews.filter((r) => r.revealed && r.direction === direction).map((r) => r.rating);
+    const ratings = reviews.filter((r) => reviewRevealed(r) && r.direction === direction).map((r) => r.rating);
     const score = scoreFrom(ratings);
     if (score === null) continue;
     // A review of a seller scores their seller side; of a buyer, their buyer side.
@@ -1036,7 +1040,7 @@ async function claimPayment(request: HttpRequest, _context: InvocationContext) {
   putClaim(order, {
     claimedAt: now,
     reference: reference || null,
-    screenshot: screenshot || null,
+    screenshot: screenshot ? await keepInlineProof(screenshot, orderProof(order), user.id) : null,
     decision: null,
     decidedAt: null,
     decidedReason: null,
@@ -1230,6 +1234,8 @@ async function settleClaim(request: HttpRequest, _context: InvocationContext) {
   // The same for the seller: payments denied to many buyers are worth a look.
   await checkBehaviour(repository, order.buyerId, Date.now(), 'fake_claims');
   await checkBehaviour(repository, order.sellerId, Date.now(), 'denied_payments');
+  // And one for letting this item run out before, if paying for it did not lift it already.
+  if (body.accept) await settleUnpaidHolds(repository, order);
 
   if (owedBack > 0) {
     const named = await orderNames(repository, order);
@@ -1272,7 +1278,7 @@ async function payMore(request: HttpRequest, _context: InvocationContext) {
   const user = await auth.requireAuth(request);
   const repository = await getRepository();
 
-  let body: { orderIds?: string[]; amountMinor?: number; reference?: string; screenshot?: string };
+  let body: { orderIds?: string[]; amountMinor?: number; reference?: string; screenshot?: string; key?: string };
   try {
     body = (await request.json()) as typeof body;
   } catch {
@@ -1287,12 +1293,26 @@ async function payMore(request: HttpRequest, _context: InvocationContext) {
   if ('refusal' in shot) return shot.refusal;
   const { screenshot } = shot;
 
+  /* One press, one payment: sent again after a dropped connection or a half
+     finished save, the same key finds what it already did and finishes the
+     rest, instead of claiming the money twice. */
+  const batchId = typeof body.key === 'string' && body.key.length >= 8
+    ? `bat_${createHash('sha256').update(`${user.id}|${body.key}`).digest('hex').slice(0, 12)}`
+    : `bat_${randomUUID().slice(0, 12)}`;
+  const doneMinor = (order: Order): number | null => {
+    if (order.paymentClaim?.batchId === batchId) return 0;
+    const paid = (order.payments ?? []).filter((entry) => entry.batchId === batchId);
+    return paid.length > 0 ? paid.reduce((sum, entry) => sum + entry.amountMinor, 0)
+      : (order.credits ?? []).some((credit) => credit.batchId === batchId) ? 0 : null;
+  };
+  const payable = (order: Order) => doneMinor(order) !== null || actionsFor(order, user.id).includes('pay_more');
+
   const selected: Order[] = [];
   // Read together, then judged in the order they were asked for.
   const read = await Promise.all(ids.map((id) => repository.getOrder(id)));
   for (const order of read) {
     if (!order || order.buyerId !== user.id) return error(404, 'not_found', 'No such purchase of yours.');
-    if (!actionsFor(order, user.id).includes('pay_more')) {
+    if (!payable(order)) {
       return error(409, 'not_payable', `${order.itemName} is not waiting on a further payment.`);
     }
     selected.push(order);
@@ -1310,14 +1330,35 @@ async function payMore(request: HttpRequest, _context: InvocationContext) {
   // lot, still owing, and paid the same way.
   const others = (await repository.listOrdersForBuyer(user.id)).filter((o) =>
     o.sellerId === first.sellerId && o.lotId === first.lotId && !ids.includes(o.id)
-    && actionsFor(o, user.id).includes('pay_more') && methodOf(o) === method);
+    && payable(o) && methodOf(o) === method);
 
   const byId = new Map([...selected, ...others].map((o) => [o.id, o]));
-  const outstanding = (o: Order) => ({ id: o.id, outstandingMinor: orderMoney(o).outstandingMinor });
+  const outstanding = (o: Order) => ({ id: o.id, outstandingMinor: orderMoney(o).outstandingMinor + (doneMinor(o) ?? 0) });
   const plan = allocatePayment(amountMinor, selected.map(outstanding), others.map(outstanding));
 
-  const batchId = `bat_${randomUUID().slice(0, 12)}`;
-  const touched = new Map<string, Order>();
+  /** What this payment does to each order it reaches, so it can be done again on a fresh copy. */
+  const steps = new Map<string, ((order: Order) => void)[]>();
+  const onto = (id: string, step: (order: Order) => void) => steps.set(id, [...(steps.get(id) ?? []), step]);
+  const saveAll = async (): Promise<Order[]> => {
+    const saved: Order[] = [];
+    for (const [id, todo] of steps) {
+      let order = byId.get(id)!;
+      for (let attempt = 0; ; attempt += 1) {
+        if (doneMinor(order) !== null) { saved.push(order); break; }
+        for (const step of todo) step(order);
+        try {
+          saved.push(await repository.updateOrder({ ...order, updatedAt: now }));
+          break;
+        } catch (err) {
+          // Somebody moved this one at the same moment: look again, and only go on if it still takes money.
+          const fresh = err instanceof StaleWriteError && attempt < 3 ? await repository.getOrder(id) : null;
+          if (!fresh || !payable(fresh)) throw err;
+          order = fresh;
+        }
+      }
+    }
+    return saved;
+  };
   const now = new Date().toISOString();
   const reference = body.reference?.trim() || null;
   const holderId = plan.lines.at(-1)?.orderId ?? first.id;
@@ -1336,32 +1377,28 @@ async function payMore(request: HttpRequest, _context: InvocationContext) {
     return error(400, 'no_screenshot', 'Add a screenshot of the payment. The transaction reference is optional.');
   }
   if (method === 'direct') {
-    for (const line of plan.lines) {
-      const order = byId.get(line.orderId)!;
+    const proof = await keepInlineProof(screenshot, orderProof(first), user.id);
+    for (const line of plan.lines) onto(line.orderId, (order) => {
       order.paymentStatus = 'claimed';
       putClaim(order, {
-        claimedAt: now, reference, screenshot: screenshot || null, decision: null, decidedAt: null, decidedReason: null,
+        claimedAt: now, reference, screenshot: proof, decision: null, decidedAt: null, decidedReason: null,
         plan: 'additional', amountMinor: line.amountMinor, batchId, batchTotalMinor: amountMinor,
         excessMinor: line.orderId === holderId ? plan.extraMinor : undefined,
       });
       note(order, reference ? `Buyer paid directly — reference ${reference}.` : 'Buyer paid directly.', user.id);
-      touched.set(order.id, order);
-    }
+    });
     // Everything owing was covered and there is still money left over: it
     // has nowhere to land but the group's own last order, claimed on its own.
-    if (plan.extraMinor > 0 && !touched.has(holderId)) {
-      const holder = byId.get(holderId)!;
+    if (plan.extraMinor > 0 && !steps.has(holderId)) onto(holderId, (holder) => {
       holder.paymentStatus = 'claimed';
       putClaim(holder, {
-        claimedAt: now, reference, screenshot: screenshot || null, decision: null, decidedAt: null, decidedReason: null,
+        claimedAt: now, reference, screenshot: proof, decision: null, decidedAt: null, decidedReason: null,
         plan: 'additional', amountMinor: 0, batchId, batchTotalMinor: amountMinor, excessMinor: plan.extraMinor,
       });
       note(holder, reference ? `Buyer paid directly — reference ${reference}.` : 'Buyer paid directly.', user.id);
-      touched.set(holder.id, holder);
-    }
-    const saved: Order[] = [];
-    for (const order of touched.values()) saved.push(await repository.updateOrder({ ...order, updatedAt: now }));
-  await preOrderMoneyMoved(repository, saved);
+    });
+    const saved = await saveAll();
+    await preOrderMoneyMoved(repository, saved);
 
     const named = await orderNames(repository, first);
     await notify(repository, [first.sellerId], {
@@ -1374,8 +1411,7 @@ async function payMore(request: HttpRequest, _context: InvocationContext) {
     return json(200, { allocation: plan, method, orders: saved, awaiting: 'seller', simulatedPayment: false });
   }
 
-  for (const line of plan.lines) {
-    const order = byId.get(line.orderId)!;
+  for (const line of plan.lines) onto(line.orderId, (order) => {
     record(order, {
       kind: 'additional', method, amountMinor: line.amountMinor, batchId, batchTotalMinor: amountMinor,
       reference, recordedBy: user.id,
@@ -1384,12 +1420,10 @@ async function payMore(request: HttpRequest, _context: InvocationContext) {
     if (order.hold.state === 'held') {
       order.hold = { ...order.hold, amountMinor: order.hold.amountMinor + line.amountMinor };
     }
-    touched.set(order.id, order);
-  }
+  });
 
   // Over the balance: kept against the last item it reached, never dropped.
-  if (plan.extraMinor > 0) {
-    const holder = byId.get(holderId)!;
+  if (plan.extraMinor > 0) onto(holderId, (holder) => {
     holder.credits = [
       ...(holder.credits ?? []),
       {
@@ -1404,11 +1438,9 @@ async function payMore(request: HttpRequest, _context: InvocationContext) {
       },
     ];
     note(holder, `💰 Extra payment / credit — ${rupees(plan.extraMinor)}`, user.id);
-    touched.set(holder.id, holder);
-  }
+  });
 
-  const saved: Order[] = [];
-  for (const order of touched.values()) saved.push(await repository.updateOrder({ ...order, updatedAt: now }));
+  const saved = await saveAll();
   await preOrderMoneyMoved(repository, saved);
 
   const named = await orderNames(repository, first);
@@ -1456,7 +1488,7 @@ async function refundCredit(request: HttpRequest, _context: InvocationContext) {
     creditId: string; reference: string; screenshotUrl: string; message: string; amountMinor: number; inPerson: boolean;
   }>(request);
   const reference = body.reference?.trim() || null;
-  const proof = refundProof(reference, body.screenshotUrl, body.inPerson === true);
+  const proof = await refundProof(reference, body.screenshotUrl, body.inPerson === true);
   if ('refusal' in proof) return proof.refusal;
   const screenshotUrl = proof.screenshotUrl;
   const blocked = await refundBlocked(repository, order, body.inPerson === true);
@@ -1482,10 +1514,24 @@ async function refundCredit(request: HttpRequest, _context: InvocationContext) {
 
   note(order, `↩️ Seller refunded ${rupees(total)}${reference ? ` (reference ${reference})` : ''}. Waiting for the buyer to confirm it arrived.`, user.id);
   order.updatedAt = now;
+  await hideRefundProof(order, screenshotUrl, user.id);
   const saved = await repository.updateOrder(order);
+  await dropPublicCopy(screenshotUrl, user.id);
 
   await tellBuyerRefunded(repository, order, total, reference, body.message);
   return json(200, { order: saved, sentMinor: total });
+}
+
+/** Swaps a refund's uploaded screenshot for a private copy, wherever the order's credits name it. */
+async function hideRefundProof(order: Order, url: string | null, by: string): Promise<void> {
+  const kept = url ? await keepUploadedProof(url, orderProof(order), by) : null;
+  if (!kept) return;
+  const swap = <T extends { screenshotUrl?: string | null }>(entry: T): T => (entry.screenshotUrl === url ? { ...entry, screenshotUrl: kept } : entry);
+  order.credits = (order.credits ?? []).map((credit) => ({
+    ...credit,
+    ...(credit.pendingRefund ? { pendingRefund: swap(credit.pendingRefund) } : {}),
+    ...(credit.refundLog ? { refundLog: credit.refundLog.map(swap) } : {}),
+  }));
 }
 
 /**
@@ -1494,11 +1540,11 @@ async function refundCredit(request: HttpRequest, _context: InvocationContext) {
  * asked whether it arrived and needs something to look for. The screenshot
  * is uploaded to the photo store first and arrives here as its address.
  */
-function refundProof(
+async function refundProof(
   reference: string | null, rawUrl: string | undefined, inPerson = false,
-): { screenshotUrl: string | null } | { refusal: ReturnType<typeof error> } {
+): Promise<{ screenshotUrl: string | null } | { refusal: ReturnType<typeof error> }> {
   const screenshotUrl = rawUrl?.trim() || null;
-  if (screenshotUrl && !screenshotUrl.startsWith('/api/photos/') && !screenshotUrl.startsWith('https://')) {
+  if (screenshotUrl && !(await ownPhotoName(screenshotUrl))) {
     return { refusal: error(400, 'invalid_screenshot', 'That screenshot did not upload properly. Try attaching it again.') };
   }
   // Cash across a counter has no transfer to show: when and where it was
@@ -1601,7 +1647,7 @@ async function startRefund(request: HttpRequest, _context: InvocationContext) {
   const reference = body.reference?.trim() || null;
   if (amountMinor <= 0) return error(400, 'invalid_amount', 'Enter the amount you are refunding.');
   if (reason.length < 3) return error(400, 'no_reason', 'Say what this refund is for, so the buyer knows.');
-  const proof = refundProof(reference, body.screenshotUrl, body.inPerson === true);
+  const proof = await refundProof(reference, body.screenshotUrl, body.inPerson === true);
   if ('refusal' in proof) return proof.refusal;
   const blocked = await refundBlocked(repository, order, body.inPerson === true);
   if (blocked) return blocked;
@@ -1627,10 +1673,12 @@ async function startRefund(request: HttpRequest, _context: InvocationContext) {
   order.credits = [...(order.credits ?? []), credit];
   note(order, `↩️ Seller refunded ${rupees(amountMinor)} — ${reason}${reference ? ` (reference ${reference})` : ''}. Waiting for the buyer to confirm it arrived.`, user.id);
   order.updatedAt = now;
+  await hideRefundProof(order, proof.screenshotUrl, user.id);
   const saved = await repository.updateOrder(order);
+  await dropPublicCopy(proof.screenshotUrl, user.id);
 
   await tellBuyerRefunded(repository, order, amountMinor, reference, body.message);
-  return json(201, { order: saved, credit });
+  return json(201, { order: saved, credit: saved.credits?.find((entry) => entry.id === credit.id) ?? credit });
 }
 
 /**
@@ -2266,7 +2314,7 @@ async function pendingReviews(request: HttpRequest, _context: InvocationContext)
   const user = await auth.requireAuth(request);
   const repository = await getRepository();
 
-  const since = Date.now() - REVIEW_PROMPT_DAYS * 86_400_000;
+  const since = Date.now() - REVIEW_ASK_DAYS * 86_400_000;
   const [bought, sold] = await Promise.all([repository.listOrdersForBuyer(user.id), repository.listOrdersForSeller(user.id)]);
   const mine = [...bought, ...sold.filter((order) => order.buyerId !== user.id)].filter((order) => order.placedAt !== null);
 
@@ -2280,7 +2328,13 @@ async function pendingReviews(request: HttpRequest, _context: InvocationContext)
   // Delivered, but the buyer has not said it arrived: nothing can be reviewed
   // until they do. The app asks about each one again and again - received,
   // not received yet, or a dispute - until it is answered or closes itself.
-  const toConfirm = bought.filter((order) => order.status === 'delivered' && !order.receivedAt
+  // From the third day after dispatch the buyer is asked too, delivered or not.
+  const askFrom = Date.now() - CONFIRM_PROMPT_AFTER_DAYS * 86_400_000;
+  const dispatchedLongAgo = (order: Order) => {
+    const sent = order.checkpoints?.dispatched ?? order.completedAt;
+    return Boolean(sent) && Date.parse(sent!) <= askFrom;
+  };
+  const toConfirm = bought.filter((order) => (order.status === 'delivered' || (order.status === 'shipped' && dispatchedLongAgo(order))) && !order.receivedAt
     && (order.hold.state === 'held' || awaitingBuyerConfirm(order)) && !isStopped(order.status)
     && actionsFor(order, user.id).includes('confirm'));
   const releaseDays = toConfirm.length > 0 ? await autoReleaseDays(repository) : 0;
@@ -2291,15 +2345,33 @@ async function pendingReviews(request: HttpRequest, _context: InvocationContext)
   }
   const photoOf = (order: Order) =>
     listings.get(order.listingId)?.photos?.[0]?.thumbUrl ?? listings.get(order.listingId)?.photos?.[0]?.url ?? null;
+  // Parcels with a forwarder: dispatched three days or more (or marked delivered by
+  // them) and not yet confirmed, and delivered ones not yet rated.
+  const parcels = (await repository.listServiceRequestsBy(user.id))
+    .filter((row) => row.kind === 'forwarder' && row.billing === 'arrival');
+  const parcelLink = (row: ServiceRequest) => `/services/requests/${row.kind}/${row.ownerId}/${row.id}`;
+  const parcelName = (row: ServiceRequest) => `Parcel ${awbOn(row) || row.number} · ${row.storeName}`;
+  const parcelConfirm = parcels.filter((row) => row.status === 'shipped' && row.tracking
+    && (row.storeDeliveredAt || Date.parse(row.tracking.at) <= askFrom));
+  const parcelOwed = parcels.filter((row) => row.status === 'delivered' && !row.review
+    && Date.parse(row.updatedAt) >= since);
   return json(200, {
-    pending: owed.map(({ order }) => ({
+    pending: [...owed.map(({ order }) => ({
       orderId: order.id,
       itemName: order.itemName,
       photoUrl: photoOf(order),
       side: order.buyerId === user.id ? 'buyer' : 'seller',
       completedAt: order.completedAt,
-    })),
-    toConfirm: toConfirm.map((order) => ({
+    })), ...parcelOwed.map((row) => ({
+      orderId: row.id,
+      itemName: parcelName(row),
+      photoUrl: null,
+      side: 'buyer' as const,
+      completedAt: row.updatedAt,
+      link: parcelLink(row),
+      parcel: { kind: row.kind, ownerId: row.ownerId, id: row.id },
+    }))],
+    toConfirm: [...toConfirm.map((order) => ({
       orderId: order.id,
       itemName: order.itemName,
       photoUrl: photoOf(order),
@@ -2310,8 +2382,21 @@ async function pendingReviews(request: HttpRequest, _context: InvocationContext)
       closesAt: closesAt(order, releaseDays),
       canNotReceive: actionsFor(order, user.id).includes('not_received'),
       notReceivedCount: order.notReceived?.length ?? 0,
-    })),
-    days: REVIEW_PROMPT_DAYS,
+    })), ...parcelConfirm.map((row) => ({
+      orderId: row.id,
+      itemName: parcelName(row),
+      photoUrl: null,
+      held: false,
+      holdMinor: 0,
+      currency: 'INR',
+      closesAt: parcelClosesAt(row),
+      canNotReceive: requestActions(row, 'customer').includes('not_received'),
+      notReceivedCount: row.notReceived?.length ?? 0,
+      storeSaysDelivered: Boolean(row.storeDeliveredAt),
+      link: parcelLink(row),
+      parcel: { kind: row.kind, ownerId: row.ownerId, id: row.id },
+    }))],
+    days: REVIEW_ASK_DAYS,
   });
 }
 export const pendingReviewsRoute = handler(pendingReviews);
@@ -2924,7 +3009,7 @@ async function submitReversal(request: HttpRequest, _context: InvocationContext)
   record(order, { kind: 'refund', method: methodOf(order), amountMinor, reference: reference || null, recordedBy: user.id });
 
   order.reversal = {
-    ...reversal, reference: reference || null, screenshot: screenshot || null, reversedAt: now, reversedBy: user.id,
+    ...reversal, reference: reference || null, screenshot: await keepInlineProof(screenshot, orderProof(order), user.id), reversedAt: now, reversedBy: user.id,
     amountMinor,
   };
   order.status = 'cancelled_reversed';

@@ -1,15 +1,17 @@
 import { createContext, useContext, useEffect, useState, type ReactNode } from 'react';
 import { Link, useNavigate } from 'react-router-dom';
 import {
-  PRO_FEATURES, bandFor, bandWords, gstSplit, platformFee,
-  type FeeKind, type Pricing, type ProFeatureId,
+  PRO_FEATURES, bandFor, bandWords, gstSplit, platformFee, type FeeKind, type FeeTerms, type Pricing,
+  type ProFeatureId,
 } from '@shared/billing';
 import type { PrimeStatus } from '@shared/prime';
 import { api, type ProStatus } from '../api';
 import { useSession } from '../session';
 import { formatMoney } from '../format';
 import { InfoTip } from './InfoTip';
-import { Modal } from './ui';
+import { Icon, Modal } from './ui';
+import '../styles/Billing.css';
+import { ProBadge } from './ProBadge';
 
 /**
  * Figmark's money, wherever it shows on a screen: the Pro badge beside a
@@ -101,17 +103,6 @@ export function usePrime(ownerId?: string | null): PrimeStatus | null {
     return () => { live = false; };
   }, [owner]);
   return prime;
-}
-
-/* ── The badge ───────────────────────────────────────────────────────────── */
-
-/** PRO beside a store's name: slanted, striped, in motion. */
-export function ProBadge({ size = 'sm', title = 'Pro store' }: { size?: 'sm' | 'md'; title?: string }) {
-  return (
-    <span className={`probadge-sport probadge-sport--${size}`} title={title} aria-label={title}>
-      <span aria-hidden="true">PRO</span>
-    </span>
-  );
 }
 
 /**
@@ -251,6 +242,52 @@ export function FeeHint({ kind, priceMinor, perKg = false }: { kind: FeeKind; pr
       Figmark fee on this sale: <b>{formatMoney(fee.totalMinor)}</b>
       {band && <> ({bandWords(band, (minor) => formatMoney(minor))}{gstNote})</>}
       {' '}· you keep <b>{formatMoney(Math.max(0, priceMinor - fee.totalMinor))}</b>
+    </span>
+  );
+}
+
+/**
+ * The fee terms a new sale of this kind would be made on, from the live pricing.
+ * A request already made keeps its own (`request.feeTerms`).
+ */
+export function liveFeeTerms(pricing: Pricing, kind: FeeKind): FeeTerms {
+  const gst = pricing.gst.enabled && pricing.gst.applyTo.platform ? { rateBp: pricing.gst.rateBp, mode: pricing.gst.mode } : null;
+  return kind === 'forwarder'
+    ? { kind, perKgMinor: pricing.fees.forwarderPerKgMinor, discountBp: 0, gst, at: '' }
+    : { kind, feeBands: pricing.fees[kind], discountBp: 0, gst, at: '' };
+}
+
+/**
+ * Under every price a store names for a job - a payment link, a quote: what it
+ * charges, Figmark's commission on it, and what it keeps. With `terms` the
+ * request's own fixed terms are used; without, today's pricing.
+ */
+export function JobFee({ kind, amountMinor, kg = null, terms = null, example = false }: {
+  kind: FeeKind; amountMinor: number; kg?: number | null; terms?: FeeTerms | null;
+  /** A worked example (a parcel of `kg` at the quoted rate) rather than the price itself. */
+  example?: boolean;
+}) {
+  const pricing = usePricing();
+  const used = terms ?? (pricing ? liveFeeTerms(pricing, kind) : null);
+  if (!used) return null;
+  const weighed = used.kind === 'forwarder' && (kg ?? 0) > 0;
+  const band = weighed ? null : bandFor(used.feeBands ?? [], Math.max(0, amountMinor));
+  const gstNote = used.gst ? ` ${used.gst.mode === 'inclusive' ? 'incl.' : '+'} ${used.gst.rateBp / 100}% GST` : '';
+  const rate = weighed
+    ? `${formatMoney(used.perKgMinor ?? 0)}/kg × ${kg} kg`
+    : band ? bandWords(band, (minor) => formatMoney(minor)) : 'none';
+  if (amountMinor <= 0) {
+    return <span className="jobfee jobfee--rate"><Icon name="tag" size={13} /> Figmark commission: <b>{rate}</b>{gstNote} of the price</span>;
+  }
+  const fee = platformFee(used, { amountMinor, kg });
+  return (
+    <span className="jobfee" aria-label="Figmark commission">
+      <span className="jobfee__line"><span>{example ? `A ${kg} kg parcel — you bill` : 'You charge'}</span><b>{formatMoney(amountMinor)}</b></span>
+      <span className="jobfee__line jobfee__line--fee"><span>Figmark commission <small>({rate}{gstNote})</small></span><b>− {formatMoney(fee.totalMinor)}</b></span>
+      <span className="jobfee__line jobfee__line--keep"><span>You keep</span><b>{formatMoney(Math.max(0, amountMinor - fee.totalMinor))}</b></span>
+      <small className="jobfee__note">{example
+        ? 'Every parcel on this quote is weighed and billed at your rate; Figmark takes its fee per chargeable kg, on your monthly statement.'
+        : `The customer pays you ${formatMoney(amountMinor)} direct; the commission goes on your monthly Figmark statement once you confirm the payment.`}</small>
     </span>
   );
 }

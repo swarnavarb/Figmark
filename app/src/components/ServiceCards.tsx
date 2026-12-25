@@ -4,8 +4,9 @@ import { api, type RouteMatch, type SearchStore, type StudioMatch } from '../api
 import { FREIGHT_MODE_LABELS } from '@shared/service-stores';
 import { countryCode, countryFlag } from '@shared/countries';
 import { formatMoney } from '../format';
-import { accentStyle } from './StoreKit';
+import { accentStyle } from './storeAccent';
 import { gradientFor, initialsOf } from '../format';
+import '../styles/ServiceCards.css';
 
 /**
  * Forwarders and artists, shown where they are some use.

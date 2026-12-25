@@ -1,7 +1,9 @@
+import type { BusinessRegistration, VerificationState } from '@shared/models';
 import type { StatsView as CoachStatsView } from '@shared/coach-log';
 import type { AnswerView } from '@shared/coach-learn';
 import type { CancelFlag, CancelSettings, CancelStats, FeeStatement, Pricing, ProState, ProVoucher } from '@shared/billing';
 import type { HealthResponse } from '@shared/contracts';
+import type { HabitKind } from '@shared/habits';
 import type { BehaviourAppeal, BehaviourDecision, BehaviourKind, BehaviourReview, BehaviourWarning } from '@shared/behaviour';
 import type { Dispute, DisputeDecision, DisputeSanction, ManagerRights, FeePayment, ReleaseDuty, ReviewRequest, SellerTrustSignals, TradeOverride, TradeRight, TrustSignals } from '@shared/models';
 import type { LearnDoc, LearnTab } from '@shared/learn';
@@ -74,6 +76,8 @@ export interface AdminUserRow {
   tradeOverride: TradeOverride | null;
   /** Asked for a manual review of their verification, and still waiting. */
   reviewRequest: ReviewRequest | null;
+  /** A business registration they sent, and where it stands. */
+  business: (BusinessRegistration & { status: VerificationState['businessRegistration'] }) | null;
 }
 
 export interface EmailProviderUsage {
@@ -96,7 +100,7 @@ export interface AdminUserDetail {
   /** Why this account cannot be deleted yet. Empty means it can. */
   blockers: string[];
   /** Each warning sign, counted now, with its limit. */
-  behaviour: { kind: BehaviourKind; label: string; hint: string; count: number; limit: number }[];
+  behaviour: { kind: BehaviourKind | HabitKind; label: string; hint: string; count: number; limit: number }[];
 }
 
 export interface AdminDisputeRow {
@@ -245,7 +249,7 @@ export interface ActionItem {
 export interface ActionCentre {
   at: string;
   items: ActionItem[];
-  health: { score: 'good' | 'watch' | 'bad'; items: { label: string; state: 'good' | 'watch' | 'bad'; says: string }[] };
+  health: { score: 'good' | 'watch' | 'bad'; items: { label: string; state: 'good' | 'watch' | 'bad'; says: string; todo?: string; link?: string }[] };
   totals: { people: number | null; waiting: number };
   charts: {
     days: number;
@@ -257,6 +261,9 @@ export interface ActionCentre {
     moneyMinor: number[] | null;
   };
 }
+
+/** A warning the system sent somebody. */
+export interface WarningSentRow { id: string; userId: string; name: string; title: string; body: string; at: string }
 
 /** An alert in the console's own inbox. */
 export interface OpsAlert {
@@ -328,6 +335,11 @@ export const admin = {
   emailUsage: () => request<{ providers: EmailProviderUsage[] }>('/ops/email-usage'),
   /** People who cannot finish verifying and asked an operator to look, oldest first. */
   reviews: () => request<{ users: AdminUserRow[] }>('/ops/reviews'),
+  /** Business registrations waiting to be checked, oldest first. */
+  businessRequests: () => request<{ users: AdminUserRow[] }>('/ops/business-requests'),
+  /** Approve a registration (the green tick) or turn it down with a note they are sent. */
+  decideBusiness: (id: string, body: { approve: boolean; note: string; askedAt: string }) =>
+    post<{ user: AdminUserRow }>(`/ops/users/${encodeURIComponent(id)}/business`, body),
   /** People over a warning-sign limit waiting for a decision, longest waiting first. */
   behaviourReviews: () => request<{ users: (AdminUserRow & { waitingSince: string | null })[] }>('/ops/behaviour-reviews'),
   /** Decide what follows someone's warning signs; anything but no action sends them the note. */
@@ -348,6 +360,10 @@ export const admin = {
   actionCentre: () => request<ActionCentre>('/ops/action-centre'),
   /** The console's own alerts; never an operator's personal notifications. */
   inbox: () => request<{ items: OpsAlert[]; unread: number }>('/ops/inbox'),
+  /** Whose warnings wait for a decision, and the warnings lately sent. */
+  warnings: () => request<{ waiting: ActionItem[]; sent: WarningSentRow[] }>('/ops/warnings'),
+  /** A habit alert looked into, with nothing to decide. */
+  inboxDone: (id: string) => post<{ ok: true }>('/ops/inbox/done', { id }),
   /** Mark alerts read for this operator: the ones named, or all. */
   inboxRead: (ids?: string[]) => post<{ ok: true }>('/ops/inbox/read', ids ? { ids } : {}),
   /** What a person has done and what was done about them, newest first. */

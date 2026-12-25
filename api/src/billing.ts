@@ -10,7 +10,7 @@ import { isOperator } from './auth/mock-provider.js';
 import type { OrderStatus } from '../../shared/enums.js';
 import { orderMoney, rupees } from '../../shared/payments.js';
 import { STORE_KINDS, storeOf } from '../../shared/service-stores.js';
-import { storeKey, type ServiceRequest } from '../../shared/service-work.js';
+import { requestPartsMinor, storeKey, type ServiceRequest } from '../../shared/service-work.js';
 import type { getRepository } from './data/index.js';
 import { mapLimit } from './data/lot-view.js';
 import { notify } from './functions/notify.js';
@@ -166,7 +166,7 @@ export function orderFeeLine(order: Order): FeeLine | null {
 export function requestFeeLine(request: ServiceRequest): FeeLine | null {
   if (!request.feeTerms || !request.payment?.confirmedAt || request.status === 'cancelled' || request.status === 'declined') return null;
   const kg = request.bill?.chargeableKg ?? request.chargeableKg ?? null;
-  const basis = request.payment.amountMinor;
+  const basis = request.payment.amountMinor + requestPartsMinor(request);
   const fee = platformFee(request.feeTerms, { amountMinor: basis, kg });
   if (fee.totalMinor <= 0) return null;
   return {
@@ -468,6 +468,26 @@ export async function spendStoreCredit(
   });
   if (spent > 0) await repository.updateUser({ ...person, storeCredits: next });
   return spent;
+}
+
+/**
+ * Puts back credit spent on one request or order whose payment fell through.
+ * Saves the person; returns what went back.
+ */
+export async function unspendStoreCredit(repository: Repo, userId: string, storeId: string, orderId: string): Promise<number> {
+  const person = await repository.getUserById(userId);
+  if (!person?.storeCredits?.length) return 0;
+  let back = 0;
+  const next = person.storeCredits.map((credit) => {
+    if (credit.storeId !== storeId) return credit;
+    const mine = credit.spends.filter((spend) => spend.orderId === orderId);
+    if (mine.length === 0) return credit;
+    const amount = mine.reduce((sum, spend) => sum + spend.amountMinor, 0);
+    back += amount;
+    return { ...credit, spentMinor: Math.max(0, credit.spentMinor - amount), spends: credit.spends.filter((spend) => spend.orderId !== orderId) };
+  });
+  if (back > 0) await repository.updateUser({ ...person, storeCredits: next });
+  return back;
 }
 
 /* ── Pro, enforced ───────────────────────────────────────────────────────── */

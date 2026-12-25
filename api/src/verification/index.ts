@@ -1,8 +1,9 @@
+import { setName } from '../../../shared/names.js';
 import { createHash, createHmac, randomInt, timingSafeEqual } from 'node:crypto';
-import type { ReviewRequest, ReviewStep, User } from '../../../shared/models.js';
+import type { BusinessIdKind, BusinessRegistration, Gender, ReviewRequest, ReviewStep, User, VerificationState } from '../../../shared/models.js';
 import { deriveCapabilities } from '../../../shared/capabilities.js';
 import {
-  fullyVerified, maskMobile, mobileDigits, normalizeIndianMobile, verifiedChecks, type VerifiedChecks,
+  BUSINESS_IDS, cleanBusinessId, fullyVerified, maskMobile, mobileDigits, normalizeIndianMobile, verifiedChecks, type VerifiedChecks,
 } from '../../../shared/verification.js';
 import { config } from '../config.js';
 import { EmailUnavailableError, sendEmail } from './email-providers.js';
@@ -54,11 +55,15 @@ export interface VerificationStatus {
   /** Set while a WhatsApp code is waiting to be messaged in. */
   phoneChallenge: { expiresAt: string; error: string | null } | null;
   emailCodePending: boolean;
-  aadhaar: { name: string; last4: string; at: string } | null;
+  aadhaar: { name: string; dob: string; gender: string; last4: string; at: string } | null;
+  /** Date of birth and gender: typed, until the Aadhaar's replace them. */
+  details: { dob: string | null; gender: Gender | null };
   /** Which pieces this deployment can actually run. */
   ready: { email: boolean; whatsapp: boolean; aadhaar: boolean };
   /** A manual review the person asked for and no operator has decided yet. */
   review: ReviewRequest | null;
+  /** The business registration they sent, if any, and where it stands. */
+  business: (Omit<BusinessRegistration, 'decidedBy'> & { status: VerificationState['businessRegistration'] }) | null;
   /**
    * What the account may do now, and whether that is an operator's decision
    * rather than its checks - so the page can say "an operator let you sell"
@@ -68,6 +73,7 @@ export interface VerificationStatus {
 }
 
 export function statusOf(user: User): VerificationStatus {
+  const { decidedBy: _operator, ...business } = user.verification.business ?? { decidedBy: null };
   const phone = user.challenges?.phone;
   const aadhaar = user.verification.proofs?.aadhaar;
   const capabilities = deriveCapabilities(user);
@@ -77,13 +83,15 @@ export function statusOf(user: User): VerificationStatus {
     phone: user.phone,
     phoneChallenge: phone ? { expiresAt: phone.expiresAt, error: phone.error ?? null } : null,
     emailCodePending: Boolean(user.challenges?.email && Date.parse(user.challenges.email.expiresAt) > Date.now()),
-    aadhaar: aadhaar ? { name: aadhaar.name, last4: aadhaar.last4, at: aadhaar.at } : null,
+    aadhaar: aadhaar ? { name: aadhaar.name, dob: aadhaar.dob, gender: aadhaar.gender, last4: aadhaar.last4, at: aadhaar.at } : null,
+    details: { dob: user.about?.dob ?? null, gender: user.about?.gender ?? null },
     ready: {
       email: config.verification.email !== null || devCodesAllowed(),
       whatsapp: config.verification.whatsapp !== null,
       aadhaar: aadhaarReady(),
     },
     review: user.reviewRequest ?? null,
+    business: 'legalName' in business ? { ...business, status: user.verification.businessRegistration } : null,
     access: {
       canBuy: capabilities.canBuy,
       canSell: capabilities.canSell,
@@ -121,6 +129,47 @@ export async function requestReview(repository: Repository, user: User, stuckOn:
     throw new VerificationError(400, 'note_required', 'Say in a line what is stopping you, so an operator knows what to check.');
   }
   user.reviewRequest = { stuckOn: stuckOn as ReviewStep, note: text.slice(0, REVIEW_NOTE_MAX), at: now() };
+  user.updatedAt = now();
+  await repository.updateUser(user);
+}
+
+/**
+ * A shop run by a registered business sends its registration to be checked.
+ *
+ * Only on top of the person's own checks: the green tick says all of them. An
+ * operator looks the number up in its public register and decides. Sending new
+ * details puts them back in the queue, and a tick given for the old ones goes.
+ */
+export async function requestBusiness(repository: Repository, user: User, body: Record<string, unknown>): Promise<void> {
+  if (!fullyVerified(user)) {
+    throw new VerificationError(409, 'verify_first', 'Verify your email, WhatsApp number and Aadhaar first.');
+  }
+  const words = (value: unknown, max: number) => (typeof value === 'string' ? value.trim().replace(/\s+/g, ' ').slice(0, max) : '');
+  const legalName = words(body.legalName, 120);
+  const address = words(body.address, 300);
+  if (legalName.length < 3) throw new VerificationError(400, 'name_required', 'Enter the business name as it is registered.');
+  if (typeof body.idKind !== 'string' || !Object.hasOwn(BUSINESS_IDS, body.idKind)) {
+    throw new VerificationError(400, 'invalid_id_kind', 'Choose which registration number you have.');
+  }
+  const idKind = body.idKind as BusinessIdKind;
+  const idNumber = cleanBusinessId(idKind, typeof body.idNumber === 'string' ? body.idNumber : '');
+  if (!idNumber) {
+    throw new VerificationError(400, 'invalid_id', `That does not look like a ${BUSINESS_IDS[idKind].label}. It should look like ${BUSINESS_IDS[idKind].example}.`);
+  }
+  if (address.length < 10) throw new VerificationError(400, 'address_required', 'Enter the registered address of the business.');
+  user.verification = {
+    ...user.verification,
+    businessRegistration: 'pending',
+    business: { legalName, idKind, idNumber, address, askedAt: now(), decidedAt: null, decidedBy: null, note: null },
+  };
+  user.updatedAt = now();
+  await repository.updateUser(user);
+}
+
+/** Takes the registration off the account, and with it the green tick. */
+export async function withdrawBusiness(repository: Repository, user: User): Promise<void> {
+  if (!user.verification.business) return;
+  user.verification = { ...user.verification, businessRegistration: 'unverified', business: null };
   user.updatedAt = now();
   await repository.updateUser(user);
 }
@@ -340,11 +389,14 @@ export async function consumePasswordResetCode(repository: Repository, user: Use
 
 /* ── Phone, over WhatsApp ──────────────────────────────────────────────── */
 
-/** The exact words the person sends. The webhook reads the code and account back out of it. */
+/**
+ * The words the person sends: the code, then their account id without its
+ * `usr_`, which is how the webhook finds the account without a search.
+ */
 const phoneMessage = (userId: string, code: string) =>
-  `Figmark verification code ${code} for account ${userId}. Send this message as it is to verify my number.`;
+  `Verify my number for my Figmark account: ${code}-${userId.replace(/^usr_/, '')}`;
 
-const PHONE_MESSAGE_PATTERN = /code\s+([A-Z0-9]{6})\s+for\s+account\s+(usr_[A-Za-z0-9_-]+)/i;
+const PHONE_MESSAGE_PATTERN = /figmark[^:]*:\s*([A-Z0-9]{6})-([A-Za-z0-9_-]+)/i;
 
 export async function startPhone(repository: Repository, user: User): Promise<{ link: string; message: string; businessNumber: string; expiresAt: string }> {
   const whatsapp = config.verification.whatsapp;
@@ -352,9 +404,6 @@ export async function startPhone(repository: Repository, user: User): Promise<{ 
     throw new VerificationError(503, 'whatsapp_unconfigured', `WhatsApp verification is not set up on this server yet. ${ASK_FOR_REVIEW}`);
   }
   if (verifiedChecks(user).phone) throw new VerificationError(409, 'already_verified', 'Your WhatsApp number is already verified.');
-  if (!normalizeIndianMobile(user.phone)) {
-    throw new VerificationError(400, 'phone_needed', 'Add your Indian mobile number first - the one linked to your Aadhaar.');
-  }
   let code = '';
   for (let i = 0; i < 6; i += 1) code += PHONE_CODE_ALPHABET[randomInt(0, PHONE_CODE_ALPHABET.length)];
   const expiresAt = minutesFromNow(PHONE_CODE_MINUTES);
@@ -406,21 +455,6 @@ export function whatsappSignatureValid(rawBody: string, header: string | null): 
   return /^[0-9a-f]{64}$/.test(given) && sameHash(expected, given);
 }
 
-/** A reply in the same chat. Free inside the 24 hours after they message; best-effort. */
-async function reply(to: string, text: string): Promise<void> {
-  const whatsapp = config.verification.whatsapp;
-  if (!whatsapp?.accessToken || !whatsapp.phoneNumberId) return;
-  try {
-    await fetch(`https://graph.facebook.com/v21.0/${whatsapp.phoneNumberId}/messages`, {
-      method: 'POST',
-      headers: { authorization: `Bearer ${whatsapp.accessToken}`, 'content-type': 'application/json' },
-      body: JSON.stringify({ messaging_product: 'whatsapp', to, type: 'text', text: { body: text } }),
-    });
-  } catch {
-    // The verification stands whether or not the courtesy reply arrives.
-  }
-}
-
 interface InboundMessage {
   from: string;
   text: string;
@@ -448,45 +482,43 @@ export function inboundMessages(body: unknown): InboundMessage[] {
 /**
  * One message someone sent Figmark on WhatsApp.
  *
- * WhatsApp has already proved the sender holds that SIM, so a message carrying
- * a live code for an account, sent from that account's own number, verifies
- * the number. Anything else is answered with what went wrong - both in the
- * chat and on the screen they are waiting on.
+ * WhatsApp has already proved the sender holds that number, so a message
+ * carrying a live code for an account verifies the number it came from. That
+ * number becomes the account's, whatever was typed before, unless another
+ * account has verified it. What went wrong is said on the screen they are waiting on;
+ * nothing is sent back in the chat, because WhatsApp charges for replies.
  */
 export async function handleWhatsAppMessage(repository: Repository, message: InboundMessage): Promise<'verified' | 'ignored' | 'refused'> {
   const sender = normalizeIndianMobile(message.from);
   const match = PHONE_MESSAGE_PATTERN.exec(message.text);
-  if (!match) {
-    await reply(message.from, 'Hi! To verify your number, tap "Verify on WhatsApp" in the Figmark app and send the message it fills in.');
-    return 'ignored';
-  }
-  const code = match[1] ?? '';
-  const userId = match[2] ?? '';
-  const user = await repository.getUserById(userId);
+  if (!match) return 'ignored';
+  const user = await repository.getUserById(`usr_${match[2] ?? ''}`);
   const challenge = user?.challenges?.phone;
+  if (!user || !challenge) return 'refused';
 
   const refuse = async (why: string) => {
-    if (user && challenge) {
-      challenge.error = why;
-      user.updatedAt = now();
-      await repository.updateUser(user);
-    }
-    await reply(message.from, `Not verified: ${why}`);
+    challenge.error = why;
+    user.updatedAt = now();
+    await repository.updateUser(user);
     return 'refused' as const;
   };
 
-  if (!user || !challenge || !sameHash(challenge.hash, hashCode(user.id, code))) {
-    return refuse('that code is not one Figmark issued. Get a new one in the app.');
+  if (!sameHash(challenge.hash, hashCode(user.id, match[1] ?? ''))) {
+    return refuse('that message is an old one. Open WhatsApp from this page and send the new message.');
   }
-  if (Date.parse(challenge.expiresAt) < Date.now()) return refuse('that code has expired. Get a new one in the app.');
+  if (Date.parse(challenge.expiresAt) < Date.now()) return refuse('that message has expired. Get a new one below.');
   if (!sender) return refuse('only Indian mobile numbers (+91) can be verified, because Aadhaar carries an Indian mobile.');
   // Older accounts kept the number as typed (spaces, no +91), so compare canonical forms.
   if (sender !== normalizeIndianMobile(user.phone)) {
-    return refuse(
-      `you messaged from ${maskMobile(sender)}, but your Figmark account has ${maskMobile(user.phone)}. ` +
-        'Send it from that number, or change the number on your account to this one and try again. ' +
-        'It must be the mobile linked to your Aadhaar.',
-    );
+    // Typed in on another account but never proved there: it belongs to whoever just proved it.
+    const holder = await repository.getUserByIdentifier(sender);
+    if (holder && holder.id !== user.id && !verifiedChecks(holder).phone) await repository.dropPhone(holder);
+    try {
+      await changePhone(repository, user, sender);
+    } catch (err) {
+      if (!(err instanceof VerificationError)) throw err;
+      return refuse(`${maskMobile(sender)} is already on another Figmark account. Sign in to that account, or send the message from another number.`);
+    }
   }
 
   user.challenges = { ...user.challenges, phone: null };
@@ -497,11 +529,25 @@ export async function handleWhatsAppMessage(repository: Repository, message: Inb
   };
   user.updatedAt = now();
   await repository.updateUser(user);
-  await reply(message.from, 'Your number is verified on Figmark. Next: verify your Aadhaar in the app.');
   return 'verified';
 }
 
 /* ── Aadhaar Secure QR ─────────────────────────────────────────────────── */
+
+const AADHAAR_GENDERS: Record<string, Gender> = { M: 'male', F: 'female', T: 'transgender' };
+
+/** The name, date of birth and gender on the account become the Aadhaar's, over anything typed before. */
+function fillFromAadhaar(user: User, qr: { name: string; dob: string; gender: string }): void {
+  const name = qr.name.trim().slice(0, 80);
+  if (name) setName(user, name);
+  // Older cards carry only a year, which is no date to keep.
+  const day = /^(\d{2})[-/](\d{2})[-/](\d{4})$/.exec(qr.dob.trim());
+  user.about = {
+    ...(user.about ?? { hereTo: [], interests: [], pincode: null, at: now() }),
+    dob: day ? `${day[3]}-${day[2]}-${day[1]}` : null,
+    gender: AADHAAR_GENDERS[qr.gender.trim().toUpperCase()] ?? null,
+  };
+}
 
 /** Whether there is any UIDAI key to check a QR against. */
 function aadhaarReady(): boolean {
@@ -561,6 +607,7 @@ export async function verifyAadhaar(repository: Repository, user: User, qrText: 
         },
       },
     };
+    fillFromAadhaar(user, qr);
     // All three passed on their own: a review asked for earlier has nothing left to decide.
     if (fullyVerified(user)) user.reviewRequest = null;
     user.updatedAt = now();

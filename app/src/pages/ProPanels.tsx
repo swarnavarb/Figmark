@@ -248,7 +248,7 @@ export function Returns({ deep }: { deep: DeepResponse }) {
           <div key={row.category} className="insbar">
             <span>{row.category}</span>
             <span className="insbar__track">
-              <span className={`insbar__fill insbar__fill--${row.ratePercent >= 20 ? 'warn' : 'violet'}`} style={{ width: `${Math.max(row.ratePercent ? 3 : 0, row.ratePercent)}%` }} />
+              <span className={`insbar__fill insbar__fill--${row.ratePercent >= 20 ? 'warn' : 'violet'}`} style={{ ['--w' as string]: `${Math.max(row.ratePercent ? 3 : 0, row.ratePercent)}%` }} />
             </span>
             <b>{row.ratePercent}%</b>
           </div>

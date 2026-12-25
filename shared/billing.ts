@@ -18,6 +18,7 @@
  */
 
 import { DEFAULT_LOYALTY, cleanLoyaltySettings, type LoyaltySettings } from './loyalty.js';
+import { DEFAULT_LIMITS, cleanLimits, type WatchLimits } from './watch-limits.js';
 import { DEFAULT_BEHAVIOUR, cleanBehaviourSettings, type BehaviourSettings } from './behaviour.js';
 
 /* ── Platform fee ────────────────────────────────────────────────────────── */
@@ -283,6 +284,8 @@ export interface Pricing {
   cancels: CancelSettings;
   /** Warning signs on buyers and sellers: see behaviour.ts. */
   behaviour: BehaviourSettings;
+  /** Reminders and habit warnings: see watch-limits.ts. Never in the public copy. */
+  limits: WatchLimits;
   loyalty: LoyaltySettings;
   updatedAt?: string | null;
   updatedBy?: string | null;
@@ -294,7 +297,7 @@ export const DEFAULT_PRICING: Pricing = {
       { upToMinor: 50_000, mode: 'flat', value: 1_000 },
       { upToMinor: null, mode: 'percent', value: 300 },
     ],
-    artist: [{ upToMinor: null, mode: 'percent', value: 500 }],
+    artist: [{ upToMinor: null, mode: 'percent', value: 100 }],
     forwarderPerKgMinor: 1_000,
   },
   graceDays: 7,
@@ -317,6 +320,7 @@ export const DEFAULT_PRICING: Pricing = {
   },
   cancels: { enabled: true, windowDays: 30, maxPct: 20, minOrders: 5, minCancels: 10, pauseDirect: true },
   behaviour: { ...DEFAULT_BEHAVIOUR },
+  limits: DEFAULT_LIMITS,
   loyalty: DEFAULT_LOYALTY,
 };
 
@@ -437,6 +441,10 @@ export function cleanPricing(input: unknown): { pricing: Pricing } | { error: st
   if ('error' in behaviour) return behaviour;
   pricing.behaviour = behaviour.behaviour;
 
+  const limits = cleanLimits(raw.limits, pricing.limits);
+  if ('error' in limits) return limits;
+  pricing.limits = limits.limits;
+
   const loyalty = cleanLoyaltySettings(raw.loyalty, pricing.loyalty);
   if ('error' in loyalty) return loyalty;
   pricing.loyalty = loyalty.loyalty;
@@ -541,6 +549,7 @@ export function platformFee(
 ): { feeMinor: number; gstMinor: number; totalMinor: number; beforeDiscountMinor: number } {
   let fee = 0;
   if (terms.kind === 'forwarder') {
+    // A forwarder pays per chargeable kg, on every parcel - custom quotes included.
     fee = Math.round((terms.perKgMinor ?? 0) * Math.max(0, basis.kg ?? 0));
   } else {
     const band = bandFor(terms.feeBands ?? [], basis.amountMinor);

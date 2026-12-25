@@ -214,7 +214,7 @@ function KeptLine({ worst, priceMinor, label = 'Worst case you keep' }: { worst:
         <b>{money(Math.max(0, worst.keptMinor))} <small>of {money(priceMinor)}</small></b>
       </div>
       <div className="ofc-kept__bar" role="img" aria-label={`${Math.round(share * 100)}% of the price kept`}>
-        <span style={{ width: `${share * 100}%` }} />
+        <span style={{ ['--w' as string]: `${share * 100}%` }} />
       </div>
     </div>
   );

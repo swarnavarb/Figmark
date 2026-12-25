@@ -1,6 +1,7 @@
-import type { CreditRecord, Listing, Order, PreOrder, SellerPaymentDetails } from './models.js';
+import type { CreditRecord, Listing, Order, PaymentWay, PreOrder, SellerPaymentDetails } from './models.js';
 import { bookingsClosed } from './preorder.js';
 import { orderTotalMinor } from './service-stores.js';
+import { rupees } from './money.js';
 
 /**
  * Stock, expiry and money-in-instalments, shared by the API and the app.
@@ -213,10 +214,8 @@ export function allocatePayment(
   return { lines, extraMinor: left };
 }
 
-/** Rupees for timeline notes the server writes, matching the app's formatting. */
-export function rupees(minor: number): string {
-  return `₹${Math.round(minor / 100).toLocaleString('en-IN')}`;
-}
+/** Rupees for timeline notes the server writes: money.ts, passed on for those who read it here. */
+export { rupees };
 
 /** The method an order was first paid by. Older orders are read from whether protection was bought. */
 export function methodOf(order: Pick<Order, 'paymentMethod' | 'protection'>): 'direct' | 'protected' {
@@ -270,8 +269,30 @@ export const PAYMENT_METHOD_LABELS = {
  * and with Buyer Protection not open yet, nothing can be bought at all.
  */
 export function hasPaymentDetails(payment: SellerPaymentDetails | null | undefined): boolean {
-  if (!payment) return false;
-  return Boolean(payment.upiId?.trim() || payment.qrUrl || (payment.accountNumber?.trim() && payment.ifsc?.trim()));
+  return paymentWays(payment).some(isPayable);
+}
+
+function isPayable(way: PaymentWay): boolean {
+  return Boolean(way.upiId?.trim() || way.qrUrl || (way.accountNumber?.trim() && way.ifsc?.trim()));
+}
+
+/** Whether a way to pay has anything in it at all. */
+export function isPaymentWayEmpty(way: PaymentWay): boolean {
+  return !(way.label?.trim() || way.upiId?.trim() || way.qrUrl || way.accountName?.trim()
+    || way.accountNumber?.trim() || way.ifsc?.trim() || way.instructions?.trim());
+}
+
+/** Every way a seller takes money, the first one first, with the empty ones left out. */
+export function paymentWays(payment: SellerPaymentDetails | null | undefined): PaymentWay[] {
+  if (!payment) return [];
+  const { more, ...first } = payment;
+  return [first, ...(more ?? [])].filter((way) => !isPaymentWayEmpty(way));
+}
+
+/** The record a list of ways is saved as: the first on the record, the rest in `more`. */
+export function paymentFromWays(ways: PaymentWay[]): SellerPaymentDetails {
+  const [first = {}, ...rest] = ways;
+  return { ...first, more: rest };
 }
 
 /**

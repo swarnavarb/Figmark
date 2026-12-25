@@ -1,3 +1,5 @@
+import { renameEverywhere } from '../public-name.js';
+import { fullNameOf } from '../../../shared/names.js';
 import { app, type HttpRequest, type HttpResponseInit, type InvocationContext } from '@azure/functions';
 import type { User } from '../../../shared/models.js';
 import { getAuthService } from '../auth/index.js';
@@ -6,10 +8,11 @@ import { getRepository } from '../data/index.js';
 import { tooFast } from '../rate-limit.js';
 import {
   VerificationError, changePhone, confirmEmail, confirmEmailChange, handleWhatsAppMessage, inboundMessages, startEmail,
-  requestReview, startEmailChange, startPhone, statusOf, verifyAadhaar, whatsappSignatureValid, withdrawReview,
+  requestBusiness, requestReview, startEmailChange, startPhone, statusOf, verifyAadhaar, whatsappSignatureValid, withdrawBusiness, withdrawReview,
 } from '../verification/index.js';
 import { MockAuthProvider } from '../auth/mock-provider.js';
 import { aadhaarTestAllowed, testAadhaarQr } from '../verification/aadhaar-test.js';
+import { forgetIndex } from '../shop-identity.js';
 import { error, handler, json } from './http.js';
 
 /**
@@ -74,9 +77,9 @@ async function emailConfirm(request: HttpRequest) {
 }
 
 /**
- * POST /api/verify/email/change - { email, password }: a code to the new address.
+ * POST /api/verify/email/change - { email, credential or password }: a code to the new address.
  *
- * The password is asked again, so a session left open somewhere cannot move
+ * Who it is is asked again, so a session left open somewhere cannot move
  * the account to an inbox somebody else holds - and with it every reset code.
  */
 async function emailChangeStart(request: HttpRequest) {
@@ -95,9 +98,7 @@ async function emailChangeStart(request: HttpRequest) {
   if (!(auth instanceof MockAuthProvider)) {
     throw new VerificationError(501, 'not_implemented', 'Your email is managed by the identity provider. Change it there.');
   }
-  if (!(await auth.passwordMatches(user.id, String(body.password ?? '')))) {
-    throw new VerificationError(403, 'wrong_password', 'That is not your password.');
-  }
+  await auth.confirmOwner(user.id, body);
   const repository = await getRepository();
   const holder = await repository.getUserByIdentifier(address);
   if (holder && holder.id !== user.id) {
@@ -142,7 +143,11 @@ async function aadhaar(request: HttpRequest) {
   const slow = await tooFast(user.id, 'verify_aadhaar');
   if (slow) return slow;
   const body = await readJson(request);
-  await verifyAadhaar(await getRepository(), user, String(body.qr ?? ''), body.consent === true);
+  const repository = await getRepository();
+  const before = [user.displayName, fullNameOf(user)];
+  await verifyAadhaar(repository, user, String(body.qr ?? ''), body.consent === true);
+  // Verified either way: an old post still under the name typed before is no reason to say it failed.
+  await renameEverywhere(repository, user, before).catch((err: unknown) => console.error('Renaming old posts failed.', err));
   return json(200, { status: statusOf(user) });
 }
 
@@ -171,6 +176,22 @@ async function review(request: HttpRequest) {
   const repository = await getRepository();
   if (body.withdraw === true) await withdrawReview(repository, user);
   else await requestReview(repository, user, body.stuckOn, body.note);
+  return json(200, { status: statusOf(user) });
+}
+
+/**
+ * POST /api/verify/business - { legalName, idKind, idNumber, address }: send a
+ * business registration to be checked, or { withdraw: true } to remove it.
+ */
+async function business(request: HttpRequest) {
+  const user = await signedInRow(request);
+  const slow = await tooFast(user.id, 'verify_review');
+  if (slow) return slow;
+  const body = await readJson(request);
+  const repository = await getRepository();
+  if (body.withdraw === true) await withdrawBusiness(repository, user);
+  else await requestBusiness(repository, user, body);
+  forgetIndex();
   return json(200, { status: statusOf(user) });
 }
 
@@ -230,6 +251,7 @@ export const verifyPhoneStartRoute = verifying(phoneStart);
 export const verifyPhoneNumberRoute = verifying(phoneNumber);
 export const verifyAadhaarRoute = verifying(aadhaar);
 export const verifyReviewRoute = verifying(review);
+export const verifyBusinessRoute = verifying(business);
 export const verifyAadhaarTestRoute = verifying(aadhaarTest);
 export const whatsappWebhookRoute = handler(whatsappWebhook);
 
@@ -244,4 +266,5 @@ app.http('verify-phone-number', { ...anon, methods: ['POST'], route: 'verify/pho
 app.http('verify-aadhaar', { ...anon, methods: ['POST'], route: 'verify/aadhaar', handler: verifyAadhaarRoute });
 app.http('verify-aadhaar-test', { ...anon, methods: ['POST'], route: 'verify/aadhaar/test', handler: verifyAadhaarTestRoute });
 app.http('verify-review', { ...anon, methods: ['POST'], route: 'verify/review', handler: verifyReviewRoute });
+app.http('verify-business', { ...anon, methods: ['POST'], route: 'verify/business', handler: verifyBusinessRoute });
 app.http('verify-whatsapp-webhook', { ...anon, methods: ['GET', 'POST'], route: 'verify/whatsapp/webhook', handler: whatsappWebhookRoute });
