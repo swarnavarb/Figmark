@@ -434,6 +434,9 @@ function ShopConsole({ store, onChanged, justOpened = false }: { store: StoreAcc
   // While the coach (Prime) is open, its Needs attention says all this; "Needs you" steps aside, and comes back if Prime lapses.
   // The coach is the owner's; the crew sees it only once the owner shares it.
   const coachShown = (store.isOwner || store.coachCrew === true) && (canList || isAdmin);
+  // Which shop's coach has its answer: until then the room held for it shows a loader.
+  const [coachReadyFor, setCoachReadyFor] = useState<string | null>(null);
+  const coachReady = useCallback(() => setCoachReadyFor(store.ownerId), [store.ownerId]);
   const coachOpen = usePrime(store.ownerId)?.open === true && coachShown;
 
   return (
@@ -498,11 +501,11 @@ function ShopConsole({ store, onChanged, justOpened = false }: { store: StoreAcc
       </header>
 
       <HeldOpen name={`shop-top:${active === 'items' ? 'full' : 'slim'}`} first={!coachShown ? 0 : active === 'items' ? 440 : 122}
-        waiting={<SkelShopTop />}>
+        waiting={coachShown && coachReadyFor !== store.ownerId ? <SkelShopTop /> : undefined}>
         {!coachOpen && <NeedsYou store={store} todo={data?.todo ?? null} section={active} onGo={setSection} />}
 
         {/* What needs the shop, what to do next and when, with a button into the tool for each. */}
-        {coachShown && <Suspense fallback={null}><ShopCoach store={store} /></Suspense>}
+        {coachShown && <Suspense fallback={null}><ShopCoach store={store} onReady={coachReady} /></Suspense>}
       </HeldOpen>
 
       <nav className="selltabs" data-shop-tabs="" role="tablist" aria-label="Shop">

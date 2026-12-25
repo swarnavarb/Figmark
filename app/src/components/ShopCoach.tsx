@@ -275,7 +275,8 @@ function readCoach(id: string): Promise<CoachData> {
   return read;
 }
 
-export function ShopCoach({ store }: { store: StoreAccess }) {
+/** `onReady` is called once the coach has its answer: what it shows, or that it could not be read. */
+export function ShopCoach({ store, onReady }: { store: StoreAccess; onReady?: () => void }) {
   const prime = usePrime(store.ownerId);
   // Start the read now; a shop without Prime is simply refused, and nothing shows it.
   useEffect(() => { if (prime?.open) void readCoach(store.ownerId).catch(() => undefined); }, [store.ownerId, prime?.open]);
@@ -292,10 +293,13 @@ export function ShopCoach({ store }: { store: StoreAccess }) {
   };
   // Platform fees sit in the coach for the owner, Prime or not: the money is theirs to see.
   const fees = useFeeDue(store.isOwner);
-  if (prime === null) return null;
+  const locked = prime !== null && !prime.open;
+  useEffect(() => { if (locked) onReady?.(); }, [locked, onReady]);
+  // Money owed does not wait for the coach.
+  if (prime === null) return <FeeDueCard view={fees} onlyDue />;
   // Open, the coach holds what needs the shop. Shut, the shop still sees the
   // listings Figmark sent back: they are not part of Prime.
-  if (prime.open) return <CoachCard store={store} prime={prime} folded={slim} onFold={fold} fees={fees} />;
+  if (prime.open) return <CoachCard store={store} prime={prime} folded={slim} onFold={fold} fees={fees} onReady={onReady} />;
   return (
     <>
       <NeedsAttention store={store} />
@@ -304,10 +308,11 @@ export function ShopCoach({ store }: { store: StoreAccess }) {
   );
 }
 
-function CoachCard({ store, prime, folded, onFold: fold, fees }: {
+function CoachCard({ store, prime, folded, onFold: fold, fees, onReady }: {
   store: StoreAccess; prime: PrimeStatus; folded: boolean; onFold: (next: boolean) => void;
   /** Platform fees, the owner's only: a line on the card, the full block inside the coach. */
   fees: FeesView | null;
+  onReady?: () => void;
 }) {
   const [data, setData] = useState<CoachData | null>(() => cachedCoach(store.ownerId));
   const [failed, setFailed] = useState(false);
@@ -363,6 +368,8 @@ function CoachCard({ store, prime, folded, onFold: fold, fees }: {
   }, [load, store.ownerId]);
   // Opened from a notice (a listing fix, or Prime unlocking): straight to Needs attention.
   const hasData = Boolean(data);
+  const settled = hasData || failed;
+  useEffect(() => { if (settled) onReady?.(); }, [settled, onReady]);
   useEffect(() => {
     if (!hasData) return;
     const query = new URLSearchParams(window.location.search);
@@ -371,7 +378,7 @@ function CoachCard({ store, prime, folded, onFold: fold, fees }: {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [hasData]);
   // A coach that cannot read the shop says nothing rather than something wrong - but fees still show.
-  if (failed || !data) return <FeeDueCard view={fees} />;
+  if (failed || !data) return <FeeDueCard view={fees} onlyDue={!failed} />;
   const { plan, signals } = data;
   // Urgent tips are already in Needs attention; the next step is the best of the rest.
   const top = plan.tips.find((tip) => tip.area !== 'urgent') ?? plan.tips[0];
