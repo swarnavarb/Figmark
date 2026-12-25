@@ -70,7 +70,7 @@ export function ProtectedNote() {
 
 /** The way in from Home, for a guest: joining, or getting back to an account they had here. */
 const GREETINGS = {
-  new: { title: 'New to Figmark?', text: 'Every seller is ID-checked.', button: 'Join free', mode: 'signup' },
+  new: { title: 'New to Figmark?', text: '', button: 'Join free', mode: 'signup' },
   back: { title: 'Welcome back', text: 'Log in to see your orders and saved items.', button: 'Log in', mode: 'signin' },
 } as const;
 
@@ -91,7 +91,7 @@ export function WelcomePanel() {
           <section key={who} className={`fmintro ${who === 'back' ? 'fmintro--back' : 'fmintro--new'}`} aria-label={title}>
             <div className="fmintro__copy">
               <h2 className="fmintro__title">{title}</h2>
-              <p className="fmintro__text">{text}</p>
+              {text && <p className="fmintro__text">{text}</p>}
             </div>
             <button type="button" className="btn fmintro__cta" onClick={() => promptAuth(undefined, mode)}>{button}</button>
           </section>
