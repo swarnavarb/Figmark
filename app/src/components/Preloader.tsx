@@ -42,6 +42,20 @@ export function applyDeferredStyles(): void {
   for (const link of document.querySelectorAll<HTMLLinkElement>('link[data-fm-css]')) link.media = 'all';
 }
 
+/** Said once the loading screen is off the page, so the shell can draw a fresh strip (AppShell). */
+export const BOOT_GONE = 'figmark:boot-gone';
+
+/**
+ * The loading screen, off the page, with the strip of colour over it. Safari
+ * picks its status bar colour again only when the bar at the top is a new one,
+ * and the app's was drawn underneath all this: the shell replaces it now.
+ */
+function takeAway(veil: HTMLElement): void {
+  veil.remove();
+  window.dispatchEvent(new Event(BOOT_GONE));
+  document.getElementById('boot-top')?.remove();
+}
+
 /**
  * Home opens on its own first screen instead of the logo (vite.first-screen.ts): the
  * same header and welcome the app draws. It goes the moment the app's copy is
@@ -56,7 +70,7 @@ function handOver(veil: HTMLElement, then?: () => void): void {
     if (!drawn) { frame = window.setTimeout(look, 50); return; }
     window.clearTimeout(frame);
     const tapped = veil.querySelector<HTMLElement>('.is-tapped');
-    veil.remove();
+    takeAway(veil);
     window.setTimeout(() => document.documentElement.removeAttribute('data-opening'), 3000);
     if (tapped) {
       const says = (element: Element) => `${element.tagName}|${element.getAttribute('aria-label') ?? element.textContent?.trim()}`;
@@ -101,7 +115,7 @@ export function liftBootScreen(then?: () => void): void {
     // What opened with the page stood still (--enter, styles.css); what comes later may rise in.
     window.setTimeout(() => document.documentElement.removeAttribute('data-opening'), 3000);
     window.setTimeout(() => {
-      veil.remove();
+      takeAway(veil);
       then?.();
     }, 220);
   };

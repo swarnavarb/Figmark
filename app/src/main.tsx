@@ -137,8 +137,13 @@ function App() {
   const { pathname } = useLocation();
 
   if (loading) {
+    // The shell's strip of colour at the top edge, before there is a shell
+    // (see .topstrip in the stylesheet).
     return (
-      <PageLoading />
+      <>
+        <div className="topstrip" aria-hidden="true" />
+        <PageLoading />
+      </>
     );
   }
 

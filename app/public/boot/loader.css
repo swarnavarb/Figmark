@@ -14,6 +14,17 @@
 }
 .boot--out { opacity: 0; visibility: hidden; }
 
+/* Safari colours the bar under the clock from what is pinned at the top edge,
+   and this screen is dark and covers the app's own strip (.topstrip in
+   styles.css, whose size this repeats). So the section's colour is pinned over
+   it, from the first frame until the app's strip takes over. */
+.boottop {
+  position: fixed; top: 0; left: 0; right: 0; z-index: 2147483001;
+  height: calc(env(safe-area-inset-top, 0px) + 12px);
+  clip-path: inset(0 0 6px 0);
+  background-color: var(--boot-top, #B6FF2E);
+}
+
 /* Home opens on its own first screen (vite.first-screen.ts), so no logo before it. */
 [data-first] .boot { display: block; overflow: hidden; place-content: normal; justify-items: normal; }
 [data-first] .boot > .fmload, [data-first] .boot > .boot__word { display: none; }
