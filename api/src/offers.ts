@@ -119,7 +119,16 @@ export async function priceBuyerBasket(
     }
     return line;
   });
-  return { orders, pricing: priceBasket(lines, { repeatBuyer }) };
+  // Only what the buyer has gone ahead with counts towards an offer. An item
+  // left in the cart is no purchase: it must not make one that was paid for
+  // cheaper. So each checkout is priced as if it were placed now, beside the
+  // orders already placed and not beside the rest of the cart.
+  const placed = lines.filter((_, at) => orders[at]!.placedAt !== null);
+  const pricing = priceBasket(placed, { repeatBuyer });
+  lines.forEach((line, at) => {
+    if (orders[at]!.placedAt === null) pricing.set(line.id, priceBasket([...placed, line], { repeatBuyer }).get(line.id)!);
+  });
+  return { orders, pricing };
 }
 
 function describe(pricing: LinePricing): string {

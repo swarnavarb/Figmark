@@ -3,6 +3,7 @@ import { rupees } from '../../shared/payments.js';
 import { inLot } from '../../shared/fulfilment.js';
 import type { Order, StageEvent } from '../../shared/models.js';
 import { CONFIRM_PROMPT_AFTER_DAYS, autoReleaseDue, awaitingBuyerConfirm, closesAt, daysFrom, daysLeft, isStopped } from '../../shared/orders.js';
+import { isClosed } from '../../shared/disputes.js';
 import { autoReleaseDays } from './settings.js';
 import { coarseStage, lotEndIndex, routeOf } from '../../shared/routes.js';
 import type { getRepository } from './data/index.js';
@@ -274,6 +275,12 @@ export async function settleDue(order: Order, repository: Repo): Promise<Order> 
   );
 }
 
+/** A dispute on this order that nobody has settled or withdrawn yet. */
+export async function openDisputeOn(order: Pick<Order, 'id' | 'disputeLinks'>, repository: Repo): Promise<boolean> {
+  const found = await Promise.all((order.disputeLinks ?? []).map((link) => repository.getDispute(order.id, link.id)));
+  return found.some((dispute) => dispute !== null && !isClosed(dispute));
+}
+
 /**
  * Closes a delivered order with nothing held once the buyer has had the
  * auto-release window to say otherwise and said nothing: the seller marked it
@@ -287,9 +294,16 @@ async function closeIfQuiet(order: Order, repository: Repo): Promise<Order> {
   if (!sentAt) return order;
   const days = (await autoReleaseDays(repository)) + (order.closeExtraDays ?? 0);
   if (Date.parse(sentAt) + days * 86_400_000 > Date.now()) return order;
+  // A dispute is the buyer saying otherwise: nothing closes until it is over.
+  if (await openDisputeOn(order, repository)) return order;
   const now = new Date().toISOString();
   const newlyDelivered = order.status !== 'delivered' && deliver(order, { by: 'system', now, releaseDays: 0 });
-  appendEvent(order, { note: `Closed automatically: the buyer reported no problem within ${days} days of dispatch.`, by: 'system', now });
+  appendEvent(order, {
+    note: order.disputeLinks?.length
+      ? `Closed automatically: its dispute is over and ${days} days have passed since dispatch.`
+      : `Closed automatically: the buyer reported no problem within ${days} days of dispatch.`,
+    by: 'system', now,
+  });
   order.completedAt = order.completedAt ?? now;
   order.updatedAt = now;
   await countCompleted(order, repository);
@@ -317,6 +331,8 @@ export async function sendClosingReminders(repository: Repo, now = Date.now()): 
     const order = await settleDue(waiting, repository);
     const closes = closesAt(order, days);
     if (!closes || Date.parse(closes) <= now) continue;
+    // Nothing is counting down while they argue it out, and they have already said it is wrong.
+    if (await openDisputeOn(order, repository)) continue;
     // Asked from the third day after dispatch; before that it may simply still be on its way.
     const sentAt = order.checkpoints?.dispatched ?? order.checkpoints?.delivered;
     if (sentAt && now - Date.parse(sentAt) < CONFIRM_PROMPT_AFTER_DAYS * 86_400_000) continue;

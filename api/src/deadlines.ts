@@ -3,7 +3,7 @@ import {
 } from '../../shared/deadlines.js';
 import type { Order } from '../../shared/models.js';
 import { isDispatched } from '../../shared/orders.js';
-import { creditLeft, rupees } from '../../shared/payments.js';
+import { creditLeft, reversalCredit, rupees } from '../../shared/payments.js';
 import type { ServiceRequest } from '../../shared/service-work.js';
 import { loadPricing } from './billing.js';
 import type { getRepository } from './data/index.js';
@@ -93,7 +93,7 @@ export async function sweepRefundReminders(repository: Repo, now = Date.now()): 
     if (!reversal || reversal.reversedAt) continue;
     const stage = refundReminderDue(reversal.initiatedAt, reversal.remindedDay, behaviour.refundOverdueDays, now, limits);
     // Part of it may have been sent or spent already: only what is left is owed.
-    const credit = (order.credits ?? []).find((entry) => entry.origin === 'cancelled');
+    const credit = reversalCredit(order);
     if (credit?.status === 'refund_pending') continue;
     const owedMinor = credit ? creditLeft(credit) : reversal.amountMinor;
     if (stage === null || owedMinor <= 0) continue;

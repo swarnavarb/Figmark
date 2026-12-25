@@ -392,6 +392,11 @@ export async function placeOrder(
 
   await repository.updateOrder(order);
 
+  // Only now does it count towards the buyer's other orders from this shop: an
+  // offer the two earn together brings the earlier one's price down here, not
+  // when this was still an unpaid item in the cart.
+  await repriceBasket(repository, order.sellerId, order.buyerId, 'ordered', { include: [order], actorId });
+
   // A sale the post made: counted once per buyer, on the post itself.
   if (order.fromPost) {
     const buyer = order.buyerId;
@@ -577,7 +582,20 @@ export async function returnSpentStoreCredit(repository: Repo, order: Order, act
       note: `🎁 ${rupees(back)} of store credit went back to the buyer${graceDays > 0 ? `, with ${graceWords(graceDays)} added to its time - as long as this order held it` : ''}.`,
     },
   ];
+  // Otherwise an order paid wholly with it still reads as paid, with no payment
+  // to show for it, and the full price is owed back in cash as well.
+  if (order.paymentStatus !== 'claimed') order.paymentStatus = statusOfPayments(order);
   return back;
+}
+
+/**
+ * Paid, part paid or unpaid, read from the payments left on the order and not
+ * from `orderMoney`: with none left it would take a stale 'paid' at its word.
+ */
+function statusOfPayments(order: Order): 'unpaid' | 'partially_paid' | 'paid' {
+  const paidMinor = (order.payments ?? []).filter((payment) => payment.kind !== 'refund')
+    .reduce((sum, payment) => sum + payment.amountMinor, 0);
+  return paidMinor === 0 ? 'unpaid' : paidMinor >= orderTotalMinor(order) ? 'paid' : 'partially_paid';
 }
 
 /**
@@ -706,12 +724,7 @@ export async function returnKeptCredit(repository: Repo, order: Order, actorId: 
       { stage: order.stage, enteredAt: now, note: `💰 ${rupees(returned)} of kept credit returned to the buyer's balance with the seller.`, recordedBy: actorId },
     ];
   }
-  // Read from what is left, not `orderMoney`: with no records left it would
-  // take the stale 'paid' status at its word.
-  const paidMinor = order.payments.filter((payment) => payment.kind !== 'refund')
-    .reduce((sum, payment) => sum + payment.amountMinor, 0);
-  const totalMinor = orderTotalMinor(order);
-  order.paymentStatus = paidMinor === 0 ? 'unpaid' : paidMinor >= totalMinor ? 'paid' : 'partially_paid';
+  order.paymentStatus = statusOfPayments(order);
   return returned;
 }
 

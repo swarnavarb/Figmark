@@ -696,39 +696,54 @@ export function reconcileFeeBook(
   const seen = new Set<string>();
   let changed = false;
   const lines: FeeLine[] = [];
+  /* A sale that went away and came back after its month closed is owed again
+     as an entry of its own, `<sale>#<month>`. All of a sale's entries, oldest
+     first: at most one of them is owed at a time. */
+  const entriesOf = new Map<string, string[]>();
+  const saleOf = (id: string) => id.split('#')[0]!;
+  for (const id of Object.keys(book).sort()) entriesOf.set(saleOf(id), [...(entriesOf.get(saleOf(id)) ?? []), id]);
+  /** Takes an entry's fee off: as if never counted in its own month, as a minus line after. */
+  const takeOff = (id: string) => {
+    const entry = next[id]!;
+    if (entry.month >= current) delete next[id];
+    else next[id] = { ...entry, reversedIn: current, reversedAt: nowIso };
+    changed = true;
+  };
 
   for (const line of live) {
     // Gateway fees come out of the payment as it is released; nothing to hold.
     if (line.via !== 'direct') { lines.push(line); continue; }
     seen.add(line.id);
     const month = feeMonthOf(line.at);
-    const was = next[line.id];
-    if (!was) {
+    const ids = entriesOf.get(line.id) ?? [];
+    const owed = ids.filter((id) => !next[id]!.reversedIn);
+    // One sale, one fee: any owed more than once comes off again.
+    for (const extra of owed.slice(1)) takeOff(extra);
+    const id = owed[0] ?? ids.at(-1);
+    if (id === undefined) {
       next[line.id] = { line, month };
       changed = true;
-    } else if (was.reversedIn) {
+      continue;
+    }
+    const was = next[id]!;
+    if (was.reversedIn) {
       // Back again (a cancellation undone): drop the minus line while its
       // month is still open; a closed one stands, and the fee is owed anew now.
-      if (was.reversedIn === current) next[line.id] = { line: was.line, month: was.month };
+      if (was.reversedIn === current) next[id] = { line: was.line, month: was.month };
       else next[`${line.id}#${current}`] = { line: { ...line, id: `${line.id}#${current}`, at: nowIso }, month: current };
       changed = true;
-    } else if (month === current && JSON.stringify(was.line) !== JSON.stringify(line)) {
-      next[line.id] = { line, month };
-      changed = true;
+    } else if (was.month === current) {
+      // Owed anew this month, it keeps its own id and date.
+      const fresh = id === line.id ? line : { ...line, id, at: was.line.at };
+      if (JSON.stringify(was.line) !== JSON.stringify(fresh)) {
+        next[id] = { line: fresh, month: id === line.id ? month : was.month };
+        changed = true;
+      }
     }
   }
 
   for (const [id, entry] of Object.entries(next)) {
-    if (seen.has(id) || id.includes('#')) continue;
-    if (entry.reversedIn) continue;
-    if (entry.month >= current) {
-      // Gone within its own month: it simply never counted.
-      delete next[id];
-      changed = true;
-    } else {
-      next[id] = { ...entry, reversedIn: current, reversedAt: nowIso };
-      changed = true;
-    }
+    if (!seen.has(saleOf(id)) && !entry.reversedIn) takeOff(id);
   }
 
   for (const [id, entry] of Object.entries(next)) {
