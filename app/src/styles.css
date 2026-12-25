@@ -8120,23 +8120,15 @@ body:has(.undobar) .toasts { bottom: calc(var(--tabbar-h) + 17px + 96px); }
  */
 .topstrip {
   position: fixed; top: 0; left: 0; right: 0; z-index: calc(var(--z-float) + 1);
-  height: var(--strip-h);
+  /* Safari passes over a bar 10px tall or less, so it is 6px taller than what
+     shows; the clip keeps the rest off the header's logo and icons. */
+  height: calc(var(--strip-h) + 6px);
+  clip-path: inset(0 0 6px 0);
   /* A plain rgb(), never color-mix() or a gradient: iOS reads this value
      straight from the style (see below), and only a resolved colour counts. */
   background-color: rgb(var(--top-rgb));
 }
 :root:has(.roombar--forum) .topstrip { --top-rgb: 198 39 203; }
-/* A blurred tail the strip can trail, so the page passes under it rather than
-   meeting an edge. Off: the header no longer slides away, so it never shows. */
-.topstrip::after {
-  content: ''; position: absolute; top: 100%; left: 0; right: 0; height: var(--glass-tail);
-  /* No backdrop-filter here: a backdrop filter on the strip makes iOS draw
-     its own blur under the clock again (see below). */
-  background: linear-gradient(180deg, rgb(var(--top-rgb)), rgb(var(--top-rgb) / 0));
-  opacity: 0;
-  transition: opacity var(--dur-2) var(--ease);
-  pointer-events: none;
-}
 /*
  * What Safari looks for: the fixed or sticky box WebKit hit-tests 4px inside
  * the top edge (LocalFrameView::fixedContainerEdges), at least 90% of the
