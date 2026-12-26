@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useRef, useState } from 'react';
+import { useCallback, useEffect, useRef, useState, type CSSProperties } from 'react';
 import { Link } from 'react-router-dom';
 import { FILMS, type FilmId } from '../components/SellFilms';
 import { UPCOMING } from '../components/Trust';
@@ -203,6 +203,9 @@ function FeatureFilm({ film: id, title, sky }: { film: FilmId; title: string; sk
   );
 }
 
+/** A block's own colour, which the stylesheet mixes into its ground. */
+const tint = (sky: string) => ({ '--sky': sky }) as CSSProperties;
+
 export function SellBenefits() {
   const { promptAuth } = useSession();
   const join = () => promptAuth('Create a free account to open your shop.', 'signup');
@@ -236,16 +239,16 @@ export function SellBenefits() {
       {SPOTLIGHTS.map(({ id, film, title, text, sky, tag, numbered, points }) => {
         const List = numbered ? 'ol' : 'ul';
         return (
-          <section key={id} id={`sell-${id}`} tabIndex={-1} className="sellb__spot" aria-labelledby={`sell-${id}-title`}>
-            <div className="sellb__spotfilm"><FeatureFilm film={film} title={title} sky={sky} /></div>
-            <div>
-              <h2 id={`sell-${id}-title`}>{title}</h2>
+          <section key={id} id={`sell-${id}`} tabIndex={-1} className="sellb__spot" style={tint(sky)} aria-labelledby={`sell-${id}-title`}>
+            <FeatureFilm film={film} title={title} sky={sky} />
+            <div className="sellb__spottext">
               {tag && <p className="sellb__tag">{tag}</p>}
+              <h2 id={`sell-${id}-title`}>{title}</h2>
               <p className="sellb__lede">{text}</p>
-              <List className={`sellb__points${numbered ? ' sellb__points--steps' : ''}`}>
-                {points.map((point) => <li key={point.name}><b>{point.name}</b><span>{point.text}</span></li>)}
-              </List>
             </div>
+            <List className={`sellb__points${numbered ? ' sellb__points--steps' : ''}`}>
+              {points.map((point) => <li key={point.name}><b>{point.name}</b><span>{point.text}</span></li>)}
+            </List>
           </section>
         );
       })}
@@ -253,15 +256,17 @@ export function SellBenefits() {
       <h2 id="sell-more" tabIndex={-1} className="sellb__more">Everything else you get</h2>
 
       {CHAPTERS.map((chapter) => (
-        <section key={chapter.id} id={`sell-${chapter.id}`} tabIndex={-1} className="sellb__chapter" aria-labelledby={`sell-${chapter.id}-title`}>
+        <section key={chapter.id} id={`sell-${chapter.id}`} tabIndex={-1} className="sellb__chapter" style={tint(chapter.sky)} aria-labelledby={`sell-${chapter.id}-title`}>
           <h3 id={`sell-${chapter.id}-title`} className="sellb__chapterhead">{chapter.title}</h3>
           {chapter.note && <p className="sellb__note">{chapter.note}</p>}
-          <ul className="sellb__grid">
+          <ul className="sellb__grid" data-over={chapter.features.length % 3}>
             {chapter.features.map(({ film, title, text }) => (
               <li key={film} className="sellb__item">
                 <FeatureFilm film={film} title={title} sky={chapter.sky} />
-                <h4>{title}</h4>
-                <p>{text}</p>
+                <div className="sellb__itemtext">
+                  <h4>{title}</h4>
+                  <p>{text}</p>
+                </div>
               </li>
             ))}
           </ul>
