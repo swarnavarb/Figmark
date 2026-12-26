@@ -15,6 +15,7 @@ import { PageLoading } from '../components/Feedback';
 import { SuccessMoment, firstTime } from '../components/SuccessMoment';
 import { ServiceNudge } from '../components/ServiceCards';
 import { haptic } from '../haptics';
+import { useNoIndex } from '../components/PageTitle';
 import { BackLink } from '../components/ScrollManager';
 import { useSave } from '../components/useSave';
 import { Canopy, DetailBlocks, Gallery, Urgency } from '../components/ListingBlocks';
@@ -73,6 +74,7 @@ const TIER_NOTES: Record<string, string> = {
 
 /** An item that is gone: what is like it, and the shop it came from, instead of a dead end. */
 function MissingItem({ id }: { id: string }) {
+  useNoIndex();
   const [shop, setShop] = useState<{ handle: string; name: string } | null>(null);
   useEffect(() => {
     let live = true;
@@ -380,7 +382,7 @@ export function ListingPage() {
       toast(roster.mine?.waitlisted ? `You are on the waitlist, #${roster.mine.waitlisted}.` : 'You left the waitlist.', 'ok');
     });
   const waitlistLabel = onWaitlist ? `On the waitlist · #${onWaitlist}` : 'Join the waitlist';
-  // The money, as the server will work it out: price × quantity, the offer, shipping, and - while it fills - what filling saves.
+  // The money, as the server will work it out: price × quantity, the offer, and - while it fills - what filling saves. Shipping is paid later, so it is shown but not added.
   const linePrice = priceLine({
     unitPriceMinor: Math.max(100, listing.priceMinor - linkOff), quantity: qty,
     shippingPerItemMinor: listing.shippingMinor, shippingBands: listing.shippingBands, offers: listing.offers,

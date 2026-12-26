@@ -138,6 +138,11 @@ jobs:
           # preview URL.
           production_branch: main
 
+      - name: Check the site answers
+        env:
+          SITE: ${{ steps.deploy.outputs.static_web_app_url }}
+        run: node scripts/check-live-site.mjs "$SITE"
+
   deploy_development:
     name: Deploy to Static Web Apps (development)
     permissions:
@@ -175,6 +180,11 @@ jobs:
           # its production slot rather than a branch environment of its own.
           # Load-bearing: see the comment on the production deploy step above.
           production_branch: development
+
+      - name: Check the site answers
+        env:
+          SITE: ${{ steps.deploy.outputs.static_web_app_url }}
+        run: node scripts/check-live-site.mjs "$SITE"
 
   deploy_preview:
     name: Deploy to Static Web Apps (preview)
@@ -214,6 +224,11 @@ jobs:
           # app's production slot (the development site).
           deployment_environment: preview
           production_branch: development
+
+      - name: Check the site answers
+        env:
+          SITE: ${{ steps.deploy.outputs.static_web_app_url }}
+        run: node scripts/check-live-site.mjs "$SITE"
 
   # The timers. Static Web Apps' managed functions run HTTP triggers only, so
   # the same API build also goes to a plain Function App started from

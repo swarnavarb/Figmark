@@ -7,7 +7,7 @@
 }
 .pyo__tile small { color: var(--text-dim); font-size: var(--t-xs); }
 .pyo__tile b { font-size: var(--t-lg); font-variant-numeric: tabular-nums; }
-.pyo__tile span { color: var(--text-faint); font-size: var(--t-xs); }
+.pyo__tile span { color: var(--text-dim); font-size: var(--t-xs); }
 .pyo__tileheld { background: var(--violet-soft); border-color: var(--violet-line); }
 .pyo__tilerel { background: var(--aqua-soft); border-color: var(--aqua-line); }
 .pyo__tiledisp { background: var(--coral-soft); border-color: var(--coral-line); }

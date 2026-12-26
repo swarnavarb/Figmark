@@ -133,7 +133,7 @@ export function CollectorChip() {
   if (!view) return null;
   return (
     <Link to="/quests" className={`qchip${gain ? (gain.xp > 0 ? ' is-gain' : ' is-loss') : ''}`} key={gain?.id}
-      aria-label={`Level ${view.level} ${view.title}, open Quests`}>
+      title={`Level ${view.level} ${view.title} - open Quests`}>
       {view.streak.current > 0 && (
         <span className="qchip__streak" title={`${view.streak.current}-day streak`}>
           <Glyph name="flame" size={13} />{view.streak.current}
@@ -170,7 +170,7 @@ export function StoreChip() {
   const { level } = shop;
   return (
     <Link to={`/quests?shop=${encodeURIComponent(shop.id)}`} className="qchip"
-      aria-label={`${shop.name}: level ${level.level} ${level.title}, open shop quests`}>
+      title={`${shop.name}: level ${level.level} ${level.title} - open shop quests`}>
       <LevelRing level={level.level} progress={level.progress} size={30} />
       <span className="qchip__text">
         <small>Store</small>
@@ -226,7 +226,7 @@ export function Sticker({ sticker, onOpen }: { sticker: StickerView; onOpen?: ()
   const body = (
     <>
       <span className={`qsticker__hex qhue--${sticker.hue} qtier--${sticker.tier}`}><Glyph name={sticker.glyph} size={22} /></span>
-      <span className="qsticker__name">{sticker.name}</span>
+      <span className="qsticker__name">{sticker.name}</span>{' '}
       {/* Every honour carries a pill under its name, so the row lines up: the
           metal it reached, "Earned" for a one-step one, "Locked" until then. */}
       <span className={`qsticker__tier qsticker__tier--${sticker.earned ? sticker.tier : 0}`}>
@@ -236,7 +236,7 @@ export function Sticker({ sticker, onOpen }: { sticker: StickerView; onOpen?: ()
   );
   const className = `qsticker${sticker.earned ? '' : ' is-locked'}`;
   return onOpen ? (
-    <button type="button" className={`${className} qsticker--tap`} onClick={onOpen} aria-label={`${sticker.name}: ${!sticker.earned ? 'Locked' : sticker.tiers.length > 1 ? STICKER_TIER_NAMES[sticker.tier] : 'Earned'}`}>
+    <button type="button" className={`${className} qsticker--tap`} onClick={onOpen}>
       {body}
     </button>
   ) : (

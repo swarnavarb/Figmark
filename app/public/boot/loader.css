@@ -14,15 +14,44 @@
 }
 .boot--out { opacity: 0; visibility: hidden; }
 
+/* Safari colours the bar under the clock from what is pinned at the top edge,
+   and this screen is dark and covers the app's own strip (.topstrip in
+   styles.css, whose size this repeats). So the section's colour is pinned over
+   it, from the first frame until the app's strip takes over. */
+.boottop {
+  position: fixed; top: 0; left: 0; right: 0; z-index: 2147483001;
+  height: calc(env(safe-area-inset-top, 0px) + 16px);
+  -webkit-background-clip: text; background-clip: text;
+  box-shadow: inset 0 calc(env(safe-area-inset-top, 0px) + 6px) 0 var(--boot-top, #B6FF2E);
+  pointer-events: none;
+  background-color: var(--boot-top, #B6FF2E);
+}
+/* Safari on an iPhone will not take the acid green: see --top-rgb in styles.css. */
+@supports (-webkit-touch-callout: none) {
+  @media (display-mode: browser) {
+    /* !important: tone.js sets it on the element itself. */
+    :root[data-tone='buy'] { --boot-top: #669C08 !important; }
+  }
+}
+
 /* Home opens on its own first screen (vite.first-screen.ts), so no logo before it. */
 [data-first] .boot { display: block; overflow: hidden; place-content: normal; justify-items: normal; }
 [data-first] .boot > .fmload, [data-first] .boot > .boot__word { display: none; }
+/* Not pinned, unlike the logo's screen, and no second strip or pinned header
+   inside it: Safari can hold on to the colour of a full-screen pinned layer
+   after it has gone, which left the bar under the clock dark on Home alone.
+   Nothing scrolls until the app is under it, so it looks the same. */
+[data-first] .boot { position: absolute; inset: 0 0 auto; height: 100vh; height: 100dvh; }
+[data-first] .boot__page .topstrip { display: none; }
+[data-first] .boot__page .nav { position: relative; }
 html:not([data-first]) .boot__page { display: none; }
 /* Somebody signed in has no welcome and no "Log in". */
+/* Both greetings are drawn (WelcomePanel in Trust.tsx): the one for this browser shows. */
+html:not([data-returning]) .boot__page .fmintro--back, [data-returning] .boot__page .fmintro--new { display: none; }
 [data-member] .boot__page .fmintro, [data-member] .boot__page .navlogin { display: none; }
 .boot__page .is-tapped { opacity: 0.6; }
 /* Already on the glass: the app's copy does not arrive a second time. */
-[data-first] .boot__page *, [data-first] #root .page, [data-first] #root .qfeed__band, [data-first] #root .fmfeat { animation: none; }
+[data-first] .boot__page *, [data-first] #root .page, [data-first] #root .qfeed__band { animation: none; }
 
 .fmload { position: relative; width: 112px; height: 112px; display: grid; place-items: center; }
 

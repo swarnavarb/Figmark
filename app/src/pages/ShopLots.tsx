@@ -572,7 +572,7 @@ function LotCard({ summary, onOpen }: {
   }
 
   return (
-    <article role="button" tabIndex={0} aria-label={`Open ${lotTagOf(lot.name)}`}
+    <article role="button" tabIndex={0} title={`Open ${lotTagOf(lot.name)}`}
       className={`lotbox lotbox--${hue}${opening ? ' is-opening' : ''}`}
       onClick={open}
       onKeyDown={(event) => {

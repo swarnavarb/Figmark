@@ -7,7 +7,7 @@ import { DenyChoice, defaultDenyOutcome, lastDenyChance, type DenyOutcome } from
 import { SkelBlock } from '../components/PageSkeletons';
 import { daysAgainstPromise, dueBy, etaLabel, punctuality } from '@shared/delivery-eta';
 import { InfoTip } from '../components/InfoTip';
-import { liveAddOns, orderTotalMinor } from '@shared/service-stores';
+import { liveAddOns, orderTotalMinor, shippingNotYetDueMinor } from '@shared/service-stores';
 import { DirectDealNote, RaiseDisputeModal } from '../components/DisputeFlows';
 import { RestockChoice } from '../components/RestockChoice';
 import { FreedSpotChoice, spotFor } from '../components/FreedSpotChoice';
@@ -24,7 +24,7 @@ import { isDirect, isLotEvent } from '@shared/fulfilment';
 import {
   WAITING_FOR_A_LOT, laneFlags, lotNo, lotOffset, lotTag, WAITING_FOR_LOT, itemLeaveIndex, renderStepText, stepNameKey, stepTickKey,
 } from '@shared/routes';
-import { NOT_RECEIVED_EXTRA_DAYS, NOT_RECEIVED_MAX, awaitingBuyerConfirm, buyerSettled, daysLeft, daysSince, isOpenUnpaid, isStopped, nothingAtStake, disputeOpensAt, type DisputeSubject, type OrderSide } from '@shared/orders';
+import { NOT_RECEIVED_EXTRA_DAYS, NOT_RECEIVED_MAX, awaitingBuyerConfirm, buyerSettled, daysLeft, daysSince, isOpenUnpaid, isStopped, nothingAtStake, disputeOpensAt, shippingOwedMinor, type DisputeSubject, type OrderSide } from '@shared/orders';
 import { confirmAsk } from '../components/Ask';
 import { DueIcon } from '../components/ShipDialog';
 import { DISPUTE_TOPIC_LABELS, reasonsFor } from '@shared/disputes';
@@ -41,7 +41,7 @@ import { Ladder } from '../components/Ladder';
 import { ReportButton } from '../components/ReportButton';
 import { ProofPicker } from '../components/ProofPicker';
 import { PaymentHistory } from '../components/MoneyParts';
-import { creditLeft, orderMoney } from '@shared/payments';
+import { creditLeft, onlyCreditPaid, orderMoney } from '@shared/payments';
 import { HOLD_MINUTES } from '@shared/stock-holds';
 import { ErrorNotice, Icon, LevelChip, Modal, PersonLink, PageError, useConfirm } from '../components/ui';
 import { ShipmentChip, StatusBanner, buyerStatus, factsFromOrder, sellerStatus } from '../components/OrderStatus';
@@ -413,7 +413,8 @@ export function OrderPage() {
         ? placed && <SellerShipTo order={order} name={state.counterparty.name} handle={state.counterparty.handle} onOpen={() => setCustomerOpen(true)} onDone={() => void load()} />
         : <ShipToPicker orderId={order.id} shipTo={order.shipTo} check={order.addressCheck ?? null} change={order.addressChange ?? null}
           offers={[...new Set((order.appliedOffers ?? []).filter((row) => TOGETHER_OFFER_KINDS.has(row.kind)).map((row) => row.label))]}
-          locked={shipLocked(order)} onChanged={() => void load()} />}
+          locked={shipLocked(order)} packing={Boolean(data.addressLocked) && !shipLocked(order)} chatHref={state.counterparty.handle ? `/messages/${encodeURIComponent(state.counterparty.handle)}` : null}
+          onChanged={() => void load()} />}
       {customerOpen && seller && (
         <CustomerPopup buyerId={order.buyerId} storeId={order.sellerId} name={state.counterparty.name}
           shipTo={order.shipTo} onClose={() => setCustomerOpen(false)} />
@@ -619,7 +620,7 @@ export function OrderPage() {
               </span>
             </div>
             {(order.shippingMinor !== undefined || (order.appliedOffers?.length ?? 0) > 0 || (order.offerRules?.length ?? 0) > 0 || (order.loyaltyOffMinor ?? 0) > 0) && (
-              <PriceBreakdown goodsMinor={order.unitPriceMinor * order.quantity} shippingMinor={order.shippingMinor} quantity={order.quantity} pieces={order.pieces}
+              <PriceBreakdown goodsMinor={order.unitPriceMinor * order.quantity} shippingMinor={order.shippingMinor} shippingLater={shippingNotYetDueMinor(order) > 0} quantity={order.quantity} pieces={order.pieces}
                 discountMinor={order.offerDiscountMinor} applied={order.appliedOffers} rules={order.offerRules}
                 loyalty={order.loyaltyApplied} totalMinor={orderTotalMinor(order)} currency={order.currency} />
             )}
@@ -642,7 +643,7 @@ export function OrderPage() {
               <div className="kv"><dt>Condition</dt><dd>{order.condition}</dd></div>
               <div className="kv">
                 <dt>Payment</dt>
-                <dd>{PAYMENT_WORD[order.paymentStatus] ?? order.paymentStatus}</dd>
+                <dd>{shippingOwedMinor(order) > 0 ? 'Goods paid, shipping due' : PAYMENT_WORD[order.paymentStatus] ?? order.paymentStatus}</dd>
               </div>
               <div className="kv"><dt>Buyer Protection</dt><dd>{HOLD_WORD[order.hold.state] ?? order.hold.state}</dd></div>
               {liveAddOns(order).map((addOn) => (
@@ -1119,7 +1120,9 @@ function OrderActions({ state, onDone, onDealMoved, preOrder = null, cancelAsk =
           <div className="row" style={{ flexWrap: 'wrap' }}>
             {actions.includes('pay_more') && (
               <Link to={`/purchases?pay=${encodeURIComponent(order.id)}`} className="btn btn--lg">
-                💳 Pay more · {formatMoney(orderMoney(order).outstandingMinor, order.currency)} left
+                {shippingOwedMinor(order) > 0
+                  ? <>📦 Pay {formatMoney(shippingOwedMinor(order), order.currency)} shipping</>
+                  : <>💳 Pay more · {formatMoney(orderMoney(order).outstandingMinor, order.currency)} left</>}
               </Link>
             )}
             {actions.includes('settle_claim') && !settling && (
@@ -1146,7 +1149,9 @@ function OrderActions({ state, onDone, onDealMoved, preOrder = null, cancelAsk =
                 🔒 Close the order
               </button>
             )}
-            {(actions.includes('submit_reversal') || actions.includes('request_reversal_details')) && !reversing && (
+            {/* A payment still to be answered on a cancelled order comes first: if it arrived, it goes back too. */}
+            {(actions.includes('submit_reversal') || actions.includes('request_reversal_details'))
+              && !(order.status === 'payment_reversal_pending' && actions.includes('settle_claim')) && !reversing && (
               <button className="btn btn--lg" onClick={() => setReversing(true)}>
                 ↩️ Payment reversal
               </button>
@@ -1948,7 +1953,7 @@ function BuyPanel({ order, preOrder = null, busy, onDealMoved, onPaid }: {
       {plan === 'advance' && quote.advanceMinor != null && (
         <p className="block block--play buyway__adv">
           <b>Booking amount:</b> {quote.advanceFlatMinor ? formatMoney(quote.advanceMinor, quote.currency) : `${quote.advancePercent}%`} now, {formatMoney(quote.itemMinor - quote.advanceMinor, quote.currency)} later
-          from My Purchases — using the same payment method you pick here.
+          from My Purchases{quote.shippingLater && (quote.shippingMinor ?? 0) > 0 ? ', plus the shipping' : ''} — using the same payment method you pick here.
         </p>
       )}
 
@@ -2279,7 +2284,7 @@ function SettleClaim({ order, busy, onAnswer, onCancel }: {
   const [reason, setReason] = useState('');
   // Nothing was ever paid on it: an unchecked "I paid" is all that holds the
   // item, so the seller decides whether the buyer gets another try.
-  const firstMoney = order.status === 'pending_payment' && !order.accepted && (order.payments ?? []).length === 0;
+  const firstMoney = order.status === 'pending_payment' && !order.accepted && onlyCreditPaid(order);
   const deniedBefore = (order.pastClaims ?? []).filter((past) => past.decision === 'denied').length;
   const [outcome, setOutcome] = useState<DenyOutcome>(defaultDenyOutcome(deniedBefore));
   const claim = order.paymentClaim;

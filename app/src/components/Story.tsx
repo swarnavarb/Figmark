@@ -244,15 +244,13 @@ function Diver() {
 }
 
 /**
- * The cast: a stage, its side drapes tied back. The front curtain that rises
+ * The cast: a stage, bare but for its footlights. The front curtain that rolls up
  * on the people and the lamps over them are the cards' own (FollowSuggestions).
  */
 function Stage() {
   return (
     <>
       <span className="sc-haze" />
-      <span className="sc-curtain sc-curtain--left"><i /></span>
-      <span className="sc-curtain sc-curtain--right"><i /></span>
       <span className="sc-footlights" />
     </>
   );

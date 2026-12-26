@@ -25,8 +25,8 @@ export function ShippingChip({ shippingMinor, offers }: { shippingMinor?: number
   if (shippingMinor === 0) return <span className="offr-chip offr-chip--free">Free shipping</span>;
   const way = freeShipShort(offers);
   return way
-    ? <span className="offr-chip offr-chip--free" title={`${way}. Shipping is extra on one item.`}>Free ship with offer</span>
-    : <span className="offr-chip" title="Shipping is extra">+ship</span>;
+    ? <span className="offr-chip offr-chip--free" title={`${way}. Shipping is extra on one item, and paid later.`}>Free ship with offer</span>
+    : <span className="offr-chip" title="Shipping is extra, and paid once the shop can send it">+ship</span>;
 }
 
 /** The small "Wholesale ₹…" highlight on a card, with the best bulk price ("from" it, on hover). */

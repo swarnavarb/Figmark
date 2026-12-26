@@ -1,4 +1,5 @@
 import type { ReactNode, CSSProperties } from 'react';
+import { shippingOwedMinor } from '@shared/orders';
 import type { Order, StageEvent } from '@shared/models';
 import { type RouteStep, type StageIcon } from '@shared/routes';
 import { settledHistory } from '@shared/fulfilment';
@@ -103,7 +104,7 @@ function directSteps(order: Order): Step[] {
       // Pressing Buy only opens a checkout; it is placed once they choose how to pay.
       at: order.placedAt ?? order.createdAt, done: order.placedAt !== null },
     {
-      key: 'paid', icon: '💳', label: order.paymentStatus === 'partially_paid' ? 'Advance paid' : 'Paid',
+      key: 'paid', icon: '💳', label: order.paymentStatus === 'partially_paid' && shippingOwedMinor(order) === 0 ? 'Advance paid' : 'Paid',
       at: paidAt, done: paid,
       detail: order.paymentStatus === 'claimed' ? <span className="faint">Payment sent — the seller is checking it.</span> : undefined,
     },

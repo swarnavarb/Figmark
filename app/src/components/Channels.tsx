@@ -650,8 +650,8 @@ function Message({ card, startsRun, mine, isForum, canPin, onReply, onJump, onOp
         )}
         {/* Hold for reply, react and the rest - the same gesture as in a
             conversation - and double-tap to love. */}
-        <div className="cmsg__bubble" role="button" tabIndex={0} aria-expanded={open}
-          aria-label="Message. Press and hold for actions" {...press}
+        <div className="cmsg__bubble" role="group" tabIndex={0}
+          aria-label="Message. Press Enter, or press and hold, for actions" {...press}
           onDoubleClick={() => void react('love')}
           onKeyDown={(event) => (event.key === 'Enter' || event.key === 'ContextMenu') && setOpen(!open)}>
           {post.powerSale || post.drop ? (
@@ -669,7 +669,8 @@ function Message({ card, startsRun, mine, isForum, canPin, onReply, onJump, onOp
           {photos.length > 0 && (
             <div className={`cmsg__photos cmsg__photos--${Math.min(photos.length, 4)}`}>
               {photos.slice(0, 4).map((url, at) => (
-                <button key={`${url}-${at}`} type="button" className="cmsg__photo" onClick={() => onOpenPhoto(at)}>
+                <button key={`${url}-${at}`} type="button" className="cmsg__photo" onClick={() => onOpenPhoto(at)}
+                  aria-label={`Open photo ${at + 1} of ${photos.length}${at === 3 && photos.length > 4 ? `, +${photos.length - 4} more` : ''}`}>
                   <img src={url} alt="" loading="lazy" />
                   {at === 3 && photos.length > 4 && <span className="cmsg__more">+{photos.length - 4}</span>}
                 </button>

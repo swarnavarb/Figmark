@@ -51,6 +51,7 @@ const {
   logShareRoute, myInviteRoute, openInviteRoute, growthRoute, growthClaimRoute,
 } = await import(new URL('share-routes.js', apiRoot));
 const { ogRoute, ogCardRoute, linkPreviewRoute } = await import(new URL('og-routes.js', apiRoot));
+const { sitemapRoute } = await import(new URL('sitemap-routes.js', apiRoot));
 const {
   myLotsRoute, createLotRoute, lotContentsRoute, assignToLotRoute,
   setTrackingRoute, updateLotDetailsRoute, orderTrackingRoute,
@@ -267,6 +268,7 @@ const routes = [
   ['GET', '/api/growth/:ownerId', growthRoute],
   ['POST', '/api/growth/:ownerId/claim', growthClaimRoute],
   ['GET', '/api/og', ogRoute],
+  ['GET', '/api/sitemap', sitemapRoute],
   ['GET', '/api/og/card/:kind/:name', ogCardRoute],
   ['GET', '/api/link-preview', linkPreviewRoute],
   ['POST', '/api/listings/:id/like', toggleLikeRoute],
@@ -829,11 +831,22 @@ const server = createServer((request, response) => {
     // Shared links answer with the app plus their preview tags, the way the
     // rewrites in staticwebapp.config.json send them to /api/og - and with
     // the original address in the header Static Web Apps uses for it.
-    if (/^\/(r|i|s)\//.test(url.pathname)) {
+    if (/^\/(r|i|s|listing)\//.test(url.pathname)) {
       const headers = new Headers(Object.entries(request.headers).map(([k, v]) => [k, String(v)]));
       headers.set('x-ms-original-url', `http://${request.headers.host ?? 'localhost'}${url.pathname}${url.search}`);
       const result = await ogRoute(
         { headers, query: new URLSearchParams(), params: {}, json: async () => ({}), text: async () => '' },
+        { error: console.error, log: () => {}, warn: console.warn, info: () => {} },
+      );
+      response.writeHead(result.status ?? 200, result.headers ?? {});
+      response.end(result.body);
+      return;
+    }
+
+    // As the rewrite in staticwebapp.config.json does.
+    if (url.pathname === '/sitemap.xml') {
+      const result = await sitemapRoute(
+        { headers: new Headers({ host: request.headers.host ?? 'localhost' }), query: new URLSearchParams(), params: {}, json: async () => ({}), text: async () => '' },
         { error: console.error, log: () => {}, warn: console.warn, info: () => {} },
       );
       response.writeHead(result.status ?? 200, result.headers ?? {});

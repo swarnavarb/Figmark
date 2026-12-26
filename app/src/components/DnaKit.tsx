@@ -150,7 +150,7 @@ export function priceSpan(summary: DnaSummary): string | null {
 export function DnaCard({ summary, lead = 'Product DNA' }: { summary: DnaSummary; lead?: string }) {
   const span = priceSpan(summary);
   return (
-    <Link to={dnaHref(summary.id)} className="dnak__card" aria-label={`${lead}: ${summary.name}`}>
+    <Link to={dnaHref(summary.id)} className="dnak__card">
       <span className="dnak__cardglow" aria-hidden="true" />
       <DnaHelix rungs={9} className="dnak__cardhelix" />
       <span className="dnak__cardbody">

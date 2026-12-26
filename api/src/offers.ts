@@ -5,7 +5,7 @@ import { inLot } from '../../shared/fulfilment.js';
 import { isStopped } from '../../shared/orders.js';
 import { inRound } from '../../shared/preorder.js';
 import { hasAdvance, orderMoney, rupees } from '../../shared/payments.js';
-import { orderTotalMinor } from '../../shared/service-stores.js';
+import { orderTotalMinor, shippingNotYetDueMinor } from '../../shared/service-stores.js';
 import type { getRepository } from './data/index.js';
 import { notify, orderNames } from './functions/notify.js';
 import { choiceLink, choiceMessage, isOfferChoice, offerSettledMinor, orderMessage, syncOfferChoice } from './offer-refund.js';
@@ -34,6 +34,8 @@ export function snapshotFromListing(order: Order, listing: Listing): void {
   order.shipPerItemMinor = Math.max(0, listing.shippingMinor ?? 0);
   order.shipBands = listing.shippingBands?.length ? [...listing.shippingBands] : null;
   order.offerRules = (listing.offers ?? []).map((offer) => ({ ...offer }));
+  // Bought now, shipped later: shipping is charged when it can be sent.
+  order.shippingLater = true;
 }
 
 /**
@@ -119,7 +121,32 @@ export async function priceBuyerBasket(
     }
     return line;
   });
-  return { orders, pricing: priceBasket(lines, { repeatBuyer }) };
+  // Only what the buyer has gone ahead with counts towards an offer. An item
+  // left in the cart is no purchase: it must not make one that was paid for
+  // cheaper. So each checkout is priced as if it were placed now, beside the
+  // orders already placed and not beside the rest of the cart.
+  const placed = lines.filter((_, at) => orders[at]!.placedAt !== null);
+  const pricing = priceBasket(placed, { repeatBuyer });
+  lines.forEach((line, at) => {
+    if (orders[at]!.placedAt === null) pricing.set(line.id, priceBasket([...placed, line], { repeatBuyer }).get(line.id)!);
+  });
+  // Shipping already paid is settled: ordering more later does not send it back.
+  for (const order of orders) {
+    const line = pricing.get(order.id);
+    if (line && shippingSettled(order)) {
+      pricing.set(order.id, {
+        ...line, shippingMinor: order.shippingMinor!, applied: line.applied.filter((offer) => offer.perk !== 'shipping'),
+      });
+    }
+  }
+  return { orders, pricing };
+}
+
+/** Whether this order's shipping was charged when it could be sent, and the buyer has paid it or says so. */
+function shippingSettled(order: Order): boolean {
+  if (!order.shippingLater || !order.shippingDueAt || !order.shippingMinor || isStopped(order.status)) return false;
+  const { totalMinor, paidMinor } = orderMoney(order);
+  return order.paymentStatus === 'claimed' || paidMinor > totalMinor - order.shippingMinor;
 }
 
 function describe(pricing: LinePricing): string {
@@ -149,6 +176,7 @@ export async function repriceBasket(
     const next = pricing.get(order.id);
     if (!next || isStopped(order.status)) continue;
     const before = orderTotalMinor(order);
+    const laterBefore = shippingNotYetDueMinor(order);
     const moved = (order.shippingMinor ?? 0) !== next.shippingMinor || (order.offerDiscountMinor ?? 0) !== next.discountMinor;
     const unplaced = order.placedAt === null;
     // Checkouts follow their item's shipping and offers as well as their basket.
@@ -172,7 +200,7 @@ export async function repriceBasket(
     if (money.paidMinor > 0) {
       order.offerRefundDueMinor = Math.max(0, kept - after);
       order.offerBalanceDueMinor = Math.max(0, after - kept);
-      if (order.hold.state === 'none') {
+      if (order.hold.state === 'none' || (order.shippingDueAt && order.hold.state === 'held')) {
         if (order.paymentStatus === 'paid' && kept < after) order.paymentStatus = 'partially_paid';
         else if (order.paymentStatus === 'partially_paid' && kept >= after) order.paymentStatus = 'paid';
       }
@@ -192,9 +220,28 @@ export async function repriceBasket(
 
     if (!options.quiet && !unplaced && after !== before) {
       await tellBoth(repository, order, before, after, next, cause, options.actorId);
+    } else if (!options.quiet && !unplaced && shippingNotYetDueMinor(order) !== laterBefore) {
+      await tellShipping(repository, order, next, cause, options.actorId);
     }
   }
   return changed;
+}
+
+/** Shipping nobody has been charged yet now comes to something else: said, with nothing to pay or refund. */
+async function tellShipping(repository: Repo, order: Order, pricing: LinePricing, cause: RepriceCause, actorId?: string): Promise<void> {
+  const names = await orderNames(repository, order);
+  const free = pricing.shippingMinor === 0;
+  const kind = free ? 'offer_applied' as const : 'offer_changed' as const;
+  const is = free ? 'free' : rupees(pricing.shippingMinor);
+  const why = `${CAUSE_WORDS[cause].replace(/^./, (first) => first.toUpperCase())}${free ? `: ${describe(pricing)}` : ''}.`;
+  const link = `/order/${encodeURIComponent(order.id)}`;
+  await notify(repository, [order.buyerId], {
+    kind, title: `${free ? 'Good news: shipping' : 'Shipping'} on ${order.itemName} from ${names.shop} will be ${is}`,
+    body: `${why} ${free ? 'There is no shipping to pay.' : 'You pay it once the shop has your item and can send it.'}`, link,
+  }, { except: actorId });
+  await notify(repository, [order.sellerId], {
+    kind, title: `Shipping on ${names.buyer}'s ${order.itemName} will be ${is}`, body: why, link,
+  }, { except: actorId });
 }
 
 async function tellBoth(
@@ -269,5 +316,6 @@ export async function prepaySavingMinor(repository: Repo, order: Order): Promise
   const a = current.pricing.get(order.id);
   const b = full.pricing.get(order.id);
   if (!a || !b) return 0;
-  return Math.max(0, (a.shippingMinor - b.shippingMinor) + (b.discountMinor - a.discountMinor));
+  // Shipping that is charged later is no part of what is paid now.
+  return Math.max(0, (order.shippingLater ? 0 : a.shippingMinor - b.shippingMinor) + (b.discountMinor - a.discountMinor));
 }

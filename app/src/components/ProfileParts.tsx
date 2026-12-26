@@ -198,8 +198,7 @@ export function RatingSlab({ rating, side, onOpen }: { rating: MergedRating; sid
   const most = Math.max(1, ...rating.stars);
   return (
     <section className={`rslab rslab--${side}`}>
-      <button type="button" className="rslab__top" onClick={onOpen}
-        aria-label={`${side === 'store' ? 'Seller' : 'Buyer'} rating ${score?.toFixed(1) ?? 'unrated'}. Show details`}>
+      <button type="button" className="rslab__top" onClick={onOpen}>
         <span className="rslab__score">
           {score === null ? (
             // Nobody has rated them: said as new, not drawn as five empty stars.
@@ -695,14 +694,12 @@ export function FollowCounts({ userId, followerCount, isStore }: { userId: strin
   // Each count is a cell of the page's stats row (.pstats), the same size as its neighbours.
   return (
     <>
-      <button type="button" className="pstat pstat--tap" onClick={() => setOpen('followers')}
-        aria-label={`${followers} ${followers === 1 ? 'follower' : 'followers'}`}>
-        <b>{formatCount(followers)}</b><small>{followers === 1 ? 'follower' : 'followers'}</small>
+      <button type="button" className="pstat pstat--tap" onClick={() => setOpen('followers')}>
+        <b>{formatCount(followers)}</b>{' '}<small>{followers === 1 ? 'follower' : 'followers'}</small>
       </button>
       {!isStore && (
-        <button type="button" className="pstat pstat--tap" onClick={() => setOpen('following')}
-          aria-label={`${following} following`}>
-          <b>{formatCount(following)}</b><small>following</small>
+        <button type="button" className="pstat pstat--tap" onClick={() => setOpen('following')}>
+          <b>{formatCount(following)}</b>{' '}<small>following</small>
         </button>
       )}
       {open && (

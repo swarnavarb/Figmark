@@ -237,14 +237,18 @@ export function chosenButtons(lot: CrewLot, role: TaggedRole): string[] | null {
 /**
  * Whether a piece riding a lot has reached the destination, so "Ready to
  * dispatch" can mean something: the handler cannot send what they do not
- * have. Received there, or the crate has made its last move.
+ * have. Received there - or, on an older route with no step for that, the
+ * crate has made its last move.
  */
 export function hasArrived(
-  order: Pick<Order, 'checkpoints'>,
+  order: Pick<Order, 'checkpoints' | 'currentStep'>,
   lot: Pick<Lot, 'route' | 'currentStep' | 'stage'> | null | undefined,
 ): boolean {
   if (!lot) return true;
-  if (order.checkpoints?.india_received) return true;
+  // Sent on, or already with the buyer: it was there, whether or not anybody ticked it in.
+  if (order.checkpoints?.india_received || order.checkpoints?.dispatched || order.checkpoints?.delivered) return true;
+  const received = routeOf(lot).steps.findIndex((step) => step.trigger === 'india_received');
+  if (received >= 0) return (order.currentStep ?? currentStepOf(lot)) >= received;
   return currentStepOf(lot) >= lotEndIndex(routeOf(lot));
 }
 

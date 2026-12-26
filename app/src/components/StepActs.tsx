@@ -9,7 +9,7 @@ import { UndoStepButton, UndoStepDialog, pendingOf } from './UndoStepDialog';
 import type { OrderCheckpoint } from '@shared/enums';
 import type { Order, OrderPhoto, PhotoAudience } from '@shared/models';
 import { sameDoor } from '@shared/shipping';
-import { isStopped, owedMinor } from '@shared/orders';
+import { isStopped, owedMinor, shippingToComeMinor } from '@shared/orders';
 import { renderStepText, stepButtonLabel, stepTickKey, ticksOf, type RouteStep, type StepAssignee } from '@shared/routes';
 import { ApiRequestError, api, type OrderState } from '../api';
 import { formatDate } from '../format';
@@ -226,7 +226,9 @@ export function useStepActs(
   }
   const chosen = () => mates.filter((mate) => picked.has(mate.id) || boxedWith(mate));
   const piecesOf = (list: readonly Pick<Order, 'quantity'>[]) => list.reduce((sum, one) => sum + Math.max(1, one.quantity ?? 1), 0);
-  const owedLines = (list: readonly Order[]) => list.map((one) => ({ itemName: one.itemName, owedMinor: owedMinor(one), currency: one.currency }));
+  /* Sending it unpacked skips the step that asks for the shipping, so that counts too. */
+  const owedLines = (list: readonly Order[], sending = false) =>
+    list.map((one) => ({ itemName: one.itemName, owedMinor: owedMinor(one) + (sending ? shippingToComeMinor(one) : 0), currency: one.currency }));
 
   /** One press for this order and the customer's others picked with it: one box, one notice. */
   async function tickBox(checkpoint: string, list: Order[], opts: { pack: boolean; shipment?: { courier?: string; awb?: string } }) {
@@ -677,7 +679,7 @@ export function useStepActs(
               void tick('dispatched', true, shipment);
             }
           }}>
-            {!dispatched && <OwedAlert act="dispatch" who={state.counterparty.name} lines={owedLines([order, ...chosen()])} />}
+            {!dispatched && <OwedAlert act="dispatch" who={state.counterparty.name} lines={owedLines([order, ...chosen()], true)} />}
             {!dispatched && mates.length > 0 && (
               <Together order={order} mates={mates} picked={picked} locked={boxedWith} busy={busy} act="dispatch"
                 onPick={(id, on) => setPicked((current) => { const next = new Set(current); if (on) next.add(id); else next.delete(id); return next; })} />
@@ -743,7 +745,7 @@ export function useStepActs(
         return (
           <Modal title={`${delivering ? '📬' : '✓'} ${confirming.label}${many ? ` · ${all.length} orders` : ''}`} onClose={() => setConfirming(null)}>
             <div className="stack">
-              <OwedAlert act={delivering ? 'deliver' : 'step'} who={state.counterparty.name} lines={owedLines(all)} />
+              <OwedAlert act={delivering ? 'deliver' : 'step'} who={state.counterparty.name} lines={owedLines(all, delivering)} />
               {many ? (
                 <div className="boxpick">
                   <span className="boxpick__head">{delivering ? '📬 Delivered together' : '📦 One press for the whole box'}</span>
@@ -814,7 +816,7 @@ export function useStepActs(
               reached them. They can then add it to their collection and review the order.
               {held && ' It does not release the held payment - the buyer confirms that, or it releases on its own if they raise no dispute.'}
             </p>
-            <OwedAlert act="deliver" who={state.counterparty.name} lines={owedLines([order])} />
+            <OwedAlert act="deliver" who={state.counterparty.name} lines={owedLines([order], true)} />
             <StepPhotoPick value={photo} onChange={setPhoto} disabled={busy} showTo={photoShowTo} onShowTo={setPhotoShowTo} />
             <button type="button" className="btn btn--block" disabled={busy}
               onClick={() => void tick('delivered', true)}>

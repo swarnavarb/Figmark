@@ -1,7 +1,7 @@
 import type { OrderStatus } from './enums.js';
 import type { DisputeTopic, Order, Review } from './models.js';
-import { orderMoney, rupees } from './payments.js';
-import { orderTotalMinor } from './service-stores.js';
+import { onlyCreditPaid, orderMoney, rupees } from './payments.js';
+import { orderTotalMinor, shippingNotYetDueMinor } from './service-stores.js';
 
 /**
  * What may happen to an order, and who may do it.
@@ -249,7 +249,8 @@ export function actionsFor(
 
   // An advance leaves a balance, and the buyer pays it down in as many goes as
   // they like - always by the method they started with.
-  const live = order.status !== 'cancelled' && order.status !== 'refunded' && order.status !== 'rejected';
+  // Not on one called off: what was paid on it is on its way back.
+  const live = !isStopped(order.status);
   if (side === 'buyer' && live && !closed && order.paymentStatus === 'partially_paid') actions.push('pay_more');
 
   // Money paid over the balance is the buyer's, and only the seller holds it.
@@ -265,7 +266,8 @@ export function actionsFor(
   // by the seller, so it never sits in their list for good.
   const payments = order.payments ?? [];
   const unanswered = order.placedAt != null && order.status === 'pending_payment'
-    && order.paymentStatus === 'unpaid' && payments.length === 0 && !order.accepted
+    // Credit the seller already held is not the buyer paying: it goes back to them.
+    && (order.paymentStatus === 'unpaid' || order.paymentStatus === 'partially_paid') && onlyCreditPaid({ payments }) && !order.accepted
     // A claim the seller already said never arrived does not tie their hands:
     // they may put the item back on sale rather than wait on it for ever.
     && (!order.paymentClaim || order.paymentClaim.decision === 'denied');
@@ -283,7 +285,8 @@ export function actionsFor(
 
   // The reversal of a paid, cancelled order - one step at a time, and only
   // for the two people it concerns.
-  if (order.status === 'payment_reversal_pending' && side === 'seller') actions.push('submit_reversal');
+  // A payment still to be answered comes first: if it arrived, it is owed back as well.
+  if (order.status === 'payment_reversal_pending' && side === 'seller' && order.paymentStatus !== 'claimed') actions.push('submit_reversal');
 
   // Where the buyer's money goes back to. A seller about to refund anything -
   // a reversal, an overpayment, a refund of their own - may ask the buyer to
@@ -391,13 +394,32 @@ export function isDispatched(order: Pick<Order, 'status'> & Partial<Pick<Order, 
  * any order whose figures were not read (nothing to say it is owed).
  */
 export function owedMinor(
-  order: Pick<Order, 'paymentStatus'> & Partial<Pick<Order, 'unitPriceMinor' | 'quantity' | 'addOns' | 'payments' | 'credits'>>,
+  order: Pick<Order, 'paymentStatus'> & Partial<Pick<Order, 'unitPriceMinor' | 'quantity' | 'addOns' | 'payments' | 'credits'
+    | 'shippingMinor' | 'shippingLater' | 'shippingDueAt' | 'offerDiscountMinor' | 'loyaltyOffMinor'>>,
 ): number {
   if (order.paymentStatus === 'paid' || order.unitPriceMinor === undefined || order.quantity === undefined) return 0;
   return orderMoney({
     unitPriceMinor: order.unitPriceMinor, quantity: order.quantity, addOns: order.addOns,
+    shippingMinor: order.shippingMinor, shippingLater: order.shippingLater, shippingDueAt: order.shippingDueAt,
+    offerDiscountMinor: order.offerDiscountMinor, loyaltyOffMinor: order.loyaltyOffMinor,
     paymentStatus: order.paymentStatus, payments: order.payments ?? [], credits: order.credits ?? [],
   }).outstandingMinor;
+}
+
+/** Shipping still to be asked for on an order that is going ahead. */
+export function shippingToComeMinor(
+  order: Pick<Order, 'status'> & Partial<Pick<Order, 'shippingMinor' | 'shippingLater' | 'shippingDueAt' | 'closure'>>,
+): number {
+  return isStopped(order.status) || order.closure ? 0 : shippingNotYetDueMinor(order);
+}
+
+/** What is owed, when shipping is all of it: the goods are paid for and only sending them is left to pay. */
+export function shippingOwedMinor(
+  order: Parameters<typeof orderMoney>[0] & Partial<Pick<Order, 'shippingMinor' | 'shippingLater' | 'shippingDueAt'>>,
+): number {
+  if (!order.shippingLater || !order.shippingDueAt) return 0;
+  const { paidMinor, outstandingMinor } = orderMoney(order);
+  return paidMinor > 0 && outstandingMinor <= (order.shippingMinor ?? 0) ? outstandingMinor : 0;
 }
 
 /**

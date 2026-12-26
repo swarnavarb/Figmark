@@ -25,7 +25,7 @@ export { LEGAL_VERSION };
 
 const COMPANY = '[COMPANY LEGAL NAME]';
 const ADDRESS = '[REGISTERED OFFICE ADDRESS]';
-const SUPPORT = '[SUPPORT EMAIL]';
+const SUPPORT = 'support@figmark.in';
 
 export const LEGAL_DOCS: LegalDoc[] = [
   {

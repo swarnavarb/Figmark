@@ -1,11 +1,12 @@
 import { HAS_KEYBOARD } from '../keyboard';
 import { useUndo } from '../components/Undo';
 import { confirmSentence } from '../components/Ask';
-import { createContext, useContext, useState, useEffect, type FormEvent, type ReactNode } from 'react';
-import { useNavigate, useParams, useSearchParams } from 'react-router-dom';
+import { createContext, useContext, useRef, useState, useEffect, type FormEvent, type ReactNode } from 'react';
+import { useLocation, useNavigate, useParams, useSearchParams } from 'react-router-dom';
 import { readLotDraft, writeLotDraft } from '../lotDraft';
 import { BackLink } from '../components/ScrollManager';
-import { assignButtons, checkButtons, stepChoices, type ButtonChange, type StepKind, type StepZone } from '@shared/buttons';
+import { StepLock } from '../components/StepLock';
+import { assignButtons, checkButtons, lockedStep, stepChoices, type ButtonChange, type StepKind, type StepZone } from '@shared/buttons';
 import { setButtonLibrary, stepKinds } from '@shared/route-buttons';
 import {
   DEFAULT_WAIT_MESSAGES, NO_WAIT_MESSAGE, WAIT_MESSAGE_PRESETS, joinIndexOf, leaveIndexOf,
@@ -72,17 +73,29 @@ export function RouteStudioPage() {
      and the route saved here comes back to it already picked. */
   const [draft] = useState(() => (params.get('for') === 'lot' ? readLotDraft() : null));
   const backTo = draft?.returnTo ?? '/shop?tab=routes';
+  /* A starting point opened from "New route" is a history entry of its own at
+     the same address, so back - the button here, the phone's own, or a swipe -
+     returns to the starting points rather than leaving the Studio. */
+  const location = useLocation();
+  const building = Boolean((location.state as { building?: boolean } | null)?.building);
+  const here = `${location.pathname}${location.search}`;
   const back = () => {
     // Back through history where it can, so the screen underneath comes back
     // as it was left rather than as a fresh visit.
     const idx = (window.history.state as { idx?: number } | null)?.idx ?? 0;
-    if (draft && idx > 0) navigate(-1);
+    const depth = building ? 2 : 1;
+    if (draft && idx >= depth) navigate(-depth);
     else navigate(backTo);
   };
   return (
     <main className="page">
-      <BackLink to={backTo}>{id && id !== 'new' ? 'Edit route' : draft ? 'Back to the lot' : 'New route'}</BackLink>
+      <BackLink to={backTo}>{id && id !== 'new' ? 'Edit route' : draft && !building ? 'Back to the lot' : 'New route'}</BackLink>
       <RouteStudio editing={id && id !== 'new' ? id : null} onCancel={back}
+        entry={id && id !== 'new' ? undefined : {
+          open: building,
+          push: () => navigate(here, { state: { building: true } }),
+          pop: () => navigate(-1),
+        }}
         lane={draft ? { origin: draft.originCountry || null, destination: draft.destinationCountry || null } : undefined}
         cancelLabel={draft ? 'Back to the lot' : 'Cancel'}
         onSaved={(route) => {
@@ -95,6 +108,9 @@ export function RouteStudioPage() {
 
 /** Dispatched and Delivered: always the last two presses, so never moved or removed. */
 const isFixed = (step: RouteStep | undefined) => step?.trigger === 'dispatched' || step?.trigger === 'delivered';
+
+/** The one step every route with a lot has after it: its place and words are the seller's, but it stays. */
+const isReceived = (step: RouteStep | undefined) => step?.trigger === 'india_received';
 
 const blankStep = (seed: number): RouteStep => ({
   id: stepId(seed), name: '', description: '', position: 0,
@@ -112,7 +128,7 @@ export interface StudioSample {
   onDelete?: () => void;
 }
 
-export function RouteStudio({ editing, onSaved, onCancel, intro, cancelLabel = 'Cancel', sample, lane: startLane }: {
+export function RouteStudio({ editing, onSaved, onCancel, intro, cancelLabel = 'Cancel', sample, lane: startLane, entry }: {
   /** The countries the preview reads in to begin with - a lot's own, when one sent the seller here. */
   lane?: PreviewVars;
   editing: string | null;
@@ -124,6 +140,8 @@ export function RouteStudio({ editing, onSaved, onCancel, intro, cancelLabel = '
   /** Said above the starting points, for somebody meeting routes for the first time. */
   intro?: ReactNode;
   cancelLabel?: string;
+  /** The history entry a starting point opens in, where the Studio is a page of its own. */
+  entry?: { open: boolean; push: () => void; pop: () => void };
 }) {
   const [library, setLibrary] = useState<RoutesResponse | null>(null);
   /* How long each step usually takes is the system's to say, from this shop's
@@ -195,6 +213,60 @@ export function RouteStudio({ editing, onSaved, onCancel, intro, cancelLabel = '
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [editing]);
 
+  /** Counts the times the starting points were gone back to, so an undo never lands on another route. */
+  const round = useRef(0);
+  /** The chain as its starting point left it: anything else is the seller's own work. */
+  const [openedAs, setOpenedAs] = useState<string | null>(null);
+
+  /** Back to the starting points, with nothing of the route that was open. */
+  function startOver() {
+    round.current += 1;
+    setStarted(false);
+    setName('');
+    setSteps([]);
+    setJoinAt(0);
+    setLeaveAt(0);
+    setSavedAs(null);
+    setSavedId(null);
+    setOpenId(null);
+    setAdding(null);
+    setError(null);
+    setMode('edit');
+    setPip('hidden');
+    setAnswers({});
+    setPipSaid('');
+    setTipAt(0);
+  }
+
+  /* Follows the history entry, however it was left. Only its changes count:
+     the route is on screen a moment before its entry is. */
+  const entryOpen = entry?.open ?? false;
+  const wasOpen = useRef(false);
+  const mounted = useRef(true);
+  useEffect(() => {
+    mounted.current = true;
+    return () => { mounted.current = false; };
+  }, []);
+  useEffect(() => {
+    if (!entry || wasOpen.current === entryOpen) return;
+    wasOpen.current = entryOpen;
+    if (entryOpen) {
+      // Reloaded, or gone forward to: the route it held is no longer here.
+      if (!started) entry.pop();
+      return;
+    }
+    if (!started) return;
+    const worked = Object.keys(answers).length > 0 || openedAs !== snapshot(name, steps, joinAt, leaveAt);
+    if (!worked) { startOver(); return; }
+    void confirmSentence('Leave this route without saving? It will be lost.').then((yes) => {
+      // Moved on again while it was being asked.
+      if (!mounted.current || wasOpen.current) return;
+      if (yes) startOver();
+      else entry.push();
+    });
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [entryOpen]);
+
   /**
    * Put a route on the page, with its buttons handed out.
    *
@@ -210,6 +282,8 @@ export function RouteStudio({ editing, onSaved, onCancel, intro, cancelLabel = '
     setJoinAt(join);
     setLeaveAt(leave);
     setStarted(true);
+    setOpenedAs(snapshot(called, given, join, leave));
+    if (!started) entry?.push();
     // The route opens at its top, not wherever the list was scrolled to.
     window.scrollTo(0, 0);
     /* A saved route opens clean; a starting point is already unsaved work
@@ -297,13 +371,14 @@ export function RouteStudio({ editing, onSaved, onCancel, intro, cancelLabel = '
   function removeAt(index: number) {
     /* One tap deletes a step with its own words, button and wait message, so
        it can be put back for a few seconds - exactly as it was, lines too. */
-    const was = { steps, joinAt, leaveAt };
+    const was = { steps, joinAt, leaveAt, round: round.current };
     const gone = steps[index];
     offerUndo({
       label: `Step “${gone?.name.trim() || 'untitled'}” deleted`,
       until: new Date(Date.now() + 10_000).toISOString(),
       note: 'Not saved yet - you can put it back.',
       undo: async () => {
+        if (was.round !== round.current) return;
         setSteps(was.steps);
         setJoinAt(was.joinAt);
         setLeaveAt(was.leaveAt);
@@ -664,8 +739,10 @@ export function RouteStudio({ editing, onSaved, onCancel, intro, cancelLabel = '
                       open={openId === step.id}
                       onToggle={() => setOpenId(openId === step.id ? null : step.id)}
                       problems={problems.filter((problem) => problem.stepId === step.id && problem.level === 'error').map((problem) => problem.text)}
-                      canUp={!(lane.zone === 'pre' && index <= first)}
-                      canDown={lane.zone === 'post' ? !isFixed(given[index + 1]) && index < given.length - 1 : !(index === 0 && joinAt === 1)}
+                      canUp={!(lane.zone === 'pre' && index <= first) && !(isReceived(step) && index === leaveAt)
+                        && !(isReceived(given[index - 1]) && Boolean(stepTickKey(step)))}
+                      locked={lockedStep(given, index)}
+                      canDown={lane.zone === 'post' ? !isFixed(given[index + 1]) && index < given.length - 1 && !(isReceived(step) && Boolean(stepTickKey(given[index + 1]!))) : !(index === 0 && joinAt === 1)}
                       hasNext={index < given.length - 1}
                       onChange={(patch) => setAt(index, patch)}
                       onRemove={() => removeAt(index)}
@@ -849,7 +926,7 @@ function WaitMessageEditor({ step, onChange }: {
  * everything else about it - the line buyers read, how long it takes, its
  * button, who presses it, what shows while buyers wait, and where it sits.
  */
-function StepNode({ step, index, zone, open, onToggle, problems, canUp, canDown, hasNext, onChange, onRemove, onShift, onAddAfter }: {
+function StepNode({ step, index, zone, open, onToggle, problems, locked, canUp, canDown, hasNext, onChange, onRemove, onShift, onAddAfter }: {
   step: RouteStep;
   index: number;
   /** Which part of the journey it is in: inside the lot there are no buttons. */
@@ -858,6 +935,8 @@ function StepNode({ step, index, zone, open, onToggle, problems, canUp, canDown,
   onToggle: () => void;
   /** What is wrong with this step's button words. */
   problems: string[];
+  /** Why it can never be deleted, for the steps every route has. */
+  locked: string | null;
   canUp: boolean;
   canDown: boolean;
   /** A step follows it, so there is a wait after it to put words to. */
@@ -880,8 +959,9 @@ function StepNode({ step, index, zone, open, onToggle, problems, canUp, canDown,
           <span className="rsstep__icon" aria-hidden="true">🧾</span>
           <span className="rsstep__name">{step.name}</span>
           <span className="rsstep__meta">Always first</span>
+          <StepLock why="Always the first step" />
           <InfoTip label="About Order Placed">
-            Always first, and never renamed or moved. It shows the order&apos;s payment status
+            Always first, and never renamed, moved or deleted. It shows the order&apos;s payment status
             automatically - paid, awaiting payment, or refunded.
           </InfoTip>
         </div>
@@ -909,6 +989,7 @@ function StepNode({ step, index, zone, open, onToggle, problems, canUp, canDown,
         {problems.length > 0 && <span className="rsstep__pill rsstep__pill--wrong">Fix</span>}
         {asksCourier && <span className="rsstep__pill rsstep__pill--courier">Courier</span>}
         {hasButton && <span className="rsstep__pill rsstep__pill--button">Button</span>}
+        {locked && <StepLock why={locked} />}
         <Icon name={open ? 'up' : 'down'} size={14} />
       </button>
 
@@ -945,6 +1026,7 @@ function StepNode({ step, index, zone, open, onToggle, problems, canUp, canDown,
               <PlaceTags what="button"
                 onAdd={(tag) => onChange({ button: `${(step.button || step.name).trimEnd()} ${tag}`.trim() })} />
               {problems.map((text) => <span key={text} className="rsbtn__wrong">{text}</span>)}
+              {isReceived(step) && locked && <span className="rsbtn__note">You press it for each item when you receive it, and the buyer is told.</span>}
               {isDelivered && <span className="rsbtn__note">Pressing it asks first, then tells the buyer.</span>}
               {!isDelivered && <WhoPresses step={step} zone={zone} onChange={onChange} />}
               {step.custom && (
@@ -1011,6 +1093,9 @@ function StepNode({ step, index, zone, open, onToggle, problems, canUp, canDown,
 
           {hasNext && <WaitMessageEditor step={step} onChange={onChange} />}
 
+          {locked && (
+            <p className="rsstep__locked"><Icon name="lock" size={12} /> {locked}. It cannot be deleted.</p>
+          )}
           {!fixed && (
             <div className="rsstep__acts">
               <button type="button" className="rsstep__act" onClick={onAddAfter}><Icon name="plus" size={12} /> Step below</button>
@@ -1019,7 +1104,7 @@ function StepNode({ step, index, zone, open, onToggle, problems, canUp, canDown,
                 onClick={() => onShift(-1)}><Icon name="up" size={13} /></button>
               <button type="button" className="iconbtn" aria-label="Move down" title="Move down" disabled={!canDown}
                 onClick={() => onShift(1)}><Icon name="down" size={13} /></button>
-              <button type="button" className="rsstep__act rsstep__act--danger" onClick={onRemove}>Delete</button>
+              {!locked && <button type="button" className="rsstep__act rsstep__act--danger" onClick={onRemove}>Delete</button>}
             </div>
           )}
         </div>

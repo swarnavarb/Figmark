@@ -72,7 +72,7 @@ export function FeeDueLine({ view, onOpen, noun = 'shop', coach = 'shop coach' }
   return (
     <li className={`coachglance__item feeline feeline--${f.tone}`}>
       <button type="button" className="coachglance__row" onClick={onOpen}
-        aria-label={`Platform fees: ${f.short}. Open the ${coach} to see more`}>
+        aria-label={`${f.overdue ? 'Overdue' : 'Fees due'} ${f.short}. Platform fees - open the ${coach} to see more`}>
         <span className="coachglance__icon feeline__bell" aria-hidden="true"><Icon name="bell" size={12} /></span>
         <small>{f.overdue ? 'Overdue' : 'Fees due'}</small>
         <b>{f.short}</b>
@@ -82,12 +82,13 @@ export function FeeDueLine({ view, onOpen, noun = 'shop', coach = 'shop coach' }
   );
 }
 
-/** The full block, inside the open coach. */
-export function FeeDueCard({ view, noun = 'shop' }: { view: FeesView | null; noun?: string }) {
+/** The full block, inside the open coach. `onlyDue` leaves it out when nothing is owed. */
+export function FeeDueCard({ view, noun = 'shop', onlyDue = false }: { view: FeesView | null; noun?: string; onlyDue?: boolean }) {
   if (!view) return null;
   const f = facts(view, noun);
   const sources = sourcesOf(view);
   if (!f) {
+    if (onlyDue) return null;
     return (
       <Link to="/fees" className="feedue feedue--calm" aria-label="Platform fees: nothing due">
         <span className="feedue__icon" aria-hidden="true"><Icon name="receipt" size={15} /></span>

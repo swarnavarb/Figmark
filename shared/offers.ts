@@ -170,6 +170,9 @@ export function offerSummary(offer: ListingOffer): string {
   }
 }
 
+/** When shipping is paid, wherever its price is shown to a buyer. */
+export const SHIPPING_LATER = 'You pay shipping later, once the shop has your item and can send it. We will tell you when.';
+
 /**
  * The terms, shown on the offer, at checkout and on the order.
  *
@@ -184,6 +187,9 @@ export function offerTerms(offer: ListingOffer): string[] {
       ? 'Counts every item you order from this shop, even if they travel in different lots, as long as the shop dispatches them together.'
       : 'Counts items that are in the same lot. If a lot is not decided yet, the offer applies as soon as the shop puts your items in the same one, and your price updates automatically.');
     terms.push('If you cancel an item, or an item is called off, and the rest no longer qualify, this offer ends and the price of the remaining items goes back up.');
+  }
+  if (givesFreeShipping(offer)) {
+    terms.push('Shipping is worked out when the shop can send your item. Shipping you have already paid by then is not returned if you order more later.');
   }
   if (offer.kind === 'spend_free_shipping') {
     terms.push('The spend is worked out on the price of your items before shipping. If cancelling an item brings you under it, shipping is charged again.');
@@ -210,7 +216,7 @@ export function offerTerms(offer: ListingOffer): string[] {
   }
   terms.push('One discount from each offer. If more than one offer gives money off, you get the best one for each item rather than all of them added together - except a group-buy reward, which comes on top of a wholesale price.');
   terms.push('Offers can be changed or removed by the shop for future orders, but never for an order you have already placed.');
-  terms.push('Shipping is charged per item unless an offer says otherwise.');
+  terms.push(`Shipping is charged per item unless an offer says otherwise. ${SHIPPING_LATER}`);
   return terms;
 }
 

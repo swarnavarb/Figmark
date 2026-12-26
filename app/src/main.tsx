@@ -1,6 +1,6 @@
 import { StrictMode, Suspense, lazy, type ComponentType } from 'react';
 import { createRoot } from 'react-dom/client';
-import { BrowserRouter, Navigate, Route, Routes, useLocation } from 'react-router-dom';
+import { BrowserRouter, Navigate, Route, Routes, useLocation, useParams } from 'react-router-dom';
 import { AppShell } from './AppShell';
 import { SessionProvider, useSession } from './session';
 import { VoiceProvider } from './components/SocialVoice';
@@ -127,6 +127,12 @@ function MovedTo({ pathname }: { pathname: string }) {
   return <Navigate to={{ pathname, search, hash }} replace />;
 }
 
+/** `/item/<id>`, where /api/og sends a person it could not hand the app to. */
+function ItemRedirect() {
+  const { id = '' } = useParams<{ id: string }>();
+  return <MovedTo pathname={`/listing/${encodeURIComponent(id)}`} />;
+}
+
 /**
  * Everyone lands on the catalog. Signed-out visitors can read every public
  * page - items, shops, services - and anything that needs an account opens a
@@ -137,8 +143,13 @@ function App() {
   const { pathname } = useLocation();
 
   if (loading) {
+    // The shell's strip of colour at the top edge, before there is a shell
+    // (see .topstrip in the stylesheet).
     return (
-      <PageLoading />
+      <>
+        <div className="topstrip" aria-hidden="true" />
+        <PageLoading />
+      </>
     );
   }
 
@@ -166,6 +177,8 @@ function App() {
         {/* Open to everybody, as the catalogue is: the community side, ranked. */}
         <Route path="/discover" element={<DiscoverPage />} />
         <Route path="/listing/:id" element={<ListingPage />} />
+        {/* Where /api/og sends somebody it could not hand the app to: an address the server does not answer itself. */}
+        <Route path="/item/:id" element={<ItemRedirect />} />
         {/* A short affiliate link: resolved, remembered, then the item. */}
         <Route path="/r/:code" element={<ShortLinkPage />} />
         {/* Shared from the app: an invite, and items and pages that carry one. */}
@@ -212,6 +225,7 @@ function App() {
         <Route path="/social/f/:id" element={members(<ForumRoom />)} />
         {/* Open, as Discover is: guests land here from it and from shared links. */}
         <Route path="/social/p/:channel/:id" element={<PostPage />} />
+        <Route path="/messages" element={<Navigate to="/social?view=messages" replace />} />
         <Route path="/messages/:handle" element={members(<ThreadPage />)} />
         <Route path="/order/:id" element={members(<OrderPage />)} />
         <Route path="/dispute/:id" element={members(<DisputePage />)} />

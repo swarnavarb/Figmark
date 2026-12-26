@@ -111,7 +111,7 @@ function packedTogether(row: SaleRow, group: readonly SaleRow[]): boolean {
 /** The warning said with a press on an order with money still owed, from the packing stage on. */
 function owedAlertFor(rows: readonly SaleRow[], key: string, label: string) {
   const act = key === 'dispatched' ? 'dispatch' : key === 'delivered' ? 'deliver' : isPackButton({ key, label }) ? 'pack' : 'step';
-  return <OwedAlert act={act} who={rows[0]?.buyer?.name ?? 'The customer'} lines={owedLines(rows)} />;
+  return <OwedAlert act={act} who={rows[0]?.buyer?.name ?? 'The customer'} lines={owedLines(rows, key)} />;
 }
 
 const ORDER_STATE_LABELS: Record<OrderState, string> = {
@@ -345,9 +345,9 @@ export function Orders({ store, lotId, onChanged, onTracking, onCrew }: {
       })) return;
     /* Sending it unpaid is allowed, but never by a slip. */
     if (on && !asked && (button.checkpoint === 'dispatched' || button.checkpoint === 'delivered')
-      && row.paymentStatus !== 'paid' && row.outstandingMinor > 0
+      && owedAt(row, button.checkpoint) > 0
       && !await confirmAsk({
-        title: `${formatMoney(row.outstandingMinor, row.currency)} is not paid yet`,
+        title: `${formatMoney(owedAt(row, button.checkpoint), row.currency)} is not paid yet`,
         alert: owedAlertFor([row], button.checkpoint, button.label),
         body: row.itemName,
         action: button.checkpoint === 'dispatched' ? 'Dispatch anyway' : 'Mark delivered anyway',
@@ -424,7 +424,7 @@ export function Orders({ store, lotId, onChanged, onTracking, onCrew }: {
   async function pressBox(rows: SaleRow[], button: CardButton, opts: { pack?: boolean; shipment?: Shipment } = {}) {
     if (rows.length === 0) return;
     const sending = button.checkpoint === 'dispatched';
-    const owed = rows.reduce((sum, row) => sum + Math.max(0, row.outstandingMinor), 0);
+    const owed = rows.reduce((sum, row) => sum + owedAt(row, button.checkpoint), 0);
     if (opts.pack && !sending && owed > 0 && !await confirmAsk({
       title: `📦 Pack ${rows.length} orders · ${pcs(pieceCount(rows))}?`,
       alert: <OwedAlert act="pack" who={rows[0]!.buyer?.name ?? 'The customer'} lines={owedLines(rows)} />,
@@ -1379,8 +1379,13 @@ function travelsWithLot(row: SaleRow): boolean {
 }
 
 /** The money still owed on each order, for the payment-pending alert. */
-function owedLines(rows: readonly SaleRow[]): OwedLine[] {
-  return rows.map((row) => ({ itemName: row.itemName, owedMinor: Math.max(0, row.outstandingMinor), currency: row.currency }));
+function owedLines(rows: readonly SaleRow[], key?: string): OwedLine[] {
+  return rows.map((row) => ({ itemName: row.itemName, owedMinor: owedAt(row, key), currency: row.currency }));
+}
+
+/** What is unpaid as `key` is pressed. Sending it unpacked skips the step that asks for the shipping, so that counts too. */
+function owedAt(row: SaleRow, key?: string): number {
+  return Math.max(0, row.outstandingMinor) + (key === 'dispatched' || key === 'delivered' ? row.shippingToComeMinor ?? 0 : 0);
 }
 
 /** An order still to go out: open, taken on, not dispatched. */
@@ -1434,7 +1439,7 @@ function BoxPanel({ rows, buyerName, busy, onBox }: {
   const asCard = (button: { key: string; label: string; step: string }): CardButton => ({ checkpoint: button.key, label: button.label, step: button.step });
   const names = (list: readonly SaleRow[]) => list.map((row) => row.itemName).join(' · ');
   const owedOn = (list: readonly SaleRow[], act: 'pack' | 'dispatch') => (
-    <OwedAlert act={act} who={buyerName} lines={owedLines(list)} />
+    <OwedAlert act={act} who={buyerName} lines={owedLines(list, act === 'dispatch' ? 'dispatched' : undefined)} />
   );
   /* Money still owed on a row's orders, from the packing stage on: shaking, beside its button. */
   const due = (list: readonly SaleRow[]) => {
@@ -1731,7 +1736,7 @@ function orderTone(row: SaleRow, needsAnswer: boolean): { tone: string; label: s
   if (row.canReject) return { tone: 'warn', label: 'Unpaid — nothing sent yet' };
   if (needsAnswer) return { tone: 'warn', label: PAYMENT_WORDS[row.paymentStatus] ?? 'To answer' };
   if (row.paymentStatus === 'paid') return { tone: 'ok', label: 'Paid' };
-  if (row.paymentStatus === 'partially_paid') return { tone: 'purple', label: 'Partially paid' };
+  if (row.paymentStatus === 'partially_paid') return { tone: 'purple', label: row.shippingOwedMinor ? 'Shipping due' : 'Partially paid' };
   if (row.paymentStatus === 'refunded') return { tone: 'quiet', label: 'Refunded' };
   return { tone: 'quiet', label: PAYMENT_WORDS[row.paymentStatus] ?? row.paymentStatus };
 }
@@ -1788,7 +1793,8 @@ function OrderMoneyDialog({ row, onClose }: { row: SaleRow; onClose: () => void 
     ] : []),
     { label: 'Total', value: money(row.totalMinor) },
     { label: 'Paid', value: money(paid), tone: 'ok' },
-    { label: 'Due', value: money(due), tone: due > 0 ? 'warn' : 'dim' },
+    { label: row.shippingOwedMinor ? 'Shipping due' : 'Due', value: money(due), tone: due > 0 ? 'warn' : 'dim' },
+    ...(row.shippingToComeMinor ? [{ label: 'Shipping, asked for when you have it', value: money(row.shippingToComeMinor), tone: 'dim' as const }] : []),
     { label: 'Collected', value: `${share}%` },
     ...(row.creditMinor > 0 ? [{ label: 'Paid extra', value: money(row.creditMinor), tone: 'ok' as const }] : []),
     ...(row.keptCreditMinor > 0 ? [{ label: 'Kept as credit', value: money(row.keptCreditMinor) }] : []),
@@ -1868,6 +1874,8 @@ function OrderRow({
     canPay: false,
     claimDenied: row.claim?.decision === 'denied' && row.paymentStatus !== 'paid',
     outstandingMinor: row.outstandingMinor,
+    shippingOwedMinor: row.shippingOwedMinor,
+    shippingToComeMinor: row.shippingToComeMinor,
     currency: row.currency,
     dispatched: Boolean(row.dispatchedAt) || row.status === 'shipped',
     shipment: row.shipment,
@@ -1975,7 +1983,7 @@ function OrderRow({
               more={(button) => (isPackButton(button) ? pcs(pieceCount([row])) : null)}
               held={boxOf > 1 && nextItemButton(row.serial)?.lastMile === 'dispatched' ? `Goes in the box of ${boxOf} - dispatch it above`
                 : boxOf > 1 && nextItemButton(row.serial)?.lastMile === 'delivered' ? `Sent in the box of ${boxOf} - mark it delivered above` : null}
-              alertFor={dueFromPacking(row) ? (button) => owedAlertFor([row], button.key, button.label) : undefined}
+              alertFor={dueFromPacking(row) || (row.shippingToComeMinor ?? 0) > 0 ? (button) => owedAlertFor([row], button.key, button.label) : undefined}
               together={togetherOf}
               who={{ itemName: row.itemName, buyerName: row.buyer.name }}
               onItem={(key, on, shipment) => {
@@ -2105,7 +2113,7 @@ function OrderRow({
           scrolled to this very order. */}
       {working && !row.inHand && (lotHref ? (
         <Link to={lotHref} state={{ focusOrder: row.id }} className="ocard__track ocard__track--update"
-          aria-label={`Update tracking for ${row.buyer.name} - opens the lot at this order`}>
+          title={`Opens the lot at ${row.buyer.name}'s order`}>
           <span className="ocard__track-icon" aria-hidden="true">📍</span>
           <span className="ocard__track-text">
             <b>Update tracking for customer</b>
@@ -2115,7 +2123,7 @@ function OrderRow({
         </Link>
       ) : (
         <button type="button" className="ocard__track ocard__track--file" disabled={busy} onClick={onFile}
-          aria-label="Add this order to a lot to enable tracking for its customer">
+          >
           <span className="ocard__track-icon" aria-hidden="true">📦</span>
           <span className="ocard__track-text">
             <b>Add to a lot</b>

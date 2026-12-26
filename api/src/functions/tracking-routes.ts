@@ -1,4 +1,5 @@
 import { repriceBasket } from '../offers.js';
+import { receiveFirst, lotReachedShop, namesReceiving, readyToSend, receivedNotice, saveShippingDue, syncShippingDue } from '../shipping-due.js';
 import { randomUUID } from 'node:crypto';
 import { app, type HttpRequest, type InvocationContext } from '@azure/functions';
 import { AWAITING_LOT_ID, DIRECT_LOT_ID, LOT_CLOSED_MESSAGE, asBuyerSees, inLot, isDirect, lotIsDone, lotPhase } from '../../../shared/fulfilment.js';
@@ -7,7 +8,7 @@ import { acceptedPlace, preOrderBlock, repriceCheckout, unavailableReason } from
 import {
   BUILT_IN_ROUTE, coarseStage, currentStepOf, learnedStepDays, lotNo, lotNumberFrom, lotRefOf, lotTag, itemStepOn, lotEndIndex, lotOffset, normaliseSteps, renderStepText, routeJoinsLot, routeOf, sameSteps, stepForStage, stepId, type LotRoute, type StageIcon, type StepAssignee, type StepSide, type StepTrigger, type TrackingRoute, ticksOf
 } from '../../../shared/routes.js';
-import { actionsFor, isCancelledLike, isStopped, travellingStatus } from '../../../shared/orders.js';
+import { actionsFor, isCancelledLike, isStopped, shippingOwedMinor, shippingToComeMinor, travellingStatus } from '../../../shared/orders.js';
 import { isMultiple, methodOf, orderMoney } from '../../../shared/payments.js';
 import { lineCount, orderLines } from '../../../shared/pieces.js';
 import { AuthError, getAuthService } from '../auth/index.js';
@@ -432,6 +433,10 @@ async function stepLot(request: HttpRequest, _context: InvocationContext) {
       stageHistory: withoutUndo(lot.stageHistory, undoId),
       updatedAt: now,
     });
+    // It had not reached the shop after all: shipping is not due yet either.
+    if (lotReachedShop(lot) && !lotReachedShop(restored)) {
+      await saveShippingDue(repository, restored, await repository.listOrdersForLot(lot.id), now);
+    }
     await withdrawNotices(repository, touched.map((order) => order.buyerId), undoId);
     return json(200, { lot: restored, ordersUpdated: touched.length, undone: true });
   }
@@ -543,7 +548,17 @@ async function stepLot(request: HttpRequest, _context: InvocationContext) {
   });
 
   const orders = await repository.listOrdersForLot(lot.id);
-  const live = orders.filter((order) => !isStopped(order.status) && order.status !== 'delivered');
+  let live = orders.filter((order) => !isStopped(order.status) && order.status !== 'delivered');
+  /* The move that brings the crate to the shop, or takes it back out: what it
+     carried can now be sent, so its shipping falls due - or no longer is.
+     These are the one kind of move that writes the items too. */
+  const reached = lotReachedShop(updated);
+  const arriving = reached && !lotReachedShop(lot);
+  /* Not the ones the shop already had on their own: their buyers were told then. */
+  const received = new Set(arriving
+    ? live.filter((order) => !order.shippingDueAt && !order.checkpoints?.india_received && order.status !== 'shipped').map((order) => order.id)
+    : []);
+  if (reached !== lotReachedShop(lot)) live = await saveShippingDue(repository, updated, live, now);
 
   // The notification the whole product is really for: twenty people paid for
   // one shipment weeks ago and have no way of knowing it cleared customs
@@ -553,7 +568,15 @@ async function stepLot(request: HttpRequest, _context: InvocationContext) {
      what they were told before had been undone. */
   const vars = { origin: lot.originCountry, destination: lot.destinationCountry };
   const backFrom = target < from ? route.steps[from]?.name : undefined;
-  await notifyBuyers(repository, live, ({ items, shop }) => (backFrom ? {
+  if (received.size > 0) {
+    await notifyBuyers(repository, live.filter((order) => received.has(order.id)), (what) => {
+      const notice = receivedNotice(what.orders, what, namesReceiving(lot) ? null : renderStepText(step.name, vars));
+      return { ...notice, body: `${notice.body} ${what.orders.length === 1 ? 'It' : 'They'} travelled with ${lotTag(lot.name)}.` };
+    }, {
+      except: lot.sellerId, notBefore: event.undoUntil, undoId: event.undoId,
+    });
+  }
+  await notifyBuyers(repository, live.filter((order) => !received.has(order.id)), ({ items, shop }) => (backFrom ? {
     kind: 'lot_moved',
     title: `${shop} took back a step on ${items}`,
     body: `${renderStepText(backFrom, vars)} - taken back. It is at ${renderStepText(step.name, vars)} again.`,
@@ -1104,6 +1127,9 @@ async function stepItem(request: HttpRequest, _context: InvocationContext) {
     return error(409, 'delivery_final', lockedReason(order));
   }
 
+  const unreceived = moving && !undoing ? receiveFirst(order, lot, target) : null;
+  if (unreceived) return error(409, 'not_received', unreceived);
+
   const next: Order = {
     ...order,
     stageHistory: undoing ? withoutUndo(order.stageHistory, undoing) : [...order.stageHistory, event],
@@ -1125,6 +1151,9 @@ async function stepItem(request: HttpRequest, _context: InvocationContext) {
       next.status = travellingStatus(next.status);
     }
   }
+  const hadIt = readyToSend(order, lot);
+  syncShippingDue(next, lot, now);
+  const received = moving && !undoing && !hadIt && readyToSend(next, lot);
   const wasDelivered = order.status === 'delivered';
   let updated = await repository.updateOrder(next);
   if (delivered) updated = await afterDelivered(updated, repository, userId, event.undoId && event.undoUntil ? { notBefore: event.undoUntil, undoId: event.undoId } : undefined);
@@ -1140,7 +1169,12 @@ async function stepItem(request: HttpRequest, _context: InvocationContext) {
   // Back a step is a step taken back, and says so - see stepLot.
   const vars = lot ? { origin: lot.originCountry, destination: lot.destinationCountry } : {};
   const backFrom = moving && route && target < here ? route.steps[here]?.name : undefined;
-  if (!delivered) await notifyBuyers(repository, [order], ({ items, shop }) => (backFrom ? {
+  if (received && !delivered) {
+    await notifyBuyers(repository, [updated], (what) => {
+      const notice = receivedNotice(what.orders, what, lot && namesReceiving(lot) ? null : renderStepText(targetStep?.name ?? '', vars));
+      return note ? { ...notice, body: `${note} ${notice.body}` } : notice;
+    }, { except: order.sellerId, notBefore: event.undoUntil, undoId: event.undoId });
+  } else if (!delivered) await notifyBuyers(repository, [order], ({ items, shop }) => (backFrom ? {
     kind: 'lot_moved',
     title: `${shop} took back a step on ${items}`,
     body: note ?? `${renderStepText(backFrom, vars)} - taken back. It is at ${renderStepText(route!.steps[target]!.name, vars)} again.`,
@@ -1303,6 +1337,10 @@ async function myItems(request: HttpRequest, _context: InvocationContext) {
           ? { fromMinor: order.priceChange.fromMinor * order.quantity, toMinor: order.priceChange.toMinor * order.quantity }
           : null,
         ...orderMoney(order),
+        /** Shipping still to be asked for, once the shop can send it. */
+        shippingToComeMinor: shippingToComeMinor(order),
+        /** What is due, when only shipping is left to pay. */
+        shippingOwedMinor: shippingOwedMinor(order),
         /** Ticked once the seller has this one in hand and is finishing it. */
         checkpoints: order.checkpoints ?? {},
         /** When it reached the buyer, or null while it is still on its way. */

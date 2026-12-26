@@ -147,7 +147,7 @@ export function CollectorHeader({ person, actions, page, onReviews, onWins, onLo
               <b>{stats ? <CountUp to={stats.completed} /> : '—'}</b><small>orders</small>
             </span>
             <button type="button" className="pstat pstat--tap pstat--long" onClick={onWins}
-              aria-label={`${collector?.podiums.length ?? 0} top-3 leaderboard finishes. Open the Wins tab`}>
+              title="Top-3 leaderboard finishes">
               <b>{collector ? <CountUp to={collector.podiums.length} /> : '—'}</b><small>leaderboard</small>
             </button>
           </div>

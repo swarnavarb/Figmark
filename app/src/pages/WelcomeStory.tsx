@@ -252,6 +252,8 @@ function useScenes(index: number, still: boolean) {
       let odd = false;
       const draw = (ms: number) => {
         frame = requestAnimationFrame(draw);
+        // Taken off the page but not cleaned up yet: with no width, every picture would draw at once.
+        if (!el.clientWidth) return;
         const now = ms / 1000;
         const moved = el.scrollLeft !== offset;
         offset = el.scrollLeft;
@@ -291,7 +293,7 @@ function useScenes(index: number, still: boolean) {
   return { canvas, track, state };
 }
 
-export function WelcomeStory({ onSignIn }: { onSignIn: (mode: 'signin' | 'signup') => void }) {
+export function WelcomeStory({ onSignIn, onBrowse }: { onSignIn: (mode: 'signin' | 'signup') => void; onBrowse: () => void }) {
   const [index, setIndex] = useState(0);
   // The furthest page reached: its picture has played, so it stays complete.
   const [seen, setSeen] = useState(0);
@@ -384,6 +386,7 @@ export function WelcomeStory({ onSignIn }: { onSignIn: (mode: 'signin' | 'signup
             {last ? 'Sign in and join free' : index === 0 ? 'Get started' : 'Next'} <Icon name="right" size={16} />
           </button>
         </div>
+        <button type="button" className="wst__browse" onClick={onBrowse}>Just browse</button>
       </footer>
     </section>
   );

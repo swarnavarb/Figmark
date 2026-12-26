@@ -30,9 +30,10 @@ export function FlexShelf({ photos, hotspots, alt, onOpen }: {
         {here.map(({ spot, index }) => (
           <span key={index} className="flexshelf__spot" style={{ left: `${spot.x * 100}%`, top: `${spot.y * 100}%` }}>
             <button type="button" className={`hotdot hotdot--${spot.status}${open === index ? ' is-open' : ''}`}
-              aria-label={`${spot.label}: ${HOTSPOT_LABELS[spot.status]}`} aria-expanded={open === index}
+              aria-expanded={open === index}
               onClick={() => setOpen(open === index ? null : index)}>
               <span aria-hidden="true">{index + 1}</span>
+              <span className="sr-only">{spot.label}: {HOTSPOT_LABELS[spot.status]}</span>
             </button>
             {open === index && (
               <span className={`flexshelf__tip${spot.x > 0.6 ? ' flexshelf__tip--left' : ''}`} role="status">

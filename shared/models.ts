@@ -2350,6 +2350,14 @@ export interface Order extends BaseDocument {
    * orders from before shipping and offers, which owe neither.
    */
   shippingMinor?: number;
+  /**
+   * Shipping is charged when the item can be sent, not at checkout: until
+   * `shippingDueAt` is set, `shippingMinor` is only what it will come to and is
+   * no part of the total. Absent on orders bought when it was paid up front.
+   */
+  shippingLater?: boolean;
+  /** When the shop had the item to send, and its shipping fell due. */
+  shippingDueAt?: string | null;
   offerDiscountMinor?: number;
   /** The offers that are working on this order right now. */
   /**

@@ -737,6 +737,17 @@ code, kbd, samp, pre {
   /* The Buy page's halftone: one grid for the header and the band under it. */
   --buy-dots: radial-gradient(circle, rgba(11, 11, 12, 0.2) 1.1px, transparent 1.6px) 0 0 / 7px 7px;
 }
+/* Safari on an iPhone left the bar under the clock dark on every acid green
+   page, and tinted it on every other section, all of them far darker colours.
+   So there the top edge is a deeper green, about as light as Social's pink, and
+   the header runs from it into acid green (--top-band). The home-screen app
+   takes its bar from theme-color and keeps the full acid green. The loading
+   screen's strip does the same (.boottop in public/boot/loader.css). */
+@supports (-webkit-touch-callout: none) {
+  @media (display-mode: browser) {
+    :root[data-tone='buy'] { --top-rgb: 102 156 8; }
+  }
+}
 :root[data-tone='buy'] .nav::before {
   background:
     var(--top-pattern) 0 0 / var(--top-pattern-size),
@@ -1631,6 +1642,7 @@ dl.kv { margin-block: 0; }
 }
 .tab:hover { color: var(--text); background: var(--surface-hover); }
 .tab.is-on { color: var(--ink-black); background: var(--chalk); box-shadow: none; }
+.tab.is-on .faint { color: inherit; opacity: 0.8; }
 .tab .faint { margin-left: 2px !important; font-size: var(--t-xs); }
 
 /* One look for a chosen tab, a chosen segment and a chosen tab in any other
@@ -2938,6 +2950,10 @@ a.ins__name:hover, a.ins__who:hover { color: var(--accent-text); }
 .psk-scroll { overflow: hidden; }
 .psk-scroll > * { flex: none; }
 .psk-card { display: grid; gap: var(--s3); align-content: start; }
+/* Fills the room HeldOpen keeps; waits a beat, so a shop already read never flashes it. */
+.psk-shoptop { flex: 1 1 0; min-height: 0; margin-bottom: var(--s4); overflow: hidden; animation: shoptop-in 160ms ease-out 140ms both; }
+@keyframes shoptop-in { from { opacity: 0; } }
+.psk-shoptop__head { color: var(--text-dim); font-size: var(--t-sm); font-weight: 600; }
 .psk-hero { display: grid; gap: var(--s3); align-content: start; background: var(--surface); }
 .psk-head { display: flex; align-items: flex-start; justify-content: space-between; gap: var(--s3); }
 .psk-kv { display: grid; gap: 18px; }
@@ -5381,10 +5397,12 @@ html:has(.dmscreen), html:has(.dmscreen) body, html:has(.dmscreen) #root {
 .roombar--reveal {
   position: fixed; left: 0; right: 0; top: 0;
   transform: translateY(-110%);
-  transition: transform var(--dur-2) var(--ease);
+  /* Hidden, not only moved away: its buttons must not take keyboard focus off screen. */
+  visibility: hidden;
+  transition: transform var(--dur-2) var(--ease), visibility var(--dur-2);
   pointer-events: none;
 }
-.roombar--reveal.is-on { transform: translateY(0); pointer-events: auto; }
+.roombar--reveal.is-on { transform: translateY(0); visibility: visible; pointer-events: auto; }
 .chhero__back {
   justify-self: start;
   display: grid; place-items: center; width: 34px; height: 34px; margin: -6px 0 -4px -6px;
@@ -5694,7 +5712,7 @@ html:has(.shell--room), html:has(.shell--room) body { overscroll-behavior-y: non
   text-shadow: none;
 }
 .qribbon--legendary { background: var(--q-gold); color: var(--q-gold-ink); }
-.qribbon--epic { background: var(--q-epic); color: #fff; }
+.qribbon--epic { background: var(--q-epic); color: #14052B; }
 .qribbon--new { background: var(--lime); color: var(--lime-ink); }
 
 /* The condition, stamped on: one shape for "MISB" and for "New with tags"
@@ -8120,32 +8138,28 @@ body:has(.undobar) .toasts { bottom: calc(var(--tabbar-h) + 17px + 96px); }
  */
 .topstrip {
   position: fixed; top: 0; left: 0; right: 0; z-index: calc(var(--z-float) + 1);
-  height: var(--strip-h);
+  /* Safari passes over a bar 10px tall or less, and looks for one 4 to 8px
+     down, so this is a whole 16px box, never clipped: a clip-path cuts it out
+     of Safari's hit test too. Safari reads the declared colour, not the paint,
+     so background-clip: text keeps the box from covering the header's logo
+     and icons, and the inset shadow draws the few pixels that do show. */
+  height: calc(env(safe-area-inset-top, 0px) + 16px);
+  -webkit-background-clip: text; background-clip: text;
+  box-shadow: inset 0 var(--strip-h) 0 rgb(var(--top-rgb));
+  pointer-events: none;
   /* A plain rgb(), never color-mix() or a gradient: iOS reads this value
      straight from the style (see below), and only a resolved colour counts. */
   background-color: rgb(var(--top-rgb));
 }
 :root:has(.roombar--forum) .topstrip { --top-rgb: 198 39 203; }
-/* A blurred tail the strip can trail, so the page passes under it rather than
-   meeting an edge. Off: the header no longer slides away, so it never shows. */
-.topstrip::after {
-  content: ''; position: absolute; top: 100%; left: 0; right: 0; height: var(--glass-tail);
-  /* No backdrop-filter here: a backdrop filter on the strip makes iOS draw
-     its own blur under the clock again (see below). */
-  background: linear-gradient(180deg, rgb(var(--top-rgb)), rgb(var(--top-rgb) / 0));
-  opacity: 0;
-  transition: opacity var(--dur-2) var(--ease);
-  pointer-events: none;
-}
 /*
- * What Safari looks for: the fixed or sticky box WebKit hit-tests 4px inside
- * the top edge (LocalFrameView::fixedContainerEdges), at least 90% of the
- * width and more than 10px tall, with a plain resolved background-color and
- * no backdrop-filter up its ancestry. Safari paints its bar in that colour;
- * without one it lays its own blur there. The strip reaches 6px below the
- * clock so the probe finds it wherever it measures from, while staying above
- * the header's logo and icons. (The home-screen app no longer draws under the
- * clock at all - see the status-bar-style tag in index.html.)
+ * What Safari looks for: the fixed or sticky box it hit-tests just inside the
+ * top edge (LocalFrameView::fixedContainerEdges; pointer-events does not
+ * matter), at least 90% of the width and more than 10px tall, with a plain
+ * resolved background-color and no backdrop-filter up its ancestry. Without
+ * one it paints its bar in the page's dark background. (The home-screen app no
+ * longer draws under the clock at all - see the status-bar-style tag in
+ * index.html.)
  */
 
 /* ── Pull to refresh (home-screen copy only) ──────────────────────────────── */
@@ -9679,7 +9693,6 @@ button.wincard { width: 100%; font: inherit; text-align: left; cursor: pointer; 
 }
 @keyframes story-focus { from { opacity: 0; transform: scale(0.94); } }
 @keyframes sc-haze { from { transform: translateX(-4%); opacity: 0.7; } to { transform: translateX(4%); opacity: 1; } }
-@keyframes sc-billow { from { transform: skewX(-1.5deg); } to { transform: skewX(1.5deg); } }
 @keyframes sc-flicker { 0%, 100% { opacity: 0.85; } 40% { opacity: 0.6; } 70% { opacity: 1; } }
 
 /* ── The quest: a treasure map ────────────────────────────────────────── */
@@ -10401,7 +10414,7 @@ html[data-motion='reduced'] .places__bar { animation: none; }
 @keyframes custpop-in { from { opacity: 0; transform: translateY(6px); } to { opacity: 1; transform: none; } }
 @keyframes custpop-shimmer { to { background-position: -200% 0; } }
 .places__tiles { display: grid; gap: var(--s2); grid-template-columns: repeat(auto-fit, minmax(140px, 1fr)); }
-.places__tile { display: grid; gap: 2px; padding: var(--s3); border-radius: var(--r-md); border: 1px solid var(--border); background: var(--surface); }
+.places__tile { display: grid; gap: 2px; min-width: 0; overflow-wrap: anywhere; padding: var(--s3); border-radius: var(--r-md); border: 1px solid var(--border); background: var(--surface); }
 .places__tile small { color: var(--text-dim); }
 .places__tile b { font-size: var(--t-lg); }
 /* The shop asking whether an address can be shipped to (OrderPage SellerShipTo, Shipping ShipToPicker). */

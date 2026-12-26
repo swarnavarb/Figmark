@@ -18,10 +18,16 @@ function rememberedHeight(name: string, first: number): number {
  * Keeps the room its content took last time while that content is read, so what
  * is below does not jump when it arrives. `first` is the room to keep before
  * anything has been measured. The hold ends as soon as the content fills it.
+ * `waiting` is drawn in what is left of the held room; pass it only while the
+ * content is still being read.
  */
-export function HeldOpen({ name, first, children }: { name: string; first: number; children: ReactNode }) {
+export function HeldOpen({ name, first, waiting, children }: { name: string; first: number; waiting?: ReactNode; children: ReactNode }) {
   const inner = useRef<HTMLDivElement>(null);
   const [hold, setHold] = useState(() => rememberedHeight(name, first));
+
+  // A height reached while something is still on its way is not the one to keep.
+  const unfinished = useRef(false);
+  unfinished.current = Boolean(waiting);
 
   useEffect(() => {
     const box = inner.current;
@@ -40,6 +46,7 @@ export function HeldOpen({ name, first, children }: { name: string; first: numbe
       if (height >= wanted * 0.9) setHold(0);
       window.clearTimeout(settled);
       settled = window.setTimeout(() => {
+        if (unfinished.current) return;
         try {
           localStorage.setItem(heightKey(name), String(height));
         } catch {
@@ -56,5 +63,10 @@ export function HeldOpen({ name, first, children }: { name: string; first: numbe
     };
   }, [name, first]);
 
-  return <div style={hold ? { minHeight: hold } : undefined}><div ref={inner} style={{ display: 'flow-root' }}>{children}</div></div>;
+  return (
+    <div style={hold ? { minHeight: hold, display: 'flex', flexDirection: 'column' } : undefined}>
+      <div ref={inner} style={{ display: 'flow-root' }}>{children}</div>
+      {hold > 0 && waiting}
+    </div>
+  );
 }

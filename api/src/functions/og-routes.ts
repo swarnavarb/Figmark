@@ -35,6 +35,7 @@ import { THEMES, WIDE_CARD, type CardSpec } from '../../../shared/shareCard.js';
  *   /i/<code>[?as=seller]     an invite to Figmark, or to sell on it
  *   /s/l/<id>?m=&i=           an item, as a moment (booked, delivered, ...)
  *   /s/p/<handle>?i=          a shop or a person's page
+ *   /listing/<id>             an item's own address, copied from the browser
  *
  * The picture is always one drawn here (`/api/og/card/...`, below), 1200×630,
  * the size chat apps show under a link: the item's lead photo (or its tile
@@ -69,6 +70,11 @@ const RELATIVE = 'http://relative.invalid';
 
 function originOf(request: HttpRequest, original: URL | null): string {
   return trustedOrigin(claimedOrigin(request, original), config.publicOrigins);
+}
+
+/** This site's own address, for a page that has to name it in full. */
+export function siteOrigin(request: HttpRequest): string {
+  return originOf(request, originalUrl(request));
 }
 
 /** Where the request says it was sent - every part of it the caller's to type. */
@@ -237,9 +243,15 @@ async function metaFor(repository: Repo, origin: string, url: URL): Promise<Meta
           image: inviteCardUrl(origin, first, false, inviter), large: true, fallback: `/?i=${encodeURIComponent(first)}`, ...CARD_TAGS,
         };
   }
+  if (kind === 'listing' && first) {
+    const back = `/listing/${encodeURIComponent(first)}${url.search}`;
+    const listing = await repository.getListing(first);
+    if (!listing || listing.privateFor || listing.feeHold) return { ...fallbackMeta, fallback: back };
+    return listingMeta(repository, origin, listing, await sharerOf(), null, back);
+  }
   if (kind === 's' && first === 'l' && second) {
     const listing = await repository.getListing(second);
-    if (!listing || listing.privateFor) return fallbackMeta;
+    if (!listing || listing.privateFor || listing.feeHold) return fallbackMeta;
     const back = `/listing/${encodeURIComponent(listing.id)}${carried(url)}`;
     return listingMeta(repository, origin, listing, await sharerOf(), url.searchParams.get('m'), back);
   }
@@ -542,22 +554,26 @@ export function injectMeta(shell: string, meta: Meta, url: string): string {
 
 /** Enough of a page for a preview, sending a person on to the app when the shell could not be read. */
 function fallbackPage(meta: Meta, url: string): string {
+  // An item's address answers here too, so sending somebody to it would only
+  // bring them back: /item/<id> is the app's own, and opens the same page.
+  const next = meta.fallback.replace(/^\/listing\//, '/item/');
   return `<!doctype html>
 <html lang="en">
   <head>
     <meta charset="UTF-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1.0" />
     ${tags(meta, url)}
-    <meta http-equiv="refresh" content="0;url=${escape(meta.fallback)}" />
+    <meta http-equiv="refresh" content="0;url=${escape(next)}" />
   </head>
   <body style="background:#080B12;color:#F2F5FA;font-family:system-ui,sans-serif">
-    <p><a href="${escape(meta.fallback)}" style="color:#A78BFA">Open on Figmark</a></p>
+    <p><a href="${escape(next)}" style="color:#A78BFA">Open on Figmark</a></p>
   </body>
 </html>`;
 }
 
 let shellCache: { html: string; at: number; origin: string } | null = null;
-const SHELL_TTL_MS = 5 * 60 * 1000;
+/** Short: a deploy takes the old page's scripts away with it. */
+const SHELL_TTL_MS = 60 * 1000;
 
 /**
  * The deployed app.html (index.html is Home's, with its first screen in it), read from the site itself and kept for a few
@@ -581,26 +597,45 @@ async function loadShell(origin: string): Promise<string | null> {
   }
 }
 
+/** The longest a person is kept waiting for tags only a chat app reads. */
+const BROWSER_WAIT_MS = 300;
+
+/** Chat apps and search engines, by what they call themselves. Anything that is not plainly a browser counts. */
+function readsPreviews(request: HttpRequest): boolean {
+  const agent = request.headers.get('user-agent') ?? '';
+  return !agent.startsWith('Mozilla/') || /bot|crawl|spider|preview|externalhit|whatsapp|telegram|slack|discord|embed|google|bing/i.test(agent);
+}
+
+function soonerOf(reading: Promise<Meta>, otherwise: Meta): Promise<Meta> {
+  return new Promise((resolve) => {
+    const timer = setTimeout(() => resolve(otherwise), BROWSER_WAIT_MS);
+    void reading.then((meta) => { clearTimeout(timer); resolve(meta); });
+  });
+}
+
 /** GET /api/og - the page a shared link answers with. See the top of this file. */
 async function og(request: HttpRequest, _context: InvocationContext) {
   const original = originalUrl(request);
   const origin = originOf(request, original);
   const path = original ? `${original.pathname}${original.search}` : '/';
   const url = new URL(path, origin);
-  let meta: Meta;
-  try {
-    meta = await metaFor(await getRepository(), origin, url);
-  } catch {
-    meta = {
-      title: 'Figmark', description: 'Import pre-orders, verified sellers and real reviews.',
-      image: `${origin}${DEFAULT_IMAGE}`, large: true, fallback: '/', ...CARD_TAGS,
-    };
-  }
-  const shell = await loadShell(origin);
+  const ownAddress = url.pathname.startsWith('/listing/');
+  const plain: Meta = {
+    title: 'Figmark', description: 'Import pre-orders, verified sellers and real reviews.',
+    image: `${origin}${DEFAULT_IMAGE}`, large: true, fallback: ownAddress ? `${url.pathname}${url.search}` : '/', ...CARD_TAGS,
+  };
+  const reading = getRepository().then((repository) => metaFor(repository, origin, url)).catch(() => plain);
+  const [meta, shell] = await Promise.all([
+    // Whoever opens an item's address in a browser is waiting for the page and
+    // never sees these tags; the app names the tab itself.
+    ownAddress && !readsPreviews(request) ? soonerOf(reading, plain) : reading,
+    loadShell(origin),
+  ]);
   const body = shell ? injectMeta(shell, meta, url.toString()) : fallbackPage(meta, url.toString());
   return {
     status: 200,
-    headers: { 'Content-Type': 'text/html; charset=utf-8', 'Cache-Control': 'public, max-age=300' },
+    // An item's address is opened again and again, across deploys: always asked for afresh.
+    headers: { 'Content-Type': 'text/html; charset=utf-8', 'Cache-Control': ownAddress ? 'no-cache' : 'public, max-age=300' },
     body,
   };
 }
