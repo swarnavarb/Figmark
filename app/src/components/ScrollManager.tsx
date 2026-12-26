@@ -97,7 +97,7 @@ const GIVE_UP_MS = 12000;
  * page drawing one looks settled long before its rows arrive and change it.
  */
 const LOADING = '.skel, [data-boot-pending], [aria-busy="true"]';
-const stillLoading = () => document.querySelector(LOADING) !== null;
+export const stillLoading = () => document.querySelector(LOADING) !== null;
 /**
  * How long the page must keep its height, with nothing loading, before a
  * restored spot is left alone. Generous: a page's parts arrive from separate
@@ -132,10 +132,11 @@ function anchorNow(): Spot {
       while (node && node !== document.body) {
         // Not the app's own mount point, nor anything that is the whole page
         // (<main id="main">): its top hardly moves when what is above the
-        // spot grows, so anchoring to it is no better than the number.
+        // spot grows, so anchoring to it is no better than the number. Nor a
+        // pinned row of tabs: it sits at the top wherever the page is.
         const box = node.getBoundingClientRect();
         if (node.id && node.id !== 'root' && box.height < window.innerHeight * 2
-          && box.top + window.scrollY > 1 && !node.closest('.nav, .tabbar, footer')) {
+          && box.top + window.scrollY > 1 && !node.closest('.nav, .tabbar, .tabs--sticky, footer')) {
           return { y, id: node.id, off: box.top };
         }
         node = node.parentElement;
@@ -172,6 +173,10 @@ function writeSaved(saved: Saved) {
     /* A private window: positions last only for this page load. */
   }
 }
+
+/** Whether a spot is being put back right now (Back or Forward), so a page does not scroll itself elsewhere. */
+let puttingBack = false;
+export const isRestoringScroll = () => puttingBack;
 
 export function ScrollManager() {
   const location = useLocation();
@@ -240,6 +245,7 @@ export function ScrollManager() {
       cancelAnimationFrame(frame);
       for (const kind of ['wheel', 'touchstart', 'keydown', 'mousedown'] as const) window.removeEventListener(kind, stop);
       restoring.current = null;
+      puttingBack = false;
     };
     const attempt = () => {
       const now = Date.now();
@@ -268,6 +274,7 @@ export function ScrollManager() {
       window.addEventListener(kind, stop, { passive: true, once: true });
     }
     restoring.current = stop;
+    puttingBack = true;
     attempt();
   }, [location.key, location.pathname, location.search, navigationType]);
 
