@@ -7,6 +7,14 @@
  * drawn icon in its own tint; colour carries meaning, never decoration.
  */
 
+/* The coach keeps its own warmer coral; everywhere else coral is orange. */
+.shopcoach, .shopcoach__panel, .feedue {
+  --coral: #FF5A5F;
+  --coral-ink: #2A0709;
+  --coral-soft: rgba(255, 90, 95, 0.16);
+  --coral-line: rgba(255, 90, 95, 0.42);
+}
+
 /* ── The card ─────────────────────────────────────────────────────────── */
 
 .shopcoach {
@@ -159,7 +167,7 @@
     var(--surface-2);
 }
 .shopcoach__health--good { --tone: var(--ok); --tone-soft: var(--ok-soft); }
-.shopcoach__health--low { --tone: var(--danger-text); --tone-soft: var(--danger-soft); }
+.shopcoach__health--low { --tone: var(--coral); --tone-soft: var(--coral-soft); }
 .shopcoach__health .shopcoach__score { gap: 6px; }
 .shopcoach__ring {
   display: grid;
@@ -207,7 +215,7 @@
 }
 .shopcoach__num--good { color: var(--ok); }
 .shopcoach__num--fair { color: var(--gold); }
-.shopcoach__num--low { color: var(--danger-text); }
+.shopcoach__num--low { color: var(--coral); }
 .shopcoach__score span { margin-top: 4px; color: var(--text-faint); font-size: var(--t-2xs); }
 .shopcoach__healthtext { display: grid; gap: var(--s2); min-width: 0; }
 .shopcoach__healthtext p { margin: 0; color: var(--text-dim); font-size: var(--t-sm); line-height: 1.45; }
@@ -492,9 +500,11 @@
   align-items: start;
   gap: var(--s3);
   padding: var(--s3) var(--s3) var(--s3) var(--s3);
-  border: 1px solid var(--border);
+  border: 1px solid var(--q-gold-line);
   border-radius: var(--r-lg);
-  background: var(--surface-2);
+  background:
+    radial-gradient(120% 140% at 0% 0%, var(--q-gold-soft), transparent 60%),
+    var(--bg);
 }
 /* The time left on this tip, along the bottom edge. */
 .shopcoach__dykclock {
@@ -627,22 +637,23 @@
    card's edge, the mark, the track - so it reads apart from Pro's gold. */
 
 .shopcoach--prime {
-  /* The Sell section's blue, so the card belongs to the header above it. */
-  --prime: var(--blue);
-  --prime-text: var(--blue-pale);
-  --prime-soft: var(--blue-soft);
-  border-color: var(--border);
-  background: var(--surface);
-  box-shadow: none;
+  --prime: #14B8A6;
+  --prime-text: #5EEAD4;
+  --prime-soft: rgba(45, 212, 191, 0.14);
+  background:
+    radial-gradient(130% 120% at 0% 0%, rgba(45, 212, 191, 0.16), transparent 58%) padding-box,
+    radial-gradient(90% 80% at 100% 0%, rgba(124, 58, 237, 0.10), transparent 60%) padding-box,
+    linear-gradient(var(--surface), var(--surface)) padding-box,
+    linear-gradient(140deg, rgba(45, 212, 191, 0.8), rgba(14, 165, 233, 0.45) 48%, rgba(124, 58, 237, 0.3)) border-box;
+  box-shadow: 0 18px 40px -26px rgba(20, 184, 166, 0.6);
 }
 .shopcoach--prime .shopcoach__mark {
-  background: var(--blue-soft);
-  color: var(--blue-pale);
-  box-shadow: inset 0 0 0 1px var(--blue-line);
+  background: linear-gradient(145deg, #2DD4BF, #0E7490);
+  color: #ECFEFF;
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.25), 0 6px 14px -6px rgba(20, 184, 166, 0.8);
 }
 .shopcoach--prime .shopcoach__title { flex-wrap: wrap; row-gap: 4px; }
 .shopcoach--prime .shopcoach__title .probadge-sport { margin-left: 0; }
-.shopcoach--prime .primebadge { color: var(--prime-text); background: var(--prime-soft); border-color: var(--blue-line); }
 .shopcoach--prime.shopcoach--folded:hover { border-color: var(--prime); }
 .shopcoach--prime .shopcoach__act:hover { border-color: var(--prime); }
 .shopcoach__act .probadge { flex: none; }
@@ -738,9 +749,15 @@
 
 /* ── Prime, shut: the follower track ──────────────────────────────────── */
 
+.shopcoach--locked.shopcoach--prime {
+  background:
+    radial-gradient(130% 120% at 0% 0%, rgba(45, 212, 191, 0.12), transparent 58%) padding-box,
+    linear-gradient(var(--surface), var(--surface)) padding-box,
+    linear-gradient(140deg, rgba(45, 212, 191, 0.65), rgba(14, 165, 233, 0.3) 50%, rgba(45, 212, 191, 0.15)) border-box;
+}
 .shopcoach--locked.shopcoach--prime .shopcoach__perks svg { color: var(--prime); }
 .shopcoach--locked.shopcoach--prime .shopcoach__perks .probadge-sport { margin-left: 2px; }
-.shopcoach--prime .shopcoach__unlock { background: var(--acid); color: var(--ink-black); }
+.shopcoach--prime .shopcoach__unlock { background: linear-gradient(120deg, #2DD4BF, #0EA5E9); color: #04241F; }
 
 .primetrack {
   display: grid; gap: var(--s3); padding: var(--s3) var(--s4) var(--s4);
@@ -820,7 +837,7 @@
 .coachpulse__cell--hot { --tone: var(--coral); }
 .coachpulse__cell--warm { --tone: var(--gold); }
 .coachpulse__cell--calm { --tone: var(--prime-text); }
-.coachpulse__cell--tips { --tone: var(--text); }
+.coachpulse__cell--tips { --tone: var(--violet-text); }
 .coachpulse__cell--news { --tone: var(--text-faint); }
 .coachpulse__cell--news.is-new { --tone: var(--prime-text); }
 .coachpulse__cell--hot b::after {
@@ -841,7 +858,7 @@
 .shopcoach__seg button { flex: 1 0 auto; display: inline-flex; align-items: center; justify-content: center; padding-left: 10px; padding-right: 10px; }
 .shopcoach__segcount {
   display: inline-grid; place-items: center; min-width: 17px; height: 17px; margin-left: 5px; padding: 0 4px;
-  border-radius: var(--r-pill); background: var(--coral); color: var(--coral-ink);
+  border-radius: var(--r-pill); background: var(--coral); color: #fff;
   font-size: var(--t-2xs); font-weight: var(--w-bold); line-height: 1; font-variant-numeric: tabular-nums;
 }
 @media (max-width: 520px) {
@@ -880,8 +897,8 @@
 .coachglance__item--hot { --tone: var(--coral); }
 .coachglance__item--warm { --tone: var(--gold); }
 .coachglance__item--calm { --tone: var(--prime-text); }
-.coachglance__item--tips { --tone: var(--blue-text); }
-.coachglance__item--time { --tone: var(--blue-text); }
+.coachglance__item--tips { --tone: var(--violet-text); }
+.coachglance__item--time { --tone: #7DD3FC; }
 
 /* "Did you know?" on the card: one line that turns over, opened by a tap. */
 .shopcoach__dykrow { display: block; padding: 0; }
@@ -900,11 +917,11 @@
 
 .shopcoach__openrow { display: flex; gap: var(--s2); }
 .shopcoach__open {
-  /* Listing an item is this page's one green button; this is the next one down. */
-  flex: 1; justify-content: center; gap: 6px; font-weight: var(--w-bold);
-  background: var(--blue-soft); border-color: var(--blue-line); color: var(--blue-pale); box-shadow: none;
+  flex: 1; justify-content: center; gap: 6px; border: 0;
+  background: linear-gradient(120deg, #2DD4BF, #0EA5E9); color: #04241F; font-weight: var(--w-bold);
+  box-shadow: 0 8px 20px -12px rgba(20, 184, 166, 0.9);
 }
-.shopcoach__open:hover:not(:disabled) { background: rgba(59, 130, 246, 0.26); box-shadow: none; filter: none; }
+.shopcoach__open:hover { filter: brightness(1.06); }
 .shopcoach__openrow .shopcoach__act { flex: none; }
 
 /* Folded: the title line and the pulse, on the card's own background. */
@@ -939,7 +956,7 @@
   background: linear-gradient(color-mix(in srgb, var(--fee) 12%, transparent), color-mix(in srgb, var(--fee) 4%, transparent)), var(--surface);
   color: inherit; text-decoration: none;
 }
-.feedue--bad { --fee: var(--danger-text); }
+.feedue--bad { --fee: var(--coral); }
 .feedue--warn { --fee: var(--warn); }
 .feedue--due, .feedue--warn, .feedue--bad { animation: feedue-glow 2.4s ease-in-out infinite; }
 .feedue--bad { animation-duration: 1.6s; }
@@ -975,7 +992,7 @@ html[data-motion='reduced'] .feedue, html[data-motion='reduced'] .feedue__icon {
 .coachglance--solo { margin-top: var(--s2); }
 .feeline { --tone: var(--gold); position: relative; border-radius: var(--r-sm); animation: feeline-pulse 3.6s ease-in-out infinite; }
 .feeline--warn { --tone: var(--warn); }
-.feeline--bad { --tone: var(--danger-text); animation-duration: 2.4s; }
+.feeline--bad { --tone: var(--coral); animation-duration: 2.4s; }
 .feeline .coachglance__row b { color: var(--tone); }
 .feeline .coachglance__row small { color: var(--tone); opacity: 0.85; }
 .feeline__bell { animation: feeline-shake 2.8s ease-in-out infinite; transform-origin: 50% 12%; }

@@ -665,12 +665,17 @@ button.lpulse__chip:focus-visible { outline: 2px solid var(--accent); outline-of
 @media (hover: hover) { .shophead__tool:hover { color: var(--text); } }
 .shophead__tool:active { color: var(--text); }
 .shophead__tool:focus-visible { outline: 2px solid var(--accent); outline-offset: 1px; }
-/* Second to "List an item" beside it: the same size, on the quiet fill. */
 .shophead__drop {
-  background: var(--surface-2); border-color: var(--border-strong); color: var(--text); box-shadow: none;
+  color: #fff; border-color: transparent; font-weight: var(--w-semi);
+  background: linear-gradient(115deg, #ff6a00, #ee0979, #7b2ff7, #ee0979, #ff6a00);
+  background-size: 300% 100%;
+  animation: shophead-drop 5s ease-in-out infinite alternate;
+  text-shadow: 0 1px 1px rgba(0, 0, 0, 0.25);
 }
-.shophead__drop:hover:not(:disabled) { background: var(--surface-hover); box-shadow: none; filter: none; }
-.shophead__drop .probadge-sport { margin-left: 2px; }
+.shophead__drop:hover { color: #fff; filter: brightness(1.08); }
+.shophead__drop .probadge-sport { margin-left: 2px; text-shadow: none; }
+@keyframes shophead-drop { from { background-position: 0% 50%; } to { background-position: 100% 50%; } }
+@media (prefers-reduced-motion: reduce) { .shophead__drop { animation: none; } }
 .statuspill {
   display: inline-flex; align-items: center; gap: 6px; padding: 2px 9px 2px 8px; border-radius: var(--r-pill);
   border: 1px solid var(--border); background: transparent; color: var(--text-dim);

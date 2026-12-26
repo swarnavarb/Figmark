@@ -1809,10 +1809,11 @@ dl.kv { margin-block: 0; }
 
 /* The section's own colour, the same one its header is (see "Section tones"):
    the two ends of the screen agree on where you are. Taken a shade deeper
-   where the header's would leave the small white label under 4.5:1. */
+   where the header's would leave the small white label under 4.5:1. Sell is
+   brighter than its header on purpose: aqua into blue, with ink on it. */
 .tabbar[data-tab="buy"]      { --tab-grad: var(--acid); --tab-glow: var(--acid-glow); }
 .tabbar[data-tab="discover"] { --tab-grad: linear-gradient(115deg, #6D28D9, #A21CAF); --tab-glow: rgba(139, 47, 201, 0.42); }
-.tabbar[data-tab="sell"]     { --tab-grad: linear-gradient(115deg, #0F6FC0, #2563EB); --tab-glow: rgba(23, 122, 206, 0.42); }
+.tabbar[data-tab="sell"]     { --tab-grad: var(--grad-sea); --tab-glow: rgba(6, 214, 231, 0.36); }
 .tabbar[data-tab="services"] { --tab-grad: linear-gradient(115deg, #2F7A40, #0E7490); --tab-glow: rgba(58, 140, 78, 0.40); }
 .tabbar[data-tab="social"]   { --tab-grad: linear-gradient(115deg, #DE1F66, #C026D3); --tab-glow: rgba(255, 52, 113, 0.40); }
 .tabbar[data-tab="quests"]   { --tab-grad: linear-gradient(115deg, #A85B06, #B45309); --tab-glow: rgba(196, 106, 8, 0.40); }
@@ -1904,6 +1905,7 @@ dl.kv { margin-block: 0; }
 /* On a filled pill the label is ink on colour, not the accent on the page. */
 .tab-item.is-on { color: var(--tab-ink, #fff); font-weight: var(--w-bold); }
 .tabbar[data-tab="buy"] .tab-item.is-on { --tab-ink: var(--ink-black); }
+.tabbar[data-tab="sell"] .tab-item.is-on { --tab-ink: var(--aqua-ink); }
 .tab-item.is-on .tab-item__glyph { transform: translateY(-1px); stroke-width: 2.1; }
 
 /* The bar is fixed, so every page needs room under it to finish scrolling.
