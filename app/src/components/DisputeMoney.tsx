@@ -1,6 +1,6 @@
 import { useState } from 'react';
 import { Link } from 'react-router-dom';
-import { settlementLine, settlementNext, type DisputePurchase, type MoneyBack } from '@shared/disputes';
+import { settlementLine, settlementNext, settlementRest, type DisputePurchase, type MoneyBack } from '@shared/disputes';
 import { PAYMENT_METHOD_LABELS } from '@shared/payments';
 import type { SettlementKind } from '@shared/models';
 import type { DisputeView } from '../api';
@@ -193,7 +193,7 @@ export function SettleForm({ view, busy, onSend, onCancel }: {
         <textarea rows={2} maxLength={500} value={terms} onChange={(event) => setTerms(event.target.value)}
           placeholder={kind === 'replacement' ? 'A new left arm, sent by Friday.' : priced ? 'For the chipped paint.' : 'What each side agrees to do.'} />
       </label>
-      {priced && <p className="notice notice--info" style={{ margin: 0 }}>{settlementNext({ kind }, settle.held, shop)}</p>}
+      {priced && <p className="notice notice--info" style={{ margin: 0 }}>{[settlementNext({ kind }, settle.held, shop), over ? '' : settlementRest({ kind, amountMinor }, settle)].filter(Boolean).join(' ')}</p>}
       <p className="faint" style={{ margin: 0 }}>{line && `${line}. `}{others} to accept. Then it is settled: nobody wins or loses.</p>
       <div className="row">
         <button type="submit" className="btn" disabled={busy !== null || !ready}>{busy === 'offer' ? 'Sending…' : 'Propose'}</button>

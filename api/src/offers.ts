@@ -1,3 +1,4 @@
+import { priceHeld } from '../../shared/stock-holds.js';
 import { priceBasket, earlyBirdOpen, offerPerk } from '../../shared/offers.js';
 import type { LinePricing, OfferLine, ListingOffer } from '../../shared/offers.js';
 import type { Listing, Order } from '../../shared/models.js';
@@ -64,7 +65,8 @@ export async function lockTimedOffers(repository: Repo, order: Order, listing: L
 }
 
 function lineOf(order: Order, listing: Listing | null, groupFilled: boolean, groupBooked = 0): OfferLine {
-  const placed = order.placedAt !== null;
+  // Told what to send already: as fixed as a placed order, whatever the shop edits meanwhile.
+  const placed = order.placedAt !== null || priceHeld(order);
   // A placed order keeps the offers it was bought under; a checkout follows the item.
   const all: readonly ListingOffer[] = placed ? (order.offerRules ?? []) : (listing?.offers ?? order.offerRules ?? []);
   // Offers the buyer gave up for a loyalty reward that clashed with them.
@@ -181,7 +183,7 @@ export async function repriceBasket(
     const unplaced = order.placedAt === null;
     // Checkouts follow their item's shipping and offers as well as their basket.
     const listing = unplaced ? await repository.getListing(order.listingId) : null;
-    if (unplaced && listing) snapshotFromListing(order, listing);
+    if (unplaced && listing && !priceHeld(order)) snapshotFromListing(order, listing);
     if (!moved && !unplaced) continue;
     if (!moved && JSON.stringify(order.appliedOffers ?? []) === JSON.stringify(next.applied)) continue;
 

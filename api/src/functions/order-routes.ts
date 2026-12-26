@@ -74,7 +74,7 @@ import { parcelClosesAt, requestActions, type ServiceRequest } from '../../../sh
 import { awbOn } from './service-work-routes.js';
 import { MAX_DENIED_CLAIMS, reviewRevealed } from '../../../shared/orders.js';
 import { dealMovedOn } from '../../../shared/deals.js';
-import { blockedByHold, holdsStock, soonestHoldEnd } from '../../../shared/stock-holds.js';
+import { blockedByHold, holdsStock, keepPriceForClaim, soonestHoldEnd } from '../../../shared/stock-holds.js';
 import { SALE_MILESTONES, SALE_TIER_NAMES } from '../../../shared/play.js';
 
 /**
@@ -979,6 +979,8 @@ async function claimPayment(request: HttpRequest, _context: InvocationContext) {
   } catch {
     body = {};
   }
+  // At the price they were told to send, even when they say so a little late.
+  keepPriceForClaim(order);
   await settlePayInFull(repository, order, body.plan);
   const terms = planAmount(order, body.plan);
   if (!terms) return error(400, 'no_advance', 'This item does not take an advance.');
@@ -1010,6 +1012,9 @@ async function claimPayment(request: HttpRequest, _context: InvocationContext) {
   if (refusal?.code === 'unavailable') {
     return error(409, refusal.code, `${refusal.message} No order was placed. If you already sent the money, `
       + 'message the shop from this page and ask them to send it back.');
+  }
+  if (refusal?.code === 'price_changed') {
+    return error(409, refusal.code, `${refusal.message} If you already sent the money, don't pay again: message the shop first.`);
   }
   if (refusal) return error(409, refusal.code, refusal.message);
 

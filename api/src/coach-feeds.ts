@@ -16,7 +16,7 @@ import { verifiedChecks, fullyVerified } from '../../shared/verification.js';
 import type { Repository } from './data/repository.js';
 import { loadCards } from './loyalty.js';
 import { shopWaitlist } from './functions/preorder.js';
-import { rupees } from '../../shared/money.js';
+import { wholeRupees as rupees } from '../../shared/money.js';
 
 /**
  * The coach's later feeds: reviews, disputes, buyer requests, late shipments,

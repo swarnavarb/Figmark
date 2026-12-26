@@ -208,7 +208,7 @@ export function AddressText({ address, compact = false }: { address: ShippingAdd
  * Where this order goes, for the buyer: the address on it, and a way to send
  * it somewhere else until it is dispatched.
  */
-export function ShipToPicker({ orderId, shipTo, check = null, change = null, offers = [], locked: closed, packing = false, chatHref = null, onChanged }: {
+export function ShipToPicker({ orderId, shipTo, check = null, change = null, offers = [], locked: closed, sent = closed, packing = false, chatHref = null, onChanged }: {
   orderId: string;
   shipTo: OrderShipTo | null | undefined;
   /** The shop asking whether this address can be shipped to, and the answer. */
@@ -217,6 +217,8 @@ export function ShipToPicker({ orderId, shipTo, check = null, change = null, off
   change?: AddressChangeRequest | null;
   /** Offers on this order that come from buying several items together. */
   offers?: string[];
+  /** It really went out; a called-off order is closed without that. */
+  sent?: boolean;
   /** Dispatched or closed: shown, not changed. */
   locked: boolean;
   /** The shop has it packed to this address, but has not finished sending it: no change, and no word of a dispatch. */
@@ -340,7 +342,7 @@ export function ShipToPicker({ orderId, shipTo, check = null, change = null, off
         </p>
       )}
       {!shipTo && shown && !locked && <small className="muted">Your default address - it goes on the order when you pay.</small>}
-      {closed && shipTo && <small className="muted">Dispatched to this address.</small>}
+      {sent && shipTo && <small className="muted">Dispatched to this address.</small>}
       {packing && !closed && <small className="muted">The shop is getting this ready to send, so the address can no longer change.</small>}
       {!locked && check?.confirmedAt && <small className="shipcheck shipcheck--ok"><Icon name="check" size={13} /> You confirmed this address for the shop.</small>}
       {!locked && pending && (

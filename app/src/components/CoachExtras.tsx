@@ -21,7 +21,7 @@ import '../styles/CoachExtras.css';
  * will happen; every message is a draft they can change.
  */
 
-const rupees = (minor: number) => formatMoney(Math.round(minor), 'INR');
+const rupees = (minor: number) => formatMoney(Math.round(minor / 100) * 100, 'INR');
 const plural = (count: number, one: string, many = `${one}s`) => `${count} ${count === 1 ? one : many}`;
 
 /* ── One-tap fixes ─────────────────────────────────────────────────────── */

@@ -22,7 +22,7 @@ import { storeCreditLeft } from '../../../shared/play.js';
 import { refreshLoyaltyOff } from '../loyalty.js';
 import { DEAL_EDITED_REFUSAL, dealMovedOn } from '../../../shared/deals.js';
 import {
-  blockedByHold, freeUnits, HOLD_MESSAGE, HOLD_MINUTES, holdsStock, LAPSE_WINDOW_HOURS, MAX_LAPSES, MAX_LIVE_HOLDS, pruneHolds,
+  blockedByHold, freeUnits, HOLD_MESSAGE, HOLD_MINUTES, holdsStock, LAPSE_WINDOW_HOURS, MAX_LAPSES, MAX_LIVE_HOLDS, priceHeld, pruneHolds,
 } from '../../../shared/stock-holds.js';
 
 type Repo = Awaited<ReturnType<typeof getRepository>>;
@@ -197,9 +197,12 @@ export function preOrderQuantityRefusal(listing: Listing, entries: readonly Wait
  * price afterwards - up or down. Nothing is paid at a checkout, so it simply
  * follows; what changes is recorded on it, so the cart and the checkout can
  * say so before anyone pays. True when the price moved and the order was saved.
+ *
+ * Except while the buyer is paying: they were told what to send, so that is
+ * the price until their time is up.
  */
 export async function repriceCheckout(repository: Repo, order: Order, listing: Listing): Promise<boolean> {
-  if (order.placedAt !== null) return false;
+  if (order.placedAt !== null || priceHeld(order)) return false;
   repricePieces(listing, order);
   const now = checkoutUnitPriceMinor(listing, order);
   if (now === order.unitPriceMinor) return false;
@@ -363,6 +366,7 @@ export async function placeOrder(
   if (listing.privateFor) order.privateDeal = true;
   // Whatever was set aside for paying is now the order's own stock.
   order.stockHold = null;
+  order.priceHeldUntil = null;
   order.lapsedHolds = undefined;
 
   // Whoever's link brought the buyer, if the checkout opened before they
@@ -745,6 +749,9 @@ export async function holdStock(repository: Repo, order: Order): Promise<HoldRes
   if (order.placedAt !== null) return { until: null };
   let fetched = await repository.getListing(order.listingId);
   if (holdsStock(order) && !(fetched && dealMovedOn(fetched, order))) return { until: order.stockHold!.until };
+  // A price already fixed for them, on an item with nothing to set aside: the same time, not stretched.
+  if (priceHeld(order) && !order.stockHold && fetched && isMultiple(fetched) && !order.pieces?.length && !unavailableReason(fetched, order)) return { until: null };
+  order.priceHeldUntil = null;
   // Their last time ran out: counted now, as setting it aside again takes that hold off the listing.
   await noteLapse(repository, order, fetched);
   if (fetched?.preOrder) fetched = (await reconcilePreOrder(repository, fetched)).listing;
@@ -758,8 +765,26 @@ export async function holdStock(repository: Repo, order: Order): Promise<HoldRes
   if (isBanned(shopOwner, order.buyerId, 'buy')) return { code: 'unavailable', message: BANNED_FROM_BUYING };
   const preOrderRefused = await preOrderBlock(repository, listing, order);
   if (preOrderRefused) return { code: 'unavailable', message: preOrderRefused };
-  // Nothing runs out on an item that never sells out.
-  if (isMultiple(listing) && !order.pieces?.length) return { until: null };
+
+  // The price they are about to be told is fixed from here, so it has to be
+  // the one on the item now - and one they have seen.
+  const was = orderTotalMinor(order);
+  const unitMoved = await repriceCheckout(repository, order, listing);
+  await repriceBasket(repository, order.sellerId, order.buyerId, 'ordered', { include: [order], quiet: true });
+  if (unitMoved || orderTotalMinor(order) !== was) {
+    return {
+      code: 'price_changed',
+      message: `The price changed: ${rupees(was)} is now ${rupees(orderTotalMinor(order))}. Check the new total before you pay.`,
+    };
+  }
+
+  // Nothing runs out on an item that never sells out, but its price can still change.
+  if (isMultiple(listing) && !order.pieces?.length) {
+    order.priceHeldUntil = new Date(Date.now() + HOLD_MINUTES * 60_000).toISOString();
+    order.updatedAt = new Date().toISOString();
+    await repository.updateOrder(order);
+    return { until: null };
+  }
 
   // One buyer must not be able to keep many items off sale.
   const now = Date.now();
@@ -810,6 +835,7 @@ export async function holdStock(repository: Repo, order: Order): Promise<HoldRes
   // A hold that lapsed on this checkout before counts against the buyer.
   if (order.stockHold) order.lapsedHolds = [...(order.lapsedHolds ?? []), order.stockHold.until].slice(-MAX_LAPSES);
   order.stockHold = { until };
+  order.priceHeldUntil = until;
   order.updatedAt = new Date().toISOString();
   await repository.updateOrder(order);
   return { until };
@@ -823,9 +849,10 @@ export async function holdStock(repository: Repo, order: Order): Promise<HoldRes
 export async function freeDealCheckouts(repository: Repo, listing: Listing): Promise<void> {
   if (!listing.privateFor) return;
   const open = (await repository.listOrdersForBuyer(listing.privateFor))
-    .filter((order) => order.listingId === listing.id && order.placedAt === null && order.stockHold);
+    .filter((order) => order.listingId === listing.id && order.placedAt === null && (order.stockHold || order.priceHeldUntil));
   for (const order of open) {
     order.stockHold = null;
+    order.priceHeldUntil = null;
     await repository.updateOrder(order).catch(() => null);
   }
 }

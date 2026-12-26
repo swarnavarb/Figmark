@@ -1,6 +1,6 @@
 import { formatCount } from '../format';
 import {
-  useCallback, useEffect, useRef, useState, type CSSProperties, type ReactNode,
+  useCallback, useEffect, useId, useRef, useState, type CSSProperties, type ReactNode,
 } from 'react';
 import { Link } from 'react-router-dom';
 import {
@@ -79,6 +79,8 @@ export function CelebrationModal({ party, onClose }: { party: Celebration; onClo
 
 /** A level in a ring that fills as the level does. */
 export function LevelRing({ level, progress, size = 40 }: { level: number; progress: number; size?: number }) {
+  // One per ring: several on a page must not share an id.
+  const grad = `qring-${useId().replace(/:/g, '')}`;
   const stroke = Math.max(3, Math.round(size / 11));
   const radius = (size - stroke) / 2;
   const length = 2 * Math.PI * radius;
@@ -86,11 +88,11 @@ export function LevelRing({ level, progress, size = 40 }: { level: number; progr
     <span className="qring" style={{ width: size, height: size }} role="img" aria-label={`Level ${level}`}>
       <svg width={size} height={size} viewBox={`0 0 ${size} ${size}`} aria-hidden="true">
         <circle cx={size / 2} cy={size / 2} r={radius} fill="none" stroke="var(--q-track)" strokeWidth={stroke} />
-        <circle cx={size / 2} cy={size / 2} r={radius} fill="none" stroke="url(#qring-grad)" strokeWidth={stroke}
+        <circle cx={size / 2} cy={size / 2} r={radius} fill="none" stroke={`url(#${grad})`} strokeWidth={stroke}
           strokeLinecap="round" strokeDasharray={`${Math.max(0.001, progress) * length} ${length}`}
           transform={`rotate(-90 ${size / 2} ${size / 2})`} />
         <defs>
-          <linearGradient id="qring-grad" x1="0" y1="0" x2="1" y2="1">
+          <linearGradient id={grad} x1="0" y1="0" x2="1" y2="1">
             <stop offset="0" stopColor="var(--violet-lit)" />
             <stop offset="1" stopColor="var(--pink)" />
           </linearGradient>

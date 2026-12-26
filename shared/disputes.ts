@@ -485,6 +485,10 @@ export interface SettlementOptions {
   maxMinor: number;
   /** Figmark holds the payment, so a refund comes out of it. */
   held: boolean;
+  /** The buyer's credit the shop is keeping from this order: what a settlement does not use stays theirs. */
+  keptMinor?: number;
+  /** Already owed back on this order. Settling for less means the rest is not owed any more. */
+  owedMinor?: number;
 }
 
 /**
@@ -517,7 +521,35 @@ export function settlementOptions(dispute: Pick<Dispute, 'topic'>, order: Order 
   // Held, but not by this dispute: neither side has it to give.
   const elsewhere = !held && (order.hold.state === 'held' || order.hold.state === 'disputed');
   const maxMinor = held ? order.hold.amountMinor : elsewhere ? 0 : refundableMinor(order);
-  return { kinds: maxMinor > 0 ? ['refund', 'store_credit', 'replacement', 'other'] : ['replacement', 'other'], maxMinor, held };
+  const live = (status: 'open' | 'held') => (order.credits ?? [])
+    .filter((credit) => credit.status === status && credit.origin && credit.origin !== 'overpaid')
+    .reduce((sum, credit) => sum + creditLeft(credit), 0);
+  return {
+    kinds: maxMinor > 0 ? ['refund', 'store_credit', 'replacement', 'other'] : ['replacement', 'other'], maxMinor, held,
+    keptMinor: live('held'), owedMinor: live('open') + lostReversalMinor(order),
+  };
+}
+
+/**
+ * What a settlement does to the other money between them on this order: said
+ * before anybody accepts, so nothing disappears unannounced.
+ */
+export function settlementRest(
+  offer: Pick<DisputeOffer, 'kind' | 'amountMinor'>, options: Pick<SettlementOptions, 'held' | 'keptMinor' | 'owedMinor'>,
+): string {
+  const amount = offer.amountMinor ?? 0;
+  if (amount <= 0 || (offer.kind !== 'store_credit' && (offer.kind !== 'refund' || options.held))) return '';
+  const owed = options.owedMinor ?? 0;
+  const kept = options.keptMinor ?? 0;
+  const said: string[] = [];
+  if (owed > amount) said.push(`${rupees(owed)} is owed back on this order now. This settles it for ${rupees(amount)}, so the other ${rupees(owed - amount)} is no longer owed.`);
+  if (kept > 0) {
+    const used = Math.min(kept, Math.max(0, amount - owed));
+    if (used === 0) said.push(`The buyer's ${rupees(kept)} credit with the shop stays theirs.`);
+    else if (used === kept) said.push(`It comes out of the ${rupees(kept)} the shop is keeping as the buyer's credit.`);
+    else said.push(`${rupees(used)} of it comes out of the buyer's ${rupees(kept)} credit with the shop. The other ${rupees(kept - used)} stays theirs.`);
+  }
+  return said.join(' ');
 }
 
 /** A settlement in one line, the same words in the chat, the bell and the button that accepts it. */
