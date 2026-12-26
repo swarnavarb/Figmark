@@ -31,9 +31,9 @@
   transition: background-color 300ms ease, transform 160ms var(--ease-out);
 }
 .sellb__pick b { display: block; margin-bottom: 3px; font-weight: var(--w-semi); }
-.sellb__pick span { display: block; color: #BAC6DA; font-size: var(--t-sm); text-wrap: pretty; }
+.sellb__pick > span { display: block; color: #BAC6DA; font-size: var(--t-sm); text-wrap: pretty; }
 .sellb__pick[aria-pressed='true'] { background: var(--sky); }
-.sellb__pick[aria-pressed='true'] span { color: #FFFFFF; }
+.sellb__pick[aria-pressed='true'] > span { color: #FFFFFF; }
 
 /* Where you are, following the page down. */
 .sellb__bar { position: sticky; top: var(--nav-h); z-index: 3; margin: 0 calc(var(--page-pad) * -1); background: var(--bg); }
@@ -53,7 +53,7 @@
 .sellb__side { display: contents; }
 .sellb__spottext { padding: var(--s3) var(--s2) var(--s1); }
 .sellb__spot h2, .sellb__lots h2, .sellb__more, .sellb__end h2 { font-size: var(--t-2xl); text-wrap: balance; }
-.sellb__tag { width: fit-content; margin: 0 0 10px; padding: 3px 10px; border-radius: var(--r-pill); background: var(--gold-text); color: var(--gold-ink); font-size: var(--t-xs); font-weight: var(--w-bold); }
+.sellb__pro { margin: 0 0 10px; }
 .sellb__lede { margin: 10px 0 0; max-width: 56ch; color: #D5DCEA; font-size: var(--t-md); text-wrap: pretty; }
 /* On its own ground, so points pass behind it cleanly. */
 .sellb__screen { position: sticky; top: calc(var(--nav-h) + var(--bar-h)); z-index: 2; margin: 0 calc(var(--s3) * -1); padding: var(--s2) var(--s3); background: inherit; background-color: color-mix(in srgb, var(--sky) 30%, var(--surface)); }
@@ -151,7 +151,7 @@
   .sellb__points li { display: grid; min-height: 27vh; }
   .sellb__points .sellb__pick { display: grid; align-content: center; padding: 24px 28px; border-radius: var(--r-lg); }
   .sellb__points .sellb__pick b { margin-bottom: 8px; font-size: var(--t-lg); }
-  .sellb__points .sellb__pick span { font-size: var(--t-md); }
+  .sellb__points .sellb__pick > span { font-size: var(--t-md); }
   .sellb__driftrow span { font-size: var(--t-xl); padding: 16px 30px; }
   .sellb__end { padding: 56px 40px; }
 }
