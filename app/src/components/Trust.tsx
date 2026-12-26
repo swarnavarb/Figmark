@@ -1,7 +1,7 @@
 import { useState, type ReactNode } from 'react';
 import { Link } from 'react-router-dom';
 import { useSession } from '../session';
-import { LevelChip, Modal } from './ui';
+import { Icon, LevelChip, Modal } from './ui';
 import { BlueTick } from './BlueTick';
 import { BUSINESS_TICK } from './businessTick';
 import { isReturning } from '../onboarding';
@@ -93,6 +93,11 @@ export function WelcomePanel() {
               <h2 className="fmintro__title">{title}</h2>
               {text && <p className="fmintro__text">{text}</p>}
             </div>
+            {who === 'new' && (
+              <Link to="/welcome" state={{ tour: true }} className="fmintro__tour" aria-label="Watch the welcome tour" title="Watch the welcome tour">
+                <Icon name="play" size={18} />
+              </Link>
+            )}
             <button type="button" className="btn fmintro__cta" onClick={() => promptAuth(undefined, mode)}>{button}</button>
           </section>
         );
