@@ -33,6 +33,8 @@
     :root[data-tone='buy'] { --boot-top: #669C08 !important; }
   }
 }
+/* On the way to the welcome tour, the tour's violet (TOUR_GROUND in TopStrip.tsx). */
+:root[data-tour][data-tone] { --boot-top: #150F2E !important; }
 
 /* Home opens on its own first screen (vite.first-screen.ts), so no logo before it. */
 [data-first] .boot { display: block; overflow: hidden; place-content: normal; justify-items: normal; }

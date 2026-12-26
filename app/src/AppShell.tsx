@@ -22,7 +22,7 @@ import { VerifyNudge, VerifyPrompt } from './components/VerifyNudges';
 import { inviteCodeFor } from './components/inviteCode';
 import { setPhotoQuery } from './photoQuery';
 import { PageLoading } from './components/Feedback';
-import { BOOT_GONE } from './components/Preloader';
+import { TopStrip } from './components/TopStrip';
 import { reducedMotion, setMotion, useReducedMotion } from './motion';
 import { SiteFooter } from './components/Trust';
 
@@ -115,14 +115,6 @@ export function AppShell() {
     document.head.append(meta);
   }, [tone, pathname]);
 
-  // The strip drawn under the loading screen is replaced once that has gone.
-  const [strip, setStrip] = useState(0);
-  useEffect(() => {
-    const renew = () => setStrip((n) => n + 1);
-    window.addEventListener(BOOT_GONE, renew);
-    return () => window.removeEventListener(BOOT_GONE, renew);
-  }, []);
-
   const closeSearch = useCallback(() => setSearching(false), []);
   const submitSearch = useCallback((term: string) => {
     setSearching(false);
@@ -146,12 +138,8 @@ export function AppShell() {
     // The social screens bring their own header - one gradient block with the
     // brand, the bell and you on it - so the marketplace one steps aside there.
     <div className={`shell shell--tabbed${social ? ' shell--social' : ''}${room ? ' shell--room' : ''}`}>
-      {/* The colour under the clock, and what Safari reads for its status
-          bar (see .topstrip in the stylesheet). A new element for each
-          section, and once the loading screen is off it: Safari samples its
-          status bar colour again when the bar at the top is replaced, but not
-          when its colour changes. */}
-      <div key={`${tone}${pathname.startsWith('/social/f/') ? '-forum' : ''}-${strip}`} className="topstrip" aria-hidden="true" />
+      {/* The colour under the clock, and what Safari reads for its status bar. */}
+      <TopStrip name={pathname.startsWith('/social/f/') ? `${tone}-forum` : tone} />
       <SkipLink />
       <PageTitle />
       <ScrollManager />

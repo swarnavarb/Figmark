@@ -12,6 +12,7 @@ import { hasOnboarded, markOnboarded, readWelcomeStep, saveWelcomeStep } from '.
 import { AadhaarCard, AadhaarStep, DetailsFields, EmailStep, WhatsAppStep, type Details } from '../welcome/steps';
 import { Field, StepShell, TickMark, TickMeter } from '../welcome/parts';
 import { SignInCard } from './AuthPage';
+import { TOUR_GROUND, TopStrip } from '../components/TopStrip';
 import { WelcomeStory } from './WelcomeStory';
 
 /**
@@ -53,6 +54,8 @@ export function WelcomePage() {
 
   return (
     <div className="wel" data-welcome>
+      {/* The tour's own violet, or the steps' dark ground, for the bar under the clock. */}
+      <TopStrip colour={tour && !user ? TOUR_GROUND : '#080B12'} />
       <div className="wel__aura" aria-hidden="true" />
       <div className="wel__frame">
         {user ? <JoinSteps /> : loading ? <PageLoading /> : tour ? (
