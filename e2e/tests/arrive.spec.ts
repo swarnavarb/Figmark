@@ -44,10 +44,18 @@ test('a guest who opens Sell sees what selling here is like, and signs up from t
   const paid = page.getByRole('button', { name: /^A direct way to get paid/ });
   await paid.click();
   await expect(paid).toHaveAttribute('aria-pressed', 'true');
+  const drops = page.locator('#sell-drops');
+  const line = drops.getByRole('button', { name: /^Line up to 30 items/ });
+  await line.evaluate((el) => window.scrollBy(0, el.getBoundingClientRect().top - window.innerHeight * 0.6));
+  await expect(line).toHaveAttribute('aria-pressed', 'true');
+  await expect(drops.locator('.sfilm')).toBeInViewport({ ratio: 0.9 });
+
+  // One tick on the lot reaches every buyer in it.
   const lots = page.locator('#sell-lots');
-  await lots.getByRole('button', { name: /^Tick each step/ }).evaluate((el) => window.scrollBy(0, el.getBoundingClientRect().top - window.innerHeight * 0.6));
-  await expect(lots.getByRole('button', { name: /^Tick each step/ })).toHaveAttribute('aria-pressed', 'true');
-  await expect(lots.locator('.sfilm')).toBeInViewport({ ratio: 0.9 });
+  await lots.locator('.selllot').scrollIntoViewIfNeeded();
+  while (await lots.getByRole('button', { name: 'Tick “Reached India”' }).count() === 0) await lots.getByRole('button', { name: /^Tick/ }).click();
+  await lots.getByRole('button', { name: 'Tick “Reached India”' }).click();
+  await expect(lots.getByRole('listitem').filter({ hasText: 'In India, posting soon' })).toHaveCount(3);
 
   // The list can be narrowed to one kind of feature.
   await page.getByRole('group', { name: 'Show features about' }).getByRole('button', { name: 'Trust' }).click();
