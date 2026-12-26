@@ -28,11 +28,25 @@ self.addEventListener('install', (event) => {
 self.addEventListener('fetch', (event) => {
   const request = event.request;
   if (request.mode !== 'navigate' || request.method !== 'GET') return;
-  event.respondWith(fetch(request).catch(async () => {
+  event.respondWith(page(request).catch(async () => {
     const offline = await caches.match(OFFLINE_PAGE, { cacheName: OFFLINE_CACHE });
     return offline || Response.error();
   }));
 });
+
+/* An item's address is answered by the API, so that a chat app it is pasted
+   into gets the item's own card. Nobody reading it here needs the card, so
+   the same app page is taken straight from the site instead: nothing cached,
+   and no wait for the API to start. */
+async function page(request) {
+  const url = new URL(request.url);
+  if (url.origin === self.location.origin && url.pathname.startsWith('/listing/')) {
+    const app = await fetch('/app.html', { cache: 'no-cache' }).catch(() => null);
+    if (app && app.ok && !app.redirected) return app;
+  }
+  return fetch(request);
+}
+
 self.addEventListener('activate', (event) => event.waitUntil(self.clients.claim()));
 
 self.addEventListener('push', (event) => {

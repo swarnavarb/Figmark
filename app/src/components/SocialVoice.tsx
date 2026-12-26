@@ -197,8 +197,8 @@ export function VoicePicker({ size = 44, switchOnly = false, title = 'Post, reac
 
   return (
     <div className="voicepick" ref={box}>
-      <button type="button" className="voicepick__button" aria-haspopup="menu" aria-expanded={open}
-        aria-label={`Posting as ${voice.name}. Switch profile`} onClick={toggle}>
+      <button type="button" className="voicepick__button" aria-haspopup="menu" aria-expanded={open} onClick={toggle}>
+        <span className="sr-only">Posting as {voice.name}. Switch profile</span>
         {switchOnly ? (
           // Who is speaking now, and that it opens: a pill, never a second round profile photo.
           <span className="voicepick__switch" aria-hidden="true">

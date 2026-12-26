@@ -99,7 +99,7 @@ check('shared links answer with their preview, not the bare app', () => {
   // check still green - the app itself still opens it fine.
   const routes = config.routes ?? [];
   const api = routes.findIndex((route) => route.route === '/api/*');
-  for (const prefix of ['/r/*', '/i/*', '/s/*']) {
+  for (const prefix of ['/r/*', '/i/*', '/s/*', '/listing/*']) {
     const index = routes.findIndex((route) => route.route === prefix);
     assert.notEqual(index, -1, `${prefix} needs a route`);
     assert.equal(routes[index].rewrite, '/api/og', `${prefix} must be answered by /api/og`);
