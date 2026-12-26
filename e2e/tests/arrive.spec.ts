@@ -23,6 +23,34 @@ test('a guest who presses Buy is asked to sign in, and stays on the item', async
   await expect(page).toHaveURL(/\/listing\/lst_my_cards/);
 });
 
+test('a guest who opens Sell sees what selling here is like, and signs up from there', async ({ page }) => {
+  await page.goto('/discover');
+  await expect(page.locator('#boot')).toHaveCount(0);
+  await page.getByRole('navigation', { name: 'Sections' }).getByRole('link', { name: 'Sell' }).click();
+  await expect(page).toHaveURL(/\/shop$/);
+  await expect(page.getByRole('heading', { level: 1 })).toContainText('Get paid straight to your UPI');
+  const sheet = page.getByRole('dialog', { name: 'Sign in or create an account' });
+  await expect(sheet).toBeHidden();
+
+  // The demo plays by itself, and stops when asked.
+  const film = page.locator('.sfilm').first();
+  await expect(film).toHaveAttribute('data-step', '2');
+  await film.getByRole('button', { name: /^Pause demo/ }).click();
+  const step = await film.getAttribute('data-step');
+  await page.waitForTimeout(2000);
+  await expect(film).toHaveAttribute('data-step', step!);
+
+  await page.getByRole('button', { name: 'Start selling' }).first().click();
+  await expect(sheet.getByRole('tab', { name: 'Create account' })).toHaveAttribute('aria-selected', 'true');
+  await sheet.getByRole('tab', { name: 'Sign in' }).click();
+  await sheet.getByRole('textbox', { name: /^Email/ }).fill('demo@figmark.in');
+  await sheet.getByRole('textbox', { name: /^Password/ }).fill('figmark123');
+  await sheet.getByRole('button', { name: 'Sign in', exact: true }).click();
+  await expect(sheet).toBeHidden();
+  await expect(page.locator('.sellb')).toHaveCount(0);
+  await expect(page).toHaveURL(/\/shop/);
+});
+
 test('Discover is on the screen before the app is, and the app takes over in place', async ({ page }) => {
   let release = () => {};
   const held = new Promise<void>((resolve) => { release = resolve; });
