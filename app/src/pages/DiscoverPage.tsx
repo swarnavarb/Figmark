@@ -706,7 +706,7 @@ function DiscoverBody() {
         ))}
       </nav>
 
-      {!stream && lens === 'all' && <div className="discats" aria-hidden="true"><span className="discat">All</span></div>}
+      {!findsReady && !showChips && lens === 'all' && <div className="discats" aria-hidden="true"><span className="discat">All</span></div>}
       {showChips && (
         <nav className="discats" aria-label="Categories">
           <button type="button" className={`discat${!category ? ' is-on' : ''}`} aria-pressed={!category} onClick={() => setParam('cat', null)}>
@@ -742,7 +742,7 @@ function DiscoverBody() {
         <>
           {/* The lists come after the first posts: their place is held, so nothing jumps. */}
           {(!stream || (!spots.length && !findsReady)) && !narrowed && <DeckSkeleton />}
-          {spots.length > 0 && !words.length && <SpotlightDeck spots={spots} />}
+          {stream && spots.length > 0 && !words.length && <SpotlightDeck spots={spots} />}
           {spreads.length > 0 && !narrowed && (
             <SpreadChapter cards={spreads} onAll={() => setLens('spread')} />
           )}
