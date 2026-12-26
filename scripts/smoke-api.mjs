@@ -11308,6 +11308,21 @@ await check('shops do not follow', async () => {
   assert.equal(refused.status, 403);
 });
 
+await check('Discover answers its lists without the finds, and the finds on their own', async () => {
+  const read = async (query) => {
+    const response = await discover(req({ query }), ctx);
+    assert.equal(response.status, 200);
+    return response.jsonBody;
+  };
+  const lists = await read({ lists: '1', finds: '0' });
+  assert.ok(lists.debates && lists.wants && lists.spotted && lists.topics, 'the lists and the other rails are there');
+  assert.equal(lists.finds, undefined, 'nothing waited for the finds');
+  const alone = await read({ finds: '1' });
+  assert.deepEqual(Object.keys(alone).sort(), ['finds', 'leaning']);
+  const whole = await read({ lists: '1' });
+  assert.deepEqual(whole.finds.map((find) => find.listing.id), alone.finds.map((find) => find.listing.id), 'an app from before still gets both');
+});
+
 await check('social search finds people, shops and forums by name or handle', async () => {
   const shops = (await socialSearch(req({ headers: auth, query: { q: 'kaiju' } }), ctx)).jsonBody;
   assert.equal(shops.shops[0].name, 'Kaiju Imports');
