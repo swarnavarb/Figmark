@@ -26,9 +26,9 @@
   pointer-events: none;
   background-color: var(--boot-top, #B6FF2E);
 }
-/* Safari on an iPhone will not take the acid green: see --top-rgb in styles.css. */
+/* Safari on an iPhone in dark mode will not take the acid green: see --top-rgb in styles.css. */
 @supports (-webkit-touch-callout: none) {
-  @media (display-mode: browser) {
+  @media (display-mode: browser) and (prefers-color-scheme: dark) {
     /* !important: tone.js sets it on the element itself. */
     :root[data-tone='buy'] { --boot-top: #669C08 !important; }
   }
