@@ -7,6 +7,7 @@ import { tagFromSlug, tagSlug, tidyLabel } from '../../../shared/shop-tags.js';
 import { titleFor } from '../../../shared/quest.js';
 import { linkDiscountMinor } from '../../../shared/affiliate.js';
 import { offersAffiliate, resolveShortCode } from '../affiliate.js';
+import { PAGE_HEADERS } from '../page-headers.js';
 import { getRepository } from '../data/index.js';
 import { getPhotoStore, ownPhotoName } from '../storage/index.js';
 import { resolveInvite } from '../share.js';
@@ -500,7 +501,7 @@ async function ogCard(request: HttpRequest, _context: InvocationContext) {
   }
   return {
     status: 200,
-    headers: { 'Content-Type': 'image/jpeg', 'Cache-Control': 'public, max-age=86400' },
+    headers: { 'Content-Type': 'image/jpeg', 'X-Content-Type-Options': 'nosniff', 'Cache-Control': 'public, max-age=86400' },
     body: bytes,
   };
 }
@@ -635,7 +636,7 @@ async function og(request: HttpRequest, _context: InvocationContext) {
   return {
     status: 200,
     // An item's address is opened again and again, across deploys: always asked for afresh.
-    headers: { 'Content-Type': 'text/html; charset=utf-8', 'Cache-Control': ownAddress ? 'no-cache' : 'public, max-age=300' },
+    headers: { ...PAGE_HEADERS, 'Content-Type': 'text/html; charset=utf-8', 'Cache-Control': ownAddress ? 'no-cache' : 'public, max-age=300' },
     body,
   };
 }

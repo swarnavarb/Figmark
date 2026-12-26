@@ -1,3 +1,4 @@
+import { csvCell } from '../csv';
 import { LotCostCard } from '../components/LotCosts';
 import { haptic } from '../haptics';
 import { reducedMotion } from '../motion';
@@ -2310,13 +2311,6 @@ function countryLine(lot: Lot): string {
  */
 function downloadManifest(lot: Lot, route: LotRouteView, items: LotItem[]) {
   const lane = { origin: lot.originCountry, destination: lot.destinationCountry };
-  /* Quoted always, and a cell that opens like a formula is defused, so a
-     buyer's name cannot run as one when the file is opened in a spreadsheet. */
-  const cell = (value: unknown) => {
-    let text = String(value ?? '');
-    if (/^[=+\-@\t\r]/.test(text)) text = `'${text}`;
-    return `"${text.replace(/"/g, '""')}"`;
-  };
   const rows = [
     ['Lot', 'Item', 'Condition', 'Quantity', 'Buyer', 'Buyer handle', 'Status', 'Step'],
     ...items.map((item) => [
@@ -2325,7 +2319,7 @@ function downloadManifest(lot: Lot, route: LotRouteView, items: LotItem[]) {
       renderStepText(route.steps[item.currentStep]?.name ?? '', lane),
     ]),
   ];
-  const csv = `\uFEFF${rows.map((row) => row.map(cell).join(',')).join('\r\n')}\r\n`;
+  const csv = `\uFEFF${rows.map((row) => row.map(csvCell).join(',')).join('\r\n')}\r\n`;
   const url = URL.createObjectURL(new Blob([csv], { type: 'text/csv;charset=utf-8' }));
   const link = document.createElement('a');
   link.href = url;

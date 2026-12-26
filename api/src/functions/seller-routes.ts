@@ -101,8 +101,8 @@ async function getStorefront(request: HttpRequest, _context: InvocationContext) 
  * account uploaded here. Undefined refuses it - a link to somewhere else is a
  * picture that can change, vanish or track whoever opens the shop.
  */
-async function storefrontPhoto(value: string, current: string | null, userId: string): Promise<string | null | undefined> {
-  const url = value.trim();
+async function storefrontPhoto(value: string | null, current: string | null, userId: string): Promise<string | null | undefined> {
+  const url = (value ?? '').trim();
   if (!url) return null;
   if (url === current) return current;
   if (url.length > 500) return undefined;
@@ -221,7 +221,7 @@ async function updateStorefront(request: HttpRequest, _context: InvocationContex
   }
 
   if (body.storefrontName !== undefined) {
-    const name = body.storefrontName.trim();
+    const name = (body.storefrontName ?? '').trim();
     if (!name) return error(400, 'invalid_storefront', 'A storefront needs a name.');
     // Only a new name is held to the limit: a shop named before it keeps saving.
     if (name.length > SHOP_NAME_MAX && name !== existing.storefrontName) {
@@ -232,8 +232,8 @@ async function updateStorefront(request: HttpRequest, _context: InvocationContex
     // for now is always - a stable public URL is a separate promise to make.
     existing.storefrontSlug = slugify(name);
   }
-  if (body.bio !== undefined) existing.bio = body.bio.trim().slice(0, 600);
-  if (body.dispatchRegion !== undefined) existing.dispatchRegion = body.dispatchRegion.trim();
+  if (body.bio !== undefined) existing.bio = (body.bio ?? '').trim().slice(0, 600);
+  if (body.dispatchRegion !== undefined) existing.dispatchRegion = (body.dispatchRegion ?? '').trim();
   if (body.photoUrl !== undefined) {
     const photo = await storefrontPhoto(body.photoUrl, existing.photoUrl ?? null, record.id);
     if (photo === undefined) return error(400, 'invalid_storefront', 'Upload the shop photo here; links to photos are not accepted.');
@@ -249,7 +249,7 @@ async function updateStorefront(request: HttpRequest, _context: InvocationContex
     if (cover === undefined) return error(400, 'invalid_storefront', 'Upload the banner here; links to photos are not accepted.');
     existing.coverUrl = cover;
   }
-  if (body.tags !== undefined) {
+  if (body.tags) {
     // Six, short, deduplicated. A row of chips is scanned; twenty of them is a
     // wall, and a wall is skipped.
     existing.tags = [...new Set(body.tags.map((tag) => tag.trim()).filter(Boolean))]

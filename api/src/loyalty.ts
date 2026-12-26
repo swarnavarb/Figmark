@@ -1,3 +1,4 @@
+import { changeUser } from './change.js';
 import { proLocked } from '../../shared/billing.js';
 import {
   REWARD_META, STAMPS, nextReward, offersToDrop, percentReward, replayCard, rewardOffMinor, rewardPerk, rewardWords,
@@ -155,20 +156,21 @@ export async function syncLoyalty(
     });
     const cash = added.filter((entry) => entry.status === 'credited' && entry.valueMinor > 0);
     if (cash.length) {
-      const person = (await repository.getUserById(buyerId)) ?? buyer;
-      const credits: StoreCredit[] = [...(person.storeCredits ?? [])];
-      for (const entry of cash) {
-        const creditId = `loyalty:${entry.id}`;
-        if (credits.some((credit) => credit.id === creditId)) continue;
-        credits.push({
-          id: creditId, storeId: ownerId, storeName: shopName, amountMinor: entry.valueMinor, spentMinor: 0,
-          reason: `Loyalty cashback · ${entry.cardName}, stamp ${entry.stamp}`, link: '/wallet?tab=loyalty',
-          createdAt: entry.at, spends: [], kind: 'shop', given: true,
-          // The card says how long its cashback lasts, from when it is credited.
-          expiresAt: creditExpiry(cards.find((card) => card.id === entry.cardId)?.cashbackDays ?? null, Date.parse(entry.at)),
-        });
-      }
-      await repository.updateUser({ ...person, storeCredits: credits });
+      await changeUser(repository, buyerId, (person) => {
+        const credits: StoreCredit[] = [...(person.storeCredits ?? [])];
+        for (const entry of cash) {
+          const creditId = `loyalty:${entry.id}`;
+          if (credits.some((credit) => credit.id === creditId)) continue;
+          credits.push({
+            id: creditId, storeId: ownerId, storeName: shopName, amountMinor: entry.valueMinor, spentMinor: 0,
+            reason: `Loyalty cashback · ${entry.cardName}, stamp ${entry.stamp}`, link: '/wallet?tab=loyalty',
+            createdAt: entry.at, spends: [], kind: 'shop', given: true,
+            // The card says how long its cashback lasts, from when it is credited.
+            expiresAt: creditExpiry(cards.find((card) => card.id === entry.cardId)?.cashbackDays ?? null, Date.parse(entry.at)),
+          });
+        }
+        return { ...person, storeCredits: credits };
+      });
     }
     for (const entry of added.filter((row) => row.status !== 'used')) {
       await notify(repository, [buyerId], {

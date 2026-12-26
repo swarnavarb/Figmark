@@ -38,6 +38,7 @@ import { isPendingUndo } from '../../../shared/fulfilment.js';
 import { gistOf } from '../../../shared/notifications.js';
 import { notify, orderNames } from './notify.js';
 import { addOpsAlert, resolveOpsAlerts } from '../ops-inbox.js';
+import { stableId } from '../stable-id.js';
 import { error, handler, json } from './http.js';
 import { audited } from '../audit.js';
 import { config } from '../config.js';
@@ -1075,7 +1076,7 @@ async function rateStore(request: HttpRequest, _context: InvocationContext) {
   const existing = (await repository.listStoreReviews(subjectId)).find((entry) => entry.authorId === user.id);
   const author = await repository.getUserById(user.id);
   const now = new Date().toISOString();
-  const reviewId = existing?.id ?? `srv_${randomUUID().slice(0, 12)}`;
+  const reviewId = existing?.id ?? stableId('srv', subjectId, user.id);
   await repository.saveStoreReview({
     id: reviewId,
     subjectId, authorId: user.id,

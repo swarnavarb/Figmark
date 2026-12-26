@@ -187,21 +187,21 @@ async function updateLotDetails(request: HttpRequest, _context: InvocationContex
   if (!lot) return error(404, 'not_found', 'No such lot.');
 
   if (body.name !== undefined) {
-    const name = body.name.trim();
+    const name = (body.name ?? '').trim();
     if (!name) return error(400, 'invalid_lot', 'A lot needs a name you will recognise.');
     // Older, longer names stand until they are changed.
     if (name !== lot.name && name.length > LOT_NAME_MAX) return error(400, 'invalid_lot', `Keep the lot's name to ${LOT_NAME_MAX} characters.`);
     lot.name = name;
   }
-  if (body.description !== undefined) lot.description = body.description.trim();
-  if (body.origin !== undefined) lot.origin = body.origin.trim();
+  if (body.description !== undefined) lot.description = (body.description ?? '').trim();
+  if (body.origin !== undefined) lot.origin = (body.origin ?? '').trim();
   if (body.originCountry !== undefined) {
-    const value = body.originCountry.trim();
+    const value = (body.originCountry ?? '').trim();
     if (value && !COUNTRIES.includes(value)) return error(400, 'invalid_lot', 'Pick a country from the list.');
     lot.originCountry = value || undefined;
   }
   if (body.destinationCountry !== undefined) {
-    const value = body.destinationCountry.trim();
+    const value = (body.destinationCountry ?? '').trim();
     if (value && !COUNTRIES.includes(value)) return error(400, 'invalid_lot', 'Pick a country from the list.');
     lot.destinationCountry = value || undefined;
   }
