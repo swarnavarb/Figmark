@@ -77,7 +77,7 @@ export function DriveWelcome() {
             : <>Join Figmark free - it counts for {first}.</>}
         </span>
       </span>
-      <button type="button" className="btn btn--sm dwelcome__go" onClick={() => promptAuth(`Join ${info.storeName} on Figmark`, 'signup')}>
+      <button type="button" className="btn btn--sm" onClick={() => promptAuth(`Join ${info.storeName} on Figmark`, 'signup')}>
         Join free
       </button>
       <button type="button" className="dwelcome__close" aria-label="Hide" onClick={() => { forget(); setInfo(null); }}>×</button>

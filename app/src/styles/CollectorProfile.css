@@ -27,7 +27,7 @@
 .qtone--gold { color: var(--q-gold); }
 .qtone--ok { color: var(--ok); }
 .qtone--hot { color: var(--coral); }
-.qprofile__penalty { margin: -6px 0 10px; font-size: var(--t-xs); color: var(--coral); }
+.qprofile__penalty { margin: -6px 0 10px; font-size: var(--t-xs); color: var(--danger-text); }
 .qready { display: grid; gap: 10px; padding: var(--s3); border-radius: var(--r-lg); border: 1px solid var(--q-gold-line); background: linear-gradient(160deg, rgba(245, 197, 66, 0.07), var(--surface)); }
 .qready__row { display: flex; gap: 10px; overflow-x: auto; overflow-y: hidden; scrollbar-width: none; }
 .qready__row::-webkit-scrollbar { display: none; }
@@ -68,7 +68,7 @@
   .qstats { grid-template-columns: repeat(6, minmax(0, 1fr)); }
 }
 .qshelves__manage { border-style: dashed; }
-.qitem__remove { color: var(--coral); }
+.qitem__remove { color: var(--danger-text); }
 .revhead { display: flex; align-items: center; gap: var(--s2); margin: 6px 0 0; }
 .revlist { display: grid; gap: 10px; }
 .revcard__head { display: grid; grid-template-columns: auto minmax(0, 1fr) auto; gap: 10px; align-items: center; }

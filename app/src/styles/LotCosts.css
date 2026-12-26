@@ -16,7 +16,7 @@
 .lotcost__item b { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .lotcost__item small { color: var(--text-faint); }
 .lotcost .is-gain { color: var(--aqua); }
-.lotcost .is-loss { color: var(--coral); }
+.lotcost .is-loss { color: var(--danger-text); }
 
 /* A phone has no room for five columns: each item becomes its name, then four labelled figures. */
 @media (max-width: 600px) {

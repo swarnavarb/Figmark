@@ -36,7 +36,7 @@
   display: flex; align-items: center; justify-content: space-between; gap: 10px;
   padding-top: 10px; border-top: 1px solid var(--border);
 }
-.writer__post { min-width: 96px; background: var(--grad-hero); border-color: transparent; }
+.writer__post { min-width: 96px; }
 .writer__vibes { display: flex; align-items: center; gap: var(--s2); }
 .writer__swatch {
   width: 30px; height: 30px; padding: 0; border: 2px solid transparent; border-radius: 50%;

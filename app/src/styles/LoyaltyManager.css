@@ -46,7 +46,7 @@
   background: linear-gradient(100deg, rgba(245, 158, 11, 0.16), transparent 85%); box-shadow: inset 0 0 0 1px rgba(245, 158, 11, 0.35);
 }
 .loyman__better b { color: var(--gold); }
-.loyman__weak { flex: 1 1 100%; color: var(--coral); font-size: var(--t-xs); }
+.loyman__weak { flex: 1 1 100%; color: var(--danger-text); font-size: var(--t-xs); }
 .loyman__rule {
   display: flex; align-items: center; gap: 6px; flex-wrap: wrap;
   margin: 0; color: var(--text-dim); font-size: var(--t-sm);

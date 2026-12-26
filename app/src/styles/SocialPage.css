@@ -37,7 +37,7 @@
 .forumcard__join {
   justify-self: start; display: inline-flex; align-items: center; gap: 6px;
   padding: var(--s2) var(--s4); border: 0; border-radius: var(--r-pill);
-  background: linear-gradient(115deg, rgb(var(--c1)), rgb(var(--c2))); color: #fff;
+  background: var(--acid); color: var(--ink-black);
   font-weight: 800; font-size: var(--t-xs); letter-spacing: 0.04em; text-transform: uppercase; font-style: italic;
   cursor: pointer;
 }

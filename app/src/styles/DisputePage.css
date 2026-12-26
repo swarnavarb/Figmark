@@ -107,7 +107,7 @@
 }
 .dchat__attach { background: var(--surface-2); color: var(--text-dim); }
 .dchat__attach.is-on { box-shadow: inset 0 0 0 2px var(--accent); }
-.dchat__send { background: var(--accent); color: #fff; }
+.dchat__send { background: var(--acid); color: var(--ink-black); }
 .dchat__send:disabled { opacity: 0.4; cursor: default; }
 @media (prefers-reduced-motion: reduce) { .dchat__bar { transition: none; } }
 
