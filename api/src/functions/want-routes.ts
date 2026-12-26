@@ -392,7 +392,8 @@ async function readWant(request: HttpRequest, _context: InvocationContext) {
         message: offer.message,
         priceMinor: offer.priceMinor,
         createdAt: offer.createdAt,
-        listing: listing
+        // Answers from before private deals were refused here may still name one.
+        listing: listing && !listing.privateFor
           ? {
               id: listing.id,
               title: listing.title,
@@ -472,6 +473,8 @@ async function offer(request: HttpRequest, _context: InvocationContext) {
     if (!listing || listing.sellerId !== answerer) {
       return error(404, 'not_found', 'No such listing of yours.');
     }
+    // The board is public and the answer is posted to the feed: a price made for one buyer goes on neither.
+    if (listing.privateFor) return error(409, 'private_deal', 'A private deal cannot be shared. Answer with an item anybody can buy.');
     listingId = listing.id;
   }
 
