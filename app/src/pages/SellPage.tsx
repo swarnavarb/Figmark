@@ -289,6 +289,8 @@ function SellForm({ serverDraft, draftMissing }: {
     privateDeal?: { userId: string; handle: string; displayName: string; as: string };
     /** The shop's own item a private deal starts from - sold out and expired ones too. */
     fromItem?: { id: string; title: string; priceMinor: number; state: string };
+    /** That item's delivery time, shipping, advance and offers, where it is, and the steps its buyers read. */
+    terms?: Parameters<typeof termsDraft>[0]; sourcing?: Sourcing; preLot?: RouteStep[]; lotRouteId?: string | null;
     /** "List another like this": the shop's own item this new listing starts as a copy of. */
     copyOf?: { id: string; title: string };
     attributes?: Attributes;
@@ -344,7 +346,10 @@ function SellForm({ serverDraft, draftMissing }: {
   // category's own wording where one stands for it.
   const [attributes, setAttributes] = useState<Attributes>(() => {
     if (restored?.attributes) return restored.attributes;
-    if (prefill?.attributes) return { ...prefill.attributes };
+    // "Mixed" is an answer for a photo of several items; a deal is one, so it is asked again.
+    if (prefill?.attributes) {
+      return Object.fromEntries(Object.entries(prefill.attributes).filter(([, answer]) => !prefill.fromItem || answer !== MIXED));
+    }
     const condition = conditionValueForTag(
       canonicalCategory(prefill?.category) ?? CATEGORIES[0]!, prefill?.condition);
     return condition ? { condition } : {};
@@ -356,7 +361,7 @@ function SellForm({ serverDraft, draftMissing }: {
   const [costSheet, setCostSheet] = useState<CostSheetDraft | null>(restored ? restored.costSheet : prefill?.costSheet ?? null);
   const [terms, setTerms] = useState(() => {
     const draft = restored?.terms ? { ...termsDraft(), ...restored.terms }
-      : termsDraft(prefill?.quantity ? { quantityAvailable: prefill.quantity } : undefined);
+      : termsDraft(prefill?.quantity ? { ...prefill.terms, quantityAvailable: prefill.quantity } : undefined);
     // A shop ships most things the same way: the last delivery time it gave is the likeliest answer.
     if (!draft.etaMin && !draft.etaMax) {
       const last = lastEta();
@@ -366,7 +371,7 @@ function SellForm({ serverDraft, draftMissing }: {
   });
   /* The delivery time follows "Where is it?", unless the seller typed their own
      (or a quick fill set one): an import left at "3 to 5 days" promises buyers the wrong date. */
-  const etaTyped = useRef(Boolean(restored?.terms?.etaMin));
+  const etaTyped = useRef(Boolean(restored ? restored.terms?.etaMin : prefill?.terms?.deliveryEta));
   const [etaMoved, setEtaMoved] = useState<string | null>(null);
   const [shareToChannel, setShareToChannel] = useState(restored?.shareToChannel ?? prefill?.share?.channel ?? true);
   const [shareToFeed, setShareToFeed] = useState(restored?.shareToFeed ?? prefill?.share?.feed ?? true);
@@ -411,10 +416,10 @@ function SellForm({ serverDraft, draftMissing }: {
   /** Past the first step: a photo and a title, read, and a way of selling chosen. */
   const [started, setStarted] = useState(() => Boolean(restored && (restored.started || restored.price
     || restored.group?.mode === 'pieces' || restored.group?.mode === 'lot')));
-  const [preLot, setPreLot] = useState<RouteStep[] | null>(restored?.preLot ?? null);
+  const [preLot, setPreLot] = useState<RouteStep[] | null>(restored ? restored.preLot ?? null : prefill?.preLot ?? null);
   /* A lot is filled from orders, never from the listing form: an older draft
      that had picked one comes back as an import waiting for its orders. */
-  const [shape, setShape] = useState<Shape>(restored?.shape === 'lot' ? 'waiting' : restored?.shape ?? 'single');
+  const [shape, setShape] = useState<Shape>(restored?.shape === 'lot' ? 'waiting' : restored?.shape ?? (prefill?.sourcing === 'import' ? 'waiting' : 'single'));
   /** Everything past the basics, folded until asked for. */
   const [more, setMore] = useState(() => Boolean(prefill?.costSheet || prefill?.quantity));
   /* The listing this form already made, when publishing got that far and the
@@ -895,10 +900,12 @@ function SellForm({ serverDraft, draftMissing }: {
           url: photo.url,
           isPrimary: photo.isPrimary,
         })),
-        ...(quickFill && preLot
+        // From the quick fill, or from the item a deal was made from.
+        ...((quickFill || fromItem) && preLot
           ? { preLotSteps: preLot.map((step) => ({ name: step.name, description: step.description })) }
           : {}),
-        ...(quickFill && chosenTemplate?.lotRouteId ? { lotRouteId: chosenTemplate.lotRouteId } : {}),
+        ...(quickFill && chosenTemplate?.lotRouteId ? { lotRouteId: chosenTemplate.lotRouteId }
+          : fromItem && !quickFill && prefill?.lotRouteId ? { lotRouteId: prefill.lotRouteId } : {}),
       })).listing.id;
       const eta = etaOf(terms);
       if (eta) rememberEta(eta);
@@ -1026,7 +1033,7 @@ function SellForm({ serverDraft, draftMissing }: {
             <p className="dealfrom">
               Made from <b>{fromItem.title}</b>
               {fromItem.state !== 'live' && <span className="dealfrom__state">{fromItem.state === 'bought' ? 'sold out' : fromItem.state}</span>}
-              {' '}· was {formatMoney(fromItem.priceMinor)}. Change anything below - the original stays as it is.
+              {' '}· was {formatMoney(fromItem.priceMinor)}. Everything is filled in from it. Change what you like - the original stays as it is.
             </p>
           )}
         </div>
@@ -1083,7 +1090,7 @@ function SellForm({ serverDraft, draftMissing }: {
             <LBox icon="⚡" title="Quick fill" hint="Start from a quick fill - everything stays editable.">
               <QuickFillPicker templates={templates} value={quickFill ? templateId : ''}
                 onPick={(template) => { setTemplateId(template.id); applyTemplate(template); }}
-                onNone={() => { setTemplateId(''); setPreLot(null); }} />
+                onNone={() => { setTemplateId(''); setPreLot(fromItem ? prefill?.preLot ?? null : null); }} />
               {calcs.length > 0 && (
                 <Select value={calc?.id ?? ''} aria-label="From your saved items" onChange={(e) => fillFromSaved(e.target.value)}>
                   <option value="">🧮 Fill from a saved calculation…</option>
