@@ -16,6 +16,7 @@ import { FreshOnNavigate, NotificationLinks } from './components/Notifications';
 import { keepFresh } from './freshness';
 import { PullToRefresh } from './components/PullToRefresh';
 import { applyDeferredStyles, liftBootScreen } from './components/Preloader';
+import { TOUR_GROUND, TopStrip } from './components/TopStrip';
 import { loadRouteWords } from './routeWords';
 import { ErrorBoundary } from './components/ErrorBoundary';
 import { listenForErrors } from './errors';
@@ -147,7 +148,7 @@ function App() {
     // (see .topstrip in the stylesheet).
     return (
       <>
-        <div className="topstrip" aria-hidden="true" />
+        <TopStrip colour={pathname === '/welcome' || atTheDoor() ? TOUR_GROUND : undefined} />
         <PageLoading />
       </>
     );

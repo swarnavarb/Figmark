@@ -76,6 +76,8 @@ function pagesFirst(): Plugin {
     newcomer = location.pathname === '/' && !returning && localStorage.getItem('figmark.onboarded') !== '1';
   } catch (e) { /* Storage refused: a guest's Home, until the app says otherwise. */ }
   var path = newcomer ? '/welcome' : location.pathname;
+  // The tour is violet to the top edge, the bar under the clock included (.boottop in loader.css).
+  if (path === '/welcome') document.documentElement.setAttribute('data-tour', '');
   // Home's own first screen is in the page (vite.first-screen.ts): shown in the logo's place.
   if (!newcomer && ${HOME_IS_OPEN} && document.querySelector('meta[name="figmark-first"]')) {
     document.documentElement.setAttribute('data-first', '');
