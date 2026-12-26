@@ -28,7 +28,7 @@ test('a guest who opens Sell sees what selling here is like, and signs up from t
   await expect(page.locator('#boot')).toHaveCount(0);
   await page.getByRole('navigation', { name: 'Sections' }).getByRole('link', { name: 'Sell' }).click();
   await expect(page).toHaveURL(/\/shop$/);
-  await expect(page.getByRole('heading', { level: 1 })).toContainText('Get paid straight to your UPI');
+  await expect(page.getByRole('heading', { level: 1 })).toContainText('Why sell on Figmark?');
   const sheet = page.getByRole('dialog', { name: 'Sign in or create an account' });
   await expect(sheet).toBeHidden();
 
@@ -39,6 +39,19 @@ test('a guest who opens Sell sees what selling here is like, and signs up from t
   const step = await film.getAttribute('data-step');
   await page.waitForTimeout(2000);
   await expect(film).toHaveAttribute('data-step', step!);
+
+  // Picking a reason shows its demo; reading down a main feature moves its demo along.
+  const paid = page.getByRole('button', { name: /^A direct way to get paid/ });
+  await paid.click();
+  await expect(paid).toHaveAttribute('aria-pressed', 'true');
+  const lots = page.locator('#sell-lots');
+  await lots.getByRole('button', { name: /^Tick each step/ }).evaluate((el) => window.scrollBy(0, el.getBoundingClientRect().top - window.innerHeight * 0.6));
+  await expect(lots.getByRole('button', { name: /^Tick each step/ })).toHaveAttribute('aria-pressed', 'true');
+  await expect(lots.locator('.sfilm')).toBeInViewport({ ratio: 0.9 });
+
+  // The list can be narrowed to one kind of feature.
+  await page.getByRole('group', { name: 'Show features about' }).getByRole('button', { name: 'Trust' }).click();
+  await expect(page.locator('.sellb__item')).toHaveCount(3);
 
   await page.getByRole('button', { name: 'Start selling' }).first().click();
   await expect(sheet.getByRole('tab', { name: 'Create account' })).toHaveAttribute('aria-selected', 'true');

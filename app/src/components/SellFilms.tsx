@@ -694,6 +694,39 @@ const drop: Film = {
   },
 };
 
+/** A sale's items going live one after another, each at its own time. */
+const queue: Film = {
+  steps: 5,
+  draw: (s) => (
+    <>
+      <Pill x={16} y={12} w={150} text="Tonight’s sale" fill={GOLD} ink={INK} />
+      <Pill x={178} y={12} w={126} text={s >= 5 ? 'All live' : s === 0 ? 'Scheduled' : `${s - 1} of 4 live`} />
+      {([['robot', 'Robot', '9:00 pm'], ['shoe', 'Shoes', '9:05 pm'], ['card', 'Cards', '9:10 pm'], ['box', 'Kit', '9:15 pm']] as const).map(([kind, name, time], n) => (
+        <g key={name} transform={`translate(${16 + (n % 2) * 148} ${54 + Math.floor(n / 2) * 62})`}>
+          <Sheet x={0} y={0} w={140} h={54}>
+            <g transform="translate(9 10)"><Thing kind={kind} size={34} /></g>
+            <Words x={52} y={24}>{name}</Words>
+            <text x="52" y="41" className="sfilm-t1">{time}</text>
+          </Sheet>
+          <In x={124} y={14} on={s >= n + 2}><Tick x={0} y={0} r={8} /></In>
+        </g>
+      ))}
+    </>
+  ),
+};
+
+/** A buyer's question, answered, and the sale it leads to. */
+const talk: Film = {
+  steps: 3,
+  draw: (s) => (
+    <>
+      <Card x={16} y={16} w={186} face={1} title="Is the box sealed?" sub="Meera, on your robot" on={s >= 1} />
+      <Card x={118} y={70} w={186} face={3} title="Yes, never opened" sub="You, a minute later" on={s >= 2} />
+      <Pill x={60} y={130} w={200} text="Meera bought it" fill={GREEN} on={s >= 3} />
+    </>
+  ),
+};
+
 const market: Film = {
   steps: 5,
   draw: (s) => (
@@ -765,7 +798,7 @@ const bump: Film = {
 };
 
 export const FILMS = {
-  protect, journey, drop, market, costs, contest, bump,
+  protect, journey, drop, queue, talk, market, costs, contest, bump,
   direct, proof, advance, remind, free, refund,
   scan, quick, bulk, preorder, offers,
   track, forwarder,
