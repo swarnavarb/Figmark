@@ -244,7 +244,7 @@ function warmDiscoverReads(): void {
   } catch {
     // No storage: nothing stored either.
   }
-  warmReads(interests ? [api.discoverLists] : [() => api.discoverStream(), api.discoverLists]);
+  warmReads([...(interests ? [] : [() => api.discoverStream()]), api.discoverLists, api.discoverFinds]);
 }
 
 /**

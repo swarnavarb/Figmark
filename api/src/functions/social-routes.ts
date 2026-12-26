@@ -1304,7 +1304,8 @@ function spread(posts: readonly Post[]): Post[] {
  *
  * `stream=1` asks for the first page of the stream alone and `lists=1` for the
  * lists and rails alone: the app sends both at once and draws posts as soon as
- * the stream answers, instead of after the slowest of the rails.
+ * the stream answers, instead of after the slowest of the rails. `finds=1` is the
+ * slowest rail, the finds from the catalogue, alone, and `lists=1&finds=0` the rest.
  *
  * The four lists - debates, threads, flexes, rising - are the same posts cut
  * by kind, for the tabs that show only one. They page with `page`.
@@ -1350,10 +1351,18 @@ async function discover(request: HttpRequest, _context: InvocationContext) {
     return json(200, { wants: await wantsFor(user?.id ?? null, me, saved, repository) });
   }
 
+  if (request.query?.get('finds') === '1') {
+    const liked = user ? await repository.listLikedListingIds(user.id) : [];
+    const saved = liked.length ? repository.listListingsByIds(liked.slice(0, SAVED_READ)) : Promise.resolve([] as Listing[]);
+    return json(200, await findsFor(user?.id ?? null, liked, saved, repository));
+  }
+
   // The app reads the stream and the lists as two requests, so the first posts
   // never wait on the rails: `stream=1` is the first page of the stream alone,
   // `lists=1` is the lists and rails alone. With neither, both come at once.
   const only = request.query?.get('stream') === '1' ? 'stream' : request.query?.get('lists') === '1' ? 'lists' : null;
+  // The finds read the whole top of the catalogue, so the app asks for them apart.
+  const withFinds = request.query?.get('finds') !== '0';
   const requested = Math.min(DISCOVER_PAGES - 1, Math.max(0, Math.floor(Number(request.query?.get('page')) || 0)));
   const page = cursor || only === 'stream' ? 0 : requested;
   const wantStream = cursor !== null || only === 'stream' || (only === null && page === 0);
@@ -1506,7 +1515,7 @@ async function discover(request: HttpRequest, _context: InvocationContext) {
       ? Promise.all([
           wantsFor(user?.id ?? null, me, saved, repository),
           spottedIn(open, user?.id ?? null, score, repository),
-          findsFor(user?.id ?? null, liked, saved, repository),
+          withFinds ? findsFor(user?.id ?? null, liked, saved, repository) : {},
         ]).then(([wants, spotted, found]) => ({ topics: topicsOf(open, now), wants, spotted, ...found }))
       : {},
   ]);
@@ -1647,6 +1656,43 @@ function topicsOf(posts: readonly Post[], now: number): TopicChip[] {
 }
 
 /**
+ * The top of the catalogue, the same for everybody: the biggest read Discover
+ * has, so it is held as the recent posts are (listRecentPosts). For a moment it
+ * is handed out as it is, and for a little longer while a new one is read behind it.
+ * Who sells each item is read afresh every time (feedCards), so a shop that
+ * stops taking orders leaves at once.
+ */
+const TOP_FRESH_MS = 15_000;
+const TOP_STALE_MS = 30_000;
+interface TopHeld { at: number; read: Promise<Listing[][]>; next?: boolean }
+const topHeld = new WeakMap<object, TopHeld>();
+
+function catalogueTop(repository: Repo): Promise<Listing[][]> {
+  const read = (): TopHeld => ({
+    at: Date.now(),
+    read: Promise.all([
+      repository.listListings({ sort: 'popular', limit: FINDS_POOL }),
+      repository.listListings({ limit: FINDS_POOL }),
+    ]),
+  });
+  const held = topHeld.get(repository);
+  const age = held ? Date.now() - held.at : Infinity;
+  if (held && age < TOP_STALE_MS) {
+    if (age >= TOP_FRESH_MS && !held.next) {
+      held.next = true;
+      const next = read();
+      next.read.then(() => topHeld.set(repository, next), () => { held.next = false; });
+    }
+    return held.read;
+  }
+  const first = read();
+  topHeld.set(repository, first);
+  // A failed read is not kept: the next reader tries again.
+  first.read.catch(() => { if (topHeld.get(repository) === first) topHeld.delete(repository); });
+  return first.read;
+}
+
+/**
  * Discover's finds, ranked here over the live catalogue rather than on the
  * device over one page of it: the most wanted, the newest (where restocks and
  * price cuts surface) and the categories this reader saves from, which are
@@ -1656,10 +1702,7 @@ async function findsFor(userId: string | null, liked: readonly string[], savedRe
   finds: { listing: Awaited<ReturnType<typeof feedCards>>[number]; why: FindWhy }[];
   leaning: string[];
 }> {
-  const everybodys = Promise.all([
-    repository.listListings({ sort: 'popular', limit: FINDS_POOL }),
-    repository.listListings({ limit: FINDS_POOL }),
-  ]);
+  const everybodys = catalogueTop(repository);
   // Looked at below; until then a failure here must not go unhandled.
   everybodys.catch(() => undefined);
   const counts = new Map<string, number>();
