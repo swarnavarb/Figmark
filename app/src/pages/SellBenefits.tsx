@@ -19,67 +19,78 @@ import '../styles/SellBenefits.css';
  */
 
 interface Feature { film: FilmId; title: string; text: string }
-interface Chapter { id: string; title: string; sky: string; note?: string; features: Feature[] }
+interface Chapter { id: string; short: string; title: string; sky: string; note?: string; features: Feature[] }
+/** One part of a main feature, and the film (or the stretch of one, in steps) that shows it. */
+interface Point { name: string; text: string; film: FilmId; part?: [from: number, to: number] }
 /** One of the main features, at more length: what it is, then each part of it. */
-interface Spotlight extends Feature { id: string; short: string; sky: string; tag?: string; numbered?: boolean; points: { name: string; text: string }[] }
+interface Spotlight { id: string; short: string; title: string; text: string; sky: string; tag?: string; numbered?: boolean; points: Point[] }
+
+/** What Figmark is to a seller: the answer to why, one demo each. */
+const ROLES: { film: FilmId; sky: string; name: string; text: string }[] = [
+  { film: 'journey', sky: '#3F1D8F', name: 'A tool to run the business', text: 'Stock, orders, shipments, costs and payments, all organised.' },
+  { film: 'channel', sky: '#B23A12', name: 'A social marketplace', text: 'Collectors find you, follow you, talk to you and buy.' },
+  { film: 'market', sky: '#0B6E63', name: 'A marketing tool', text: 'Share pictures, rewards and offers that bring people in.' },
+  { film: 'coach', sky: '#8A1C4E', name: 'An assistant', text: 'It looks at your shop and tells you what to do next.' },
+  { film: 'direct', sky: '#1D45D1', name: 'A direct way to get paid', text: 'Buyers pay straight to your own UPI or bank account.' },
+];
 
 const SPOTLIGHTS: Spotlight[] = [
   {
-    id: 'paid', short: 'Payments', film: 'protect', sky: '#1D45D1', title: 'Two ways to get paid',
+    id: 'paid', short: 'Payments', sky: '#1D45D1', title: 'Two ways to get paid',
     text: 'Today, buyers pay you directly. Soon they will also be able to choose Buyer Protection, where Figmark holds the payment until the item arrives.',
     points: [
-      { name: 'Direct payment', text: 'The buyer pays your own UPI or bank account. The money is yours straight away, with no payout to wait for.' },
-      { name: `Buyer Protection ${UPCOMING}`, text: 'Figmark will hold the payment until the buyer has the item, then release it to you. It helps new buyers feel safe with a shop they don’t know yet.' },
-      { name: 'Every rupee on the order', text: 'Advances, balances, proof of payment and refunds all sit on the order, so neither of you has to search old chats.' },
+      { film: 'direct', name: 'Direct payment', text: 'The buyer pays your own UPI or bank account. The money is yours straight away, with no payout to wait for.' },
+      { film: 'protect', name: `Buyer Protection ${UPCOMING}`, text: 'Figmark will hold the payment until the buyer has the item, then release it to you. It helps new buyers feel safe with a shop they don’t know yet.' },
+      { film: 'advance', name: 'Every rupee on the order', text: 'Advances, balances, proof of payment and refunds all sit on the order, so neither of you has to search old chats.' },
     ],
   },
   {
-    id: 'lots', short: 'Lots and routes', film: 'journey', sky: '#3F1D8F', title: 'Move a whole shipment with one tap', numbered: true,
+    id: 'lots', short: 'Lots and routes', sky: '#3F1D8F', title: 'Move a whole shipment with one tap', numbered: true,
     text: 'Importing thirty orders usually means thirty people asking where theirs is. Put them in one lot, send it along a route, and Figmark keeps every buyer up to date.',
     points: [
-      { name: 'Build your route', text: 'Write the steps your shipments really take, like “Tokyo warehouse”, “In transit” and “Customs”, or start from a ready-made route. Use it again for every shipment.' },
-      { name: 'Open a lot', text: 'A lot is one shipment. Name it and choose its route.' },
-      { name: 'Add the orders', text: 'Put in every order that is travelling together. Each buyer sees only their own order and its tracking.' },
-      { name: 'Tick each step', text: 'When the shipment moves, tick the step once and add a photo if you like. Every order in the lot moves with it, and every buyer is told.' },
-      { name: 'Deliver', text: 'Send each parcel with its courier and tracking number, and the buyer follows it to their door.' },
+      { film: 'journey', part: [0, 1], name: 'Build your route', text: 'Write the steps your shipments really take, like “Tokyo warehouse”, “In transit” and “Customs”, or start from a ready-made route. Use it again for every shipment.' },
+      { film: 'journey', part: [1, 2], name: 'Open a lot', text: 'A lot is one shipment. Name it and choose its route.' },
+      { film: 'journey', part: [2, 3], name: 'Add the orders', text: 'Put in every order that is travelling together. Each buyer sees only their own order and its tracking.' },
+      { film: 'journey', part: [3, 7], name: 'Tick each step', text: 'When the shipment moves, tick the step once and add a photo if you like. Every order in the lot moves with it, and every buyer is told.' },
+      { film: 'track', name: 'Deliver', text: 'Send each parcel with its courier and tracking number, and the buyer follows it to their door.' },
     ],
   },
   {
-    id: 'drops', short: 'Live drops', film: 'drop', sky: '#8A1C4E', title: 'Launch it at one price, list it at a higher one', tag: 'Part of Pro',
+    id: 'drops', short: 'Live drops', sky: '#8A1C4E', title: 'Launch it at one price, list it at a higher one', tag: 'Part of Pro',
     text: 'Drop anything you sell to your followers at a special price for a set time. When the time is up, Figmark lists it in the Shop at the higher price for you.',
     points: [
-      { name: 'You set both prices', text: 'Choose the drop price, the price after it, and how many minutes the drop price lasts.' },
-      { name: 'Line up to 30 items', text: 'They go live one after another, on your timing. Schedule the sale once and get on with your day.' },
-      { name: 'Followers get there first', text: 'Every follower is told when the drop opens. While the drop price lasts, the item shows only in your channel and not in the Shop, which is a real reason to follow you.' },
-      { name: 'The price goes up by itself', text: 'Whatever is left becomes a normal public listing at the higher price. You don’t have to relist or edit anything.' },
+      { film: 'drop', name: 'You set both prices', text: 'Choose the drop price, the price after it, and how many minutes the drop price lasts.' },
+      { film: 'queue', name: 'Line up to 30 items', text: 'They go live one after another, on your timing. Schedule the sale once and get on with your day.' },
+      { film: 'drop', part: [0, 4], name: 'Followers get there first', text: 'Every follower is told when the drop opens. While the drop price lasts, the item shows only in your channel and not in the Shop, which is a real reason to follow you.' },
+      { film: 'drop', part: [4, 6], name: 'The price goes up by itself', text: 'Whatever is left becomes a normal public listing at the higher price. You don’t have to relist or edit anything.' },
     ],
   },
   {
-    id: 'social', short: 'Social', film: 'channel', sky: '#B23A12', title: 'Keep your customers coming back on Social',
+    id: 'social', short: 'Social', sky: '#B23A12', title: 'Keep your customers coming back on Social',
     text: 'Figmark has its own social side, full of collectors. Your shop gets a channel there, so buyers can follow you, talk to you and hear about what is new.',
     points: [
-      { name: 'Post in your channel', text: 'Share new arrivals, unboxings and before-and-after photos. Followers react, comment and open the item from the post.' },
-      { name: 'Ask what to stock next', text: 'Run a poll. When you list the winner, the people who voted for it get the first 24 hours to buy it.' },
-      { name: 'Run a competition', text: 'Hold a photo contest, a guess-the-price game or a debate. Prizes are store credit, so winners come back to spend it with you.' },
-      { name: 'Talk to buyers', text: 'Answer questions on a listing, chat in private messages and join the forums for your hobby.' },
+      { film: 'channel', name: 'Post in your channel', text: 'Share new arrivals, unboxings and before-and-after photos. Followers react, comment and open the item from the post.' },
+      { film: 'poll', name: 'Ask what to stock next', text: 'Run a poll. When you list the winner, the people who voted for it get the first 24 hours to buy it.' },
+      { film: 'contest', name: 'Run a competition', text: 'Hold a photo contest, a guess-the-price game or a debate. Prizes are store credit, so winners come back to spend it with you.' },
+      { film: 'talk', name: 'Talk to buyers', text: 'Answer questions on a listing, chat in private messages and join the forums for your hobby.' },
     ],
   },
   {
-    id: 'marketing', short: 'Marketing', film: 'market', sky: '#0B6E63', title: 'Marketing, with most of the work done',
+    id: 'marketing', short: 'Marketing', sky: '#0B6E63', title: 'Marketing, with most of the work done',
     text: 'You don’t need a designer or an ad budget. Figmark makes the pictures, gives other people a reason to share your items, and shows you what is working.',
     points: [
-      { name: 'Pictures ready to post', text: 'Share any item or your whole shop as a finished picture with your link, for WhatsApp, Instagram and your groups.' },
-      { name: 'Buyers who bring buyers', text: 'Pay a commission only when somebody’s link makes a sale, or give store credit for each new person they bring.' },
-      { name: 'More eyes on Figmark', text: 'Your items show up in the Shop, in search and in photo search. Earn bump points and use them to put an item back at the top.' },
-      { name: 'A coach that plans it', text: 'It tells you what to post, where to share it and the best time to do it, based on your own shop.' },
-      { name: 'See what worked', text: 'Insights shows whether visitors came from the feed, search or shared links, so you can do more of it. Part of Pro.' },
+      { film: 'share', name: 'Pictures ready to post', text: 'Share any item or your whole shop as a finished picture with your link, for WhatsApp, Instagram and your groups.' },
+      { film: 'affiliate', name: 'Buyers who bring buyers', text: 'Pay a commission only when somebody’s link makes a sale, or give store credit for each new person they bring.' },
+      { film: 'bump', name: 'More eyes on Figmark', text: 'Your items show up in the Shop, in search and in photo search. Earn bump points and use them to put an item back at the top.' },
+      { film: 'coach', name: 'A coach that plans it', text: 'It tells you what to post, where to share it and the best time to do it, based on your own shop.' },
+      { film: 'insights', name: 'See what worked', text: 'Insights shows whether visitors came from the feed, search or shared links, so you can do more of it. Part of Pro.' },
     ],
   },
 ];
 
 const CHAPTERS: Chapter[] = [
   {
-    id: 'money', title: 'Always know who has paid', sky: '#1D45D1',
+    id: 'money', short: 'Payments', title: 'Always know who has paid', sky: '#1D45D1',
     features: [
       { film: 'proof', title: 'Proof with the payment', text: 'Buyers add a reference and a screenshot when they pay you directly. Check your own bank app, then confirm in one tap. The buyer is told straight away.' },
       { film: 'advance', title: 'Advances and balances', text: 'Take part of the price now and the rest later, which suits pre-orders and expensive pieces. Each order adds up what has come in and shows what is left.' },
@@ -89,7 +100,7 @@ const CHAPTERS: Chapter[] = [
     ],
   },
   {
-    id: 'list', title: 'Put items up in minutes', sky: '#0C8F80',
+    id: 'list', short: 'Listing', title: 'Put items up in minutes', sky: '#0C8F80',
     features: [
       { film: 'scan', title: 'One photo, many items', text: 'Photograph the whole shelf. Figmark picks out each item, and you give each its own name and price. Sold ones are crossed off the photo.' },
       { film: 'quick', title: 'Quick fills', text: 'Save the details you type every time, like category, shipping and delivery days. Next time, one tap fills the form and you only add what is different.' },
@@ -99,7 +110,7 @@ const CHAPTERS: Chapter[] = [
     ],
   },
   {
-    id: 'deliver', title: 'Bring it in and send it out', sky: '#3F1D8F',
+    id: 'deliver', short: 'Shipping', title: 'Bring it in and send it out', sky: '#3F1D8F',
     features: [
       { film: 'track', title: 'Live tracking for buyers', text: 'Buyers follow each step from your supplier to their door, and can share the tracking page with someone at home. They don’t need to message you to ask.' },
       { film: 'costs', title: 'What each item really cost', text: 'Enter the freight, customs and packing for a lot. Figmark splits them across the items in it, so you can see the true cost and profit of each one.' },
@@ -107,7 +118,7 @@ const CHAPTERS: Chapter[] = [
     ],
   },
   {
-    id: 'buyers', title: 'Find people who want it', sky: '#B0286A',
+    id: 'buyers', short: 'Finding buyers', title: 'Find people who want it', sky: '#B0286A',
     features: [
       { film: 'share', title: 'Ready-made share pictures', text: 'Tap Share on an item and get a picture with its photo and price, plus a link. Send both to a chat or save the picture for your story.' },
       { film: 'wanted', title: 'Wanted posts', text: 'See what collectors are looking for and how much they will pay. Others can say “me too”, so you know the demand before you spend on stock.' },
@@ -119,7 +130,7 @@ const CHAPTERS: Chapter[] = [
     ],
   },
   {
-    id: 'trust', title: 'Be the seller people trust', sky: '#2A55C9',
+    id: 'trust', short: 'Trust', title: 'Be the seller people trust', sky: '#2A55C9',
     features: [
       { film: 'tick', title: 'A blue tick', text: 'Verify your email, WhatsApp and Aadhaar once, and the tick shows beside your name. New buyers can see that you are a real person.' },
       { film: 'reviews', title: 'Reviews from real orders', text: 'Reviews from finished orders carry a Verified mark, so buyers know they are real. Your on-time record is there for them to see too.' },
@@ -127,7 +138,7 @@ const CHAPTERS: Chapter[] = [
     ],
   },
   {
-    id: 'run', title: 'Run it your way', sky: '#A8431C',
+    id: 'run', short: 'Running the shop', title: 'Run it your way', sky: '#A8431C',
     features: [
       { film: 'coach', title: 'A shop coach', text: 'It looks at your shop and tells you what to do next to sell more. Every 20 followers opens it for 15 days, and 100 opens it for good.' },
       { film: 'crew', title: 'Bring your crew', text: 'Add people to help with listings, shipments or posts, and choose exactly what each of them can see and do.' },
@@ -135,7 +146,7 @@ const CHAPTERS: Chapter[] = [
     ],
   },
   {
-    id: 'pro', title: 'Go further with Pro', sky: '#5B1A8C',
+    id: 'pro', short: 'Pro', title: 'Go further with Pro', sky: '#5B1A8C',
     note: 'Optional tools for bigger shops, live drops included. You pay once for 3, 6 or 12 months, and it does not renew by itself.',
     features: [
       { film: 'loyalty', title: 'Loyalty cards', text: 'Buyers collect stamps as their orders arrive and win rewards you choose, like cashback, a free item or money off. The stamps are added for you.' },
@@ -156,20 +167,29 @@ const END_MS = 3200;
  * is not. Under reduced motion it stands still on its last picture until
  * somebody presses play.
  */
-function FeatureFilm({ film: id, title, sky }: { film: FilmId; title: string; sky: string }) {
+function FeatureFilm({ film: id, title, sky, part, onEnd }: {
+  film: FilmId; title: string; sky: string;
+  /** Only this stretch of the film, for a screen that several points share. */
+  part?: [from: number, to: number];
+  /** Called when it has played through, instead of starting over. */
+  onEnd?: () => void;
+}) {
   const film = FILMS[id];
+  const [from, to] = part ?? [0, film.steps];
   const reduced = useReducedMotion();
   const box = useRef<HTMLDivElement>(null);
-  const [step, setStep] = useState(reduced ? film.steps : 0);
+  const [step, setStep] = useState(reduced ? to : from);
   const [seen, setSeen] = useState(false);
   /** What the reader chose with the button; until then, motion plays unless they ask for less. */
   const [chosen, setChosen] = useState<boolean | null>(null);
   const playing = chosen ?? !reduced;
   const running = playing && seen;
 
+  // Another film or stretch on the same screen starts from its own beginning.
+  useEffect(() => { setStep(playing ? from : to); }, [id, from, to]); // eslint-disable-line react-hooks/exhaustive-deps
   useEffect(() => {
-    if (chosen === null && reduced) setStep(film.steps);
-  }, [reduced, chosen, film.steps]);
+    if (chosen === null && reduced) setStep(to);
+  }, [reduced, chosen, to]);
 
   useEffect(() => {
     const el = box.current;
@@ -179,20 +199,24 @@ function FeatureFilm({ film: id, title, sky }: { film: FilmId; title: string; sk
     return () => watch.disconnect();
   }, []);
 
-  const wait = step === 0 ? OPEN_MS : step === film.steps ? END_MS : STEP_MS;
+  const wait = step === from ? OPEN_MS : step >= to ? END_MS : STEP_MS;
   useEffect(() => {
     if (!running) return;
-    const next = window.setTimeout(() => setStep(step === film.steps ? 0 : step + 1), wait);
+    const next = window.setTimeout(() => {
+      if (step < to) setStep(step + 1);
+      else if (onEnd) onEnd();
+      else setStep(from);
+    }, wait);
     return () => window.clearTimeout(next);
-  }, [running, step, wait, film.steps]);
+  }, [running, step, wait, from, to, onEnd]);
 
   const toggle = useCallback(() => setChosen(!playing), [playing]);
 
   return (
     <div ref={box} className="sfilm" style={{ backgroundColor: sky }} data-step={step}>
-      <svg viewBox="0 0 320 190" className="sfilm__svg" aria-hidden="true">{film.draw(step)}</svg>
+      <svg key={id} viewBox="0 0 320 190" className="sfilm__svg" aria-hidden="true">{film.draw(step)}</svg>
       <span className="sfilm__line" aria-hidden="true">
-        <span style={{ transform: `scaleX(${step / film.steps})` }} />
+        <span style={{ transform: `scaleX(${Math.min(1, Math.max(0, (step - from) / (to - from)))})` }} />
       </span>
       <button type="button" className="sfilm__play" onClick={toggle} aria-label={`${playing ? 'Pause' : 'Play'} demo: ${title}`}>
         <svg viewBox="0 0 24 24" width="14" height="14" fill="currentColor" aria-hidden="true">
@@ -206,72 +230,186 @@ function FeatureFilm({ film: id, title, sky }: { film: FilmId; title: string; sk
 /** A block's own colour, which the stylesheet mixes into its ground. */
 const tint = (sky: string) => ({ '--sky': sky }) as CSSProperties;
 
+/** Why sell here: five answers, playing one after another until somebody picks one. */
+function Why() {
+  const [at, setAt] = useState(0);
+  const [picked, setPicked] = useState(false);
+  const next = useCallback(() => setAt((now) => (now + 1) % ROLES.length), []);
+  const role = ROLES[at]!;
+  return (
+    <div className="sellb__why" style={tint(role.sky)}>
+      <FeatureFilm film={role.film} title={role.name} sky={role.sky} onEnd={picked ? undefined : next} />
+      <ul className="sellb__roles">
+        {ROLES.map(({ name, text }, n) => (
+          <li key={name}>
+            <button type="button" className="sellb__pick" aria-pressed={n === at} onClick={() => { setAt(n); setPicked(true); }}>
+              <b>{name}</b><span>{text}</span>
+            </button>
+          </li>
+        ))}
+      </ul>
+    </div>
+  );
+}
+
+/**
+ * A main feature. Its screen stays put while its points scroll past, and
+ * shows whichever point is being read; pressing a point shows it at once.
+ */
+function Spot({ id, title, text, sky, tag, numbered, points }: Spotlight) {
+  const [at, setAt] = useState(0);
+  const list = useRef<HTMLElement | null>(null);
+  useEffect(() => {
+    if (!list.current || typeof IntersectionObserver === 'undefined') return;
+    const items = Array.from(list.current.children);
+    // A line across the screen: on a phone it has to be below the resting film.
+    const line = window.matchMedia('(min-width: 720px)').matches ? 42 : 64;
+    const watch = new IntersectionObserver((entries) => {
+      const on = entries.find((entry) => entry.isIntersecting);
+      if (on) setAt(items.indexOf(on.target));
+    }, { rootMargin: `-${line}% 0px -${100 - line}%` });
+    items.forEach((item) => watch.observe(item));
+    return () => watch.disconnect();
+  }, []);
+
+  const List = numbered ? 'ol' : 'ul';
+  const point = points[at]!;
+  return (
+    <section id={`sell-${id}`} tabIndex={-1} className="sellb__spot" style={tint(sky)} aria-labelledby={`sell-${id}-title`}>
+      <div className="sellb__side">
+        <div className="sellb__spottext">
+          {tag && <p className="sellb__tag">{tag}</p>}
+          <h2 id={`sell-${id}-title`}>{title}</h2>
+          <p className="sellb__lede">{text}</p>
+        </div>
+        <div className="sellb__screen"><FeatureFilm film={point.film} part={point.part} title={point.name} sky={sky} /></div>
+      </div>
+      <List className={`sellb__points${numbered ? ' sellb__points--steps' : ''}`} ref={(el: HTMLElement | null) => { list.current = el; }}>
+        {points.map((each, n) => (
+          <li key={each.name}>
+            <button type="button" className="sellb__pick" aria-pressed={n === at} onClick={() => setAt(n)}>
+              <b>{each.name}</b><span>{each.text}</span>
+            </button>
+          </li>
+        ))}
+      </List>
+    </section>
+  );
+}
+
+/** Every feature's name in two rows that slide apart as the page scrolls. Said again below, so not read out. */
+const NAMES = CHAPTERS.flatMap((chapter) => chapter.features.map(({ title }) => ({ title, sky: chapter.sky })));
+function Drift() {
+  const half = Math.ceil(NAMES.length / 2);
+  return (
+    <div className="sellb__drift" aria-hidden="true">
+      {[NAMES.slice(0, half), NAMES.slice(half)].map((row, n) => (
+        <div key={n} className="sellb__driftrow">
+          {row.map(({ title, sky }) => <span key={title} style={tint(sky)}>{title}</span>)}
+        </div>
+      ))}
+    </div>
+  );
+}
+
+/** Which part of the page is being read, for the bar at the top. */
+function useReading(ids: string[]) {
+  const [reading, setReading] = useState('');
+  const key = ids.join();
+  useEffect(() => {
+    if (typeof IntersectionObserver === 'undefined') return;
+    const watch = new IntersectionObserver((entries) => {
+      for (const entry of entries) {
+        const id = entry.target.id.replace('sell-', '');
+        setReading((now) => (entry.isIntersecting ? id : now === id ? '' : now));
+      }
+    }, { rootMargin: '-40% 0px -60%' });
+    key.split(',').forEach((id) => { const el = document.getElementById(`sell-${id}`); if (el) watch.observe(el); });
+    return () => watch.disconnect();
+  }, [key]);
+  return reading;
+}
+
+const PARTS = [...SPOTLIGHTS.map(({ id, short }) => ({ id, short })), { id: 'all', short: 'All features' }];
+const PART_IDS = PARTS.map(({ id }) => id);
+
 export function SellBenefits() {
   const { promptAuth } = useSession();
+  const reduced = useReducedMotion();
+  const reading = useReading(PART_IDS);
+  const bar = useRef<HTMLElement>(null);
+  const [group, setGroup] = useState('');
   const join = () => promptAuth('Create a free account to open your shop.', 'signup');
   const jump = (id: string) => {
-    const chapter = document.getElementById(`sell-${id}`);
-    chapter?.scrollIntoView({ block: 'start' });
-    chapter?.focus({ preventScroll: true });
+    const part = document.getElementById(`sell-${id}`);
+    part?.scrollIntoView({ block: 'start', behavior: reduced ? 'auto' : 'smooth' });
+    part?.focus({ preventScroll: true });
   };
+
+  // Keep the part being read in view on the bar, which scrolls sideways on a phone.
+  useEffect(() => {
+    const on = bar.current?.querySelector<HTMLElement>('[aria-current]');
+    if (on && bar.current) bar.current.scrollTo({ left: on.offsetLeft - 60, behavior: reduced ? 'auto' : 'smooth' });
+  }, [reading, reduced]);
 
   return (
     <main className="page sellb">
       <section className="sellb__hero">
         <div className="sellb__pitch">
-          <h1>Sell to collectors. Get paid straight to your UPI.</h1>
-          <p>Buyers can pay you directly, to your own UPI or bank account. With Buyer Protection {UPCOMING}, Figmark will hold the payment and release it to you once the item arrives.</p>
-          <p>List your items, bring them in, keep every buyer updated and grow your following, all in one place.</p>
-          <div className="sellb__acts">
-            <button type="button" className="btn btn--lg" onClick={join}>Start selling</button>
-            <button type="button" className="btn btn--lg btn--ghost" onClick={() => promptAuth('Log in to open your shop.', 'signin')}>Log in</button>
+          <h1>{['Why', 'sell', 'on', 'Figmark?'].map((word, n) => <span key={word} style={{ animationDelay: `${n * 70}ms` }}>{word} </span>)}</h1>
+          <div className="sellb__because">
+            <p>
+              Because it does the work around the selling. Figmark is <b>a tool</b> that keeps your business organised, from stock and orders to shipments and payments.
+              It is <b>a social marketplace</b> where collectors find you, follow you and buy. It is <b>a marketing tool</b> that helps you bring more people in, and <b>an assistant</b> that
+              tells you what to do next. And buyers can <b>pay you directly</b>, to your own UPI or bank account.
+            </p>
+            <div className="sellb__acts">
+              <button type="button" className="btn btn--lg" onClick={join}>Start selling</button>
+              <button type="button" className="btn btn--lg btn--ghost" onClick={() => promptAuth('Log in to open your shop.', 'signin')}>Log in</button>
+            </div>
           </div>
         </div>
-        <FeatureFilm film="direct" title="Buyers pay you directly" sky="#148A8F" />
+        <Why />
       </section>
 
-      <nav className="sellb__jump" aria-label="Selling features">
-        {[...SPOTLIGHTS, { id: 'more', short: 'More features' }, { id: 'pro', short: 'Pro' }].map(({ id, short }) => (
-          <button key={id} type="button" onClick={() => jump(id)}>{short}</button>
-        ))}
-      </nav>
+      <div className="sellb__bar">
+        <nav ref={bar} className="sellb__jump" aria-label="Selling features">
+          {PARTS.map(({ id, short }) => (
+            <button key={id} type="button" aria-current={reading === id ? 'true' : undefined} onClick={() => jump(id)}>{short}</button>
+          ))}
+        </nav>
+        <span className="sellb__read" aria-hidden="true" />
+      </div>
 
-      {SPOTLIGHTS.map(({ id, film, title, text, sky, tag, numbered, points }) => {
-        const List = numbered ? 'ol' : 'ul';
-        return (
-          <section key={id} id={`sell-${id}`} tabIndex={-1} className="sellb__spot" style={tint(sky)} aria-labelledby={`sell-${id}-title`}>
-            <FeatureFilm film={film} title={title} sky={sky} />
-            <div className="sellb__spottext">
-              {tag && <p className="sellb__tag">{tag}</p>}
-              <h2 id={`sell-${id}-title`}>{title}</h2>
-              <p className="sellb__lede">{text}</p>
-            </div>
-            <List className={`sellb__points${numbered ? ' sellb__points--steps' : ''}`}>
-              {points.map((point) => <li key={point.name}><b>{point.name}</b><span>{point.text}</span></li>)}
-            </List>
+      {SPOTLIGHTS.map((spot) => <Spot key={spot.id} {...spot} />)}
+
+      <Drift />
+
+      <section id="sell-all" tabIndex={-1} className="sellb__all" aria-labelledby="sell-all-title">
+        <h2 id="sell-all-title" className="sellb__more">All the features</h2>
+        <div className="sellb__filter" role="group" aria-label="Show features about">
+          {[{ id: '', short: 'Everything' }, ...CHAPTERS].map(({ id, short }) => (
+            <button key={id} type="button" aria-pressed={group === id} onClick={() => setGroup(id)}>{short}</button>
+          ))}
+        </div>
+        {CHAPTERS.filter((chapter) => !group || chapter.id === group).map((chapter) => (
+          <section key={chapter.id} className="sellb__chapter" style={tint(chapter.sky)} aria-labelledby={`sell-${chapter.id}-title`}>
+            <h3 id={`sell-${chapter.id}-title`} className="sellb__chapterhead">{chapter.title}</h3>
+            {chapter.note && <p className="sellb__note">{chapter.note}</p>}
+            <ul className="sellb__grid" data-over={chapter.features.length % 3}>
+              {chapter.features.map(({ film, title, text }) => (
+                <li key={film} className="sellb__item">
+                  <FeatureFilm film={film} title={title} sky={chapter.sky} />
+                  <div className="sellb__itemtext">
+                    <h4>{title}</h4>
+                    <p>{text}</p>
+                  </div>
+                </li>
+              ))}
+            </ul>
           </section>
-        );
-      })}
-
-      <h2 id="sell-more" tabIndex={-1} className="sellb__more">Everything else you get</h2>
-
-      {CHAPTERS.map((chapter) => (
-        <section key={chapter.id} id={`sell-${chapter.id}`} tabIndex={-1} className="sellb__chapter" style={tint(chapter.sky)} aria-labelledby={`sell-${chapter.id}-title`}>
-          <h3 id={`sell-${chapter.id}-title`} className="sellb__chapterhead">{chapter.title}</h3>
-          {chapter.note && <p className="sellb__note">{chapter.note}</p>}
-          <ul className="sellb__grid" data-over={chapter.features.length % 3}>
-            {chapter.features.map(({ film, title, text }) => (
-              <li key={film} className="sellb__item">
-                <FeatureFilm film={film} title={title} sky={chapter.sky} />
-                <div className="sellb__itemtext">
-                  <h4>{title}</h4>
-                  <p>{text}</p>
-                </div>
-              </li>
-            ))}
-          </ul>
-        </section>
-      ))}
+        ))}
+      </section>
 
       <section className="sellb__end">
         <h2>Your first listing is free. So is the next one.</h2>
