@@ -1078,7 +1078,8 @@ export class MemoryRepository implements Repository {
     return [...this.storeReviews.values()].filter((review) => review.authorId === authorId);
   }
 
-  async createReview(review: Review): Promise<Review> {
+  async createReview(review: Review): Promise<Review | null> {
+    if (this.reviews.has(review.id)) return null;
     this.reviews.set(review.id, review);
     return review;
   }

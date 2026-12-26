@@ -18,7 +18,7 @@ import { error } from './functions/http.js';
 export type Action = 'post' | 'seen' | 'feedpref' | 'comment' | 'react' | 'share' | 'message' | 'want' | 'offer' | 'push_test' | 'chatphoto' | 'photosearch' | 'photopicture' | 'photosales'
   | 'verify_email' | 'verify_code' | 'verify_phone' | 'verify_aadhaar' | 'verify_review'
   | 'upload' | 'login' | 'signup' | 'login_fail' | 'login_fail_account' | 'handle_check'
-  | 'reset' | 'reset_account' | 'export' | 'clienterror' | 'billing' | 'voucher' | 'gift'
+  | 'reset' | 'reset_account' | 'reset_guess' | 'export' | 'clienterror' | 'billing' | 'voucher' | 'gift'
   | 'aiscan' | 'aicoach' | 'paylink';
 
 const MINUTE = 60_000;
@@ -83,6 +83,8 @@ const LIMITS: Record<Action, { max: number; ms: number }[]> = {
   // Reset emails per account, wherever they are asked from: nobody can fill
   // somebody's inbox with codes.
   reset_account: [{ max: 3, ms: HOUR }, { max: 6, ms: DAY }],
+  // Wrong reset codes, emailed or from an authenticator, per account.
+  reset_guess: [{ max: 10, ms: HOUR }, { max: 30, ms: DAY }],
   // Downloading everything an account holds reads a lot of rows.
   export: [{ max: 3, ms: HOUR }, { max: 10, ms: DAY }],
   // Error reports from a browser: enough for a page that breaks, not a flood.

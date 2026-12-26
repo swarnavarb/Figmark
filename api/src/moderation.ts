@@ -24,8 +24,32 @@ export async function loadReports(repository: Repo): Promise<ContentReport[]> {
   return Array.isArray(data?.reports) ? data!.reports : [];
 }
 
-export async function saveReports(repository: Repo, reports: ContentReport[], by: string): Promise<void> {
+/**
+ * Changes the reports: `change` is given them as they are now and hands back
+ * how they should be, or the same list when there is nothing to do. It runs
+ * again if somebody else's report or decision got in first, so a report filed
+ * at the same moment is never dropped, nor a decision undone.
+ */
+export async function changeReports(
+  repository: Repo, by: string, change: (reports: ContentReport[]) => ContentReport[],
+): Promise<void> {
+  await repository.mutateSiteContent(REPORTS_ID, (current) => {
+    const data = current?.data as { reports?: ContentReport[] } | undefined;
+    const reports = Array.isArray(data?.reports) ? data.reports : [];
+    const now = new Date().toISOString();
+    return {
+      id: REPORTS_ID,
+      data: { reports: trimmed(change(reports)) },
+      updatedBy: by,
+      createdAt: current?.createdAt ?? now,
+      updatedAt: now,
+    };
+  });
   indexCache.delete(repository);
+}
+
+/** The reports with the oldest that came to nothing dropped, once there are too many to keep. */
+function trimmed(reports: ContentReport[]): ContentReport[] {
   let kept = reports;
   if (kept.length > KEEP) {
     // Open reports and standing decisions (removed / validated) are never the
@@ -52,15 +76,7 @@ export async function saveReports(repository: Repo, reports: ContentReport[], by
     }
     kept = kept.filter((report) => !drop.has(report.id));
   }
-  const now = new Date().toISOString();
-  const existing = await repository.getSiteContent(REPORTS_ID);
-  await repository.saveSiteContent({
-    id: REPORTS_ID,
-    data: { reports: kept },
-    updatedBy: by,
-    createdAt: existing?.createdAt ?? now,
-    updatedAt: now,
-  });
+  return kept;
 }
 
 /**
@@ -68,7 +84,7 @@ export async function saveReports(repository: Repo, reports: ContentReport[], by
  *
  * Every feed load, reaction and comment needs it, and it is one document read
  * whole. A decision made on this instance clears it at once (see
- * `saveReports`); one made on another shows here within this long.
+ * `changeReports`); one made on another shows here within this long.
  */
 const INDEX_TTL_MS = 10_000;
 const indexCache = new WeakMap<object, { at: number; index: Promise<ReturnType<typeof moderationIndex>> }>();

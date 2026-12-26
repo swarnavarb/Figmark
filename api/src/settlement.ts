@@ -1,3 +1,4 @@
+import { StaleWriteError } from './data/concurrency.js';
 import { randomUUID } from 'node:crypto';
 import { creditStoreId } from '../../shared/billing.js';
 import { lostReversalMinor, settlementLine } from '../../shared/disputes.js';
@@ -77,6 +78,19 @@ function oweAgreed(order: Order, dispute: Dispute, amountMinor: number, now: str
  * Called after the dispute is committed as settled, so it runs once.
  */
 export async function carryOutSettlement(repository: Repo, dispute: Dispute, offer: DisputeOffer, held: boolean): Promise<void> {
+  // The dispute is already settled, so this must land: a change to the order at
+  // the same moment means doing it again on what won. The credit has its own id,
+  // so it is only ever given once.
+  for (let attempt = 1; ; attempt += 1) {
+    try {
+      return await settleOnce(repository, dispute, offer, held);
+    } catch (err) {
+      if (!(err instanceof StaleWriteError) || attempt >= 5) throw err;
+    }
+  }
+}
+
+async function settleOnce(repository: Repo, dispute: Dispute, offer: DisputeOffer, held: boolean): Promise<void> {
   const order = await repository.getOrder(dispute.orderId);
   if (!order || !offer.kind) return;
   const now = new Date().toISOString();

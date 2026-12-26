@@ -771,7 +771,7 @@ async function offer(request: HttpRequest, _context: InvocationContext) {
       return error(400, 'invalid_offer', 'Offer between nothing and the full amount held.');
     }
   }
-  const terms = (body.terms ?? body.note ?? '').trim().slice(0, 500);
+  const terms = String(body.terms ?? body.note ?? '').trim().slice(0, 500);
   // An amount says it all; anything else has to be put into words.
   if ((kind ? !amountMinor && !(money && kind === 'other') : !money) && terms.length < 4) {
     return error(400, 'invalid_offer', 'Write the terms you are proposing.');

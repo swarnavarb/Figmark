@@ -643,7 +643,7 @@ await check('a forgotten password is reset with an emailed code, and every old s
   await auth.resetPassword({ identifier: who, code: unlock, password: 'a-newer-passphrase-43' }, { ip: '198.51.100.72' });
   await auth.login({ identifier: who, password: 'a-newer-passphrase-43' }, { ip: '198.51.100.73' });
   // The code was spent.
-  await assert.rejects(auth.resetPassword({ identifier: who, code: unlock, password: 'another-passphrase-7' }, at), { code: 'code_expired' });
+  await assert.rejects(auth.resetPassword({ identifier: who, code: unlock, password: 'another-passphrase-7' }, at), { code: 'wrong_code' });
 });
 
 await check('no reset code goes to an email nobody has confirmed', async () => {

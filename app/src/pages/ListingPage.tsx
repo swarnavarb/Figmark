@@ -1,3 +1,4 @@
+import { csvCell } from '../csv';
 import { HAS_KEYBOARD } from '../keyboard';
 import { CreditChip } from '../components/Billing';
 import { ProBadge } from '../components/ProBadge';
@@ -1554,13 +1555,12 @@ function BuyerList({ listingId, buyers }: { listingId: string; buyers: NonNullab
   const units = holding.reduce((total, buyer) => total + buyer.units, 0);
   const PAY: Record<string, string> = { paid: 'Paid', deposit: 'Deposit paid', claimed: 'Says paid - check', unpaid: 'Not paid', refund_due: 'Refund due' };
   function download() {
-    const quote = (value: string | number) => (/[",\n]/.test(String(value)) ? `"${String(value).replace(/"/g, '""')}"` : String(value));
     const rows = [
       ['Buyer', 'Handle', 'Spots', 'Payment', 'Paid (INR)', 'Total (INR)', 'Ordered', 'Order'],
       ...buyers.map((buyer) => [buyer.ref.name, buyer.ref.handle ? `@${buyer.ref.handle}` : '', buyer.units, PAY[buyer.payment] ?? buyer.payment,
         (buyer.paidMinor / 100).toFixed(2), (buyer.totalMinor / 100).toFixed(2), new Date(buyer.placedAt).toLocaleString('en-IN'), buyer.orderId]),
     ];
-    const blob = new Blob([rows.map((row) => row.map(quote).join(',')).join('\n')], { type: 'text/csv' });
+    const blob = new Blob([rows.map((row) => row.map(csvCell).join(',')).join('\n')], { type: 'text/csv' });
     const link = document.createElement('a');
     link.href = URL.createObjectURL(blob);
     link.download = `preorder-${listingId}-buyers.csv`;

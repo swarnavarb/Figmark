@@ -1,4 +1,5 @@
 import { noteHabit } from '../habits.js';
+import { changeOrder, changeUser } from '../change.js';
 import { termsFor } from '../billing.js';
 import { defaultAddress, shipToFrom } from '../../../shared/shipping.js';
 import { shopRefusal } from '../../../shared/shop-status.js';
@@ -18,7 +19,7 @@ import { noteUnpaidHolds, settleUnpaidHolds } from '../behaviour-watch.js';
 import { tellHoldReleased } from './stock-alert-routes.js';
 import { notify, orderNames } from './notify.js';
 import { holdsPlace, preOrderMoneyMoved, reconcilePreOrder, roundRows } from './preorder.js';
-import { storeCreditLeft } from '../../../shared/play.js';
+import { storeCreditLeft, type StoreCredit } from '../../../shared/play.js';
 import { refreshLoyaltyOff } from '../loyalty.js';
 import { DEAL_EDITED_REFUSAL, dealMovedOn } from '../../../shared/deals.js';
 import {
@@ -482,21 +483,21 @@ const WON_CREDIT_REFERENCE = 'Store credit won';
 
 async function spendWonCredit(repository: Repo, order: Order, actorId: string, owing: number, now: string): Promise<number> {
   if (owing <= 0) return 0;
-  const buyer = await repository.getUserById(order.buyerId);
-  const credits = buyer?.storeCredits ?? [];
-  if (!buyer || !credits.some((credit) => credit.storeId === order.sellerId && storeCreditLeft(credit) > 0)) return 0;
-  let left = owing;
   let spent = 0;
-  const next = [...credits].sort((a, b) => a.createdAt.localeCompare(b.createdAt)).map((credit) => {
-    if (left <= 0 || credit.storeId !== order.sellerId) return credit;
-    const take = Math.min(storeCreditLeft(credit), left);
-    if (take <= 0) return credit;
-    left -= take;
-    spent += take;
-    return { ...credit, spentMinor: credit.spentMinor + take, spends: [...credit.spends, { orderId: order.id, itemName: order.itemName, amountMinor: take, at: now }] };
+  await changeUser(repository, order.buyerId, (buyer) => {
+    let left = owing;
+    spent = 0;
+    const next = [...(buyer.storeCredits ?? [])].sort((a, b) => a.createdAt.localeCompare(b.createdAt)).map((credit) => {
+      if (left <= 0 || credit.storeId !== order.sellerId) return credit;
+      const take = Math.min(storeCreditLeft(credit), left);
+      if (take <= 0) return credit;
+      left -= take;
+      spent += take;
+      return { ...credit, spentMinor: credit.spentMinor + take, spends: [...credit.spends, { orderId: order.id, itemName: order.itemName, amountMinor: take, at: now }] };
+    });
+    return spent > 0 ? { ...buyer, storeCredits: next } : null;
   });
   if (spent <= 0) return 0;
-  await repository.updateUser({ ...buyer, storeCredits: next });
   order.payments = [
     ...(order.payments ?? []),
     {
@@ -529,16 +530,14 @@ export function creditGraceMs(order: Pick<Order, 'placedAt' | 'createdAt'>, canc
 }
 
 /**
- * Puts back store credit an order spent, for an order turned down or called
- * off. Credit with a lapse date has it pushed back by the time the order held
- * it (see `creditGraceMs`) - so if it would have lapsed meanwhile, it is
- * alive again for the days it had left - and its reminder is owed afresh.
- * Returns the amount, and the grace in days for the order's note.
+ * The buyer's store credits with what this order spent put back: how much that
+ * is, and whether any had its lapse date moved. Changes nothing itself.
+ *
+ * Credit with a lapse date has it pushed back by the time the order held it
+ * (see `creditGraceMs`) - so if it would have lapsed meanwhile, it is alive
+ * again for the days it had left - and its reminder is owed afresh.
  */
-async function returnWonCredit(repository: Repo, order: Order, cancelledAt = Date.now()): Promise<{ back: number; graceDays: number }> {
-  const buyer = await repository.getUserById(order.buyerId);
-  const credits = buyer?.storeCredits ?? [];
-  const grace = creditGraceMs(order, cancelledAt);
+function withWonCreditBack(credits: readonly StoreCredit[], order: Order, grace: number): { next: StoreCredit[]; back: number; extended: boolean } {
   let back = 0;
   let extended = false;
   const next = credits.map((credit) => {
@@ -555,9 +554,20 @@ async function returnWonCredit(repository: Repo, order: Order, cancelledAt = Dat
       ...(Number.isFinite(lapses) ? { expiresAt: new Date(lapses + grace).toISOString(), remindedAt: null } : {}),
     };
   });
-  if (buyer && back > 0) await repository.updateUser({ ...buyer, storeCredits: next });
-  return { back, graceDays: extended ? grace / 86_400_000 : 0 };
+  return { next, back, extended };
 }
+
+/**
+ * Credit coming off an order that is being called off or turned down.
+ *
+ * In two halves, because the money sits in two documents and a write can lose
+ * a race. The order is changed in hand first and saved by the caller; only
+ * then does `giveBack` put the credit where it came from. The other way round,
+ * a save refused as stale left the credit returned and still on the order, and
+ * the second try owed the same money back again in cash. `giveBack` may run
+ * twice: it returns only what this order is still written down as having spent.
+ */
+export interface CreditOff { backMinor: number; giveBack: () => Promise<void> }
 
 /** "3 days", "1 day 4 hours", "5 hours": a grace, said the way a person would. */
 function graceWords(days: number): string {
@@ -571,25 +581,39 @@ function graceWords(days: number): string {
  * Store credit won from the shop and spent on an order that is now being
  * called off goes back as store credit - never into the refund the seller owes,
  * which is money the buyer paid and never lapses. Run before `callOffOrder`, so
- * the refund it raises is only what the buyer actually paid. Mutates `order`
- * (the caller saves it); saves the buyer.
+ * the refund it raises is only what the buyer actually paid. Mutates `order`:
+ * the caller saves it, then calls `giveBack` (see `CreditOff`).
  */
-export async function returnSpentStoreCredit(repository: Repo, order: Order, actorId: string): Promise<number> {
+export async function takeOffStoreCredit(repository: Repo, order: Order, actorId: string): Promise<CreditOff> {
   const now = Date.now();
-  const { back, graceDays } = await returnWonCredit(repository, order, now);
-  if (back <= 0) return 0;
-  order.payments = (order.payments ?? []).filter((payment) => !(payment.kind === 'credit' && payment.reference === WON_CREDIT_REFERENCE));
-  order.stageHistory = [
-    ...order.stageHistory,
-    {
-      stage: order.stage, enteredAt: new Date(now).toISOString(), recordedBy: actorId,
-      note: `🎁 ${rupees(back)} of store credit went back to the buyer${graceDays > 0 ? `, with ${graceWords(graceDays)} added to its time - as long as this order held it` : ''}.`,
-    },
-  ];
-  // Otherwise an order paid wholly with it still reads as paid, with no payment
-  // to show for it, and the full price is owed back in cash as well.
-  if (order.paymentStatus !== 'claimed') order.paymentStatus = statusOfPayments(order);
-  return back;
+  const grace = creditGraceMs(order, now);
+  const buyer = await repository.getUserById(order.buyerId);
+  const { back, extended } = withWonCreditBack(buyer?.storeCredits ?? [], order, grace);
+  const paid = order.payments ?? [];
+  const cash = paid.filter((payment) => !(payment.kind === 'credit' && payment.reference === WON_CREDIT_REFERENCE));
+  if (back > 0) {
+    order.stageHistory = [
+      ...order.stageHistory,
+      {
+        stage: order.stage, enteredAt: new Date(now).toISOString(), recordedBy: actorId,
+        note: `🎁 ${rupees(back)} of store credit went back to the buyer${extended ? `, with ${graceWords(grace / 86_400_000)} added to its time - as long as this order held it` : ''}.`,
+      },
+    ];
+  }
+  if (cash.length < paid.length) {
+    order.payments = cash;
+    // Otherwise an order paid wholly with it still reads as paid, with no payment
+    // to show for it, and the full price is owed back in cash as well.
+    if (order.paymentStatus !== 'claimed') order.paymentStatus = statusOfPayments(order);
+  }
+  return { backMinor: back, giveBack: () => giveWonCreditBack(repository, order, grace) };
+}
+
+async function giveWonCreditBack(repository: Repo, order: Order, grace: number): Promise<void> {
+  await changeUser(repository, order.buyerId, (buyer) => {
+    const { next, back } = withWonCreditBack(buyer.storeCredits ?? [], order, grace);
+    return back > 0 ? { ...buyer, storeCredits: next } : null;
+  });
 }
 
 /**
@@ -625,23 +649,34 @@ export async function adjustHeldCredit(repository: Repo, order: Order, actorId: 
 
   const now = new Date().toISOString();
   let applied = 0;
-  for (const source of sources) {
+  for (const { id, itemName } of sources) {
     if (owing <= 0) break;
     let moved = 0;
-    source.credits = (source.credits ?? []).map((credit) => {
-      if (owing <= 0 || credit.status !== 'held') return credit;
-      const take = Math.min(creditLeft(credit), owing);
-      if (take <= 0) return credit;
-      owing -= take;
-      moved += take;
-      const next = {
-        ...credit,
-        appliedMinor: (credit.appliedMinor ?? 0) + take,
-        applications: [...(credit.applications ?? []), { orderId: order.id, itemName: order.itemName, amountMinor: take, at: now }],
+    await changeOrder(repository, id, (source) => {
+      moved = 0;
+      const credits = (source.credits ?? []).map((credit) => {
+        if (credit.status !== 'held') return credit;
+        const take = Math.min(creditLeft(credit), owing - moved);
+        if (take <= 0) return credit;
+        moved += take;
+        const next = {
+          ...credit,
+          appliedMinor: (credit.appliedMinor ?? 0) + take,
+          applications: [...(credit.applications ?? []), { orderId: order.id, itemName: order.itemName, amountMinor: take, at: now }],
+        };
+        return { ...next, status: creditLeft(next) > 0 ? 'held' as const : 'applied' as const };
+      });
+      if (moved <= 0) return null;
+      return {
+        ...source, credits, updatedAt: now,
+        stageHistory: [
+          ...source.stageHistory,
+          { stage: source.stage, enteredAt: now, note: `💰 ${rupees(moved)} of the kept credit went towards "${order.itemName}".`, recordedBy: actorId },
+        ],
       };
-      return { ...next, status: creditLeft(next) > 0 ? 'held' as const : 'applied' as const };
     });
     if (moved <= 0) continue;
+    owing -= moved;
     applied += moved;
 
     order.payments = [
@@ -660,14 +695,8 @@ export async function adjustHeldCredit(repository: Repo, order: Order, actorId: 
     ];
     order.stageHistory = [
       ...order.stageHistory,
-      { stage: order.stage, enteredAt: now, note: `💰 Credit adjusted — ${rupees(moved)} kept from "${source.itemName}".`, recordedBy: actorId },
+      { stage: order.stage, enteredAt: now, note: `💰 Credit adjusted — ${rupees(moved)} kept from "${itemName}".`, recordedBy: actorId },
     ];
-    source.stageHistory = [
-      ...source.stageHistory,
-      { stage: source.stage, enteredAt: now, note: `💰 ${rupees(moved)} of the kept credit went towards "${order.itemName}".`, recordedBy: actorId },
-    ];
-    source.updatedAt = now;
-    await repository.updateOrder(source);
   }
 
   applied += await spendWonCredit(repository, order, actorId, owing, now);
@@ -685,51 +714,59 @@ export async function adjustHeldCredit(repository: Repo, order: Order, actorId: 
  *
  * The reverse of `adjustHeldCredit`: each source order gets its credit back as
  * `held`, and this order drops the credit payments, since none of that money
- * was ever the buyer paying for it. Mutates `order` (the caller saves it);
- * saves the source orders.
+ * was ever the buyer paying for it. Mutates `order`: the caller saves it, then
+ * calls `giveBack` (see `CreditOff`).
  */
-export async function returnKeptCredit(repository: Repo, order: Order, actorId: string): Promise<number> {
+export async function takeOffKeptCredit(repository: Repo, order: Order, actorId: string): Promise<CreditOff> {
   const spent = (order.payments ?? []).filter((payment) => payment.kind === 'credit');
-  if (spent.length === 0) return 0;
+  if (spent.length === 0) return { backMinor: 0, giveBack: async () => {} };
 
   const now = new Date().toISOString();
-  let returned = 0;
+  const grace = creditGraceMs(order, Date.now());
+  const appliedHere = (source: Order) => (source.credits ?? []).flatMap((credit) => credit.applications ?? [])
+    .filter((entry) => entry.orderId === order.id).reduce((sum, entry) => sum + entry.amountMinor, 0);
   const sources = (await repository.listOrdersForBuyer(order.buyerId))
-    .filter((entry) => entry.id !== order.id && entry.sellerId === order.sellerId);
-  for (const source of sources) {
-    let back = 0;
-    source.credits = (source.credits ?? []).map((credit) => {
-      const mine = (credit.applications ?? []).filter((entry) => entry.orderId === order.id);
-      if (mine.length === 0) return credit;
-      const amount = mine.reduce((sum, entry) => sum + entry.amountMinor, 0);
-      back += amount;
-      return {
-        ...credit,
-        appliedMinor: Math.max(0, (credit.appliedMinor ?? 0) - amount),
-        applications: (credit.applications ?? []).filter((entry) => entry.orderId !== order.id),
-        status: credit.status === 'applied' ? 'held' as const : credit.status,
-      };
-    });
-    if (back <= 0) continue;
-    returned += back;
-    source.stageHistory = [
-      ...source.stageHistory,
-      { stage: source.stage, enteredAt: now, note: `💰 ${rupees(back)} of kept credit came back from "${order.itemName}".`, recordedBy: actorId },
-    ];
-    source.updatedAt = now;
-    await repository.updateOrder(source);
-  }
+    .filter((entry) => entry.id !== order.id && entry.sellerId === order.sellerId && appliedHere(entry) > 0);
+  const buyer = await repository.getUserById(order.buyerId);
+  const backMinor = sources.reduce((sum, source) => sum + appliedHere(source), 0)
+    + withWonCreditBack(buyer?.storeCredits ?? [], order, grace).back;
 
-  returned += (await returnWonCredit(repository, order)).back;
   order.payments = (order.payments ?? []).filter((payment) => payment.kind !== 'credit');
-  if (returned > 0) {
+  if (backMinor > 0) {
     order.stageHistory = [
       ...order.stageHistory,
-      { stage: order.stage, enteredAt: now, note: `💰 ${rupees(returned)} of kept credit returned to the buyer's balance with the seller.`, recordedBy: actorId },
+      { stage: order.stage, enteredAt: now, note: `💰 ${rupees(backMinor)} of kept credit returned to the buyer's balance with the seller.`, recordedBy: actorId },
     ];
   }
   order.paymentStatus = statusOfPayments(order);
-  return returned;
+
+  const giveBack = async () => {
+    for (const { id } of sources) {
+      await changeOrder(repository, id, (source) => {
+        const back = appliedHere(source);
+        if (back <= 0) return null;
+        return {
+          ...source,
+          credits: (source.credits ?? []).map((credit) => {
+            const amount = (credit.applications ?? []).filter((entry) => entry.orderId === order.id).reduce((sum, entry) => sum + entry.amountMinor, 0);
+            return amount === 0 ? credit : {
+              ...credit,
+              appliedMinor: Math.max(0, (credit.appliedMinor ?? 0) - amount),
+              applications: (credit.applications ?? []).filter((entry) => entry.orderId !== order.id),
+              status: credit.status === 'applied' ? 'held' as const : credit.status,
+            };
+          }),
+          stageHistory: [
+            ...source.stageHistory,
+            { stage: source.stage, enteredAt: now, note: `💰 ${rupees(back)} of kept credit came back from "${order.itemName}".`, recordedBy: actorId },
+          ],
+          updatedAt: now,
+        };
+      });
+    }
+    await giveWonCreditBack(repository, order, grace);
+  };
+  return { backMinor, giveBack };
 }
 
 /** What setting stock aside came to. `until` is null when nothing needs holding. */

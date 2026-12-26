@@ -950,9 +950,14 @@ export class CosmosRepository implements Repository {
     return resources;
   }
 
-  async createReview(review: Review): Promise<Review> {
-    const { resource } = await this.container('reviews').items.create(review);
-    return resource ?? review;
+  async createReview(review: Review): Promise<Review | null> {
+    try {
+      const { resource } = await this.container('reviews').items.create(review);
+      return resource ?? review;
+    } catch (error) {
+      if (isConflict(error)) return null;
+      throw error;
+    }
   }
 
   async updateReview(review: Review): Promise<Review> {

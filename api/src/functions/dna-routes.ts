@@ -22,6 +22,7 @@ import { isCardPost } from '../photo-dna-gate.js';
 import { ownPhotos } from '../storage/index.js';
 import { claimPhotos } from '../storage/release.js';
 import { everyListing } from './catalog-routes.js';
+import { stableId } from '../stable-id.js';
 import { error, handler, json } from './http.js';
 import { alertFollowers, followsOf, marketOf, setFollow } from '../dna-follow.js';
 import { timedDays } from '../../../shared/timed.js';
@@ -677,7 +678,7 @@ async function writeReview(request: HttpRequest, _context: InvocationContext) {
   const author = await repository.getUserById(user.id);
   const now = new Date().toISOString();
   const review: StoreReview = {
-    id: existing?.id ?? `dnr_${randomUUID().slice(0, 12)}`,
+    id: existing?.id ?? stableId('dnr', subjectId, user.id),
     subjectId,
     authorId: user.id,
     authorName: author?.displayName ?? user.displayName,
