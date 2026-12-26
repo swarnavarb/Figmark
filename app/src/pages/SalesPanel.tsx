@@ -1,3 +1,4 @@
+import { csvCell } from '../csv';
 import { useEffect, useState } from 'react';
 import { SkelRows } from '../components/PageSkeletons';
 import { Link } from 'react-router-dom';
@@ -57,8 +58,7 @@ export function SalesPanel({ shop }: { shop?: string }) {
 
   function exportCsv() {
     if (!data) return;
-    const cells = (values: (string | number)[]) =>
-      values.map((value) => `"${String(value).replace(/"/g, '""')}"`).join(',');
+    const cells = (values: (string | number)[]) => values.map(csvCell).join(',');
     const rupees = (minor: number) => (minor / 100).toFixed(2);
     const lines = [
       cells(['Date', 'Order', 'Item', 'Buyer', 'Handle', 'Qty', 'Unit price', 'Total', 'Paid', 'Outstanding', 'Currency', 'Status', 'Payment', 'Lot']),

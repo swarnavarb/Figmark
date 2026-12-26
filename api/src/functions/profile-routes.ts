@@ -13,6 +13,7 @@ import { notify } from './notify.js';
 import { getAuthService } from '../auth/index.js';
 import { getRepository } from '../data/index.js';
 import { moderation } from '../moderation.js';
+import { stableId } from '../stable-id.js';
 import { error, handler, json } from './http.js';
 import { confirmDetailsOn } from './order-routes.js';
 import { reviewSide } from '../../../shared/storefront.js';
@@ -235,7 +236,7 @@ async function writePageReview(request: HttpRequest, _context: InvocationContext
   const now = new Date().toISOString();
 
   const review: StoreReview = {
-    id: existing?.id ?? `srv_${randomUUID().slice(0, 12)}`,
+    id: existing?.id ?? stableId('srv', id, user.id, side),
     subjectId: id,
     authorId: user.id,
     authorName: author?.displayName ?? user.displayName,
@@ -378,9 +379,9 @@ async function saveProfile(request: HttpRequest, _context: InvocationContext) {
     return error(400, 'invalid_body', 'Request body must be JSON.');
   }
 
-  if (body.bio !== undefined) record.bio = body.bio.trim().slice(0, 600);
+  if (body.bio !== undefined) record.bio = (body.bio ?? '').trim().slice(0, 600);
   if (body.coverUrl !== undefined) {
-    const cover = body.coverUrl.trim();
+    const cover = (body.coverUrl ?? '').trim();
     // Only a picture uploaded here: one from another server would show that
     // server every visitor to this page (and the browser would not load it).
     if (cover && !(await ownPhotoName(cover))) {
@@ -389,13 +390,13 @@ async function saveProfile(request: HttpRequest, _context: InvocationContext) {
     record.coverUrl = cover || null;
   }
   if (body.photoUrl !== undefined) {
-    const photo = body.photoUrl.trim();
+    const photo = (body.photoUrl ?? '').trim();
     if (photo && !(await ownPhotoName(photo))) {
       return error(400, 'invalid_profile', 'Upload your photo here rather than linking to it.');
     }
     record.photoUrl = photo || null;
   }
-  if (body.tags !== undefined) {
+  if (body.tags) {
     record.tags = [...new Set(body.tags.map((tag) => tag.trim()).filter(Boolean))]
       .map((tag) => tag.slice(0, 24))
       .slice(0, 6);

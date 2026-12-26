@@ -56,7 +56,7 @@ import { actorName, gistOf, stars, toWhom } from '../../../shared/notifications.
 import { notify, orderNames, storeCrew } from './notify.js';
 import { openDisputeRecord } from './dispute-routes.js';
 import { defaultAddress } from '../../../shared/shipping.js';
-import { NO_ADDRESS, acceptedPlace, heldCreditMinor, holdStock, placeOrder, preOrderBlock, releaseHold, repriceCheckout, returnKeptCredit, returnSpentStoreCredit, syncSoldCount, unavailableReason } from './placement.js';
+import { NO_ADDRESS, acceptedPlace, heldCreditMinor, holdStock, placeOrder, preOrderBlock, releaseHold, repriceCheckout, takeOffKeptCredit, takeOffStoreCredit, syncSoldCount, unavailableReason } from './placement.js';
 import { freedSpots, sellerDecides, slipRefundOpen, preOrderMoneyMoved, reconcilePreOrder, payFromOf } from './preorder.js';
 import { releaseWindow } from '../../../shared/preorder.js';
 import { error, handler, json } from './http.js';
@@ -66,6 +66,8 @@ import { checkBehaviour, settleUnpaidHolds } from '../behaviour-watch.js';
 import { ownPhotoName, ownPhotos } from '../storage/index.js';
 import { dropPublicCopy, keepInlineProof, keepUploadedProof, orderProof } from '../storage/proofs.js';
 import { StaleWriteError } from '../data/concurrency.js';
+import { stableId } from '../stable-id.js';
+import { changeOrder, changeUser } from '../change.js';
 import { claimPhotos } from '../storage/release.js';
 import { tooFast } from '../rate-limit.js';
 import { badgeIdOf, badgePagePath, milestone } from '../play.js';
@@ -602,7 +604,8 @@ async function review(request: HttpRequest, _context: InvocationContext) {
   const now = new Date().toISOString();
   const bought = await repository.getListing(order.listingId);
   const written: Review = {
-    id: `rev_${randomUUID().slice(0, 12)}`,
+    // One per order and writer, whatever arrives at the same moment.
+    id: stableId('rev', order.id, user.id),
     subjectId: side === 'buyer' ? order.sellerId : order.buyerId,
     authorId: user.id,
     orderId: order.id,
@@ -622,7 +625,9 @@ async function review(request: HttpRequest, _context: InvocationContext) {
     createdAt: now,
     updatedAt: now,
   };
-  await repository.createReview(written);
+  if (!(await repository.createReview(written))) {
+    return error(409, 'already_reviewed', 'You have already reviewed this order.');
+  }
   await claimPhotos(photoUrls, `review:${written.id}`);
 
   await rescore(written.subjectId, repository);
@@ -714,8 +719,14 @@ async function unboxing(request: HttpRequest, _context: InvocationContext) {
 
   const [buyer, listing] = await Promise.all([repository.getUserById(user.id), repository.getListing(order.listingId)]);
   const now = new Date().toISOString();
+  // Written on the order first: of two sent at once only one gets past here, so
+  // there is only ever one post.
+  const postId = `pst_${randomUUID().slice(0, 12)}`;
+  order.unboxingPostId = postId;
+  order.updatedAt = now;
+  await repository.updateOrder(order);
   const post = await repository.createPost({
-    id: `pst_${randomUUID().slice(0, 12)}`,
+    id: postId,
     channelId: order.sellerId,
     channel: 'seller',
     kind: listing ? 'sale' : 'update',
@@ -739,11 +750,12 @@ async function unboxing(request: HttpRequest, _context: InvocationContext) {
     delivered: { orderId: order.id, itemName: order.itemName },
     createdAt: now,
     updatedAt: now,
+  }).catch(async (err: unknown) => {
+    // It never went up, so it is still theirs to share.
+    await changeOrder(repository, order.id, (current) => (current.unboxingPostId === postId ? { ...current, unboxingPostId: null } : null)).catch(() => null);
+    throw err;
   });
   await claimPhotos(photoUrls, `post:${post.id}`);
-  order.unboxingPostId = post.id;
-  order.updatedAt = now;
-  await repository.updateOrder(order);
   const named = await orderNames(repository, order);
   await notify(repository, [order.sellerId], {
     kind: 'post_shared',
@@ -985,7 +997,7 @@ async function claimPayment(request: HttpRequest, _context: InvocationContext) {
   const terms = planAmount(order, body.plan);
   if (!terms) return error(400, 'no_advance', 'This item does not take an advance.');
 
-  const reference = (body.reference ?? '').trim();
+  const reference = words(body.reference, REFERENCE_MAX);
   const shot = await compactScreenshot(body.screenshot);
   if ('refusal' in shot) return shot.refusal;
   const { screenshot } = shot;
@@ -1128,7 +1140,7 @@ async function settleClaim(request: HttpRequest, _context: InvocationContext) {
     return error(400, 'invalid_request', 'Say whether the payment arrived.');
   }
 
-  const reason = (body.reason ?? '').trim();
+  const reason = words(body.reason, REASON_MAX);
   // A denial the buyer cannot understand is a denial they cannot act on, and
   // they have already sent money somewhere.
   if (!body.accept && reason.length < 4) {
@@ -1371,7 +1383,7 @@ async function payMore(request: HttpRequest, _context: InvocationContext) {
     return saved;
   };
   const now = new Date().toISOString();
-  const reference = body.reference?.trim() || null;
+  const reference = words(body.reference, REFERENCE_MAX) || null;
   const holderId = plan.lines.at(-1)?.orderId ?? first.id;
 
   // Direct money is exactly the claim this order already asks for on the
@@ -1466,6 +1478,19 @@ async function payMore(request: HttpRequest, _context: InvocationContext) {
 }
 
 /** The request body, or an empty one: every credit route has sensible defaults. */
+/**
+ * How much of each is kept on an order. An order holds its whole history in
+ * one document, which may not pass 2 MB: long before that every later step on
+ * it would be refused, so nothing sent with a payment or a refund may be long.
+ */
+const REFERENCE_MAX = 120;
+const REASON_MAX = 500;
+const NOTE_TO_BUYER_MAX = 2_000;
+
+function words(value: string | null | undefined, max: number): string {
+  return (value ?? '').trim().slice(0, max).trim();
+}
+
 async function bodyOf<T>(request: HttpRequest): Promise<Partial<T>> {
   try {
     return ((await request.json()) ?? {}) as Partial<T>;
@@ -1498,7 +1523,7 @@ async function refundCredit(request: HttpRequest, _context: InvocationContext) {
   const body = await bodyOf<{
     creditId: string; reference: string; screenshotUrl: string; message: string; amountMinor: number; inPerson: boolean;
   }>(request);
-  const reference = body.reference?.trim() || null;
+  const reference = words(body.reference, REFERENCE_MAX) || null;
   const proof = await refundProof(reference, body.screenshotUrl, body.inPerson === true);
   if ('refusal' in proof) return proof.refusal;
   const screenshotUrl = proof.screenshotUrl;
@@ -1626,7 +1651,7 @@ async function tellBuyerRefunded(
   });
   const [seller, buyer] = await Promise.all([repository.getUserById(order.sellerId), repository.getUserById(order.buyerId)]);
   if (seller && buyer) {
-    await systemMessage(repository, seller, buyer, message?.trim()
+    await systemMessage(repository, seller, buyer, words(message, NOTE_TO_BUYER_MAX)
       || `I have refunded ${rupees(amountMinor)} for "${order.itemName}"${reference ? ` (reference ${reference})` : ''}. Please confirm under My wallet once it reaches you.`, order.sellerId);
   }
 }
@@ -1654,8 +1679,8 @@ async function startRefund(request: HttpRequest, _context: InvocationContext) {
     amountMinor: number; reason: string; reference: string; screenshotUrl: string; message: string; inPerson: boolean;
   }>(request);
   const amountMinor = Math.round(Number(body.amountMinor) || 0);
-  const reason = body.reason?.trim() ?? '';
-  const reference = body.reference?.trim() || null;
+  const reason = words(body.reason, REASON_MAX);
+  const reference = words(body.reference, REFERENCE_MAX) || null;
   if (amountMinor <= 0) return error(400, 'invalid_amount', 'Enter the amount you are refunding.');
   if (reason.length < 3) return error(400, 'no_reason', 'Say what this refund is for, so the buyer knows.');
   const proof = await refundProof(reference, body.screenshotUrl, body.inPerson === true);
@@ -1739,6 +1764,32 @@ async function offerMoreCredit(request: HttpRequest, _context: InvocationContext
 }
 
 /**
+ * Puts the store credit a buyer chose into their wallet, once the order says
+ * so. If it cannot be put there the choice is undone, so the money is still
+ * theirs to claim rather than settled by credit that never came.
+ */
+async function giveChosenCredit(repository: Repo, order: Order, before: CreditRecord, gift: StoreCredit): Promise<void> {
+  try {
+    await changeUser(repository, order.buyerId, (buyer) => ((buyer.storeCredits ?? []).some((entry) => entry.id === gift.id)
+      ? null
+      : { ...buyer, storeCredits: [...(buyer.storeCredits ?? []), gift] }));
+  } catch (err) {
+    await changeOrder(repository, order.id, (current) => {
+      if (current.credits?.find((entry) => entry.id === before.id)?.chosen !== 'store_credit') return null;
+      const undone = {
+        ...current,
+        credits: current.credits.map((entry) => (entry.id === before.id ? before : entry)),
+        offerRefundDueMinor: (current.offerRefundDueMinor ?? 0) + before.amountMinor,
+        updatedAt: new Date().toISOString(),
+      };
+      note(undone, 'The store credit could not be added just now, so the choice is open again.', order.buyerId);
+      return undone;
+    });
+    throw err;
+  }
+}
+
+/**
  * POST /api/orders/{id}/offer-choose { creditId, choice } - the buyer chooses
  * how money an offer made owed back comes to them.
  *
@@ -1763,6 +1814,8 @@ async function chooseOfferRefund(request: HttpRequest, _context: InvocationConte
   const now = new Date().toISOString();
   const named = await orderNames(repository, order);
   const offer = Math.max(credit.amountMinor, credit.storeCreditOfferMinor ?? 0);
+  const before = structuredClone(credit);
+  let gift: StoreCredit | null = null;
   credit.chosen = body.choice;
   credit.chosenAt = now;
   if (body.choice === 'refund') {
@@ -1772,7 +1825,7 @@ async function chooseOfferRefund(request: HttpRequest, _context: InvocationConte
     const shop = await repository.getUserById(order.sellerId);
     const buyer = await repository.getUserById(order.buyerId);
     if (!shop || !buyer) return error(404, 'not_found', 'The shop or buyer is no longer here.');
-    const gift: StoreCredit = {
+    gift = {
       id: `ofr_${credit.id}`,
       storeId: creditStoreId('shop', order.sellerId),
       storeName: named.shop,
@@ -1787,9 +1840,6 @@ async function chooseOfferRefund(request: HttpRequest, _context: InvocationConte
       expiresAt: null,
       refund: true,
     };
-    if (!(buyer.storeCredits ?? []).some((entry) => entry.id === gift.id)) {
-      await repository.updateUser({ ...buyer, storeCredits: [...(buyer.storeCredits ?? []), gift] });
-    }
     credit.status = 'refunded';
     credit.refundedMinor = credit.amountMinor;
     credit.refundedAt = now;
@@ -1802,7 +1852,11 @@ async function chooseOfferRefund(request: HttpRequest, _context: InvocationConte
   }
   order.offerRefundDueMinor = Math.max(0, (order.offerRefundDueMinor ?? 0) - credit.amountMinor);
   order.updatedAt = now;
+  // The order first, and only the choice that was written on it is carried out:
+  // both choices sent at once used to leave the buyer with the credit and the
+  // refund. The second is refused here, before anything reaches the wallet.
   const saved = await repository.updateOrder(order);
+  if (gift) await giveChosenCredit(repository, saved, before, gift);
 
   const refund = body.choice === 'refund';
   await notify(repository, [order.sellerId], {
@@ -2015,24 +2069,28 @@ async function applyCredit(request: HttpRequest, _context: InvocationContext) {
   }
   // Nor onto one being reversed, whose refund would not grow with it, nor an
   // item still in the buyer's cart, which is not an order until they place it.
-  if (isStopped(target.status) || target.placedAt === null || target.paymentStatus === 'claimed') {
-    return error(409, 'not_payable', `${target.itemName} cannot take a payment right now.`);
-  }
+  const takesMoney = (order: Order) => !isStopped(order.status) && order.placedAt !== null && order.paymentStatus !== 'claimed';
+  if (!takesMoney(target)) return error(409, 'not_payable', `${target.itemName} cannot take a payment right now.`);
   const owing = orderMoney(target).outstandingMinor;
   const available = creditLeft(credit);
   const amount = Math.min(available, owing, Math.round(Number(body.amountMinor) || available));
   if (amount <= 0) return error(409, 'nothing_owed', `${target.itemName} has nothing left to pay.`);
 
   const now = new Date().toISOString();
-  target.paymentMethod = target.paymentMethod ?? methodOf(source);
-  record(target, { kind: 'credit', method: methodOf(target), amountMinor: amount, recordedBy: user.id });
-  statusFromMoney(target);
-  if (target.status === 'pending_payment') {
-    target.status = 'confirmed';
-    target.accepted = true;
-    target.acceptedAt = target.acceptedAt ?? now;
-  }
-  target.updatedAt = now;
+  const before = structuredClone({ status: source.status, paymentStatus: source.paymentStatus, reversal: source.reversal, creditStatus: credit.status });
+  const pay = (order: Order): Order | null => {
+    if (!takesMoney(order) || orderMoney(order).outstandingMinor < amount) return null;
+    order.paymentMethod = order.paymentMethod ?? methodOf(source);
+    record(order, { kind: 'credit', method: methodOf(order), amountMinor: amount, recordedBy: user.id });
+    statusFromMoney(order);
+    if (order.status === 'pending_payment') {
+      order.status = 'confirmed';
+      order.accepted = true;
+      order.acceptedAt = order.acceptedAt ?? now;
+    }
+    order.updatedAt = now;
+    return order;
+  };
 
   source.credits = (source.credits ?? []).map((entry) => {
     if (entry.id !== credit.id) return entry;
@@ -2057,7 +2115,32 @@ async function applyCredit(request: HttpRequest, _context: InvocationContext) {
   }
   source.updatedAt = now;
 
-  const [savedSource, savedTarget] = [await repository.updateOrder(source), await repository.updateOrder(target)];
+  // Taken off the one order first, so the same credit cannot be moved twice,
+  // then put on the other. Money landing on that one at the same moment only
+  // means looking again; if it no longer owes this much, the credit goes back.
+  let savedSource = await repository.updateOrder(source);
+  const savedTarget = await changeOrder(repository, target.id, pay).catch((err: unknown) => {
+    if (err instanceof StaleWriteError) return null;
+    throw err;
+  });
+  if (!savedTarget) {
+    savedSource = await changeOrder(repository, source.id, (order) => {
+      const undone = {
+        ...order,
+        ...(order.status === savedSource.status ? { status: before.status, paymentStatus: before.paymentStatus, reversal: before.reversal } : {}),
+        credits: (order.credits ?? []).map((entry) => (entry.id !== credit.id ? entry : {
+          ...entry,
+          appliedMinor: Math.max(0, (entry.appliedMinor ?? 0) - amount),
+          applications: (entry.applications ?? []).filter((moved) => !(moved.orderId === target.id && moved.at === now)),
+          status: entry.status === 'applied' ? before.creditStatus : entry.status,
+        })),
+        updatedAt: new Date().toISOString(),
+      };
+      note(undone, `💰 The ${rupees(amount)} came back: "${target.itemName}" could not take it.`, user.id);
+      return undone;
+    }) ?? savedSource;
+    return error(409, 'changed_meanwhile', `${target.itemName} changed at the same moment, so nothing was moved. Reload and try again.`);
+  }
   await preOrderMoneyMoved(repository, [savedSource, savedTarget]);
 
   const named = await orderNames(repository, source);
@@ -2177,7 +2260,7 @@ async function flagDispute(request: HttpRequest, _context: InvocationContext) {
   if (order.protection && order.hold.state === 'held') {
     return error(409, 'use_protection_claim', 'This purchase is still under buyer protection. Open a protection claim on the order instead - it is free and holds the payment until it is settled.');
   }
-  const typed = typeof body.reason === 'string' ? body.reason.trim() || null : null;
+  const typed = typeof body.reason === 'string' ? words(body.reason, REASON_MAX) || null : null;
   if (typed && typed.length > 2000) return error(400, 'too_long', 'Keep it under 2000 characters.');
 
   let topic: DisputeTopic = 'general';
@@ -2448,7 +2531,7 @@ async function releaseOrder(
   // Kept credit a booking spent goes back to the buyer's balance with this
   // seller; it was never money the buyer sent, so there is nothing to refund.
   const claimed = order.paymentStatus === 'claimed';
-  await returnKeptCredit(repository, order, actorId);
+  const credit = await takeOffKeptCredit(repository, order, actorId);
   // Turning down an order the buyer already paid for counts as calling it off.
   const wasPaid = claimed || order.paymentStatus === 'paid' || orderMoney(order).paidMinor > 0;
   if (wasPaid && actorId === order.sellerId) order.sellerCancelledAt = now;
@@ -2468,6 +2551,7 @@ async function releaseOrder(
   order.updatedAt = now;
   note(order, told, actorId);
   await repository.updateOrder(order);
+  await credit.giveBack();
   await repriceBasket(repository, order.sellerId, order.buyerId, 'cancelled', { actorId });
 
   await restock(repository, order, now);
@@ -2554,7 +2638,7 @@ async function rejectOrder(request: HttpRequest, _context: InvocationContext) {
   } catch {
     body = {};
   }
-  const reason = (body.reason ?? '').trim();
+  const reason = words(body.reason, REASON_MAX);
   // Somebody is waiting on an item, and possibly on money they have already
   // sent. A rejection they cannot understand is one they cannot act on.
   if (reason.length < 4) {
@@ -2731,7 +2815,7 @@ async function cancelOrder(request: HttpRequest, _context: InvocationContext) {
   } catch {
     body = {};
   }
-  const reason = (body.reason ?? '').trim();
+  const reason = words(body.reason, REASON_MAX);
   if (reason.length < 4) return error(400, 'no_reason', 'Say why, so the buyer knows where they stand.');
   // A seller cancelling a pre-order booking says where its spot goes: to the
   // people next on the waitlist, with days to pay, or back open for booking.
@@ -2750,10 +2834,11 @@ async function cancelOrder(request: HttpRequest, _context: InvocationContext) {
   // The order's pre-order place is freed either way.
   const shippedOut = order.status === 'shipped';
   // Store credit spent on it goes back as credit, with the time it was held; the rest is a refund.
-  await returnSpentStoreCredit(repository, order, user.id);
+  const credit = await takeOffStoreCredit(repository, order, user.id);
   const owed = callOffOrder(order, reason, user.id);
   if (user.id === order.sellerId) order.sellerCancelledAt = new Date().toISOString();
   await repository.updateOrder(order);
+  await credit.giveBack();
   if (order.sellerCancelledAt) await noteSellerCancel(repository, order.sellerId).catch(() => null);
   await restock(repository, order, new Date().toISOString(), body.restock === true && !shippedOut);
   // The rest of this buyer's basket loses whatever this item was earning it.
@@ -2769,7 +2854,7 @@ async function cancelOrder(request: HttpRequest, _context: InvocationContext) {
       link: `/order/${order.id}`,
     });
     if (buyer && seller) {
-      const text = (body.message ?? '').trim()
+      const text = words(body.message, NOTE_TO_BUYER_MAX)
         || `Your order for ${order.itemName} has been cancelled: ${reason}`;
       await systemMessage(repository, seller, buyer, text, order.sellerId);
     }
@@ -2795,7 +2880,7 @@ async function cancelOrder(request: HttpRequest, _context: InvocationContext) {
   }
   // The seller's own words always reach the buyer, whether or not they still owe us their details.
   if (buyer && seller) {
-    const text = (body.message ?? '').trim()
+    const text = words(body.message, NOTE_TO_BUYER_MAX)
       || `Your order for ${order.itemName} is being cancelled and your payment of ${rupees(owed)} will be reversed`
         + (needsDetails ? '. Please update your Payment Reversal Details so we can send it back.' : `: ${reason}`);
     await systemMessage(repository, seller, buyer, text, order.sellerId);
@@ -2871,7 +2956,7 @@ async function requestReversalDetails(request: HttpRequest, _context: Invocation
   if (!buyer || !seller) return error(404, 'not_found', 'Could not find both sides of this order.');
 
   const has = Boolean(buyer.reversalDetails);
-  const text = body.message?.trim()
+  const text = words(body.message, NOTE_TO_BUYER_MAX)
     || (has
       ? `Before I refund you for "${order.itemName}", please check your Payment Reversal Details are up to date `
         + '(My wallet → Payment reversal details) and confirm them, or update them if anything has changed.'
@@ -2989,7 +3074,7 @@ async function submitReversal(request: HttpRequest, _context: InvocationContext)
   } catch {
     body = {};
   }
-  const reference = (body.reference ?? '').trim();
+  const reference = words(body.reference, REFERENCE_MAX);
   const shot = await compactScreenshot(body.screenshot);
   if ('refusal' in shot) return shot.refusal;
   const { screenshot } = shot;
@@ -3194,9 +3279,10 @@ async function slipRefund(request: HttpRequest, _context: InvocationContext) {
   const was = releaseWindow(pre.releaseWasAt)?.label ?? 'the old date';
   const now = releaseWindow(pre.releaseAt)?.label ?? 'a later date';
   const reason = `The buyer chose a refund after the release moved from ${was} to ${now}.`;
-  await returnSpentStoreCredit(repository, order, user.id);
+  const credit = await takeOffStoreCredit(repository, order, user.id);
   const owed = callOffOrder(order, reason, user.id, 'buyer');
   await repository.updateOrder(order);
+  await credit.giveBack();
   await restock(repository, order, new Date().toISOString(), false);
   await repriceBasket(repository, order.sellerId, order.buyerId, 'cancelled', { actorId: user.id });
   await preOrderMoneyMoved(repository, [order]);

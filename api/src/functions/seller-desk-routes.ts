@@ -3,6 +3,7 @@ import { app, type HttpRequest, type HttpResponseInit, type InvocationContext } 
 import { DRAFT_KEEP_DAYS, MAX_DRAFT_BYTES, MAX_IMPORTED_DRAFTS, MAX_LISTING_DRAFTS, draftDeletesAt, type ListingDraft } from '../../../shared/templates.js';
 import type { Repository } from '../data/repository.js';
 import { releaseDraftPhotos } from '../storage/release.js';
+import { checkBody } from '../body-check.js';
 import { getAuthService } from '../auth/index.js';
 import { getRepository } from '../data/index.js';
 import { deleteListingRoute, editListingRoute } from './catalog-routes.js';
@@ -38,7 +39,7 @@ function single(request: HttpRequest, id: string, body: unknown): HttpRequest {
     headers: request.headers,
     query: request.query,
     params: { id },
-    json: async () => body,
+    json: async () => checkBody(body),
   } as unknown as HttpRequest;
 }
 

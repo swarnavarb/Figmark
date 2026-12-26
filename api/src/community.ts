@@ -14,7 +14,7 @@ import { splitFee, type MarketSettings } from '../../shared/settings.js';
 import { gstFor, gstSplit, type GstTerms } from '../../shared/billing.js';
 import { loadPricing } from './billing.js';
 import type { getRepository } from './data/index.js';
-import { loadReports, saveReports } from './moderation.js';
+import { loadReports, changeReports } from './moderation.js';
 import { marketSettings } from './settings.js';
 import { appendToLog, readLog, withinBudget } from './site-log.js';
 import { notify } from './functions/notify.js';
@@ -810,7 +810,7 @@ export async function holdSubject(repository: Repo, dispute: Dispute, byId: stri
     resolutionNote: null,
     disputeId: dispute.id,
   };
-  await saveReports(repository, [...await loadReports(repository), hold], byId);
+  await changeReports(repository, byId, (reports) => [...reports, hold]);
   dispute.subjectState = 'hidden';
 }
 
@@ -839,10 +839,10 @@ export async function releaseSubject(repository: Repo, dispute: Dispute, byId: s
   }
 
   if (!hold) return;
-  await saveReports(repository, reports.map((report) => (report.id === hold.id ? {
+  await changeReports(repository, byId, (current) => current.map((report) => (report.id === hold.id ? {
     ...report, status: 'kept' as const, resolvedAt: now, resolvedBy: byName,
     resolutionNote: 'Put back up once the dispute was sorted.',
-  } : report)), byId);
+  } : report)));
   await republish(repository, target, subject.id, subject.parentId, now);
   dispute.subjectState = 'republished';
   await notify(repository, [subject.ownerId], {
@@ -860,10 +860,10 @@ async function removeForGood(repository: Repo, dispute: Dispute, byId: string, b
   const hold = reports.find((report) => report.disputeId === dispute.id && report.status === 'removed');
   const now = new Date().toISOString();
   if (hold) {
-    await saveReports(repository, reports.map((report) => (report.id === hold.id ? {
+    await changeReports(repository, byId, (current) => current.map((report) => (report.id === hold.id ? {
       ...report, resolvedAt: now, resolvedBy: byName,
       resolutionNote: 'Taken down by the community manager\'s decision.',
-    } : report)), byId);
+    } : report)));
   }
   await applySanction(repository, dispute, { kind: 'remove_content', targetUserId: subject.ownerId, message: '' }, byName, byId, { hold: Boolean(hold) });
   dispute.subjectState = 'taken_down';
@@ -883,7 +883,7 @@ export async function takeDownSubject(repository: Repo, dispute: Dispute, byId: 
     const reports = await loadReports(repository);
     const back = [...reports].reverse().find((report) => report.disputeId === dispute.id);
     if (back && back.status === 'kept') {
-      await saveReports(repository, reports.map((report) => (report.id === back.id ? { ...report, status: 'removed' as const } : report)), byId);
+      await changeReports(repository, byId, (current) => current.map((report) => (report.id === back.id ? { ...report, status: 'removed' as const } : report)));
     }
     await removeForGood(repository, dispute, byId, byName);
     return dispute;
@@ -1023,7 +1023,7 @@ export async function applySanction(
         resolvedBy: byName,
         resolutionNote: sanction.message || null,
       };
-      await saveReports(repository, [...await loadReports(repository), removal], byId);
+      await changeReports(repository, byId, (reports) => [...reports, removal]);
       return;
     }
     case 'warning_post': {

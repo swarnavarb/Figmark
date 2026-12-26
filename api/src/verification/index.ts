@@ -370,20 +370,24 @@ export async function startPasswordReset(repository: Repository, user: User): Pr
   return devCodesAllowed() ? { sent: true, devCode: code } : { sent: true };
 }
 
-/** Checks and spends a reset code. Throws, counting the attempt, when it is not right. */
-export async function consumePasswordResetCode(repository: Repository, user: User, code: string): Promise<void> {
+/**
+ * Whether a reset code is right, counting the attempt when it is not. Does not
+ * spend it - `spendPasswordResetCode` does, once the rest of the form is good
+ * too - and says only yes or no: "expired" and "too many tries" are things only
+ * an account can be, and this form is not to say which addresses have one.
+ */
+export async function passwordResetCodeIsRight(repository: Repository, user: User, code: string): Promise<boolean> {
   const challenge = user.challenges?.reset;
-  if (!challenge || Date.parse(challenge.expiresAt) < Date.now() || challenge.address !== user.email) {
-    throw new VerificationError(410, 'code_expired', 'That code has expired, or none was sent. Ask for a new one.');
-  }
-  if (challenge.attempts >= RESET_CODE_ATTEMPTS) {
-    throw new VerificationError(429, 'too_many_attempts', 'Too many wrong codes. Ask for a new one.');
-  }
-  if (!/^\d{6}$/.test(code.trim()) || !sameHash(challenge.hash, hashCode(user.id, code))) {
-    challenge.attempts += 1;
-    await repository.updateUser(user);
-    throw new VerificationError(400, 'wrong_code', 'That code is not right. Check the email and try again.');
-  }
+  if (!challenge || Date.parse(challenge.expiresAt) < Date.now() || challenge.address !== user.email) return false;
+  if (challenge.attempts >= RESET_CODE_ATTEMPTS) return false;
+  if (/^\d{6}$/.test(code.trim()) && sameHash(challenge.hash, hashCode(user.id, code))) return true;
+  challenge.attempts += 1;
+  await repository.updateUser(user);
+  return false;
+}
+
+/** Ends the reset code, so it opens nothing twice. The caller saves the account. */
+export function spendPasswordResetCode(user: User): void {
   user.challenges = { ...user.challenges, reset: null };
 }
 

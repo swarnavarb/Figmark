@@ -20,7 +20,7 @@ import { cleanOffers, preOrderOfferClash, shippingOfferClash } from '../../../sh
 import { randomUUID } from 'node:crypto';
 import { forgetFollowerCount, realFollowerCount } from '../follower-count.js';
 import { app, type HttpRequest, type InvocationContext } from '@azure/functions';
-import type { Sourcing } from '../../../shared/enums.js';
+import { CONDITION_TAGS, type Sourcing } from '../../../shared/enums.js';
 import {
   authenticityValues, canonicalCategory, categoriesIn, cleanAttributes, cleanPieceFacts, conditionTagFor,
   PRICE_RANGE_MESSAGE, listablePrice, matchesSearchLoosely, priceCeiling,
@@ -48,7 +48,7 @@ import { emptyGrowth, tidyGrowth } from '../../../shared/store-growth.js';
 import { getAuthService } from '../auth/index.js';
 import { getRepository } from '../data/index.js';
 import type { SellerCardSource } from '../data/repository.js';
-import { loadReports, moderation, saveReports } from '../moderation.js';
+import { loadReports, moderation, changeReports } from '../moderation.js';
 import type { ContentReport } from '../../../shared/moderation.js';
 import { isLive } from '../../../shared/service-stores.js';
 import { claimPhotos } from '../storage/release.js';
@@ -1382,7 +1382,7 @@ async function createListing(request: HttpRequest, _context: InvocationContext) 
     category,
     // The category's own condition wins, folded back to the four grades the
     // rest of the app understands; the grade the client sent is the fallback.
-    condition: (attributes && conditionTagFor(category, attributes)) || body.condition || 'LOOSE',
+    condition: (attributes && conditionTagFor(category, attributes)) || CONDITION_TAGS.find((tag) => tag === body.condition) || 'LOOSE',
     ...(attributes ? { attributes } : {}),
     status: 'active',
     priceMinor,
@@ -2487,7 +2487,7 @@ async function editListing(request: HttpRequest, _context: InvocationContext) {
     return error(400, 'invalid_body', 'Request body must be JSON.');
   }
 
-  if (body.title !== undefined && !body.title.trim()) return error(400, 'invalid_listing', 'A title is required.');
+  if (body.title !== undefined && !body.title?.trim()) return error(400, 'invalid_listing', 'A title is required.');
   // The category's answers, checked as on the way in; "Mixed" only for several items in one photo.
   let attributes: Record<string, string> | undefined;
   if (body.attributes !== undefined && body.attributes !== null) {
@@ -2613,7 +2613,7 @@ async function editListing(request: HttpRequest, _context: InvocationContext) {
       next.affiliate = kept ? { amountMinor: kept, ...(off ? { buyerOffMinor: off } : {}) } : null;
     }
     if (body.title !== undefined) next.title = body.title.trim();
-    if (body.description !== undefined) next.description = body.description.trim();
+    if (body.description !== undefined) next.description = body.description?.trim() ?? '';
     if (tags) next.tags = tags;
     if (attributes) {
       next.attributes = attributes;
@@ -2706,10 +2706,10 @@ async function editListing(request: HttpRequest, _context: InvocationContext) {
     // An open Photo check on it is settled by the seller's own fix: it was not 1 item.
     const reports = await loadReports(repository).catch(() => null);
     const open = reports?.find((report) => report.targetType === 'listing' && report.targetId === updated!.id && report.status === 'open');
-    if (reports && open) {
-      await saveReports(repository, reports.map((report) => (report.id === open.id
+    if (open) {
+      await changeReports(repository, 'figmark', (current) => current.map((report) => (report.id === open.id && report.status === 'open'
         ? { ...report, status: 'removed' as const, resolvedAt: updated!.updatedAt, resolvedBy: 'Figmark', resolutionNote: 'The seller marked the items after a fix request.' }
-        : report)), 'figmark').catch(() => undefined);
+        : report))).catch(() => undefined);
     }
   }
   // Pieces moved, or a new lead photo: its items are fingerprinted where the listing now says they are.
@@ -2922,7 +2922,8 @@ async function raiseOneItemCheck(
     resolvedBy: null,
     resolutionNote: null,
   };
-  await saveReports(repository, [...reports, report], 'figmark');
+  await changeReports(repository, 'figmark', (current) => (current.some((entry) => entry.status === 'open'
+    && entry.targetType === 'listing' && entry.targetId === listing.id) ? current : [...current, report]));
 }
 
 /**

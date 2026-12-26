@@ -384,7 +384,7 @@ await check('credit about to lapse is mentioned once, on a visit or by the pass 
 });
 
 await check('credit spent on a cancelled order comes back with exactly the time the order held it', async () => {
-  const { returnSpentStoreCredit, creditGraceMs } = await import(new URL('../api/dist/api/src/functions/placement.js', import.meta.url));
+  const { takeOffStoreCredit, creditGraceMs } = await import(new URL('../api/dist/api/src/functions/placement.js', import.meta.url));
   const now = Date.now();
   assert.equal(creditGraceMs({ placedAt: new Date(now - 5 * DAY).toISOString(), createdAt: new Date(now - 6 * DAY).toISOString() }, now), 5 * DAY);
   const buyer = await newPerson('Grace Gauri');
@@ -403,7 +403,10 @@ await check('credit spent on a cancelled order comes back with exactly the time 
       { id: 'p2', kind: 'balance', amountMinor: 120000, reference: 'UPI', at: new Date(now - 5 * DAY).toISOString() },
     ],
   };
-  const back = await returnSpentStoreCredit(repository, order, shop.id);
+  const { backMinor: back, giveBack } = await takeOffStoreCredit(repository, order, shop.id);
+  assert.equal((await repository.getUserById(buyer.id)).storeCredits[0].spentMinor, 30000, 'nothing moves before the order is saved');
+  await giveBack();
+  await giveBack();
   assert.equal(back, 30000);
   const credit = (await repository.getUserById(buyer.id)).storeCredits[0];
   assert.equal(credit.spentMinor, 0);

@@ -1,3 +1,4 @@
+import { csvCell } from '../csv';
 import { HAS_KEYBOARD } from '../keyboard';
 import { lotTag } from '@shared/routes';
 import { Fragment, useEffect, useMemo, useRef, useState, type CSSProperties, type ReactNode } from 'react';
@@ -929,7 +930,6 @@ function CustomerSheets({ title, rows: given, customers, shop, sheets, onItemCos
 
   /** The sheet as a spreadsheet file: every order, the columns in view. */
   function download() {
-    const quote = (value: string | number) => (/[",\n]/.test(String(value)) ? `"${String(value).replace(/"/g, '""')}"` : String(value));
     const head = ['Customer', 'Item', 'Qty', 'Selling price ₹', ...shown.map(partName), 'Cost price ₹', ...(multi ? ['Profit per item ₹', 'Total profit ₹'] : ['Profit ₹']), 'Paid ₹', 'Pending ₹'];
     const lines = groups.flatMap((group) => group.rows.map((row) => [
       customers[row.buyerId]?.name ?? 'Customer', row.itemName, row.quantity, row.unitPriceMinor / 100,
@@ -941,7 +941,7 @@ function CustomerSheets({ title, rows: given, customers, shop, sheets, onItemCos
       ...(multi ? [costed(row) ? round4((salesOf(row) - costOf(row)) / row.quantity / 100) : ''] : []),
       costed(row) ? (salesOf(row) - costOf(row)) / 100 : '', row.paidMinor / 100, row.pendingMinor / 100,
     ]));
-    const csv = [head, ...lines].map((line) => line.map(quote).join(',')).join('\n');
+    const csv = [head, ...lines].map((line) => line.map(csvCell).join(',')).join('\n');
     const link = document.createElement('a');
     link.href = URL.createObjectURL(new Blob([`﻿${csv}`], { type: 'text/csv;charset=utf-8' }));
     link.download = `${slug(title) || 'profit'}.csv`;

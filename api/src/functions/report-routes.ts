@@ -7,7 +7,7 @@ import {
 import { reviewRevealed } from '../../../shared/orders.js';
 import { getAuthService } from '../auth/index.js';
 import { getRepository } from '../data/index.js';
-import { loadReports, saveReports } from '../moderation.js';
+import { changeReports, loadReports } from '../moderation.js';
 import { FIND_SLACK, storedPixels } from '../pieces.js';
 import { knownFor, learnFromOperator, learningSummary } from '../photo-check.js';
 import { fixOpen, type ListingFix } from '../../../shared/listing-fix.js';
@@ -136,7 +136,14 @@ async function create(request: HttpRequest, _context: InvocationContext) {
     resolvedBy: null,
     resolutionNote: null,
   };
-  await saveReports(repository, [...reports, report], user.id);
+  let twice = false;
+  await changeReports(repository, user.id, (current) => {
+    // The same button pressed twice at once: the first one counts.
+    twice = current.some((entry) => entry.status === 'open' && entry.reporterId === user.id
+      && entry.targetType === targetType && entry.targetId === report.targetId);
+    return twice ? current : [...current, report];
+  });
+  if (twice) return error(409, 'already_reported', 'You have already sent this. An operator will look at it.');
   return json(201, { report });
 }
 
@@ -247,16 +254,18 @@ async function settle(listingId: string, items: number, verdict: 'fine' | 'corre
     const decision: ReportDecision = items === 1 ? 'kept' : 'removed';
     const existing = [...reports].reverse().find((report) => report.targetType === 'listing' && report.targetId === listing.id);
     const resolved = { status: decision, resolvedAt: now, resolvedBy: by, resolutionNote: note ?? (verdict === 'fine' ? 'Marked fine.' : 'Corrected in Photo learning.') };
-    const next = existing
-      ? reports.map((report) => (report.id === existing.id ? { ...report, ...resolved } : report))
-      // Accepted on its own, so never a Photo check: one is written, decided, so the seller's record counts it.
-      : items > 1 ? [...reports, {
-        id: `rpt_${randomUUID().slice(0, 12)}`, kind: 'dispute' as const, targetType: 'listing' as const, targetId: listing.id,
-        parentId: listing.sellerId, authorId: listing.sellerId, excerpt: listing.title.slice(0, 600),
-        reporterId: 'figmark', reporterName: 'Photo scan', createdAt: now,
-        reason: `Corrected by an operator: the photo shows ${items} items, not 1.`, ...resolved,
-      }] : reports;
-    if (next !== reports) await saveReports(repository, next, user.id);
+    const filedId = `rpt_${randomUUID().slice(0, 12)}`;
+    if (existing || items > 1) {
+      await changeReports(repository, user.id, (current) => (existing
+        ? current.map((report) => (report.id === existing.id ? { ...report, ...resolved } : report))
+        // Accepted on its own, so never a Photo check: one is written, decided, so the seller's record counts it.
+        : [...current, {
+          id: filedId, kind: 'dispute' as const, targetType: 'listing' as const, targetId: listing.id,
+          parentId: listing.sellerId, authorId: listing.sellerId, excerpt: listing.title.slice(0, 600),
+          reporterId: 'figmark', reporterName: 'Photo scan', createdAt: now,
+          reason: `Corrected by an operator: the photo shows ${items} items, not 1.`, ...resolved,
+        }]));
+    }
     if (items > 1 && (!existing || existing.status !== 'removed')) {
       await notify(repository, [listing.sellerId], {
         kind: 'listing_fix',
@@ -371,7 +380,7 @@ async function resolve(request: HttpRequest, _context: InvocationContext) {
 
   const now = new Date().toISOString();
   const note = input.note?.trim().slice(0, 500) || null;
-  const settled = reports.map((entry) => {
+  const settle = (current: ContentReport[]) => current.map((entry) => {
     const same = entry.status === 'open' && entry.targetType === report.targetType && entry.targetId === report.targetId;
     // A removal answers every open report on the item; any other decision
     // only answers reports of the same kind.
@@ -379,7 +388,6 @@ async function resolve(request: HttpRequest, _context: InvocationContext) {
     const outcome: ReportDecision = entry.kind === report.kind ? decision : 'removed';
     return { ...entry, status: outcome, resolvedAt: now, resolvedBy: user.displayName ?? user.email, resolutionNote: note };
   });
-
   if (decision === 'removed' && report.targetType === 'review') {
     await repository.deleteReview(report.parentId, report.targetId);
   }
@@ -405,7 +413,17 @@ async function resolve(request: HttpRequest, _context: InvocationContext) {
       });
     }
   }
-  await saveReports(repository, settled, user.id);
+  // On the reports as they are now: one filed on the same item meanwhile is
+  // answered with it, and one filed elsewhere is not lost.
+  let settled: ContentReport[] = [];
+  let decided = false;
+  await changeReports(repository, user.id, (current) => {
+    decided = current.find((entry) => entry.id === id)?.status !== 'open';
+    settled = decided ? current : settle(current);
+    return settled;
+  });
+  if (decided) return error(409, 'already_decided', 'That report has already been decided.');
+
 
   if (report.targetType === 'listing') {
     await notify(repository, [report.authorId], {
