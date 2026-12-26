@@ -1,5 +1,7 @@
-import { useCallback, useEffect, useRef, useState, type CSSProperties } from 'react';
+import { Fragment, useCallback, useEffect, useRef, useState, type CSSProperties } from 'react';
 import { Link } from 'react-router-dom';
+import { Icon, type IconName } from '../components/Icon';
+import { SellLot } from '../components/SellLot';
 import { FILMS, type FilmId } from '../components/SellFilms';
 import { UPCOMING } from '../components/Trust';
 import { useReducedMotion } from '../motion';
@@ -23,15 +25,15 @@ interface Chapter { id: string; short: string; title: string; sky: string; note?
 /** One part of a main feature, and the film (or the stretch of one, in steps) that shows it. */
 interface Point { name: string; text: string; film: FilmId; part?: [from: number, to: number] }
 /** One of the main features, at more length: what it is, then each part of it. */
-interface Spotlight { id: string; short: string; title: string; text: string; sky: string; tag?: string; numbered?: boolean; points: Point[] }
+interface Spotlight { id: string; short: string; title: string; text: string; sky: string; tag?: string; points: Point[] }
 
 /** What Figmark is to a seller: the answer to why, one demo each. */
-const ROLES: { film: FilmId; sky: string; name: string; text: string }[] = [
-  { film: 'journey', sky: '#3F1D8F', name: 'A tool to run the business', text: 'Stock, orders, shipments, costs and payments, all organised.' },
-  { film: 'channel', sky: '#B23A12', name: 'A social marketplace', text: 'Collectors find you, follow you, talk to you and buy.' },
-  { film: 'market', sky: '#0B6E63', name: 'A marketing tool', text: 'Share pictures, rewards and offers that bring people in.' },
-  { film: 'coach', sky: '#8A1C4E', name: 'An assistant', text: 'It looks at your shop and tells you what to do next.' },
-  { film: 'direct', sky: '#1D45D1', name: 'A direct way to get paid', text: 'Buyers pay straight to your own UPI or bank account.' },
+const ROLES: { icon: IconName; film: FilmId; sky: string; name: string; text: string }[] = [
+  { icon: 'layers', film: 'journey', sky: '#3F1D8F', name: 'A tool to run the business', text: 'Stock, orders, shipments, costs and payments, all organised.' },
+  { icon: 'users', film: 'channel', sky: '#B23A12', name: 'A social marketplace', text: 'Collectors find you, follow you, talk to you and buy.' },
+  { icon: 'megaphone', film: 'market', sky: '#0B6E63', name: 'A marketing tool', text: 'Share pictures, rewards and offers that bring people in.' },
+  { icon: 'bolt', film: 'coach', sky: '#8A1C4E', name: 'An assistant', text: 'It looks at your shop and tells you what to do next.' },
+  { icon: 'wallet', film: 'direct', sky: '#1D45D1', name: 'A direct way to get paid', text: 'Buyers pay straight to your own UPI or bank account.' },
 ];
 
 const SPOTLIGHTS: Spotlight[] = [
@@ -42,17 +44,6 @@ const SPOTLIGHTS: Spotlight[] = [
       { film: 'direct', name: 'Direct payment', text: 'The buyer pays your own UPI or bank account. The money is yours straight away, with no payout to wait for.' },
       { film: 'protect', name: `Buyer Protection ${UPCOMING}`, text: 'Figmark will hold the payment until the buyer has the item, then release it to you. It helps new buyers feel safe with a shop they don’t know yet.' },
       { film: 'advance', name: 'Every rupee on the order', text: 'Advances, balances, proof of payment and refunds all sit on the order, so neither of you has to search old chats.' },
-    ],
-  },
-  {
-    id: 'lots', short: 'Lots and routes', sky: '#3F1D8F', title: 'Move a whole shipment with one tap', numbered: true,
-    text: 'Importing thirty orders usually means thirty people asking where theirs is. Put them in one lot, send it along a route, and Figmark keeps every buyer up to date.',
-    points: [
-      { film: 'journey', part: [0, 1], name: 'Build your route', text: 'Write the steps your shipments really take, like “Tokyo warehouse”, “In transit” and “Customs”, or start from a ready-made route. Use it again for every shipment.' },
-      { film: 'journey', part: [1, 2], name: 'Open a lot', text: 'A lot is one shipment. Name it and choose its route.' },
-      { film: 'journey', part: [2, 3], name: 'Add the orders', text: 'Put in every order that is travelling together. Each buyer sees only their own order and its tracking.' },
-      { film: 'journey', part: [3, 7], name: 'Tick each step', text: 'When the shipment moves, tick the step once and add a photo if you like. Every order in the lot moves with it, and every buyer is told.' },
-      { film: 'track', name: 'Deliver', text: 'Send each parcel with its courier and tracking number, and the buyer follows it to their door.' },
     ],
   },
   {
@@ -230,25 +221,41 @@ function FeatureFilm({ film: id, title, sky, part, onEnd }: {
 /** A block's own colour, which the stylesheet mixes into its ground. */
 const tint = (sky: string) => ({ '--sky': sky }) as CSSProperties;
 
-/** Why sell here: five answers, playing one after another until somebody picks one. */
-function Why() {
+/**
+ * Why sell here. The whole block takes the colour of the reason being shown,
+ * so its demo sits straight on the ground. Reasons play one after another
+ * until somebody picks one.
+ */
+function Why({ join, login }: { join: () => void; login: () => void }) {
   const [at, setAt] = useState(0);
   const [picked, setPicked] = useState(false);
   const next = useCallback(() => setAt((now) => (now + 1) % ROLES.length), []);
   const role = ROLES[at]!;
   return (
-    <div className="sellb__why" style={tint(role.sky)}>
+    <section className="sellb__hero" style={{ backgroundColor: role.sky }}>
+      <div className="sellb__pitch">
+        <h1>{['Why', 'sell', 'on', 'Figmark?'].map((word, n) => <span key={word} style={{ animationDelay: `${n * 70}ms` }}>{word} </span>)}</h1>
+        <p>
+          Because it does the work around the selling. Figmark is <b>a tool</b> that keeps your business organised, from stock and orders to shipments and payments.
+          It is <b>a social marketplace</b> where collectors find you, follow you and buy. It is <b>a marketing tool</b> that helps you bring more people in, and <b>an assistant</b> that
+          tells you what to do next. And buyers can <b>pay you directly</b>, to your own UPI or bank account.
+        </p>
+        <div className="sellb__acts">
+          <button type="button" className="btn btn--lg" onClick={join}>Start selling</button>
+          <button type="button" className="btn btn--lg btn--ghost" onClick={login}>Log in</button>
+        </div>
+      </div>
       <FeatureFilm film={role.film} title={role.name} sky={role.sky} onEnd={picked ? undefined : next} />
       <ul className="sellb__roles">
-        {ROLES.map(({ name, text }, n) => (
+        {ROLES.map(({ icon, name, text }, n) => (
           <li key={name}>
-            <button type="button" className="sellb__pick" aria-pressed={n === at} onClick={() => { setAt(n); setPicked(true); }}>
-              <b>{name}</b><span>{text}</span>
+            <button type="button" className="sellb__role" aria-pressed={n === at} onClick={() => { setAt(n); setPicked(true); }}>
+              <Icon name={icon} size={24} /><b>{name}</b><span>{text}</span>
             </button>
           </li>
         ))}
       </ul>
-    </div>
+    </section>
   );
 }
 
@@ -256,9 +263,9 @@ function Why() {
  * A main feature. Its screen stays put while its points scroll past, and
  * shows whichever point is being read; pressing a point shows it at once.
  */
-function Spot({ id, title, text, sky, tag, numbered, points }: Spotlight) {
+function Spot({ id, title, text, sky, tag, points }: Spotlight) {
   const [at, setAt] = useState(0);
-  const list = useRef<HTMLElement | null>(null);
+  const list = useRef<HTMLUListElement>(null);
   useEffect(() => {
     if (!list.current || typeof IntersectionObserver === 'undefined') return;
     const items = Array.from(list.current.children);
@@ -272,7 +279,6 @@ function Spot({ id, title, text, sky, tag, numbered, points }: Spotlight) {
     return () => watch.disconnect();
   }, []);
 
-  const List = numbered ? 'ol' : 'ul';
   const point = points[at]!;
   return (
     <section id={`sell-${id}`} tabIndex={-1} className="sellb__spot" style={tint(sky)} aria-labelledby={`sell-${id}-title`}>
@@ -284,7 +290,7 @@ function Spot({ id, title, text, sky, tag, numbered, points }: Spotlight) {
         </div>
         <div className="sellb__screen"><FeatureFilm film={point.film} part={point.part} title={point.name} sky={sky} /></div>
       </div>
-      <List className={`sellb__points${numbered ? ' sellb__points--steps' : ''}`} ref={(el: HTMLElement | null) => { list.current = el; }}>
+      <ul className="sellb__points" ref={list}>
         {points.map((each, n) => (
           <li key={each.name}>
             <button type="button" className="sellb__pick" aria-pressed={n === at} onClick={() => setAt(n)}>
@@ -292,7 +298,29 @@ function Spot({ id, title, text, sky, tag, numbered, points }: Spotlight) {
             </button>
           </li>
         ))}
-      </List>
+      </ul>
+    </section>
+  );
+}
+
+/** Lots and routes: the idea in three steps, then the thing itself to try. */
+const LOT_STEPS = [
+  { name: 'Make your route', text: 'List the stops your parcels pass through. Start from a ready-made route if you like, and use it again next time.' },
+  { name: 'Put the orders in a lot', text: 'A lot is one shipment. Add every order that is travelling in it.' },
+  { name: 'Tick each stop', text: 'When the shipment gets there, tick it once, with a photo if you like. Every order in the lot moves together.' },
+];
+function Lots() {
+  return (
+    <section id="sell-lots" tabIndex={-1} className="sellb__lots" style={tint('#3F1D8F')} aria-labelledby="sell-lots-title">
+      <div className="sellb__spottext">
+        <h2 id="sell-lots-title">30 orders in one shipment. One tap updates them all.</h2>
+        <p className="sellb__lede">No more answering “where is my order?” thirty times. Tick a stop once and every buyer knows.</p>
+      </div>
+      <ol className="sellb__steps">
+        {LOT_STEPS.map(({ name, text }) => <li key={name}><b>{name}</b><span>{text}</span></li>)}
+      </ol>
+      <SellLot />
+      <p className="sellb__after">Each buyer sees only their own order. When the lot arrives, send each parcel with its courier and tracking number, and they follow it to their door.</p>
     </section>
   );
 }
@@ -330,7 +358,7 @@ function useReading(ids: string[]) {
   return reading;
 }
 
-const PARTS = [...SPOTLIGHTS.map(({ id, short }) => ({ id, short })), { id: 'all', short: 'All features' }];
+const PARTS = [...SPOTLIGHTS.flatMap(({ id, short }) => (id === 'drops' ? [{ id: 'lots', short: 'Lots and routes' }, { id, short }] : [{ id, short }])), { id: 'all', short: 'All features' }];
 const PART_IDS = PARTS.map(({ id }) => id);
 
 export function SellBenefits() {
@@ -354,23 +382,7 @@ export function SellBenefits() {
 
   return (
     <main className="page sellb">
-      <section className="sellb__hero">
-        <div className="sellb__pitch">
-          <h1>{['Why', 'sell', 'on', 'Figmark?'].map((word, n) => <span key={word} style={{ animationDelay: `${n * 70}ms` }}>{word} </span>)}</h1>
-          <div className="sellb__because">
-            <p>
-              Because it does the work around the selling. Figmark is <b>a tool</b> that keeps your business organised, from stock and orders to shipments and payments.
-              It is <b>a social marketplace</b> where collectors find you, follow you and buy. It is <b>a marketing tool</b> that helps you bring more people in, and <b>an assistant</b> that
-              tells you what to do next. And buyers can <b>pay you directly</b>, to your own UPI or bank account.
-            </p>
-            <div className="sellb__acts">
-              <button type="button" className="btn btn--lg" onClick={join}>Start selling</button>
-              <button type="button" className="btn btn--lg btn--ghost" onClick={() => promptAuth('Log in to open your shop.', 'signin')}>Log in</button>
-            </div>
-          </div>
-        </div>
-        <Why />
-      </section>
+      <Why join={join} login={() => promptAuth('Log in to open your shop.', 'signin')} />
 
       <div className="sellb__bar">
         <nav ref={bar} className="sellb__jump" aria-label="Selling features">
@@ -381,7 +393,7 @@ export function SellBenefits() {
         <span className="sellb__read" aria-hidden="true" />
       </div>
 
-      {SPOTLIGHTS.map((spot) => <Spot key={spot.id} {...spot} />)}
+      {SPOTLIGHTS.map((spot) => <Fragment key={spot.id}>{spot.id === 'drops' && <Lots />}<Spot {...spot} /></Fragment>)}
 
       <Drift />
 
