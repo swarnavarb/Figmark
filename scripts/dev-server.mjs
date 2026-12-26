@@ -831,7 +831,7 @@ const server = createServer((request, response) => {
     // Shared links answer with the app plus their preview tags, the way the
     // rewrites in staticwebapp.config.json send them to /api/og - and with
     // the original address in the header Static Web Apps uses for it.
-    if (/^\/(r|i|s)\//.test(url.pathname)) {
+    if (/^\/(r|i|s|listing)\//.test(url.pathname)) {
       const headers = new Headers(Object.entries(request.headers).map(([k, v]) => [k, String(v)]));
       headers.set('x-ms-original-url', `http://${request.headers.host ?? 'localhost'}${url.pathname}${url.search}`);
       const result = await ogRoute(

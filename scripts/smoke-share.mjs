@@ -381,11 +381,39 @@ await check('without the app shell, a person is still sent on to the item', asyn
   process.env.FIGMARK_SHELL_FILE = join(shellDir, 'missing.html');
   try {
     const html = await preview(`/r/${refCode}`);
-    assert.ok(html.includes(`url=/listing/${listing.id}`));
+    assert.ok(html.includes(`url=/item/${listing.id}`), 'the address the app opens itself, not one that answers here again');
+    assert.ok(!(await preview(`/listing/${listing.id}`)).includes('url=/listing/'), 'and never round in a circle');
     assert.equal(tag(html, 'og:title'), 'Shared Figure · ₹300');
   } finally {
     process.env.FIGMARK_SHELL_FILE = saved;
   }
+});
+
+await check("an item's own address, copied from the browser, unfolds into the item", async () => {
+  const at = (path, agent) => og(req({ headers: {
+    'x-ms-original-url': `https://figmark.example${path}`, ...(agent ? { 'user-agent': agent } : {}),
+  } }), ctx);
+  const chat = await at(`/listing/${listing.id}`, 'WhatsApp/2.23.20.0');
+  assert.equal(tag(chat.body, 'og:title'), 'Shared Figure · ₹300');
+  assert.match(tag(chat.body, 'og:image'), new RegExp(`/api/og/card/l/${listing.id}\\.jpg`));
+  assert.equal(chat.headers['Cache-Control'], 'no-cache');
+  assert.equal(tag((await at('/listing/nope')).body, 'og:image'), 'https://figmark.example/og/figmark.jpg');
+
+  // A person gets the page whether or not the item can be read in time.
+  repository.getListing = () => new Promise((resolve) => setTimeout(() => resolve(null), 3000).unref());
+  try {
+    const from = Date.now();
+    const person = await at(`/listing/${listing.id}`, 'Mozilla/5.0 (iPhone; CPU iPhone OS 18_0 like Mac OS X) AppleWebKit/605.1.15 Version/18.0 Mobile/15E148 Safari/604.1');
+    assert.ok(Date.now() - from < 1500, 'not kept waiting');
+    assert.ok(person.body.includes('<div id="root">'));
+  } finally {
+    delete repository.getListing;
+  }
+
+  const stored = await repository.getListing(listing.id);
+  await repository.updateListing({ ...stored, privateFor: sharer.id });
+  assert.equal(tag((await at(`/listing/${listing.id}`)).body, 'og:image'), 'https://figmark.example/og/figmark.jpg', 'a private deal says nothing');
+  await repository.updateListing({ ...(await repository.getListing(listing.id)), privateFor: stored.privateFor ?? null });
 });
 
 await check('an invite and a seller invite unfold into their own cards', async () => {

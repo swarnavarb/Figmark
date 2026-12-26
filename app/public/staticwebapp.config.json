@@ -65,6 +65,10 @@
       "rewrite": "/api/og"
     },
     {
+      "route": "/listing/*",
+      "rewrite": "/api/og"
+    },
+    {
       "route": "/sitemap.xml",
       "rewrite": "/api/sitemap"
     },
