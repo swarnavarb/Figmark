@@ -15,7 +15,7 @@ import {
 } from '@shared/catalog';
 import type { SavedCalc } from '@shared/profit';
 import type { RouteStep } from '@shared/routes';
-import type { PreOrderFullRule, PreOrderShortRule } from '@shared/models';
+import type { Listing, PreOrderFullRule, PreOrderShortRule } from '@shared/models';
 import { MAX_LISTING_DRAFTS, draftExpiryWords, fillFrom, type PostTemplate } from '@shared/templates';
 import { PhotoManager } from '../components/PhotoManager';
 import {
@@ -121,6 +121,10 @@ type SellDraft = {
   serverDraftId?: string | null;
   /** A photo of several things: sold separately, as a lot, or as one item. */
   group?: PhotoGroup;
+  /** Started from another item: where it is and its delivery time are asked again, never filled in. */
+  askAgain?: boolean;
+  /** Whether "Where is it?" has been answered since. */
+  wherePicked?: boolean;
   /** Past the first step - the photo, the title, and how it is sold. */
   started?: boolean;
 };
@@ -289,8 +293,9 @@ function SellForm({ serverDraft, draftMissing }: {
     privateDeal?: { userId: string; handle: string; displayName: string; as: string };
     /** The shop's own item a private deal starts from - sold out and expired ones too. */
     fromItem?: { id: string; title: string; priceMinor: number; state: string };
-    /** That item's delivery time, shipping, advance and offers, where it is, and the steps its buyers read. */
-    terms?: Parameters<typeof termsDraft>[0]; sourcing?: Sourcing; preLot?: RouteStep[]; lotRouteId?: string | null;
+    /** The rest of the item a deal or a copy starts from (itemPrefill): shipping, advance, offers, and its steps before a lot. */
+    terms?: Parameters<typeof termsDraft>[0]; preLot?: RouteStep[]; lotRouteId?: string | null;
+    affiliate?: Listing['affiliate'];
     /** "List another like this": the shop's own item this new listing starts as a copy of. */
     copyOf?: { id: string; title: string };
     attributes?: Attributes;
@@ -359,11 +364,17 @@ function SellForm({ serverDraft, draftMissing }: {
   const [triedPublish, setTriedPublish] = useState(false);
   const [price, setPrice] = useState(() => restored?.price ?? (prefill?.priceMinor ? String(prefill.priceMinor / 100) : ''));
   const [costSheet, setCostSheet] = useState<CostSheetDraft | null>(restored ? restored.costSheet : prefill?.costSheet ?? null);
+  /* A deal or a copy made from another item says for itself where it is and when
+     it arrives: the last one's answers may not be true of this one, so neither
+     is filled in, and it does not go out until both are answered. */
+  const [askAgain] = useState(() => (restored ? restored.askAgain ?? false : Boolean(prefill?.fromItem || prefill?.copyOf)));
+  const [wherePicked, setWherePicked] = useState(() => (restored ? restored.wherePicked ?? true : !askAgain));
   const [terms, setTerms] = useState(() => {
     const draft = restored?.terms ? { ...termsDraft(), ...restored.terms }
-      : termsDraft(prefill?.quantity ? { ...prefill.terms, quantityAvailable: prefill.quantity } : undefined);
+      : termsDraft(prefill?.terms || prefill?.quantity
+        ? { ...prefill.terms, affiliate: prefill.affiliate, priceMinor: prefill.priceMinor, quantityAvailable: prefill.quantity } : undefined);
     // A shop ships most things the same way: the last delivery time it gave is the likeliest answer.
-    if (!draft.etaMin && !draft.etaMax) {
+    if (!draft.etaMin && !draft.etaMax && !askAgain) {
       const last = lastEta();
       if (last) return { ...draft, etaMin: String(last.minDays), etaMax: String(last.maxDays) };
     }
@@ -371,7 +382,7 @@ function SellForm({ serverDraft, draftMissing }: {
   });
   /* The delivery time follows "Where is it?", unless the seller typed their own
      (or a quick fill set one): an import left at "3 to 5 days" promises buyers the wrong date. */
-  const etaTyped = useRef(Boolean(restored ? restored.terms?.etaMin : prefill?.terms?.deliveryEta));
+  const etaTyped = useRef(askAgain || Boolean(restored?.terms?.etaMin));
   const [etaMoved, setEtaMoved] = useState<string | null>(null);
   const [shareToChannel, setShareToChannel] = useState(restored?.shareToChannel ?? prefill?.share?.channel ?? true);
   const [shareToFeed, setShareToFeed] = useState(restored?.shareToFeed ?? prefill?.share?.feed ?? true);
@@ -419,9 +430,9 @@ function SellForm({ serverDraft, draftMissing }: {
   const [preLot, setPreLot] = useState<RouteStep[] | null>(restored ? restored.preLot ?? null : prefill?.preLot ?? null);
   /* A lot is filled from orders, never from the listing form: an older draft
      that had picked one comes back as an import waiting for its orders. */
-  const [shape, setShape] = useState<Shape>(restored?.shape === 'lot' ? 'waiting' : restored?.shape ?? (prefill?.sourcing === 'import' ? 'waiting' : 'single'));
+  const [shape, setShape] = useState<Shape>(restored?.shape === 'lot' ? 'waiting' : restored?.shape ?? 'single');
   /** Everything past the basics, folded until asked for. */
-  const [more, setMore] = useState(() => Boolean(prefill?.costSheet || prefill?.quantity));
+  const [more, setMore] = useState(() => Boolean(prefill?.costSheet || prefill?.quantity || prefill?.terms));
   /* The listing this form already made, when publishing got that far and the
      private-deal message after it did not. Publishing again then only retries
      the message, rather than making a second copy of the item. */
@@ -449,7 +460,7 @@ function SellForm({ serverDraft, draftMissing }: {
   latest.current = {
     title, description, category, attributes, price, costSheet, terms, shareToChannel, shareToFeed,
     preOrderMode, fillThreshold, preOrderDays, whenShort, whenFull, allowMultiple, waitlistPayHours, slipRefund, release, released, tags, calc, templateId, photos, preLot, shape,
-    createdListingId, serverDraftId, group, started,
+    createdListingId, serverDraftId, group, started, askAgain, wherePicked,
   };
   useEffect(() => {
     const timer = window.setTimeout(() => {
@@ -458,7 +469,7 @@ function SellForm({ serverDraft, draftMissing }: {
     return () => window.clearTimeout(timer);
   }, [draftKey, title, description, category, attributes, price, costSheet, terms, shareToChannel, shareToFeed,
     preOrderMode, fillThreshold, preOrderDays, whenShort, whenFull, allowMultiple, waitlistPayHours, slipRefund, release, released, tags, calc, templateId, photos, preLot, shape,
-    createdListingId, group]);
+    createdListingId, group, wherePicked]);
   useEffect(() => () => {
     if (!published.current && latest.current) writeDraft(draftKey, latest.current);
   }, [draftKey]);
@@ -521,7 +532,7 @@ function SellForm({ serverDraft, draftMissing }: {
     return () => window.clearTimeout(timer);
   // eslint-disable-next-line react-hooks/exhaustive-deps -- a draft coming back from the shop is not an edit
   }, [autoSaveNow, title, description, category, attributes, price, costSheet, terms, shareToChannel, shareToFeed,
-    preOrderMode, fillThreshold, preOrderDays, whenShort, whenFull, allowMultiple, waitlistPayHours, slipRefund, release, released, tags, calc, templateId, photos, preLot, shape, group]);
+    preOrderMode, fillThreshold, preOrderDays, whenShort, whenFull, allowMultiple, waitlistPayHours, slipRefund, release, released, tags, calc, templateId, photos, preLot, shape, group, wherePicked]);
 
   // Saved calculations, lots and templates are a verified seller's: an
   // unverified one is not allowed to read them, so the form does not ask.
@@ -635,6 +646,8 @@ function SellForm({ serverDraft, draftMissing }: {
     // shop should not have to repeat forty times a month. A lot it once named
     // is not applied: orders go into a lot once they are placed.
     setShape(fill.sourcing === 'import' || fill.lotId ? 'waiting' : 'single');
+    // Picking a quick fill by hand is an answer: it says where its items are.
+    setWherePicked(true);
   }
 
   /** Sold piece by piece: each piece has its price, and the listing reads "from" the cheapest. */
@@ -697,13 +710,14 @@ function SellForm({ serverDraft, draftMissing }: {
         : priceMinor > MAX_PRICE_MINOR ? `The price can be at most ${formatMoney(MAX_PRICE_MINOR)}.`
           : null;
   const canPublish = title.trim().length > 2 && priceMinor >= MIN_PRICE_MINOR && priceMinor <= MAX_PRICE_MINOR && !etaIssue
-    && !shippingClash && !thenIssue && groupNeeded.length === 0;
+    && !shippingClash && !thenIssue && groupNeeded.length === 0 && wherePicked;
   // Everything still standing between this form and a listing, said at once
   // and from the start - not one line at a time beside a button that will not press.
   const basicsNeeded = [
     title.trim().length <= 2 ? 'a title' : null,
     priceMinor < MIN_PRICE_MINOR ? (price ? `a price of at least ${formatMoney(MIN_PRICE_MINOR)}` : 'a price')
       : priceMinor > MAX_PRICE_MINOR ? `a price of at most ${formatMoney(MAX_PRICE_MINOR)}` : null,
+    wherePicked ? null : 'where it is',
     etaIssue ? 'a delivery time' : null,
     shippingClash ? 'free shipping taken off the offers (the item already ships free)' : null,
     thenIssue ? 'a price after the deal, above the deal price' : null,
@@ -720,7 +734,7 @@ function SellForm({ serverDraft, draftMissing }: {
   // The lot is the answer: in one means import, out of one means in hand.
   const effectiveSourcing: Sourcing = shape === 'single' ? 'in_hand' : 'import';
   const eta = (
-    <EtaFields value={terms} onChange={setTermsTyped} suggest={shopDays?.delivery[effectiveSourcing] ?? null} sourcing={effectiveSourcing}
+    <EtaFields value={terms} onChange={setTermsTyped} suggest={wherePicked ? shopDays?.delivery[effectiveSourcing] ?? null : null} sourcing={effectiveSourcing}
       inPreOrder={preOrdering} />
   );
   const chosenTemplate = templates.find((row) => row.id === templateId) ?? null;
@@ -729,11 +743,12 @@ function SellForm({ serverDraft, draftMissing }: {
   const verified = Boolean(user?.capabilities.canSell);
 
   /** Where it is, as one answer. An import waits for its orders to be filed into a lot; a pre-order is an import booked first. */
-  const where: Where = preOrdering ? 'preorder' : shape === 'single' ? 'in_hand' : 'import';
+  const where: Where | null = !wherePicked ? null : preOrdering ? 'preorder' : shape === 'single' ? 'in_hand' : 'import';
   function etaFor(sourcing: 'in_hand' | 'import') {
     return shopDays?.delivery[sourcing] ?? ETA_FALLBACK[sourcing];
   }
   function pickWhere(next: Where) {
+    setWherePicked(true);
     setShape(next === 'in_hand' ? 'single' : 'waiting');
     if (!deal) setPreOrderMode(next === 'preorder');
     const sourcing = next === 'in_hand' ? 'in_hand' : 'import';
@@ -810,6 +825,12 @@ function SellForm({ serverDraft, draftMissing }: {
       }
       if (groupNeeded.length > 0 && title.trim().length > 2) {
         document.querySelector<HTMLElement>('.pcs-edit, .pcs-pick')?.scrollIntoView({ behavior: 'smooth', block: 'center' });
+        return;
+      }
+      if (title.trim().length > 2 && priceMinor >= MIN_PRICE_MINOR && priceMinor <= MAX_PRICE_MINOR && !wherePicked) {
+        const box = document.querySelector<HTMLElement>('#sell-where');
+        box?.scrollIntoView({ behavior: 'smooth', block: 'center' });
+        box?.querySelector<HTMLElement>('button')?.focus({ preventScroll: true });
         return;
       }
       // A pre-order's delivery time sits in its own box, under "Where is it?".
@@ -900,12 +921,12 @@ function SellForm({ serverDraft, draftMissing }: {
           url: photo.url,
           isPrimary: photo.isPrimary,
         })),
-        // From the quick fill, or from the item a deal was made from.
-        ...((quickFill || fromItem) && preLot
+        // From the quick fill, or from the item this was made from while it is an import too.
+        ...((quickFill || (askAgain && effectiveSourcing === 'import')) && preLot
           ? { preLotSteps: preLot.map((step) => ({ name: step.name, description: step.description })) }
           : {}),
         ...(quickFill && chosenTemplate?.lotRouteId ? { lotRouteId: chosenTemplate.lotRouteId }
-          : fromItem && !quickFill && prefill?.lotRouteId ? { lotRouteId: prefill.lotRouteId } : {}),
+          : askAgain && !quickFill && prefill?.lotRouteId ? { lotRouteId: prefill.lotRouteId } : {}),
       })).listing.id;
       const eta = etaOf(terms);
       if (eta) rememberEta(eta);
@@ -988,8 +1009,8 @@ function SellForm({ serverDraft, draftMissing }: {
         <span className="qloot__title">{title || 'Your listing title'}</span>
         <span className="qloot__price">{priceMinor > 0 ? formatMoney(priceMinor) : '₹—'}</span>
         <span className="qloot__meta">
-          <b className={effectiveSourcing === 'in_hand' ? 'qok' : ''}>{SOURCING_LABELS[effectiveSourcing]}</b>
-          {' · '}{category}
+          {wherePicked && <><b className={effectiveSourcing === 'in_hand' ? 'qok' : ''}>{SOURCING_LABELS[effectiveSourcing]}</b>{' · '}</>}
+          {category}
           {facts.authenticity && <>{' · '}<b className={facts.authenticity.genuine ? 'qok' : ''}>{facts.authenticity.label}</b></>}
           {facts.size && <>{' · '}{facts.size}</>}
         </span>
@@ -1025,15 +1046,15 @@ function SellForm({ serverDraft, draftMissing }: {
           )}
           {copyOf && (
             <p className="dealfrom">
-              A copy of <b>{copyOf.title}</b>, photos and all. Change what differs - size, colour, price, how
-              many - and publish. <Link to={`/listing/${encodeURIComponent(copyOf.id)}`}>The original</Link> stays as it is.
+              A copy of <b>{copyOf.title}</b>, photos and all. Say where this one is and its delivery time, change
+              what differs - size, colour, price, how many - and publish. <Link to={`/listing/${encodeURIComponent(copyOf.id)}`}>The original</Link> stays as it is.
             </p>
           )}
           {fromItem && (
             <p className="dealfrom">
               Made from <b>{fromItem.title}</b>
               {fromItem.state !== 'live' && <span className="dealfrom__state">{fromItem.state === 'bought' ? 'sold out' : fromItem.state}</span>}
-              {' '}· was {formatMoney(fromItem.priceMinor)}. Everything is filled in from it. Change what you like - the original stays as it is.
+              {' '}· was {formatMoney(fromItem.priceMinor)}. Filled in from it, except where it is and the delivery time: pick those again. Change anything else you like - the original stays as it is.
             </p>
           )}
         </div>
@@ -1077,7 +1098,9 @@ function SellForm({ serverDraft, draftMissing }: {
       )}
 
       <div className="sellgrid">
-        <form className="sellform sellsteps" onSubmit={publish}>
+        {/* "Where is it?" is not a box the browser can ask for, so while it waits
+            for an answer the form does its own asking, top to bottom. */}
+        <form className="sellform sellsteps" onSubmit={publish} noValidate={!wherePicked}>
           {/* Quick Fill first, because it fills in most of what is below it,
               and already on the last template used. A row of names to tap
               rather than a switch and a dropdown: one tap, and "None" to let
@@ -1090,7 +1113,7 @@ function SellForm({ serverDraft, draftMissing }: {
             <LBox icon="⚡" title="Quick fill" hint="Start from a quick fill - everything stays editable.">
               <QuickFillPicker templates={templates} value={quickFill ? templateId : ''}
                 onPick={(template) => { setTemplateId(template.id); applyTemplate(template); }}
-                onNone={() => { setTemplateId(''); setPreLot(fromItem ? prefill?.preLot ?? null : null); }} />
+                onNone={() => { setTemplateId(''); setPreLot(prefill?.preLot ?? null); }} />
               {calcs.length > 0 && (
                 <Select value={calc?.id ?? ''} aria-label="From your saved items" onChange={(e) => fillFromSaved(e.target.value)}>
                   <option value="">🧮 Fill from a saved calculation…</option>
@@ -1209,9 +1232,11 @@ function SellForm({ serverDraft, draftMissing }: {
 
           {/* One question - where is it? An import is not put in a lot here:
               its orders are, from Orders, once people have bought it. */}
-          <LBox icon="🚚" title="Where is it?">
+          <div id="sell-where">
+          <LBox icon="🚚" title="Where is it?" hint={wherePicked ? undefined : 'Pick one for this item - it is not copied from the last one.'}>
             <OptionTiles label="Where is it?" value={where} onChange={pickWhere}
               options={deal ? WHERE_OPTIONS.filter((option) => option.id !== 'preorder') : WHERE_OPTIONS} />
+            {!wherePicked && triedPublish && <p className="field__error" role="alert" style={{ margin: 0 }}>Pick where it is.</p>}
             {etaMoved && <p className="field__hint" role="status" style={{ margin: 0 }}>⏱️ {etaMoved}</p>}
             {where === 'import' && (
               <p className="field__hint" style={{ margin: 0 }}>
@@ -1219,8 +1244,9 @@ function SellForm({ serverDraft, draftMissing }: {
               </p>
             )}
             {/* The seller is the one who brings an import in, so this is where a forwarder is some use. */}
-            {where !== 'in_hand' && <ServiceNudge kind="forwarder" lead="Need it shipped in? Compare forwarders" />}
+            {where && where !== 'in_hand' && <ServiceNudge kind="forwarder" lead="Need it shipped in? Compare forwarders" />}
           </LBox>
+          </div>
 
           {/* A pre-order is an answer to "Where is it?", not an extra under
               "More options": its rules sit right under the choice. */}

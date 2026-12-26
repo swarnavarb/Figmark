@@ -7,6 +7,7 @@ import type { DealState } from '@shared/deals';
 import type { SavedCalc } from '@shared/profit';
 import { ApiRequestError, api, type DealItem } from '../api';
 import { formatMoney } from '../format';
+import { itemPrefill } from '../itemPrefill';
 import { ErrorNotice, Icon, Modal, Thumb } from './ui';
 import '../styles/PrivateDeal.css';
 
@@ -26,8 +27,8 @@ import '../styles/PrivateDeal.css';
  * The shop's side: the full listing form - templates, photos, terms, lots,
  * costs - in private-deal mode, prefilled from whatever the deal started
  * from: one of the shop's own items, the buyer's ask, or a saved calculation.
- * An item brings everything the shop filled in on it, so only what differs for
- * this buyer is left to change.
+ * An item brings what the shop filled in on it (itemPrefill), so only what
+ * differs for this buyer is left to change.
  */
 export function useMakeDeal() {
   const navigate = useNavigate();
@@ -35,27 +36,14 @@ export function useMakeDeal() {
     const { from, calc, item, offerMinor } = start;
     navigate(`/sell?store=${encodeURIComponent(us.userId)}`, {
       state: {
+        ...(item ? itemPrefill(item) : {}),
         title: calc?.title ?? item?.title ?? from?.title ?? '',
         priceMinor: offerMinor || calc?.sellingPriceMinor || item?.priceMinor || from?.priceMinor || undefined,
         // A sold out item is the one being asked for again: one, unless they said more.
         quantity: from?.quantity ?? (item ? Math.max(1, item.quantityAvailable) : undefined),
-        costSheet: calc?.steps.length ? { templateId: calc.templateId, templateName: calc.templateName, steps: calc.steps }
-          : item?.costSheet?.steps.length
-            ? { templateId: item.costSheet.templateId, templateName: item.costSheet.templateName, steps: item.costSheet.steps } : null,
+        ...(calc ? { costSheet: calc.steps.length ? { templateId: calc.templateId, templateName: calc.templateName, steps: calc.steps } : null } : {}),
         calc: calc ?? undefined,
         ...(item ? {
-          description: item.description, category: item.category, condition: item.condition,
-          tags: item.tags, photos: item.photos,
-          // An item from before categories had questions has only its grade.
-          attributes: item.attributes && Object.keys(item.attributes).length > 0 ? item.attributes : undefined,
-          sourcing: item.sourcing,
-          // Not its end date or affiliate commission: a deal has its own clock, and pays none.
-          terms: {
-            quantityMode: item.quantityMode, deliveryEta: item.deliveryEta,
-            shippingMinor: item.shippingMinor, shippingBands: item.shippingBands,
-            advancePercent: item.advancePercent, advanceFlatMinor: item.advanceFlatMinor, offers: item.offers,
-          },
-          preLot: item.preLotSteps, lotRouteId: item.lotRouteId,
           fromItem: { id: item.id, title: item.title, priceMinor: item.priceMinor, state: item.state },
         } : {}),
         privateDeal: { userId: them.userId, handle: them.handle, displayName: them.displayName, as: us.handle },

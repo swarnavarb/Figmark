@@ -95,7 +95,8 @@ export function ToggleRow({ checked, onChange, title, hint, icon }: {
 
 /** One choice out of a few, as tiles with an icon and a line each. */
 export function OptionTiles<T extends string>({ value, onChange, options, label }: {
-  value: T;
+  /** Null while nothing is picked, for a question the form will not answer itself. */
+  value: T | null;
   onChange: (next: T) => void;
   options: { id: T; icon: string; title: string; note?: string }[];
   label: string;
