@@ -5,7 +5,7 @@ import postcss, { type AtRule, type Container, type Rule } from 'postcss';
 import { build, type Plugin } from 'vite';
 
 /**
- * Home's first screen, on the glass before the app is.
+ * Home's and Discover's first screens, on the glass before the app is.
  *
  * On a slow phone the app's code takes about three seconds to arrive, and the
  * loading screen was all there was to see. But a guest's first screen - the
@@ -15,16 +15,29 @@ import { build, type Plugin } from 'vite';
  * loading screen's place. Azure answers `/` with index.html whatever its routes
  * say, so that file is Home's; the page without it is app.html, which every
  * other address falls back to (staticwebapp.config.json).
+ * Discover's is written the same way into a page of its own, which /discover is
+ * rewritten to: its header and tabs, over the skeletons its posts load into.
  * It hands over to the app without a visible change (components/Preloader.tsx).
  */
 
 /** Whether this address opens on Home as nothing but Home. Runs in the browser. */
-export const HOME_IS_OPEN = "location.pathname === '/' && !location.search && !location.hash";
+const HOME_IS_OPEN = "location.pathname === '/' && !location.search && !location.hash";
+
+/** Discover as it opens: a tab or a search in the address draws something else, and so does a screen with room for its second column (DeskColumns.tsx). */
+const DISCOVER_IS_OPEN = "location.pathname === '/discover' && !location.search && !location.hash && !matchMedia('(min-width: 1100px)').matches";
+
+/** Whether the first screen written into this page (its figmark-first meta) is the one the address opens. */
+export const FIRST_IS_OPEN = `(function (meta) {
+    return Boolean(meta) && (meta.content === 'discover' ? ${DISCOVER_IS_OPEN} : ${HOME_IS_OPEN});
+  })(document.querySelector('meta[name="figmark-first"]'))`;
+
+/** The page /discover is answered with. Not discover.html: Azure would answer /discover with that by itself, or redirect. */
+const DISCOVER_FILE = 'first-discover.html';
 
 const HERE = fileURLToPath(new URL('.', import.meta.url));
 
 /** The markup, from the app's own components, built for Node and run once. */
-async function drawHome(): Promise<string> {
+async function drawScreens(): Promise<{ home: string; discover: string }> {
   const result = await build({
     configFile: false,
     root: HERE,
@@ -52,11 +65,13 @@ async function drawHome(): Promise<string> {
   mkdirSync(dir, { recursive: true });
   writeFileSync(file, entry.code);
   try {
-    const module = await import(pathToFileURL(file).href) as { homeMarkup: () => string };
-    const markup = module.homeMarkup();
+    const module = await import(pathToFileURL(file).href) as { homeMarkup: () => string; discoverMarkup: () => string };
+    const home = module.homeMarkup();
+    const discover = module.discoverMarkup();
     // React marks a part it gave up on, which would leave a hole here.
-    if (markup.includes('<!--$!-->') || !markup.includes('fmintro')) throw new Error('first screen: Home did not draw');
-    return markup;
+    if (home.includes('<!--$!-->') || !home.includes('fmintro')) throw new Error('first screen: Home did not draw');
+    if (discover.includes('<!--$!-->') || !discover.includes('dischero__title')) throw new Error('first screen: Discover did not draw');
+    return { home, discover };
   } finally {
     rmSync(file, { force: true });
   }
@@ -73,14 +88,14 @@ function trimmed(markup: string): string {
 }
 
 /** The rules that can reach something in `markup`. Nothing moves in it, so no animations. */
-function stylesFor(markup: string, css: string): string {
+function stylesFor(markup: string, css: string, tone: 'buy' | 'discover'): string {
   const classes = new Set([...markup.matchAll(/ class="([^"]*)"/g)].flatMap((found) => found[1]!.split(/\s+/)));
   const tags = new Set([...markup.matchAll(/<([a-z][\w-]*)/g)].map((found) => found[1]!));
   for (const tag of ['html', 'body']) tags.add(tag);
   const reaches = (selector: string): boolean => {
     if (/:(hover|active|focus|focus-visible|focus-within|checked|disabled)\b/.test(selector.replace(/:not\([^()]*\)/g, ''))) return false;
     const bare = selector.replace(/:not\((?:[^()]|\([^()]*\))*\)/g, '');
-    if (/\[data-tone=/.test(bare) && !/\[data-tone=["']?buy/.test(bare)) return false;
+    if (/\[data-tone=/.test(bare) && !new RegExp(`\\[data-tone=["']?${tone}`).test(bare)) return false;
     // `:where(.a, .b)` is reached through any one of its choices.
     const lists = [...bare.matchAll(/:(?:is|where)\(([^()]*)\)/g)].map((found) => found[1]!);
     if (lists.some((list) => !list.split(',').some(reaches))) return false;
@@ -124,45 +139,53 @@ export function firstScreen(): Plugin {
     async generateBundle(_, bundle) {
       const chunks = Object.values(bundle).flatMap((item) => (item.type === 'chunk' ? [item] : []));
       const named = new Map(chunks.map((chunk) => [chunk.fileName, chunk]));
-      const sheets = new Set<string>();
-      const seen = new Set<string>();
       // A chunk's styles come after those of what it imports, as the page links them.
-      const collect = (name: string) => {
-        if (seen.has(name)) return;
-        seen.add(name);
-        const chunk = named.get(name);
-        chunk?.imports.forEach(collect);
-        chunk?.viteMetadata?.importedCss.forEach((sheet) => sheets.add(sheet));
+      const stylesOf = (...from: string[]): string => {
+        const sheets = new Set<string>();
+        const seen = new Set<string>();
+        const collect = (name: string) => {
+          if (seen.has(name)) return;
+          seen.add(name);
+          const chunk = named.get(name);
+          chunk?.imports.forEach(collect);
+          chunk?.viteMetadata?.importedCss.forEach((sheet) => sheets.add(sheet));
+        };
+        from.forEach(collect);
+        return [...sheets].map((name) => {
+          const sheet = bundle[name];
+          return sheet?.type === 'asset' ? String(sheet.source) : '';
+        }).join('\n');
       };
+      const holding = (page: string) => chunks.find((chunk) => Object.keys(chunk.modules).some((id) => id.endsWith(`/src/pages/${page}.tsx`)));
       const entry = chunks.find((chunk) => chunk.isEntry && chunk.name === 'main');
-      const home = chunks.find((chunk) => Object.keys(chunk.modules).some((id) => id.endsWith('/src/pages/FeedPage.tsx')));
-      if (!entry || !home) { this.error('first screen: Home is not in the build'); return; }
-      collect(entry.fileName);
-      collect(home.fileName);
-      const css = [...sheets].map((name) => {
-        const sheet = bundle[name];
-        return sheet?.type === 'asset' ? String(sheet.source) : '';
-      }).join('\n');
+      const home = holding('FeedPage');
+      const discover = holding('DiscoverPage');
+      if (!entry || !home || !discover) { this.error('first screen: Home or Discover is not in the build'); return; }
 
-      const markup = trimmed(await drawHome());
+      const drawn = await drawScreens();
       const index = bundle['index.html'];
       if (index?.type !== 'asset') { this.error('first screen: no index.html to write Home from'); return; }
+      const plain = String(index.source);
       const put = (page: string, at: string, text: string) => {
         if (!page.includes(at)) this.error(`first screen: index.html has no ${at}`);
         return page.replace(at, () => text + at);
       };
-      let page = String(index.source);
-      page = put(page, '<script src="/boot/viewport.js">', '<meta name="figmark-first" content="" />\n    ');
+      /** The plain page with one first screen, and the styles it uses, written into it. */
+      const write = (name: 'home' | 'discover', tone: 'buy' | 'discover', css: string): string => {
+        const markup = trimmed(drawn[name]);
+        let page = put(plain, '<script src="/boot/viewport.js">', `<meta name="figmark-first" content="${name}" />\n    `);
+        // Before the app's stylesheet, so every rule of that still has the last word.
+        page = put(page, '<link rel="preload" href="/fonts/archivo', `<style>${stylesFor(markup, css, tone)}</style>\n    `);
+        page = put(page, '<div class="fmload" aria-hidden="true">', `<div class="boot__page">${markup}</div>\n      `);
+        return put(page, '</body>', '  <script src="/boot/home.js"></script>\n  ');
+      };
       // The wave at the foot of the band, only named in the styles: found late otherwise.
       const wave = Object.keys(bundle).find((name) => /buy-waves[^/]*\.svg$/.test(name));
       if (!wave) { this.error('first screen: no buy-waves.svg'); return; }
-      page = put(page, '<script src="/boot/viewport.js">', `<link rel="preload" href="/${wave}" as="image" fetchpriority="high" />\n    `);
-      // Before the app's stylesheet, so every rule of that still has the last word.
-      page = put(page, '<link rel="preload" href="/fonts/archivo', `<style>${stylesFor(markup, css)}</style>\n    `);
-      page = put(page, '<div class="fmload" aria-hidden="true">', `<div class="boot__page">${markup}</div>\n      `);
-      page = put(page, '</body>', '  <script src="/boot/home.js"></script>\n  ');
-      this.emitFile({ type: 'asset', fileName: 'app.html', source: String(index.source) });
-      index.source = page;
+      this.emitFile({ type: 'asset', fileName: 'app.html', source: plain });
+      this.emitFile({ type: 'asset', fileName: DISCOVER_FILE, source: write('discover', 'discover', stylesOf(entry.fileName, discover.fileName)) });
+      index.source = put(write('home', 'buy', stylesOf(entry.fileName, home.fileName)),
+        '<script src="/boot/viewport.js">', `<link rel="preload" href="/${wave}" as="image" fetchpriority="high" />\n    `);
     },
   };
 }

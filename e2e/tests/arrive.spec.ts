@@ -1,0 +1,64 @@
+import { expect, test } from './people';
+
+test('somebody new makes an account', async ({ page }) => {
+  await page.goto('/me');
+  const sheet = page.getByRole('dialog', { name: 'Sign in or create an account' });
+  await sheet.getByRole('tab', { name: 'Create account' }).click();
+  await sheet.getByRole('textbox', { name: 'Your name', exact: true }).fill('Nisha Rao');
+  await sheet.getByRole('textbox', { name: /^Email/ }).fill(`nisha.${test.info().project.name}.${Date.now()}@example.com`);
+  await sheet.getByRole('textbox', { name: /^Password/ }).fill('shelf-of-robots-42');
+  await sheet.getByRole('checkbox').first().check();
+  await sheet.getByRole('button', { name: 'Create account', exact: true }).click();
+  await expect(sheet).toBeHidden();
+  await expect(page.getByRole('heading', { name: 'Nisha Rao' })).toBeVisible();
+  // Still signed in after a refresh.
+  await page.reload();
+  await expect(page.getByRole('heading', { name: 'Nisha Rao' })).toBeVisible();
+});
+
+test('a guest who presses Buy is asked to sign in, and stays on the item', async ({ page }) => {
+  await page.goto('/listing/lst_my_cards');
+  await page.getByRole('button', { name: /^Buy now/ }).click();
+  await expect(page.getByRole('dialog', { name: 'Sign in or create an account' })).toBeVisible();
+  await expect(page).toHaveURL(/\/listing\/lst_my_cards/);
+});
+
+test('Discover is on the screen before the app is, and the app takes over in place', async ({ page }) => {
+  let release = () => {};
+  const held = new Promise<void>((resolve) => { release = resolve; });
+  await page.route(/\/assets\/main-.*\.js/, async (route) => { await held; await route.continue(); });
+  await page.goto('/discover', { waitUntil: 'commit' });
+
+  const first = page.locator('#boot .dischero__title');
+  await expect(first).toBeVisible();
+  const before = await first.boundingBox();
+
+  release();
+  await expect(page.locator('#boot')).toHaveCount(0);
+  const title = page.locator('#root .dischero__title');
+  await expect(title).toBeVisible();
+  const after = await title.boundingBox();
+  // The same place to within a pixel or two: anything more is seen as a jump.
+  expect(Math.abs(after!.y - before!.y)).toBeLessThanOrEqual(2);
+  expect(Math.abs(after!.x - before!.x)).toBeLessThanOrEqual(2);
+  await expect(page.locator('.discover__stream .spost').first()).toBeVisible();
+});
+
+test('a tab named in the address opens on that tab', async ({ page }) => {
+  await page.goto('/discover?lens=debates');
+  await expect(page.locator('#boot')).toHaveCount(0);
+  await expect(page.getByRole('button', { name: 'Debates', exact: true })).toHaveAttribute('aria-pressed', 'true');
+});
+
+// Safari colours the bar under the clock from theme-color and from what is
+// pinned at the top edge. Real iPhones still need a look: no test sees that bar.
+for (const [path, colour] of [['/discover', '#8B2FC9'], ['/services', '#3A8C4E']] as const) {
+  test(`the top edge of ${path} is in its section's colour`, async ({ page }) => {
+    await page.goto(path);
+    await expect(page.locator('#boot')).toHaveCount(0);
+    await expect(page.locator('meta[name="theme-color"]')).toHaveAttribute('content', new RegExp(colour, 'i'));
+    await expect(page.locator('#root .topstrip')).toHaveCount(1);
+    const wide = await page.evaluate(() => document.documentElement.scrollWidth - window.innerWidth);
+    expect(wide, 'nothing sticks out sideways').toBeLessThanOrEqual(0);
+  });
+}

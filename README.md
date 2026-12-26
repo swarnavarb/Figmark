@@ -29,6 +29,18 @@ world from `test-fixtures/` instead (shops, lots, orders, and `demo@figmark.in`
 for the tests and local runs only: nothing under `api/` imports them, so no
 deployment can carry them.
 
+## Browser tests
+
+`e2e/` uses the built app as people do, on an Android phone in Chrome and an
+iPhone in Safari's engine: making an account, listing an item, buying and paying
+for it, disputing a payment, and how Discover opens. CI runs them on every push,
+and nothing goes to development or production unless they pass. To run them here:
+
+```bash
+npm --prefix e2e ci && (cd e2e && npx playwright install chromium webkit)   # once
+npm run build && npm run test:browsers
+```
+
 ## Human-style QA of buying and selling
 
 In Claude Code, `/qa-buy-sell all` (or a group like `/qa-buy-sell C`, or ids

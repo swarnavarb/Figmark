@@ -3,7 +3,7 @@ import { fileURLToPath, URL } from 'node:url';
 import react from '@vitejs/plugin-react';
 import postcss, { type AtRule, type Plugin as PostcssPlugin, type Root, type Rule } from 'postcss';
 import { defineConfig, type Plugin } from 'vite';
-import { HOME_IS_OPEN, firstScreen } from './vite.first-screen';
+import { FIRST_IS_OPEN, firstScreen } from './vite.first-screen';
 
 /** The pages people arrive on from outside, and the file each is written in. */
 const ARRIVALS: [path: string, module: string][] = [
@@ -78,8 +78,8 @@ function pagesFirst(): Plugin {
   var path = newcomer ? '/welcome' : location.pathname;
   // The tour is violet to the top edge, the bar under the clock included (.boottop in loader.css).
   if (path === '/welcome') document.documentElement.setAttribute('data-tour', '');
-  // Home's own first screen is in the page (vite.first-screen.ts): shown in the logo's place.
-  if (!newcomer && ${HOME_IS_OPEN} && document.querySelector('meta[name="figmark-first"]')) {
+  // Home's own first screen, or Discover's, is in the page (vite.first-screen.ts): shown in the logo's place.
+  if (!newcomer && ${FIRST_IS_OPEN}) {
     document.documentElement.setAttribute('data-first', '');
     if (member) document.documentElement.setAttribute('data-member', '');
     if (returning) document.documentElement.setAttribute('data-returning', '');

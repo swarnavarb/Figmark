@@ -81,11 +81,72 @@ jobs:
             api
           retention-days: 5
 
+      # The demo world, for the browser tests only: kept apart so nothing that
+      # is deployed carries it.
+      - name: Upload test fixtures
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: figmark-fixtures
+          path: test-fixtures/dist
+          retention-days: 1
+
+  browsers:
+    name: Browser tests (${{ matrix.project }})
+    permissions:
+      contents: read
+    needs: build
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - project: android-chrome
+            engine: chromium
+          # Safari's engine: iPhones are where most of the display faults were.
+          - project: iphone-safari
+            engine: webkit
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+
+      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+        with:
+          node-version: '22'
+
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: figmark-build
+
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: figmark-fixtures
+          path: test-fixtures/dist
+
+      - name: Install the browser
+        working-directory: e2e
+        run: |
+          npm ci
+          npx playwright install --with-deps ${{ matrix.engine }}
+
+      - name: Use the app as people do
+        working-directory: e2e
+        run: npx playwright test --project ${{ matrix.project }}
+
+      - name: Keep what a failure looked like
+        if: failure()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: browser-tests-${{ matrix.project }}
+          path: |
+            e2e/playwright-report
+            e2e/test-results
+          retention-days: 7
+
   deploy:
     name: Deploy to Static Web Apps
     permissions:
       contents: read
-    needs: build
+    needs: [build, browsers]
     # main is the production branch: only a push to it, or a manual run of it,
     # deploys here. Other branches are built and verified above but never
     # published by this job - a manual run picked on another branch included.
@@ -147,7 +208,7 @@ jobs:
     name: Deploy to Static Web Apps (development)
     permissions:
       contents: read
-    needs: build
+    needs: [build, browsers]
     # Every push to development deploys here: the production slot of the
     # development app (stapp-figuremarket-dev, the repository's token), the
     # app's own address. The production job above uses the production app's
@@ -241,7 +302,7 @@ jobs:
     permissions:
       contents: read
       id-token: write # Azure login over OIDC; no stored password
-    needs: build
+    needs: [build, browsers]
     # Same branches as the Static Web Apps deploy above.
     if: >-
       vars.CLOCK_APP_PRODUCTION != '' &&
@@ -278,7 +339,7 @@ jobs:
     permissions:
       contents: read
       id-token: write # Azure login over OIDC; no stored password
-    needs: build
+    needs: [build, browsers]
     if: >-
       vars.CLOCK_APP_DEVELOPMENT != '' &&
       github.event_name == 'push' && github.ref == 'refs/heads/development'

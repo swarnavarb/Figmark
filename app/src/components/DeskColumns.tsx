@@ -7,11 +7,12 @@ import { useSession } from '../session';
 import { Avatar } from './ui';
 import '../styles/DeskColumns.css';
 
+/** Keep in step with DISCOVER_IS_OPEN in vite.first-screen.ts. */
 const WIDE = '(min-width: 1100px)';
 
 /** Whether the screen has room for a second column. */
 function useWide(): boolean {
-  const [wide, setWide] = useState(() => window.matchMedia(WIDE).matches);
+  const [wide, setWide] = useState(() => typeof window !== 'undefined' && window.matchMedia(WIDE).matches);
   useEffect(() => {
     const media = window.matchMedia(WIDE);
     const change = () => setWide(media.matches);
