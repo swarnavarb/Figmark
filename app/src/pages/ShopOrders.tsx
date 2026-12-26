@@ -2015,9 +2015,7 @@ function OrderRow({
       className={`ocard ocard--${tone}${needsAnswer ? ' is-urgent' : ''}${glowing ? ' is-glowing' : ''}${busy ? ' is-busy' : ''}`}
       style={{ '--i': Math.min(index, 12) } as CSSProperties}>
       <ItemHead id={row.id} name={row.itemName} photoUrl={row.photoUrl} to={orderLink.pathname} state={linkState}
-        badges={<>
-          {row.privateDeal && <span className="badge badge--pink">🤝 Private deal</span>}
-        </>}
+        badges={row.privateDeal && <span className="badge badge--pink">🤝 Private deal</span>}
         meta={<>
           {!inLot && <BuyerName buyer={row.buyer} buyerId={row.buyerId} shipTo={row.shipTo} className="ocard__buyer" />}
           {!inLot && <span aria-hidden="true">·</span>}
