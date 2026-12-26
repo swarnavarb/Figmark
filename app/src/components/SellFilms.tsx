@@ -156,7 +156,7 @@ const direct: Film = {
         <Face x={24} y={24} r={13} n={1} />
         <Words x={43} y={22} big>Meera</Words><Words x={43} y={35}>Your buyer</Words>
         <g transform="translate(12 49)"><Thing kind="robot" size={34} /></g>
-        <Words x={52} y={63}>Robot</Words><Words x={54} y={79} big>₹3,450</Words>
+        <Words x={54} y={63}>Robot</Words><Words x={54} y={79} big>₹3,450</Words>
         <Button x={12} y={96} w={94} text={s >= 2 ? 'Paid' : 'Pay seller'} down={s === 1} fill={s >= 2 ? GREEN : VIOLET} />
       </Sheet>
       <path d="M140 79h40" stroke="#FFFFFF" strokeWidth="2.5" strokeDasharray="1 7" strokeLinecap="round" opacity="0.7" />
@@ -170,7 +170,7 @@ const direct: Film = {
       <Move x={s >= 3 ? 212 : s >= 2 ? 160 : 100} y={79} on={s === 2}>
         <circle r="17" fill={GOLD} /><text y="6" textAnchor="middle" className="sfilm-head">₹</text>
       </Move>
-      <Pill x={62} y={156} w={196} text="Nothing held by Figmark" on={s >= 5} />
+      <Pill x={62} y={156} w={196} text="Straight to your account" on={s >= 5} />
     </>
   ),
 };
@@ -345,23 +345,6 @@ const offers: Film = {
 };
 
 /* ── Importing and delivering ───────────────────────────────────────────── */
-
-const lots: Film = {
-  steps: 4,
-  draw: (s) => (
-    <>
-      <Sheet x={16} y={10} w={136} h={136}>
-        <Words x={14} y={25} big>Tokyo lot 7</Words>
-        {['Packed', 'Flying', 'Customs'].map((name, n) => (
-          <g key={name} transform={`translate(14 ${38 + n * 31})`}><circle cx="10" cy="10" r="9" fill="none" stroke="#C9C1E4" strokeWidth="2" /><In x={10} y={10} on={n === 0 || (n === 1 && s >= 2)}><Tick x={0} y={0} r={10} /></In><Words x={29} y={14} big>{name}</Words></g>
-        ))}
-        <g transform="translate(24 79)"><circle r="22" className={`sfilm-ring${s === 1 ? ' is-on' : ''}`} /></g>
-      </Sheet>
-      {list(3).map((n) => <Card key={n} x={170} y={10 + n * 47} w={134} face={n + 1} title={['Meera', 'Dev', 'Rohan'][n]!} sub="Told: it’s flying" on={s >= 3} delay={n * 140} />)}
-      <Pill x={66} y={157} w={188} text="One tap, everyone told" on={s >= 4} />
-    </>
-  ),
-};
 
 const track: Film = {
   steps: 5,
@@ -583,25 +566,6 @@ const pause: Film = {
 
 /* ── Pro ────────────────────────────────────────────────────────────────── */
 
-const power: Film = {
-  steps: 5,
-  draw: (s) => (
-    <>
-      <text x="160" y="50" textAnchor="middle" className="sfilm-clock">{['00:03', '00:02', '00:01', 'LIVE', 'LIVE', 'LIVE'][s]}</text>
-      {list(4).map((n) => {
-        const sold = s >= 4 && (n < 2 || s >= 5);
-        return (
-          <In key={n} x={22 + n * 71} y={68} on delay={0}>
-            <rect width="63" height="78" rx="12" fill="#FFFFFF" opacity={s >= 3 ? 1 : 0.45} /><g transform="translate(13 9)" opacity={s >= 3 ? 1 : 0.4}><Thing kind={(['robot', 'shoe', 'card', 'box'] as const)[n]!} size={37} /></g>
-            <text x="31.5" y="66" textAnchor="middle" className="sfilm-t3" style={{ fill: sold ? GREEN : INK }}>{sold ? 'Sold' : s >= 3 ? '₹999' : '???'}</text>
-          </In>
-        );
-      })}
-      <Pill x={74} y={156} w={172} text="Every follower is told" fill={GOLD} ink={INK} on={s >= 3} />
-    </>
-  ),
-};
-
 const loyalty: Film = {
   steps: 5,
   draw: (s) => (
@@ -664,13 +628,150 @@ const signals: Film = {
   ),
 };
 
+/* ── The main features, told at more length ─────────────────────────────── */
+
+const protect: Film = {
+  steps: 6,
+  draw: (s) => (
+    <>
+      <path d="M50 76h220" stroke="#FFFFFF" strokeWidth="2.5" strokeDasharray="1 7" strokeLinecap="round" opacity="0.7" />
+      <circle cx="46" cy="76" r="27" fill="#FFFFFF" /><Face x={46} y={76} r={24} n={1} />
+      <rect x="131" y="47" width="58" height="58" rx="18" fill="#FFFFFF" /><path d="m160 57-14 5.5v11c0 9 6 15.5 14 17.5 8-2 14-8.5 14-17.5v-11Z" fill={s >= 2 && s < 5 ? GREEN : VIOLET} className="sfilm-tint" /><path d="m154 74 4.5 4.5 8-8.5" fill="none" stroke="#FFFFFF" strokeWidth="2.6" strokeLinecap="round" strokeLinejoin="round" />
+      <circle cx="274" cy="76" r="27" fill="#FFFFFF" /><Face x={274} y={76} r={24} n={3} />
+      {([[46, 'Buyer'], [160, 'Figmark'], [274, 'You']] as const).map(([x, name]) => <text key={name} x={x} y="121" textAnchor="middle" className="sfilm-t1 sfilm-white">{name}</text>)}
+      <Move x={s >= 5 ? 274 : s >= 1 ? 160 : 46} y={36} on={s >= 1}><circle r="13" fill={GOLD} /><text y="4.5" textAnchor="middle" className="sfilm-t1">₹</text></Move>
+      <Move x={s >= 3 ? 34 : 262} y={86} on={s === 2 || s === 3 || s === 4}><Thing kind="box" size={28} /></Move>
+      <In x={66} y={60} on={s >= 4}><Tick x={0} y={0} r={9} /></In>
+      <Pill x={64} y={160} w={192} text="Buyer Protection, upcoming" fill={GOLD} ink={INK} />
+      <Pill x={58} y={129} w={204} text={['', 'Buyer pays', 'Figmark holds the payment', 'You send the item', 'It arrives safely', 'Payment released to you', 'Payment released to you'][s] || 'Buyer pays'} on={s >= 1} />
+    </>
+  ),
+};
+
+const journey: Film = {
+  steps: 7,
+  draw: (s) => {
+    const at = Math.max(0, Math.min(3, s - 3));
+    const stops = ['Tokyo', 'Flying', 'Customs', 'India'];
+    return (
+      <>
+        <Pill x={14} y={10} w={146} text={s >= 4 ? '4. Tick each step' : s === 3 ? '3. Add the orders' : s === 2 ? '2. Open a lot' : '1. Build a route'} fill={GOLD} ink={INK} />
+        <Pill x={170} y={10} w={136} text="Every buyer told" on={s >= 7} />
+        <path d="M40 76h240" stroke="#FFFFFF" strokeWidth="5" strokeLinecap="round" className={`sfilm-fade${s >= 1 ? ' is-on' : ''}`} style={{ strokeOpacity: 0.45 }} />
+        <path d="M40 76h240" stroke={GOLD} strokeWidth="5" strokeLinecap="round" className="sfilm-bar" style={{ transform: `scaleX(${at / 3})`, opacity: at ? 1 : 0 }} />
+        {stops.map((name, n) => (
+          <In key={name} x={40 + n * 80} y={76} on={s >= 1} delay={n * 130}>
+            <circle r="8" fill={s >= 4 && n <= at ? GOLD : '#FFFFFF'} /><text y="29" textAnchor="middle" className="sfilm-t1 sfilm-white">{name}</text>
+          </In>
+        ))}
+        <Move x={40 + at * 80} y={74} on={s >= 2}><g transform="translate(-18 -18)"><Thing kind="box" size={36} /></g></Move>
+        {['Meera', 'Dev', 'Tara'].map((name, n) => (
+          <Card key={name} x={14 + n * 99} y={128} w={94} face={[1, 2, 5][n]} title={name} sub={s >= 4 ? stops[at] : 'In the lot'} on={s >= 3} delay={n * 130} />
+        ))}
+      </>
+    );
+  },
+};
+
+const drop: Film = {
+  steps: 6,
+  draw: (s) => {
+    const over = s >= 5;
+    return (
+      <>
+        <Sheet x={16} y={14} w={150} h={158}>
+          <rect x="10" y="10" width="130" height="70" rx="10" fill="#FFD9E2" /><g transform="translate(50 20)"><Thing kind="robot" size={50} /></g>
+          <Words x={12} y={104} head fill={over ? '#C2266E' : INK}>{s === 0 ? '₹ ???' : over ? '₹3,400' : '₹2,900'}</Words>
+          <Words x={12} y={121}>{over ? 'Now in the shop' : s === 0 ? 'Drops at 9:00 pm' : 'Followers’ price'}</Words>
+          <Bar x={12} y={134} w={126} h={9} part={over ? 0 : [1, 1, 0.7, 0.4, 0.1][s]!} fill="#EF5027" />
+        </Sheet>
+        <Pill x={180} y={14} w={124} text={over ? 'Time’s up' : s === 0 ? 'Starting soon' : 'LIVE, 10 min'} fill={over ? '#150F2E' : s === 0 ? '#FFFFFF' : '#E11D48'} ink={s === 0 ? INK : '#FFFFFF'} />
+        <Card x={180} y={50} w={124} face={5} title="Tara" sub="Got it, ₹2,900" on={s >= 2} />
+        <Card x={180} y={98} w={124} face={6} title="Neel" sub="Got it, ₹2,900" on={s >= 3} />
+        <Pill x={180} y={146} w={124} text="Listed for you" fill={GOLD} ink={INK} on={s >= 6} />
+      </>
+    );
+  },
+};
+
+const market: Film = {
+  steps: 5,
+  draw: (s) => (
+    <>
+      <Card x={16} y={12} w={132} title="Share at 7" sub="Buyers look at 8" on={s >= 1} art={<g><rect width="26" height="26" rx="13" fill={GOLD} /><path d="M13 7v6.5l4 2.5" fill="none" stroke={INK} strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" /></g>} />
+      <In x={16} y={64} on={s >= 2}>
+        <rect width="132" height="108" rx="13" fill="#FFFFFF" /><rect x="9" y="9" width="114" height="54" rx="8" fill="#DCE9FF" /><g transform="translate(47 17)"><Thing kind="shoe" size={38} /></g>
+        <Words x={12} y={82} big>Sneakers</Words><Words x={12} y={98}>Your picture and link</Words>
+      </In>
+      <Sheet x={160} y={12} w={146} h={160}>
+        <Words x={13} y={22}>Visitors</Words><Words x={13} y={45} head>{[0, 0, 0, 96, 240, 240][s]}</Words>
+        {([['WhatsApp', 1, GREEN], ['Instagram', 0.64, '#C2266E'], ['Figmark', 0.42, VIOLET]] as const).map(([name, part, fill], n) => (
+          <g key={name} transform={`translate(13 ${57 + n * 25})`}><Words x={0} y={9}>{name}</Words><Bar x={0} y={13} w={120} h={7} part={s >= 4 ? part : s >= 3 ? part * 0.4 : 0} fill={fill} /></g>
+        ))}
+        <In x={10} y={131} on={s >= 5}><rect width="126" height="23" rx="11.5" fill="#DDF5E9" /><text x="63" y="15.5" textAnchor="middle" className="sfilm-t3" style={{ fill: GREEN }}>6 new orders</text></In>
+      </Sheet>
+    </>
+  ),
+};
+
+const costs: Film = {
+  steps: 4,
+  draw: (s) => (
+    <>
+      <Sheet x={16} y={16} w={126} h={154}>
+        <Words x={13} y={24} big>Whole lot</Words>
+        {([['Freight', '₹6,000'], ['Customs', '₹2,400'], ['Packing', '₹600']] as const).map(([name, value], n) => <In key={name} x={13} y={38 + n * 24} on={s >= 1} delay={n * 130}><Words x={0} y={14}>{name}</Words><Words x={100} y={14} big end>{value}</Words></In>)}
+        <path d="M13 114h100" stroke={PALE} strokeWidth="2" /><In x={13} y={118} on={s >= 2}><Words x={0} y={18} big>Total</Words><Words x={100} y={18} big end>₹9,000</Words></In>
+      </Sheet>
+      {([['robot', 'Robot', '₹4,500'], ['shoe', 'Shoes', '₹3,000'], ['card', 'Cards', '₹1,500']] as const).map(([kind, name, share], n) => (
+        <Card key={name} x={158} y={10 + n * 47} w={146} art={<Thing kind={kind} />} title={name} sub={s >= 3 ? `${share} of the costs` : 'In this lot'} />
+      ))}
+      <Pill x={158} y={156} w={146} text="Split for you" fill={GOLD} ink={INK} on={s >= 4} />
+    </>
+  ),
+};
+
+const contest: Film = {
+  steps: 4,
+  draw: (s) => (
+    <>
+      <Pill x={16} y={12} w={190} text="Show us your best shelf" fill="#FFFFFF" ink={INK} />
+      {([['Zoya', 'robot', 18, 7], ['Kabir', 'shoe', 42, 3], ['Isha', 'card', 25, 4]] as const).map(([name, kind, votes, face], n) => (
+        <In key={name} x={16 + n * 99} y={50} on={s >= 1} delay={n * 130}>
+          <rect width="90" height="98" rx="13" fill={s >= 3 && n === 1 ? GOLD : '#FFFFFF'} className="sfilm-tint" /><g transform="translate(25 9)"><Thing kind={kind} size={40} /></g>
+          <Face x={18} y={76} r={10} n={face} /><Words x={33} y={73} big>{name}</Words><Words x={33} y={87}>{s >= 2 ? votes : 0} votes</Words>
+        </In>
+      ))}
+      <Pill x={56} y={157} w={208} text="Kabir wins ₹500 store credit" on={s >= 4} />
+    </>
+  ),
+};
+
+const bump: Film = {
+  steps: 3,
+  draw: (s) => {
+    const up = s >= 2;
+    const rows = [['card', 'Card pack', '₹400', up ? 1 : 0], ['box', 'Model kit', '₹1,600', up ? 2 : 1], ['robot', 'Your robot', '₹3,450', up ? 0 : 2]] as const;
+    return (
+      <>
+        {rows.map(([kind, name, price, row], n) => (
+          <Move key={name} x={16} y={14 + row * 50}><Card x={0} y={0} w={186} art={<Thing kind={kind} />} title={name} sub={price} end={n === 2 && up ? <Tick x={0} y={0} /> : undefined} /></Move>
+        ))}
+        <Button x={216} y={120} w={88} text={up ? 'Bumped' : 'Bump'} down={s === 1} fill={up ? GREEN : VIOLET} />
+        <Pill x={212} y={22} w={94} text="Top of feed" fill={GOLD} ink={INK} on={s >= 3} />
+      </>
+    );
+  },
+};
+
 export const FILMS = {
+  protect, journey, drop, market, costs, contest, bump,
   direct, proof, advance, remind, free, refund,
   scan, quick, bulk, preorder, offers,
-  lots, track, forwarder,
+  track, forwarder,
   channel, share, wanted, affiliate, spread, poll,
   tick, reviews, dispute,
   coach, crew, pause,
-  power, loyalty, insights, calculator, signals,
+  loyalty, insights, calculator, signals,
 } satisfies Record<string, Film>;
 export type FilmId = keyof typeof FILMS;
