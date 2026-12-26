@@ -27,6 +27,14 @@
 .fmintro__title { margin: 0; font-size: var(--t-md); line-height: 1.2; letter-spacing: -0.01em; color: var(--text); }
 .fmintro__text { margin: 2px 0 0; color: var(--text-dim); font-size: var(--t-sm); line-height: 1.35; text-wrap: pretty; }
 .fmintro__cta { flex: none; }
+.fmintro__tour {
+  flex: none; width: 44px; height: 44px; margin-right: -4px;
+  display: grid; place-items: center;
+  border: 1px solid var(--border-strong); border-radius: 50%;
+  background: var(--surface-2); color: var(--text);
+  transition: transform var(--dur-1) var(--ease);
+}
+.fmintro__tour:active { transform: scale(0.95); }
 
 /* ── The footer ──
    Deep ink under a hairline of the brand ramp, a soft glow behind the mark,
