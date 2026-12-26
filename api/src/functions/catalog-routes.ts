@@ -1893,6 +1893,8 @@ async function setCheckoutQuantity(request: HttpRequest, _context: InvocationCon
     await releaseHold(repository, order);
     order.stockHold = null;
   }
+  // Another number is another total: nothing has been agreed for it yet.
+  order.priceHeldUntil = null;
   order.quantity = quantity;
   await repriceCheckout(repository, order, listing);
   order.hold = { ...order.hold, amountMinor: order.unitPriceMinor * quantity };
@@ -1997,9 +1999,10 @@ async function createOrder(request: HttpRequest, _context: InvocationContext) {
       if (affiliate && open.affiliate?.referrerId !== affiliate.referrerId) open.affiliate = affiliate;
       // Something else to buy than what was set aside: the hold no longer fits it.
       const samePieces = (open.pieces ?? []).map((piece) => piece.id).join() === (pieces ?? open.pieces ?? []).map((piece) => piece.id).join();
-      if (open.stockHold && (open.quantity !== quantity || !samePieces)) {
-        await releaseHold(repository, open);
+      if (open.quantity !== quantity || !samePieces) {
+        if (open.stockHold) await releaseHold(repository, open);
         open.stockHold = null;
+        open.priceHeldUntil = null;
       }
       open.quantity = quantity;
       // A checkout of pieces is what was ticked this time.

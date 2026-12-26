@@ -413,7 +413,7 @@ export function OrderPage() {
         ? placed && <SellerShipTo order={order} name={state.counterparty.name} handle={state.counterparty.handle} onOpen={() => setCustomerOpen(true)} onDone={() => void load()} />
         : <ShipToPicker orderId={order.id} shipTo={order.shipTo} check={order.addressCheck ?? null} change={order.addressChange ?? null}
           offers={[...new Set((order.appliedOffers ?? []).filter((row) => TOGETHER_OFFER_KINDS.has(row.kind)).map((row) => row.label))]}
-          locked={shipLocked(order)} packing={Boolean(data.addressLocked) && !shipLocked(order)} chatHref={state.counterparty.handle ? `/messages/${encodeURIComponent(state.counterparty.handle)}` : null}
+          locked={shipLocked(order)} sent={wasSent(order)} packing={Boolean(data.addressLocked) && !shipLocked(order)} chatHref={state.counterparty.handle ? `/messages/${encodeURIComponent(state.counterparty.handle)}` : null}
           onChanged={() => void load()} />}
       {customerOpen && seller && (
         <CustomerPopup buyerId={order.buyerId} storeId={order.sellerId} name={state.counterparty.name}
@@ -1022,6 +1022,14 @@ function OrderActions({ state, onDone, onDealMoved, preOrder = null, cancelAsk =
    * hand-kept list of actions to ignore, because the two can drift. Adding an
    * action without a button can no longer produce an empty rounded rectangle.
    */
+  // Asked to confirm details they never added: adding them comes first. Unknown until read.
+  const asksRefundDetails = actions.includes('confirm_reversal_details');
+  const [hasRefundDetails, setHasRefundDetails] = useState(true);
+  useEffect(() => {
+    if (!asksRefundDetails) return;
+    void api.reversalDetails().then((found) => setHasRefundDetails(Boolean(found.reversalDetails))).catch(() => undefined);
+  }, [asksRefundDetails]);
+
   const DRAWN_HERE = [
     'pay', 'settle_claim', 'dispute', 'pay_more', 'reject', 'cancel', 'close',
     'submit_reversal', 'confirm_reversal_details', 'ack_reversal', 'raise_dispute', 'ack_credit_refund',
@@ -1156,7 +1164,10 @@ function OrderActions({ state, onDone, onDealMoved, preOrder = null, cancelAsk =
                 ↩️ Payment reversal
               </button>
             )}
-            {actions.includes('confirm_reversal_details') && (
+            {actions.includes('confirm_reversal_details') && !hasRefundDetails && (
+              <Link className="btn btn--lg" to="/wallet?tab=details">Add your payment details</Link>
+            )}
+            {actions.includes('confirm_reversal_details') && hasRefundDetails && (
               <button className="btn btn--lg" disabled={busy !== null}
                 onClick={() => void run('confirm-details', () => api.confirmReversalDetails(order.id))}>
                 {busy === 'confirm-details' ? 'Sending…' : "I've Updated My Payment Details"}
@@ -1534,6 +1545,8 @@ function OrderMoment({ data, state }: { data: OrderTracking; state: OrderState }
   const { order, listing } = data;
   // Nothing to celebrate on an order that was called off, whichever way.
   if (order.placedAt === null || !listing || isStopped(order.status)) return null;
+  // Nor before the shop has the money: an unchecked "I paid", or one it said never came.
+  if (state.side === 'buyer' && (order.paymentStatus === 'claimed' || order.paymentStatus === 'unpaid') && order.status !== 'delivered') return null;
   const pre = listing.preOrder && listing.preOrder.threshold > 0 ? listing.preOrder : null;
   const left = pre ? Math.max(0, pre.threshold - pre.joined) : 0;
   const badge = shopBadge(data.sellerBadge ? {
@@ -2080,9 +2093,32 @@ function DirectPay({ orderId, quote, payment, until, busy, onPaid, onBack, onRef
     ['IFSC', payment.ifsc],
   ];
 
+  // What this buyer was told to send. If the total moves while they are away
+  // paying, a second press must not tell the seller they sent the new one.
+  const [askedMinor] = useState(quote.itemMinor);
+  const moved = quote.itemMinor !== askedMinor;
+
   const left = useSecondsLeft(until);
   // Somebody else may have it now, so where to send the money is no longer shown.
   const over = Boolean(until) && left === 0;
+
+  if (moved) {
+    return (
+      <div className="notice notice--warn stack" role="alert">
+        <span>
+          <b>The total changed from {formatMoney(askedMinor, quote.currency)} to {formatMoney(quote.itemMinor, quote.currency)}.</b>{' '}
+          Nothing has been told to the seller.
+        </span>
+        <span>If you already sent {formatMoney(askedMinor, quote.currency)}, don&apos;t pay again. Message the shop first.</span>
+        <span className="row" style={{ flexWrap: 'wrap' }}>
+          {quote.seller.handle && (
+            <Link className="btn btn--ghost" to={`/messages/${encodeURIComponent(quote.seller.handle)}`}>Message the shop</Link>
+          )}
+          <button type="button" className="btn" onClick={onRefresh}>I have not paid - see the new total</button>
+        </span>
+      </div>
+    );
+  }
 
   return (
     <div className="stack">
@@ -2754,12 +2790,12 @@ function ReviewPanel({ state, onDone }: { state: OrderState; onDone: () => Promi
       <h2 style={{ margin: 0, fontSize: 'var(--t-md)' }}>How did it go?</h2>
       <Link to={`/listing/${state.order.listingId}`} className="revitem">
         <span className="revitem__name">{state.order.itemName}</span>
-        <span className="revitem__tag">Verified purchase</span>
+        <span className="revitem__tag">{state.side === 'buyer' ? 'Verified purchase' : 'Verified sale'}</span>
       </Link>
       {!mine && (
         <p className="repnote">
           ⭐ Review it now, while it is fresh. Your review goes up as soon as you post it, and every review you
-          leave counts toward your quests and tier. Your own trust score comes from the shop's rating of you.
+          leave counts toward your quests and tier. Your own trust score comes from {state.side === 'buyer' ? "the shop's" : "the buyer's"} rating of you.
         </p>
       )}
 
@@ -2922,9 +2958,14 @@ function PreOrderSummary({ pre }: { pre: OrderPreOrder }) {
   );
 }
 
+/** It actually went out, rather than being called off before it could. */
+function wasSent(order: Order): boolean {
+  return Boolean(order.checkpoints?.dispatched || order.checkpoints?.delivered || order.completedAt || order.shipment?.awb);
+}
+
 /** Dispatched, delivered or closed: the address is on the parcel now. */
 function shipLocked(order: Order): boolean {
-  return isStopped(order.status) || Boolean(order.checkpoints?.dispatched || order.checkpoints?.delivered || order.completedAt || order.shipment?.awb);
+  return isStopped(order.status) || wasSent(order);
 }
 
 /** The address the shop packs for, with the buyer's name opening their history. */

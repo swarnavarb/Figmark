@@ -141,7 +141,7 @@ function ItemRedirect() {
  */
 function App() {
   const { user, loading } = useSession();
-  const { pathname } = useLocation();
+  const { pathname, search } = useLocation();
 
   if (loading) {
     // The shell's strip of colour at the top edge, before there is a shell
@@ -160,8 +160,9 @@ function App() {
 
   // A first-time visitor opening the front door sees the welcome tour first.
   // Links into the app (an item, a shop, a shared post) still open directly,
-  // and once the tour has been seen it never comes back on their own.
-  if (!user && pathname === '/' && !hasOnboarded()) return <Navigate to="/welcome" replace />;
+  // and once the tour has been seen it never comes back on their own. A search
+  // lives at the same address and is something they asked for: it opens too.
+  if (!user && pathname === '/' && !new URLSearchParams(search).has('q') && !hasOnboarded()) return <Navigate to="/welcome" replace />;
 
   return (
     <QuestProvider>

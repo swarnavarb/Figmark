@@ -12,7 +12,7 @@ import { ManagerMark } from '../components/ManagerBadge';
 import { ErrorNote, Avatar, EmptyState, ErrorNotice, Icon, LevelChip, useConfirm } from '../components/ui';
 import { SkeletonRows, useToast } from '../components/Feedback';
 import { haptic } from '../haptics';
-import { DealCard, DealForm, DealPicker, ItemRefCard, useMakeDeal } from '../components/PrivateDeal';
+import { DealCard, DealForm, DealPicker, ItemRefCard, offerIn, offerLine, useMakeDeal } from '../components/PrivateDeal';
 import { formatMoney } from '../format';
 import { timeAgo } from '../format';
 import { VoicePicker, VoiceScope } from '../components/SocialVoice';
@@ -297,7 +297,7 @@ export function ThreadPage() {
   const linkStores = useMyStores(Boolean(user));
   const [older, setOlder] = useState(false);
   /** The shop's deal picker, open on nothing in particular or on one item. */
-  const [picker, setPicker] = useState<{ focus: string | null } | null>(null);
+  const [picker, setPicker] = useState<{ focus: string | null; offerMinor?: number } | null>(null);
   // Arriving from an item's Message button: `?about=<item>` rides on the next message.
   const aboutId = params.get('about');
   const [about, setAbout] = useState<AboutItem | null>(null);
@@ -314,7 +314,7 @@ export function ThreadPage() {
       });
       // Arriving from "Make an offer": the offer is written out, ready to send.
       const offer = Number(params.get('offer'));
-      if (offer > 0) setBody((now) => now || `I'd like to offer ${formatMoney(offer, listing.currency)} for this. Would you take it?`);
+      if (offer > 0) setBody((now) => now || offerLine(formatMoney(offer, listing.currency)));
     }).catch(() => undefined);
     return () => { cancelled = true; };
   // eslint-disable-next-line react-hooks/exhaustive-deps -- once per item asked about
@@ -671,7 +671,7 @@ export function ThreadPage() {
       <DirectMessage key={message.id} message={message} thread={data} startsRun={startsRun}
         onReply={() => setReplyTo(message)} onJump={jump} onNotice={setNotice}
         onDeal={(deal) => makeDeal(data.us, data.them, { from: deal })}
-        onDealFrom={(listingId) => setPicker({ focus: listingId })}
+        onDealFrom={(listingId) => setPicker({ focus: listingId, offerMinor: offerIn(message.body) })}
         onDealEdit={(listingId) => void editDeal(listingId)}
         onReactions={(reactions) => patch(message.id, { reactions })}
         onDelete={() => void removeMessage(message)}
@@ -756,7 +756,7 @@ export function ThreadPage() {
         </div>
 
         {picker && data.us.isStore && (
-          <DealPicker us={data.us} them={data.them} focus={picker.focus} onClose={() => setPicker(null)} />
+          <DealPicker us={data.us} them={data.them} focus={picker.focus} offerMinor={picker.offerMinor} onClose={() => setPicker(null)} />
         )}
 
         {linking && payFrom.length > 0 && (

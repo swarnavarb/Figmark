@@ -350,7 +350,7 @@ export class MockAuthProvider implements AuthService {
       user.id,
       this.sessionSecret,
       this.sessionTtlSeconds,
-      this.storeIsEphemeral ? principal : undefined,
+      this.storeIsEphemeral ? snapshotFor(principal) : undefined,
     );
     return { user: principal, token, expiresAt: expiresAt.toISOString() };
   }
@@ -693,7 +693,7 @@ export class MockAuthProvider implements AuthService {
         payload.sub,
         this.sessionSecret,
         this.sessionTtlSeconds,
-        this.storeIsEphemeral ? principal : undefined,
+        this.storeIsEphemeral ? snapshotFor(principal) : undefined,
         payload.aut ?? payload.iat,
       );
       // Nothing to gain once the absolute limit is what decides the expiry -
@@ -956,6 +956,25 @@ function forwarderSummary(profile: User['forwarderProfile']): AuthUser['forwarde
  */
 function fromSnapshot(user: AuthUser): AuthUser {
   return { ...user, capabilities: { ...user.capabilities, isAdmin: isOperator(user) } };
+}
+
+/**
+ * The most a snapshot may weigh. A browser silently drops a cookie over 4 KB,
+ * and the person is signed out the moment they sign in: a shop with a long
+ * profile, Pro and a trading record got there. This leaves room for base64,
+ * the rest of the token and its signature.
+ */
+const SNAPSHOT_MAX_BYTES = 2_600;
+
+/**
+ * The principal cut down until it fits in a cookie: first what is only ever
+ * shown, then the store profiles. Left out entirely past that - the store
+ * this worker holds is asked first anyway.
+ */
+function snapshotFor(user: AuthUser): AuthUser | undefined {
+  const lean = { ...user, pro: user.pro ? { ...user.pro, history: [] } : user.pro };
+  return [user, lean, { ...lean, sellerProfile: null, forwarderProfile: null }]
+    .find((one) => Buffer.byteLength(JSON.stringify(one)) <= SNAPSHOT_MAX_BYTES);
 }
 
 /**

@@ -191,9 +191,9 @@ export function RaiseDisputeModal({ target, onClose, protectedOrder, side, order
   }, [free, target.againstId]);
 
   // A protection claim is about money Figmark already holds, so the seller
-  // cannot have turned the payment down: no payment dispute there.
+  // cannot have turned the payment down, nor owe a refund: neither is offered there.
   const reasons = (side === 'seller' ? SELLER_DISPUTE_REASONS : BUYER_DISPUTE_REASONS)
-    .filter((code) => !(claim && code === 'payment_not_accepted'));
+    .filter((code) => !(claim && (code === 'payment_not_accepted' || code === 'refund_not_received')));
   // An order dispute says what went wrong from a list, the same as a
   // protection claim does - including one opened about a turned-down
   // payment, where the payment dispute is already picked. A refund or

@@ -251,7 +251,7 @@ export function Gallery({ photos, title, fallback, children, overlay, listingId 
       {photos.length > 1 && (
         <div className="gallery__strip" role="tablist" aria-label="Photos">
           {photos.map((url, index) => (
-            <button key={url + index} type="button" role="tab" aria-selected={index === at}
+            <button key={url + index} type="button" role="tab" aria-selected={index === at} aria-label={`Photo ${index + 1} of ${photos.length}`}
               className={`gallery__thumb${index === at ? ' is-on' : ''}`} onClick={() => setAt(index)}>
               <img src={url} alt="" loading="lazy" />
             </button>

@@ -4,7 +4,7 @@ import { BackLink } from '../components/ScrollManager';
 import { ManagerMark } from '../components/ManagerBadge';
 import { DISPUTE_REASON_LABELS } from '@shared/enums';
 import {
-  DISPUTE_SUBJECT_LABELS, DISPUTE_TOPIC_LABELS, MAX_ROUNDS, REQUESTABLE_SANCTIONS, disputeStatusLabel, sanctionLabel, settlementLine, settlementNext,
+  DISPUTE_SUBJECT_LABELS, DISPUTE_TOPIC_LABELS, MAX_ROUNDS, REQUESTABLE_SANCTIONS, disputeStatusLabel, sanctionLabel, settlementLine, settlementNext, settlementRest,
 } from '@shared/disputes';
 import type { DisputeRound, DisputeSanction, DisputeSanctionKind } from '@shared/models';
 import { orderMoney } from '@shared/payments';
@@ -146,7 +146,10 @@ export function DisputePage() {
         const taken = offer.acceptedBy ?? [];
         const line = settlementLine(offer, data.purchase?.settle.held ?? false, parties.seller?.name ?? 'the shop');
         const written = offer.terms || offer.note;
-        const next = settlementNext(offer, data.purchase?.settle.held ?? false, parties.seller?.name ?? 'the shop');
+        const next = [
+          settlementNext(offer, data.purchase?.settle.held ?? false, parties.seller?.name ?? 'the shop'),
+          data.purchase ? settlementRest(offer, data.purchase.settle) : '',
+        ].filter(Boolean).join(' ');
         const mineOffer = offer.fromUserId === me || (role === 'manager' && offer.fromUserId === current?.managerId);
         return (
           <div className="card card--pad stack dchat__offer">
@@ -340,7 +343,7 @@ function Rounds({ rounds, currency, nameOf, parties, closed = false }: {
           </div>
           <span className="faint">
             {round.payment
-              ? `${round.n === 1 ? 'Raised' : 'Escalated'} by ${nameOf(round.payment.payerId)} · paid ${formatMoney(round.payment.amountMinor, round.payment.currency || currency)}`
+              ? `${round.n === 1 ? 'Raised' : 'Escalated'} by ${nameOf(round.payment.payerId)} · ${formatMoney(round.payment.amountMinor, round.payment.currency || currency)} fee recorded`
               : 'Covered by buyer protection'}
           </span>
           {(round.reassigned ?? []).map((entry) => (

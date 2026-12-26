@@ -273,8 +273,12 @@ export function primeStartupReads(): void {
     primed.set(path, { asked: false, settle });
   }
   const finish = (answers: Record<string, { status: number; body: unknown }>) => {
+    // Nobody is signed in: the account's own reads can only be refused, so they are not sent.
+    const me = answers['/auth/me'];
+    const guest = Boolean(me && !(me.body as { user?: unknown } | null)?.user);
     for (const [path, entry] of [...primed]) {
-      const answer = answers[path] ?? null;
+      const answer = answers[path] ?? (guest && path.startsWith('/me/')
+        ? { status: 401, body: { error: 'unauthenticated', message: 'Sign in to continue.' } } : null);
       if (answer || entry.asked) entry.settle(answer);
       else {
         // Nobody wanted it and it was not carried: forget it unanswered.

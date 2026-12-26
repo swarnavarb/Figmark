@@ -56,7 +56,7 @@ export function ServiceRequestPage() {
   const payable = arrival ? request.status === 'billed' || view.coverDue > 0 : request.status === 'accepted';
   const payAmount = arrival && request.status !== 'billed' ? view.coverDue : view.left;
   const isLink = request.origin === 'link';
-  const next = nextStep(view);
+  const next = view.side === 'store' ? storeStep(view) : nextStep(view);
 
   return (
     <main className="page srq-page" style={accentStyle(store.accent)}>
@@ -125,13 +125,13 @@ export function ServiceRequestPage() {
             <RequestActions view={view} onChanged={(changed) => setView({ ...view, ...changed })} />
             {request.review && <p className="srq-rated"><Stars value={request.review.stars} /> {request.review.text} <span className="faint"><ReviewWhen kind={request.kind}>{timeAgo(request.review.at)}</ReviewWhen></span></p>}
             {request.review && <ReviewPhotoStrip photos={request.review.photoUrls} about={request.storeName} />}
-            {request.customerReview && <p className="srq-rated"><Stars value={request.customerReview.stars} /> {request.storeName} rated you{request.customerReview.text ? `: ${request.customerReview.text}` : ''} <span className="faint"><ReviewWhen kind="profile">{timeAgo(request.customerReview.at)}</ReviewWhen></span></p>}
+            {request.customerReview && <p className="srq-rated"><Stars value={request.customerReview.stars} /> {view.side === 'store' ? 'You rated them' : `${request.storeName} rated you`}{request.customerReview.text ? `: ${request.customerReview.text}` : ''} <span className="faint"><ReviewWhen kind="profile">{timeAgo(request.customerReview.at)}</ReviewWhen></span></p>}
           </section>
 
           {isLink && request.description && <section className="srq-sec"><h2>What it is for</h2><p className="srq-text">{request.description}</p></section>}
           {(request.fields.length > 0 || request.external || (request.addons?.length ?? 0) > 0) && (
             <section className="srq-sec">
-              <h2>What you sent</h2>
+              <h2>{view.side === 'store' ? 'What they sent' : 'What you sent'}</h2>
               {request.option && <p className="faint">Price picked: {request.option.name}</p>}
               {request.external && <p className="faint">Details went in on {store.name}’s own form.</p>}
               <AnswerList fields={request.fields} answers={request.answers} />
@@ -151,6 +151,38 @@ export function ServiceRequestPage() {
       </div>
     </main>
   );
+}
+
+/** The same moments as `nextStep`, told to the store's own team. */
+function storeStep(view: RequestView): { title: string; body?: string } {
+  const { request } = view;
+  const who = request.customerName || 'The customer';
+  const claimed = request.payment && !request.payment.confirmedAt;
+  const says = claimed
+    ? `${who} says they paid ${formatMoney(request.payment!.amountMinor)}${request.payment!.reference ? ` (ref ${request.payment!.reference})` : ''}. Check your account, then confirm it.` : '';
+  const parcel = request.kind === 'forwarder';
+  switch (request.status) {
+    case 'submitted': return { title: 'New request - send a quote', body: `Check what ${who} sent, then reply with your price.` };
+    case 'quoted': return { title: 'Waiting for the customer to accept', body: `${formatMoney(view.due)}${request.turnaroundDays ? ` · about ${request.turnaroundDays} days` : ''}.` };
+    case 'accepted': return claimed
+      ? { title: 'The customer says they paid', body: says }
+      : { title: 'Accepted - waiting for the payment', body: `${formatMoney(view.left)} to come. You are told when they say they sent it.` };
+    case 'booked': return { title: 'Booked - waiting for the parcel', body: 'The customer sends it to your warehouse and adds the tracking number.' };
+    case 'sent_in': return { title: 'On its way to your warehouse', body: 'Mark it received when it arrives.' };
+    case 'received': return { title: parcel ? 'At your warehouse' : 'Arrived at your studio', body: parcel ? undefined : 'Start on it when you are ready.' };
+    case 'paid': return request.work
+      ? request.work === 'commission' ? { title: 'Paid - ready to start', body: 'Mark it started when you begin, so the customer can follow along.' } : { title: 'Paid - pack and send it', body: 'Add the courier and tracking number when it goes.' }
+      : request.billing === 'arrival' ? { title: 'Paid - send it to the customer', body: 'Add the courier and tracking number when it goes.' }
+      : { title: 'Paid - waiting for the customer to send it in' };
+    case 'in_progress': return parcel ? { title: 'In transit' } : { title: 'You are working on it', body: request.turnaroundDays ? `You said about ${request.turnaroundDays} days in all.` : undefined };
+    case 'arrived': return { title: 'Received in India - weigh it and send the bill' };
+    case 'billed': return claimed ? { title: 'The customer says they paid', body: says } : { title: 'Bill sent - waiting for the payment', body: `${formatMoney(view.left)} to come.` };
+    case 'shipped': return { title: request.storeDeliveredAt ? 'You said it was delivered' : 'Sent to the customer', body: 'Waiting for them to say it reached them.' };
+    case 'delivered': return { title: 'Done - it reached the customer' };
+    case 'declined': return { title: 'You turned this one down' };
+    case 'cancelled': return { title: 'Cancelled' };
+    default: return { title: statusLabel(request).label };
+  }
 }
 
 /** The one thing the customer should do, or wait for, now. */

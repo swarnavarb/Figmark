@@ -219,6 +219,7 @@ export const BUYER_DISPUTE_REASONS = [
   'damaged',
   'wrong_item',
   'counterfeit',
+  'refund_not_received',
 ] as const;
 
 export const SELLER_DISPUTE_REASONS = [
@@ -246,6 +247,7 @@ export const DISPUTE_REASON_LABELS: Record<DisputeReason, string> = {
   damaged: 'Arrived damaged',
   wrong_item: 'Wrong item sent',
   counterfeit: 'Not genuine',
+  refund_not_received: 'My refund never arrived',
   buyer_unresponsive: 'Buyer will not confirm or reply',
   false_claim: 'The claim against me is untrue',
   returned_damaged: 'Came back damaged',

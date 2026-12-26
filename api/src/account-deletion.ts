@@ -32,14 +32,17 @@ export async function deletionBlockers(id: string, repository: Repo): Promise<st
     (order) => order.hold.state === 'held' || order.hold.state === 'disputed',
   );
   if (live.length > 0) {
-    blockers.push(
-      `${live.length} order(s) still hold money. Settle or release them before deleting the account.`,
-    );
+    blockers.push(live.length === 1
+      ? 'One order still holds money. Settle or release it before deleting the account.'
+      : `${live.length} orders still hold money. Settle or release them before deleting the account.`);
   }
   const open = [...asParty, ...asManager.filter((dispute) => currentRound(dispute)?.managerId === id)]
     .filter((dispute) => !isClosed(dispute));
   if (open.length > 0) {
-    blockers.push(`${new Set(open.map((dispute) => dispute.id)).size} dispute(s) they are in or deciding are still open.`);
+    const count = new Set(open.map((dispute) => dispute.id)).size;
+    blockers.push(count === 1
+      ? 'One dispute this account is part of or deciding is still open. It has to close first.'
+      : `${count} disputes this account is part of or deciding are still open. They have to close first.`);
   }
   return blockers;
 }

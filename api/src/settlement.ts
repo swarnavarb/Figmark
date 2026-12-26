@@ -18,7 +18,9 @@ const owedForOrder = (credit: CreditRecord) => creditIsLive(credit) && Boolean(c
  *
  * A cancelled order may already owe all of it, some of it, or more than the
  * two of them settled for, so the agreement adjusts what is owed rather than
- * adding a second debt beside it. Returns the ids that make up the amount.
+ * adding a second debt beside it. Money the shop is keeping as the buyer's
+ * credit is not up for agreement: the amount can come out of it, and the rest
+ * stays the buyer's. Returns the ids that make up the amount.
  */
 function oweAgreed(order: Order, dispute: Dispute, amountMinor: number, now: string): Set<string> {
   // A return the buyer says never came is owed again.
@@ -31,13 +33,27 @@ function oweAgreed(order: Order, dispute: Dispute, amountMinor: number, now: str
 
   const ids = new Set<string>();
   let left = amountMinor;
+  // What is owed back already goes first; kept credit only makes up the rest.
   order.credits = (order.credits ?? []).map((credit) => {
-    if (!owedForOrder(credit)) return credit;
+    if (!owedForOrder(credit) || credit.status === 'held') return credit;
     const keep = Math.min(left, creditLeft(credit));
     const next = { ...credit, amountMinor: credit.amountMinor - creditLeft(credit) + keep };
     left -= keep;
     if (keep > 0) ids.add(credit.id);
     return { ...next, status: keep > 0 ? 'open' as const : credit.refundedMinor > 0 || !credit.appliedMinor ? 'refunded' as const : 'applied' as const };
+  });
+  order.credits = order.credits.map((credit) => {
+    if (left === 0 || !owedForOrder(credit) || credit.status !== 'held') return credit;
+    const all = creditLeft(credit);
+    const take = Math.min(left, all);
+    if (take === 0) return credit;
+    if (take === all) {
+      left -= take;
+      ids.add(credit.id);
+      return { ...credit, status: 'open' as const };
+    }
+    // The part agreed is written below as money to send; this stays their credit.
+    return { ...credit, amountMinor: credit.amountMinor - take };
   });
   if (left > 0) {
     const id = `crd_${randomUUID().slice(0, 12)}`;
