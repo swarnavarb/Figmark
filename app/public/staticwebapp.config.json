@@ -43,6 +43,13 @@
       }
     },
     {
+      "route": "/discover",
+      "rewrite": "/first-discover.html",
+      "headers": {
+        "Cache-Control": "no-cache"
+      }
+    },
+    {
       "route": "/index.html",
       "headers": {
         "Cache-Control": "no-cache"

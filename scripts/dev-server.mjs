@@ -11,9 +11,10 @@
  * starts it with the demo accounts, shops and lots from test-fixtures/
  * instead (run `npm run build:fixtures` first): what the QA personas use.
  */
-import { createReadStream } from 'node:fs';
+import { createReadStream, readFileSync } from 'node:fs';
 import { stat } from 'node:fs/promises';
-import { createServer } from 'node:http';
+import { createServer as createHttpServer } from 'node:http';
+import { createServer as createHttpsServer } from 'node:https';
 import { extname, join, normalize } from 'node:path';
 import { fileURLToPath } from 'node:url';
 
@@ -790,6 +791,12 @@ function setCookiesOf(result) {
   );
 }
 
+// The browser tests bring a certificate: Safari's engine keeps no session cookie
+// over plain http, as the cookie is marked Secure (e2e/playwright.config.ts).
+const tls = process.env.DEV_TLS_DIR;
+const createServer = (answer) => (tls
+  ? createHttpsServer({ key: readFileSync(join(tls, 'key.pem')), cert: readFileSync(join(tls, 'cert.pem')) }, answer)
+  : createHttpServer(answer));
 const server = createServer((request, response) => {
   void (async () => {
     const url = new URL(request.url ?? '/', 'http://localhost');
@@ -864,8 +871,8 @@ const server = createServer((request, response) => {
     // which one the path belongs to - mirroring the rewrite in
     // staticwebapp.config.json rather than reimplementing a different rule.
     const relative = normalize(url.pathname).replace(/^(\.\.[/\\])+/, '');
-    // `/` has a page of its own, with Home's first screen already in it.
-    let filePath = join(staticRoot, url.pathname === '/' ? 'index.html' : relative);
+    // `/` and `/discover` have pages of their own, with their first screens already in them.
+    let filePath = join(staticRoot, url.pathname === '/' ? 'index.html' : url.pathname === '/discover' ? 'first-discover.html' : relative);
     const found = await stat(filePath).catch(() => null);
     if (!found?.isFile()) {
       const isOps = url.pathname === '/admin' || url.pathname.startsWith('/admin/');
@@ -884,7 +891,7 @@ const server = createServer((request, response) => {
 });
 
 const port = Number(process.env.PORT ?? 5173);
-server.listen(port, () => console.log(`Figmark dev server on http://127.0.0.1:${port}`));
+server.listen(port, () => console.log(`Figmark dev server on ${tls ? 'https' : 'http'}://127.0.0.1:${port}`));
 
 /* The clock Function App runs the power-sale, push, pre-order and games clocks as
    timer triggers (api/src/clocks.ts); this server has no host, so it keeps the

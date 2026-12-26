@@ -1,4 +1,4 @@
-// Home's first screen, in the page before the app is (vite.first-screen.ts).
+// Home's first screen, or Discover's, in the page before the app is (vite.first-screen.ts).
 (function () {
   var page = document.documentElement.hasAttribute('data-first') && document.querySelector('.boot__page');
   if (!page) return;

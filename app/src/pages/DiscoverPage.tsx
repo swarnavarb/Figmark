@@ -641,7 +641,8 @@ function DiscoverBody() {
 
   return (
     <main className="page discpage">
-      <header className="dischero">
+      {/* Said to the loading screen: what it drew ahead is here now (Preloader.tsx). */}
+      <header className="dischero" data-discover-top="">
         <div className="dischero__row">
           <div className="dischero__brand">
             <span className="dischero__badge" aria-hidden="true">

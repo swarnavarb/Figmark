@@ -37,3 +37,7 @@ npm-debug.log*
 
 # human-style QA runs (screenshots, logs, reports)
 qa-runs/
+
+# browser tests
+e2e/test-results/
+e2e/playwright-report/

@@ -40,6 +40,7 @@ const isJson = (text) => {
 };
 
 await read('/', (text) => text.includes('id="root"'));
+await read('/discover', (text) => text.includes('id="root"') && text.includes('content="discover"'));
 await read('/app.html', (text) => text.includes('id="root"'));
 const health = JSON.parse(await read('/api/health', isJson));
 await read('/api/feed?limit=1', isJson);
