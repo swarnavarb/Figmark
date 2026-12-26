@@ -468,7 +468,11 @@ export function ShopStrip({ title, sub, eyebrow, band = false, shops }: {
           /* With nothing to add under the title, a rule runs on from it instead. */
           : sub ? <span className="shopstrip__sub">{sub}</span> : <span className="shopstrip__rule" aria-hidden="true" />}
       </header>
-      <div className="shopstrip__row">
+      {/* On the street a shop is only tapped: no menu, link preview or drag from
+          a right click or a long press (the CSS half is .shopstrip--band .shoptile). */}
+      <div className="shopstrip__row"
+        onContextMenu={band ? (event) => event.preventDefault() : undefined}
+        onDragStart={band ? (event) => event.preventDefault() : undefined}>
         {shops.map((shop, n) => band ? (
           /* On the street, a lamp stands in every other gap between shops. */
           <Fragment key={shop.id}>
