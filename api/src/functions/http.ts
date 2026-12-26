@@ -7,6 +7,7 @@ import { StaleWriteError } from '../data/concurrency.js';
 import { getRepository } from '../data/index.js';
 import { readBackstop, writeBackstop } from '../rate-limit.js';
 import { syncRouteWords } from '../route-library.js';
+import { startTiming } from '../start-times.js';
 
 /**
  * JSON response with optional Set-Cookie values.
@@ -311,6 +312,10 @@ export function handler<Args extends unknown[]>(
     const sized = await measured(args[0]);
     if (sized === null) return error(413, 'body_too_large', 'That is more than Figmark accepts in one go. Send something smaller.');
     const response = await answering.run(true, () => answer(...([sized, ...args.slice(1)] as unknown as typeof args)));
-    return compressed(args[0], response);
+    const timing = startTiming();
+    if (!timing) return compressed(args[0], response);
+    const headers = new Headers(response.headers as ConstructorParameters<typeof Headers>[0]);
+    headers.set('Server-Timing', timing);
+    return compressed(args[0], { ...response, headers });
   };
 }
