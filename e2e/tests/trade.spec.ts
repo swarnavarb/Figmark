@@ -8,7 +8,9 @@ async function list(arjun: Page, title: string) {
   await arjun.goto('/sell');
   await arjun.locator('input[type=file]').first().setInputFiles(PHOTO);
   await arjun.getByRole('textbox', { name: 'Title' }).fill(title);
-  await arjun.getByRole('button', { name: '1 item to sell' }).click();
+  // The photo is scanned on the phone first, with no way past it: 15 seconds and
+  // more in Safari's engine on a CI machine.
+  await arjun.getByRole('button', { name: '1 item to sell' }).click({ timeout: 60_000 });
   await arjun.getByLabel('Price (₹)').fill('450');
   await arjun.getByRole('button', { name: 'Action figure', exact: true }).click();
   await arjun.getByRole('button', { name: 'Loose, complete' }).click();

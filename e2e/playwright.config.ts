@@ -24,7 +24,7 @@ if (!existsSync(join(TLS_DIR, 'cert.pem'))) {
 
 export default defineConfig({
   testDir: './tests',
-  timeout: 90_000,
+  timeout: 150_000,
   expect: { timeout: 15_000 },
   forbidOnly: Boolean(process.env.CI),
   // No retries: a test that only passes the second time has something to say.
