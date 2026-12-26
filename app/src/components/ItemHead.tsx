@@ -7,6 +7,9 @@ import '../styles/ItemHead.css';
  * The item at the top of an order card: picture, name, a meta line, and the
  * price or state on the right. One component, so an order on the Orders
  * screen and the same order inside its lot can never look different.
+ *
+ * With a badge to show, the state sits on the badge's row, so the two pills
+ * read as one line and the name has the card's full width.
  */
 export function ItemHead({ id, name, photoUrl, to, state, badges, meta, side }: {
   id: string;
@@ -25,10 +28,10 @@ export function ItemHead({ id, name, photoUrl, to, state, badges, meta, side }: 
       </Link>
       <div className="ocard__title">
         <Link to={to} state={state} className="ocard__name">{name}</Link>
-        {badges}
+        {badges && <div className="ocard__badges">{badges}{side}</div>}
         {meta && <div className="ocard__meta">{meta}</div>}
       </div>
-      {side && <div className="ocard__price">{side}</div>}
+      {side && !badges && <div className="ocard__price">{side}</div>}
     </div>
   );
 }
