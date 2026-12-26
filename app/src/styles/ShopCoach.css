@@ -7,6 +7,14 @@
  * drawn icon in its own tint; colour carries meaning, never decoration.
  */
 
+/* The coach keeps its own warmer coral; everywhere else coral is orange. */
+.shopcoach, .shopcoach__panel, .feedue {
+  --coral: #FF5A5F;
+  --coral-ink: #2A0709;
+  --coral-soft: rgba(255, 90, 95, 0.16);
+  --coral-line: rgba(255, 90, 95, 0.42);
+}
+
 /* ── The card ─────────────────────────────────────────────────────────── */
 
 .shopcoach {

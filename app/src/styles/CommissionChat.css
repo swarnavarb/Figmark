@@ -16,7 +16,7 @@
 .cpl__facts small { color: var(--text-faint); font-size: var(--t-2xs); }
 .cpl__facts b { font-size: var(--t-md); }
 .cpl__go { display: flex; align-items: center; justify-content: center; gap: 6px; padding: 10px; border-radius: var(--r-sm);
-  background: var(--pink, var(--accent)); color: #fff; font-weight: var(--w-semi); text-decoration: none; }
+  background: var(--acid); color: var(--ink-black); font-weight: var(--w-semi); text-decoration: none; }
 .cpl--mine .cpl__go { background: var(--surface-2); color: var(--text); border: 1px solid var(--border); }
 .cpl__note { display: flex; align-items: center; gap: 6px; color: var(--text-faint); font-size: var(--t-2xs); }
 

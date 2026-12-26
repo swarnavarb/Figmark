@@ -228,10 +228,12 @@
   --violet-soft: rgba(124, 58, 237, 0.18);
   --violet-line: rgba(124, 58, 237, 0.45);
 
-  --coral: #FF5A5F;
-  --coral-ink: #2A0709;
-  --coral-soft: rgba(255, 90, 95, 0.16);
-  --coral-line: rgba(255, 90, 95, 0.42);
+  /* Orange, a clear step away from --danger: coral is warmth and hurry ("3h
+     left"), and red is left to mean that something is wrong. */
+  --coral: #FF7A45;
+  --coral-ink: #2A0E04;
+  --coral-soft: rgba(255, 122, 69, 0.16);
+  --coral-line: rgba(255, 122, 69, 0.42);
 
   --aqua: #06D6E7;
   --aqua-ink: #002229;
@@ -271,7 +273,8 @@
   --aqua-pale: #67E8F9;
   --pink-pale: #F9A8D4;
 
-  /* ── The primary accent is violet. Every primary action uses this. ───── */
+  /* ── The accent is violet: links, focus rings and what is selected. The
+     main action on a screen is acid green instead (--acid, below). ─────── */
   --accent: var(--violet);
   --accent-hover: var(--violet-lit);
   --accent-ink: var(--violet-ink);
@@ -833,9 +836,9 @@ code, kbd, samp, pre {
   padding: 9px var(--s4);
   border: 1px solid transparent;
   border-radius: var(--r-sm);
-  /* The primary action carries the brand gradient, not a flat fill: this is
-     the one control on a neutral screen that is allowed to be loud, and it
-     is what the eye should find first. */
+  /* The main action is acid green on every page, whatever the section or card
+     around it is coloured: one colour to learn, and the first thing the eye
+     finds. Only paying for Pro (gold) and WhatsApp keep a colour of their own. */
   background: var(--acid);
   box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.35), 0 2px 10px var(--acid-glow);
   color: var(--ink-black);
@@ -1804,13 +1807,16 @@ dl.kv { margin-block: 0; }
     background var(--dur-2) var(--ease), box-shadow var(--dur-2) var(--ease);
 }
 
-/* One hue per section, so the bar is a colour cue as well as a label. */
-.tabbar[data-tab="buy"]      { --tab-grad: var(--grad-blue); --tab-glow: rgba(124, 58, 237, 0.42); }
-.tabbar[data-tab="discover"] { --tab-grad: var(--grad-cool); --tab-glow: rgba(139, 92, 246, 0.40); }
-.tabbar[data-tab="sell"]     { --tab-grad: var(--grad-sea);  --tab-glow: rgba(6, 214, 231, 0.36); }
-.tabbar[data-tab="services"] { --tab-grad: var(--grad-play); --tab-glow: rgba(163, 230, 53, 0.34); }
-.tabbar[data-tab="social"]   { --tab-grad: var(--grad-warm); --tab-glow: rgba(236, 72, 153, 0.40); }
-.tabbar[data-tab="quests"]   { --tab-grad: var(--grad-gold); --tab-glow: rgba(251, 191, 36, 0.36); }
+/* The section's own colour, the same one its header is (see "Section tones"):
+   the two ends of the screen agree on where you are. Taken a shade deeper
+   where the header's would leave the small white label under 4.5:1. Sell is
+   brighter than its header on purpose: aqua into blue, with ink on it. */
+.tabbar[data-tab="buy"]      { --tab-grad: var(--acid); --tab-glow: var(--acid-glow); }
+.tabbar[data-tab="discover"] { --tab-grad: linear-gradient(115deg, #6D28D9, #A21CAF); --tab-glow: rgba(139, 47, 201, 0.42); }
+.tabbar[data-tab="sell"]     { --tab-grad: var(--grad-sea); --tab-glow: rgba(6, 214, 231, 0.36); }
+.tabbar[data-tab="services"] { --tab-grad: linear-gradient(115deg, #2F7A40, #0E7490); --tab-glow: rgba(58, 140, 78, 0.40); }
+.tabbar[data-tab="social"]   { --tab-grad: linear-gradient(115deg, #DE1F66, #C026D3); --tab-glow: rgba(255, 52, 113, 0.40); }
+.tabbar[data-tab="quests"]   { --tab-grad: linear-gradient(115deg, #A85B06, #B45309); --tab-glow: rgba(196, 106, 8, 0.40); }
 
 /* Seven equal columns: three tabs, the Create button, three tabs. Equal
    rather than sized to their words, so the bar is symmetrical about the +
@@ -1870,14 +1876,15 @@ dl.kv { margin-block: 0; }
   place-items: center;
   padding: 0;
   border-radius: 50%;
-  border: 1px solid rgba(255, 255, 255, 0.22);
-  background: var(--grad-hero);
-  color: #fff;
+  /* Making something is a main action, so it is the same green everywhere. */
+  border: 1px solid rgba(11, 11, 12, 0.25);
+  background: var(--acid);
+  color: var(--ink-black);
   cursor: pointer;
   box-shadow:
     0 0 0 4px color-mix(in srgb, var(--bg) 88%, transparent),
-    0 8px 22px rgba(236, 72, 153, 0.42),
-    0 0 26px rgba(124, 58, 237, 0.45);
+    0 8px 22px rgba(182, 255, 46, 0.3),
+    0 0 26px rgba(182, 255, 46, 0.38);
   transition: transform var(--dur-2) var(--ease), box-shadow var(--dur-2) var(--ease);
   -webkit-tap-highlight-color: transparent;
 }
@@ -1885,36 +1892,20 @@ dl.kv { margin-block: 0; }
 .tab-create__btn:hover {
   box-shadow:
     0 0 0 4px color-mix(in srgb, var(--bg) 88%, transparent),
-    0 10px 28px rgba(236, 72, 153, 0.55),
-    0 0 34px rgba(124, 58, 237, 0.6);
-}
-.tab-create__btn:active { transform: scale(0.93); }
-.tab-create__btn:focus-visible { outline: 2px solid #fff; outline-offset: 3px; }
-.tab-create__btn.is-open svg { transform: rotate(45deg); }
-/* On the Buy tab the + is the header's acid green, with an ink cross. */
-:root[data-tone='buy'] .tab-create__btn {
-  background: #B6FF2E; color: #0B0B0C; border-color: rgba(11, 11, 12, 0.25);
-  box-shadow:
-    0 0 0 4px color-mix(in srgb, var(--bg) 88%, transparent),
-    0 8px 22px rgba(182, 255, 46, 0.3),
-    0 0 26px rgba(182, 255, 46, 0.38);
-}
-:root[data-tone='buy'] .tab-create__btn:hover {
-  box-shadow:
-    0 0 0 4px color-mix(in srgb, var(--bg) 88%, transparent),
     0 10px 28px rgba(182, 255, 46, 0.42),
     0 0 34px rgba(182, 255, 46, 0.52);
 }
-:root[data-tone='buy'] .tab-create__btn:focus-visible { outline-color: #B6FF2E; }
+.tab-create__btn:active { transform: scale(0.93); }
+.tab-create__btn:focus-visible { outline: 2px solid var(--acid); outline-offset: 3px; }
+.tab-create__btn.is-open svg { transform: rotate(45deg); }
 .tab-item__glyph {
   display: block;
   transition: transform 0.34s cubic-bezier(0.22, 1, 0.36, 1);
 }
 /* On a filled pill the label is ink on colour, not the accent on the page. */
 .tab-item.is-on { color: var(--tab-ink, #fff); font-weight: var(--w-bold); }
+.tabbar[data-tab="buy"] .tab-item.is-on { --tab-ink: var(--ink-black); }
 .tabbar[data-tab="sell"] .tab-item.is-on { --tab-ink: var(--aqua-ink); }
-.tabbar[data-tab="services"] .tab-item.is-on { --tab-ink: var(--lime-ink); }
-.tabbar[data-tab="quests"] .tab-item.is-on { --tab-ink: var(--warn-ink); }
 .tab-item.is-on .tab-item__glyph { transform: translateY(-1px); stroke-width: 2.1; }
 
 /* The bar is fixed, so every page needs room under it to finish scrolling.
@@ -2756,37 +2747,36 @@ a.ins__name:hover, a.ins__who:hover { color: var(--accent-text); }
   width: 100%;
   padding: var(--s3) var(--s4);
   border: none; border-radius: var(--r-lg);
-  background: var(--grad-warm);
-  color: #fff;
-  box-shadow: 0 4px 14px rgba(236, 72, 153, 0.35);
+  background: var(--acid);
+  color: var(--ink-black);
+  box-shadow: 0 4px 14px var(--acid-glow);
   text-decoration: none; text-align: left;
   font: inherit; cursor: pointer;
   transition: transform var(--dur-1) var(--ease), box-shadow var(--dur-1) var(--ease);
 }
-.silkcta:hover:not(:disabled) { transform: translateY(-1px); box-shadow: 0 6px 18px rgba(236, 72, 153, 0.45); }
+.silkcta:hover:not(:disabled) { transform: translateY(-1px); box-shadow: 0 6px 18px var(--acid-glow); }
 .silkcta:disabled { opacity: 0.55; cursor: not-allowed; transform: none; box-shadow: none; }
 .silkcta__label { font-size: var(--t-sm); font-weight: var(--w-bold); }
 .silkcta__note { font-size: var(--t-2xs); opacity: 0.85; }
 
-/* "Create a new lot", one look everywhere (NewLotButton): the warm CTA with a
+/* "Create a new lot", one look everywhere (NewLotButton): the CTA with a
    plus tile on the left and an arrow that leans in on hover. */
 .newlot {
   flex-direction: row; align-items: center; gap: var(--s3);
   padding: var(--s3) var(--s3) var(--s3) var(--s3);
-  color: #fff;
 }
 .newlot--fit { width: auto; max-width: 100%; justify-self: start; padding-right: var(--s4); }
 .newlot__icon {
   display: grid; place-items: center; flex: none;
   width: 36px; height: 36px; border-radius: var(--r-md);
-  background: rgba(255, 255, 255, 0.22);
-  box-shadow: inset 0 0 0 1px rgba(255, 255, 255, 0.28);
+  background: rgba(11, 11, 12, 0.12);
+  box-shadow: inset 0 0 0 1px rgba(11, 11, 12, 0.16);
 }
 .newlot__text { display: flex; flex-direction: column; gap: 2px; min-width: 0; flex: 1; }
 .newlot__go { flex: none; opacity: 0.8; transition: transform var(--dur-1) var(--ease); }
 .newlot:hover:not(:disabled) .newlot__go { transform: translateX(3px); }
 .newlot:active:not(:disabled) { transform: translateY(0) scale(0.98); }
-.newlot:focus-visible { outline: 2px solid var(--pink); outline-offset: 3px; }
+.newlot:focus-visible { outline: 2px solid var(--acid); outline-offset: 3px; }
 
 /*
  * The route as it will be read, beside the fields that write it.
@@ -3222,9 +3212,9 @@ a.ocard__buyer:hover { color: var(--accent-text); }
 /* The order's next press, in its route's words - the same button its timeline shows. */
 .ocard__next {
   display: inline-flex; align-items: center; gap: 6px; height: 34px; padding: 0 14px;
-  border: 0; border-radius: var(--r-pill); background: var(--accent); color: #fff; cursor: pointer;
+  border: 0; border-radius: var(--r-pill); background: var(--acid); color: var(--ink-black); cursor: pointer;
   font: inherit; font-size: var(--t-xs); font-weight: var(--w-bold); text-decoration: none; white-space: nowrap;
-  box-shadow: 0 6px 16px -8px rgba(124, 58, 237, 0.75);
+  box-shadow: 0 6px 16px -8px var(--acid-glow);
   transition: transform var(--dur-1) var(--ease);
 }
 
@@ -3260,9 +3250,8 @@ a.ocard__buyer:hover { color: var(--accent-text); }
 .rfhero__main span { color: var(--text-dim); font-size: var(--t-xs); }
 .rfhero__new {
   height: 40px; padding: 0 var(--s4); border: 0; border-radius: var(--r-pill); cursor: pointer;
-  font-weight: var(--w-bold); color: #1E1633;
-  background: linear-gradient(135deg, #F0ABFC, var(--aqua-pale));
-  box-shadow: 0 4px 14px rgba(240, 171, 252, 0.4);
+  font-weight: var(--w-bold); background: var(--acid); color: var(--ink-black);
+  box-shadow: 0 4px 14px var(--acid-glow);
 }
 .rfnew h3 { margin: 0; }
 
@@ -4117,7 +4106,7 @@ a.ocard__buyer:hover { color: var(--accent-text); }
 }
 .expchip { background: var(--aqua-soft); color: var(--aqua); box-shadow: inset 0 0 0 1px var(--aqua-line); }
 .expchip--soon {
-  background: var(--grad-warm); color: #fff; box-shadow: 0 4px 14px rgba(255, 90, 95, 0.35);
+  background: var(--grad-warm); color: #fff; box-shadow: 0 4px 14px rgba(255, 122, 69, 0.35);
   animation: expchip-pulse 1.6s ease-in-out infinite;
 }
 @keyframes expchip-pulse { 50% { transform: scale(1.05); } }
@@ -4491,7 +4480,7 @@ a.ocard__buyer:hover { color: var(--accent-text); }
   font-weight: var(--w-bold); font-size: var(--t-xs);
 }
 
-.spost__itemcta--buy { background: var(--lime); color: var(--lime-ink); }
+.spost__itemcta--buy { background: var(--acid); color: var(--ink-black); }
 
 /* A sale post: the item, how to buy it, and what the post has sold. */
 .spost__sale { display: grid; grid-template-columns: minmax(0, 1fr); gap: var(--s2); }
@@ -5566,10 +5555,9 @@ html:has(.shell--room), html:has(.shell--room) body { overscroll-behavior-y: non
   background: repeating-linear-gradient(90deg, transparent 0 9px, rgba(0, 0, 0, 0.35) 9px 10px);
 }
 
-.btn.qbtn-gold, .qbtn-gold {
-  background: var(--q-gold); color: var(--q-gold-ink); border-color: var(--q-gold); font-weight: var(--w-bold);
-}
-.btn.qbtn-gold:hover, .qbtn-gold:hover { background: #FFD45C; }
+/* Claiming a reward is a main action like any other: the gold is on the
+   reward (the card, the bar), the button is the app's green. */
+.btn.qbtn-gold, .qbtn-gold { background: var(--acid); color: var(--ink-black); font-weight: var(--w-bold); }
 
 .qok { color: var(--ok); font-weight: var(--w-semi); }
 .qdot {
@@ -6140,8 +6128,8 @@ html:has(.shell--room), html:has(.shell--room) body { overscroll-behavior-y: non
 .reportbtn__sent { font-size: var(--t-xs); }
 
 @keyframes sbanner-pulse {
-  0%, 100% { box-shadow: inset 0 0 0 1px var(--coral-line), 0 0 0 0 rgba(255, 90, 95, 0.45); }
-  50% { box-shadow: inset 0 0 0 1px var(--coral-line), 0 0 0 6px rgba(255, 90, 95, 0); }
+  0%, 100% { box-shadow: inset 0 0 0 1px var(--coral-line), 0 0 0 0 rgba(255, 122, 69, 0.45); }
+  50% { box-shadow: inset 0 0 0 1px var(--coral-line), 0 0 0 6px rgba(255, 122, 69, 0); }
 }
 .trk__bar span {
   display: block; height: 100%; border-radius: inherit; background: var(--grad-play);
@@ -6164,7 +6152,7 @@ html:has(.shell--room), html:has(.shell--room) body { overscroll-behavior-y: non
 /* The one to press: big enough to hit first time, and the only one that looks like this. */
 .stepact__btn.is-next {
   height: 40px; padding: 0 var(--s4); font-size: var(--t-sm); font-weight: var(--w-bold);
-  border-color: var(--accent); background: var(--accent); color: #fff; border-radius: var(--r-pill);
+  border-color: var(--acid); background: var(--acid); color: var(--ink-black); border-radius: var(--r-pill);
 }
 /* Pressed: a small tick that undoes, not a second call to action. */
 .stepact__btn.is-done {
@@ -6994,7 +6982,7 @@ a.icard__photo:hover { transform: scale(1.05) rotate(-1deg); }
 .rsheet__block h4 { margin: 0; font-size: var(--t-2xs); letter-spacing: 0.08em; text-transform: uppercase; color: var(--text-faint); }
 .rsheet__stat b { font-family: var(--ui); font-size: var(--t-lg); font-variant-numeric: tabular-nums; }
 .rsheet__stat small { font-size: var(--t-2xs); color: var(--text-faint); }
-.rsheet__stat.is-bad b { color: var(--coral); }
+.rsheet__stat.is-bad b { color: var(--danger-text); }
 .rsheet__stat.is-loading { animation: pskel-pulse 1.2s ease-in-out infinite; }
 .rsheet__trust b { color: var(--ok); }
 .slevel__ring { display: grid; animation: rsheet-pop 600ms var(--ease) both; }
@@ -7147,12 +7135,8 @@ a.ocust__name:hover { color: var(--accent-text); }
   100% { transform: scale(1); opacity: 1; }
 }
 @keyframes serial-next {
-  0%, 100% { box-shadow: 0 6px 16px -8px rgba(124, 58, 237, 0.85), inset 0 0 0 1px rgba(255, 255, 255, 0.18), 0 0 0 0 rgba(124, 58, 237, 0.45); }
-  50% { box-shadow: 0 6px 16px -8px rgba(124, 58, 237, 0.85), inset 0 0 0 1px rgba(255, 255, 255, 0.18), 0 0 0 5px rgba(124, 58, 237, 0); }
-}
-@keyframes serial-next-lot {
-  0%, 100% { box-shadow: 0 6px 16px -8px rgba(6, 214, 231, 0.85), 0 0 0 0 rgba(6, 214, 231, 0.45); }
-  50% { box-shadow: 0 6px 16px -8px rgba(6, 214, 231, 0.85), 0 0 0 5px rgba(6, 214, 231, 0); }
+  0%, 100% { box-shadow: 0 6px 16px -8px var(--acid-glow), 0 0 0 0 rgba(182, 255, 46, 0.4); }
+  50% { box-shadow: 0 6px 16px -8px var(--acid-glow), 0 0 0 5px rgba(182, 255, 46, 0); }
 }
 @media (prefers-reduced-motion: reduce) {
   .serial__list > li, .serial__btn--done .serial__n, .serial__btn--next { animation: none; }
@@ -7208,7 +7192,7 @@ body:has(.undobar) .toasts { bottom: calc(var(--tabbar-h) + 17px + 96px); }
 .undobar__text b { font-size: var(--t-sm); color: var(--text); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .undobar__btn {
   padding: 7px 14px; border: 0; border-radius: var(--r-pill);
-  background: var(--accent, var(--violet-lit)); color: var(--accent-ink, #fff);
+  background: var(--acid); color: var(--ink-black);
   font: inherit; font-size: var(--t-sm); font-weight: var(--w-semi); cursor: pointer;
 }
 .undobar__btn:disabled { opacity: 0.6; }
@@ -7376,8 +7360,8 @@ body:has(.undobar) .toasts { bottom: calc(var(--tabbar-h) + 17px + 96px); }
 .ticket__acts .remind { white-space: nowrap; }
 .ticket__go {
   flex: 1; text-align: center; padding: 7px 12px; border-radius: var(--r-pill); font-size: var(--t-sm);
-  background: linear-gradient(135deg, #DC2626, var(--gold)); color: #fff; font-weight: var(--w-bold); text-decoration: none;
-  box-shadow: 0 6px 16px rgba(220, 38, 38, 0.45);
+  background: var(--acid); color: var(--ink-black); font-weight: var(--w-bold); text-decoration: none;
+  box-shadow: inset 0 0 0 1.5px var(--ink-black);
 }
 /* The curtain: two velvet halves gathered over the ticket's edges and tied
    back, breathing in and out while it waits, swept away when it goes live. */
@@ -7971,8 +7955,8 @@ body:has(.undobar) .toasts { bottom: calc(var(--tabbar-h) + 17px + 96px); }
   position: fixed; z-index: var(--z-notice); left: var(--page-pad); right: var(--page-pad);
   bottom: calc(var(--tabbar-h) + 17px);
   display: flex; align-items: center; gap: var(--s3); padding: var(--s3) 14px; border-radius: var(--r-lg);
-  background: linear-gradient(120deg, rgba(255, 90, 95, 0.22), var(--surface) 75%), var(--surface);
-  border: 1px solid rgba(255, 90, 95, 0.5); box-shadow: 0 18px 44px rgba(0, 0, 0, 0.5);
+  background: linear-gradient(120deg, rgba(255, 122, 69, 0.22), var(--surface) 75%), var(--surface);
+  border: 1px solid rgba(255, 122, 69, 0.5); box-shadow: 0 18px 44px rgba(0, 0, 0, 0.5);
   animation: qnobump-in 420ms cubic-bezier(0.3, 1.4, 0.5, 1) both;
 }
 .qnobump__face { font-size: calc(30px * var(--text-scale)); line-height: 1; animation: qnobump-sag 2.4s ease-in-out infinite; }
@@ -8672,7 +8656,7 @@ html.is-installed, html.is-installed body { overscroll-behavior-y: none; }
 }
 .ctype--sale { color: var(--lime-pale); background: var(--lime-soft); border-color: var(--lime-line); }
 .ctype--debate { color: var(--pink-text); background: var(--pink-soft); border-color: var(--pink-line); }
-.ctype--iso { color: #FF8A8D; background: var(--coral-soft); border-color: var(--coral-line); }
+.ctype--iso { color: #FFA27A; background: var(--coral-soft); border-color: var(--coral-line); }
 .ctype--thread { color: var(--warn); background: var(--warn-soft); border-color: rgba(251, 191, 36, 0.42); }
 
 /* ── Gear hotspots ─────────────────────────────────────────────────────── */
@@ -8821,9 +8805,9 @@ html.is-installed, html.is-installed body { overscroll-behavior-y: none; }
 .debate__cta {
   display: inline-flex; align-items: center; gap: var(--s1);
   padding: 7px var(--s3); border-radius: var(--r-pill);
-  background: var(--grad-hero); color: #fff; text-decoration: none;
+  background: var(--acid); color: var(--ink-black); text-decoration: none;
   font-size: var(--t-xs); font-weight: var(--w-bold);
-  box-shadow: 0 4px 14px rgba(236, 72, 153, 0.35);
+  box-shadow: 0 4px 14px var(--acid-glow);
 }
 @media (prefers-reduced-motion: reduce) {
   .flexshelf__spot .hotdot:not(.is-open) { animation: none; }
@@ -8894,12 +8878,12 @@ html.is-installed, html.is-installed body { overscroll-behavior-y: none; }
   display: grid; place-items: center; width: 64px; height: 64px; border-radius: 50%; flex: none;
   border: 3px solid var(--coral); background: var(--surface); line-height: 1;
 }
-.cancelflag__meter b { font: 900 var(--t-lg)/1 var(--display); color: var(--coral); }
+.cancelflag__meter b { font: 900 var(--t-lg)/1 var(--display); color: var(--danger-text); }
 .cancelflag__meter small { font-size: var(--t-2xs); color: var(--text-dim); }
 .cancelflag__text { display: grid; gap: 2px; flex: 1 1 220px; min-width: 0; }
 .cancelflag__text span { color: var(--text-dim); font-size: var(--t-sm); }
 .cancelrate { font-weight: 800; }
-.cancelrate.is-over { color: var(--coral); }
+.cancelrate.is-over { color: var(--danger-text); }
 .cancelappeal { margin: 6px 0 0; padding: 8px 12px; border-left: 3px solid var(--gold); border-radius: 0 var(--r-md) var(--r-md) 0; background: var(--surface-2); font-size: var(--t-sm); }
 
 /* ── Success moments ─────────────────────────────────────────────────────
@@ -9229,7 +9213,7 @@ button.wincard { width: 100%; font: inherit; text-align: left; cursor: pointer; 
 .wincard--violet { --tone: 139, 92, 246; }
 .wincard--cyan { --tone: 34, 211, 238; }
 .wincard--green { --tone: 74, 222, 128; }
-.wincard--coral { --tone: 255, 90, 95; }
+.wincard--coral { --tone: 255, 122, 69; }
 /* The medal: a coin with a bright rim and a slow-turning sheen. */
 .wincard__medal {
   position: relative; display: grid; place-items: center; width: 52px; height: 52px; border-radius: 50%;
@@ -9448,10 +9432,7 @@ button.wincard { width: 100%; font: inherit; text-align: left; cursor: pointer; 
 .spread-nudge__acts { display: flex; flex-wrap: wrap; gap: var(--s2); align-items: center; }
 .spread-nudge__go, .spread__go {
   display: inline-flex; align-items: center; justify-content: center; gap: 6px;
-  background: var(--grad-gold); border-color: transparent; color: #1A1206;
-  box-shadow: 0 8px 20px -10px rgba(249, 115, 22, 0.8);
 }
-.spread-nudge__go:hover:not(:disabled), .spread__go:hover:not(:disabled) { filter: brightness(1.06); background: var(--grad-gold); color: #1A1206; }
 .spread-nudge > .spread-nudge__go { justify-self: stretch; }
 .spread-nudge--live { border-style: solid; }
 @media (max-width: 380px) {
@@ -9487,7 +9468,6 @@ button.wincard { width: 100%; font: inherit; text-align: left; cursor: pointer; 
 .dwelcome__copy { display: grid; gap: 2px; font-size: var(--t-sm); line-height: 1.35; min-width: 0; }
 .dwelcome__copy span { color: var(--text-dim); font-size: var(--t-xs); }
 .dwelcome__copy b { color: var(--warn); }
-.dwelcome__go { background: var(--grad-gold); border-color: transparent; color: #1A1206; }
 .dwelcome__close {
   width: 28px; height: 28px; border: 0; border-radius: 50%; background: transparent; color: var(--text-faint);
   font-size: calc(20px * var(--text-scale)); line-height: 1; cursor: pointer;
@@ -10345,11 +10325,11 @@ button.wincard { width: 100%; font: inherit; text-align: left; cursor: pointer; 
 
 .pmenu__out {
   display: flex; align-items: center; justify-content: center; gap: 8px; padding: 10px; border-radius: 16px; cursor: pointer;
-  color: var(--coral); background: var(--coral-soft); border: 1px solid var(--coral-line);
+  color: var(--danger-text); background: var(--danger-soft); border: 1px solid rgba(244, 63, 94, 0.42);
   font: inherit; font-weight: 700; -webkit-tap-highlight-color: transparent;
   transition: background 160ms ease, transform 160ms var(--ease-out);
 }
-.pmenu__out:hover { background: rgba(255, 90, 95, 0.24); }
+.pmenu__out:hover { background: rgba(244, 63, 94, 0.24); }
 .pmenu__out:active { transform: scale(0.98); }
 
 @media (prefers-reduced-motion: reduce) {
@@ -10576,8 +10556,8 @@ html[data-motion='reduced'] .pagehero, html[data-motion='reduced'] .shipcard { a
   min-height: 56px; padding: 6px var(--s4) 6px 8px;
   border: 0; border-radius: var(--r-pill); cursor: pointer;
   font: inherit; font-size: var(--t-base); font-weight: var(--w-semi); line-height: 1.2; text-align: left;
-  color: #fff; background: var(--accent);
-  box-shadow: 0 8px 20px -8px rgba(124, 58, 237, 0.85), inset 0 0 0 1px rgba(255, 255, 255, 0.18);
+  color: var(--ink-black); background: var(--acid);
+  box-shadow: 0 8px 20px -10px var(--acid-glow);
   transition: transform var(--dur-1) var(--ease);
 }
 .obox__go:active:not(:disabled) { transform: scale(0.97); }
@@ -10585,7 +10565,7 @@ html[data-motion='reduced'] .pagehero, html[data-motion='reduced'] .shipcard { a
 .obox__n {
   flex: none; width: 40px; height: 40px; display: grid; place-items: center; border-radius: 50%;
   font-family: var(--mono); font-size: var(--t-sm); font-weight: var(--w-bold);
-  background: rgba(255, 255, 255, 0.22); color: #fff;
+  background: rgba(11, 11, 12, 0.12); color: var(--ink-black);
 }
 .obox__label { min-width: 0; overflow-wrap: anywhere; }
 .obox__more { font-weight: var(--w-semi); }
@@ -10701,7 +10681,7 @@ html[data-motion='reduced'] .pagehero, html[data-motion='reduced'] .shipcard { a
 .slevel__count{ display: grid; justify-items: center; text-align: center; line-height: 1.1; }
 .slevel__stickers{ margin-top: 0; padding-bottom: 2px; }
 .slevel__how{ font-size: var(--t-xs); }
-.slevel__how li.is-minus b{ color: var(--coral); }
+.slevel__how li.is-minus b{ color: var(--danger-text); }
 .slevel__count{
   appearance: none; padding: 6px 10px; border: 1px solid rgba(245, 197, 66, 0.3); border-radius: var(--r-md);
   background: rgba(245, 197, 66, 0.06); color: inherit; font: inherit; cursor: pointer;

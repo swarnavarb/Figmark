@@ -64,8 +64,8 @@
 .qbreak { margin: 0; }
 /* Quests page additions. */
 .qweek__day.is-future { opacity: 0.45; }
-.qbreak__row.is-loss dt { color: var(--coral); }
-.qbreak__row.is-loss dd { color: var(--coral); }
+.qbreak__row.is-loss dt { color: var(--danger-text); }
+.qbreak__row.is-loss dd { color: var(--danger-text); }
 .qbreak__total { border-bottom: 0; }
 .qside { display: grid; grid-template-columns: minmax(0, 1fr); gap: var(--s3); }
 /* ── Quest boards: the parts a person's and a shop's share ─────────────── */

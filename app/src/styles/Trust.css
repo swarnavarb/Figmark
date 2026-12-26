@@ -53,7 +53,7 @@
 }
 .sitefoot::before {
   content: ''; position: absolute; inset: 0 0 auto; height: 1px;
-  background: linear-gradient(90deg, transparent, rgba(124, 58, 237, 0.7) 25%, rgba(236, 72, 153, 0.8) 50%, rgba(255, 90, 95, 0.7) 75%, transparent);
+  background: linear-gradient(90deg, transparent, rgba(124, 58, 237, 0.7) 25%, rgba(236, 72, 153, 0.8) 50%, rgba(255, 122, 69, 0.7) 75%, transparent);
 }
 .sitefoot__glow {
   position: absolute; z-index: -1; top: -180px; left: -120px; width: 520px; height: 360px;

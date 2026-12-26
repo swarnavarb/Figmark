@@ -1054,7 +1054,7 @@ function FixPanel({ view, onChanged }: { view: DnaView; onChanged: () => Promise
 
 /** One stall's awning colours, a stripe each. */
 const STALLS: { a: string; b: string; x: number; w: number }[] = [
-  { a: '#FF5A5F', b: '#FFE4E4', x: 0, w: 120 },
+  { a: '#FF7A45', b: '#FFE4E4', x: 0, w: 120 },
   { a: '#06D6E7', b: '#E0FBFD', x: 140, w: 100 },
   { a: '#A3E635', b: '#F4FFE0', x: 260, w: 130 },
   { a: '#A78BFA', b: '#F1ECFF', x: 410, w: 110 },
@@ -1110,7 +1110,7 @@ function FleaMarket() {
         {flags.map((at) => {
           const x = 14 + at * 27.5;
           const y = 4 + Math.sin((x / 400) * Math.PI) * 15;
-          const colour = ['#FF5A5F', '#06D6E7', '#A3E635', '#A78BFA', '#F59E0B'][at % 5];
+          const colour = ['#FF7A45', '#06D6E7', '#A3E635', '#A78BFA', '#F59E0B'][at % 5];
           return <path key={at} className="dnap__fleaflag" d={`M${x - 7} ${y} L${x + 7} ${y} L${x} ${y + 13} Z`} fill={colour}
             style={{ ['--i' as string]: at } as CSSProperties} />;
         })}
@@ -1128,7 +1128,7 @@ function FleaMarket() {
       </div>
       <svg className="dnap__fleacart" viewBox="0 0 48 34">
         <path d="M2 6h7l5 16h22l5-12H12" fill="none" stroke="#E2E8F0" strokeWidth="2.2" strokeLinecap="round" strokeLinejoin="round" />
-        <rect x="16" y="4" width="9" height="8" rx="1.5" fill="#FF5A5F" />
+        <rect x="16" y="4" width="9" height="8" rx="1.5" fill="#FF7A45" />
         <rect x="26" y="2" width="8" height="10" rx="1.5" fill="#06D6E7" />
         <circle cx="17" cy="28" r="3" fill="#A3E635" />
         <circle cx="33" cy="28" r="3" fill="#A3E635" />

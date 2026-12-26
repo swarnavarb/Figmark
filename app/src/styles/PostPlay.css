@@ -141,7 +141,6 @@
 .pcontest__count { flex: none; padding-left: var(--s1); font-size: var(--t-xs); color: var(--text-dim); font-weight: var(--w-semi); }
 .pcontest__empty { margin: 0; font-size: var(--t-sm); color: var(--text-dim); }
 .pcontest__in { display: flex; align-items: center; gap: 6px; margin: 0; font-size: var(--t-sm); color: var(--ok); font-weight: var(--w-semi); }
-.pcontest__go { background: var(--grad-gold); border-color: transparent; color: #241300; }
 .pcontest__cta { justify-self: start; display: inline-flex; align-items: center; gap: var(--s2); }
 
 .pcontest__enter { display: grid; gap: var(--s3); }

@@ -40,7 +40,7 @@
   flex: none;
 }
 .dnak__base--a { background: var(--aqua); box-shadow: 0 0 8px rgba(6, 214, 231, 0.55); }
-.dnak__base--b { background: var(--coral); box-shadow: 0 0 8px rgba(255, 90, 95, 0.5); }
+.dnak__base--b { background: var(--coral); box-shadow: 0 0 8px rgba(255, 122, 69, 0.5); }
 .dnak__bond {
   flex: 1;
   height: 1.5px;
@@ -460,7 +460,7 @@
 /* Figures: spotlights on a display stand. */
 .dnak__tile[data-theme='figures'] {
   --th1: var(--violet-lit); --th2: var(--coral);
-  --thpat: conic-gradient(from 200deg at 50% -10%, transparent 0 20deg, rgba(196, 181, 253, 0.16) 20deg 34deg, transparent 34deg 52deg, rgba(255, 90, 95, 0.12) 52deg 64deg, transparent 64deg);
+  --thpat: conic-gradient(from 200deg at 50% -10%, transparent 0 20deg, rgba(196, 181, 253, 0.16) 20deg 34deg, transparent 34deg 52deg, rgba(255, 122, 69, 0.12) 52deg 64deg, transparent 64deg);
 }
 /* Model kits: a blueprint. */
 .dnak__tile[data-theme='kits'] {
@@ -490,7 +490,7 @@
 /* Streetwear: bold block stripes. */
 .dnak__tile[data-theme='street'] {
   --th1: var(--coral); --th2: var(--gold);
-  --thpat: repeating-linear-gradient(90deg, rgba(255, 90, 95, 0.16) 0 14px, transparent 14px 28px);
+  --thpat: repeating-linear-gradient(90deg, rgba(255, 122, 69, 0.16) 0 14px, transparent 14px 28px);
 }
 /* Bags & watches: quilted leather. */
 .dnak__tile[data-theme='luxe'] {
