@@ -702,7 +702,7 @@ function StaffMfaNotice() {
   return (
     <div className="page page--notice">
       <p className="notice notice--warn notice--standing notice--closable">
-        <span>Turn on two-factor sign-in to keep acting as staff. <Link to="/me?tab=settings">Set it up</Link></span>
+        <span>Turn on two-factor sign-in to keep acting as staff. <Link to="/me?tab=settings#settings">Set it up</Link></span>
         <button type="button" className="notice__close" aria-label="Hide for now" onClick={hide}>✕</button>
       </p>
     </div>
