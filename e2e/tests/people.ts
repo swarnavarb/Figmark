@@ -9,7 +9,11 @@ export const PHOTO = new URL('../../app/public/og/figmark.jpg', import.meta.url)
 
 /** Fails the test if a page of it throws, or the server answers with a 5xx. */
 export function watch(page: Page, faults: string[]) {
-  page.on('pageerror', (error) => faults.push(`page error on ${page.url()}: ${error.message}`));
+  page.on('pageerror', (error) => {
+    // How Safari's engine words a request cut off by leaving the page; the app catches it.
+    if (/due to access control checks/.test(error.message)) return;
+    faults.push(`page error on ${page.url()}: ${error.message}`);
+  });
   page.on('response', (response) => {
     if (response.status() >= 500) faults.push(`${response.status()} from ${response.url()}`);
   });
