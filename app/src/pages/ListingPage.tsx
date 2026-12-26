@@ -41,6 +41,7 @@ import { PreOrderRules, ReleaseFields, isoInDays } from '../components/ListingFo
 import { FULL_RULE_LABELS, SHORT_RULE_LABELS, allowsMultiple, isTakingBookings, monthIso, monthOf, releaseLine, releaseWindow, waitlistDecideBy, waitlistPayLabel } from '@shared/preorder';
 import { PRE_BUTTON, PRE_CHIP, PreStatusLine, PriceMath, preModeOf, type PreMode } from '../components/PreOrderBits';
 import { ifItFills, priceLine } from '../preorderPrice';
+import { itemPrefill } from '../itemPrefill';
 import { useSession } from '../session';
 import { useBelowLater } from '../belowLater';
 import { shopStatusMessage } from '@shared/shop-status';
@@ -496,14 +497,13 @@ export function ListingPage() {
           <button type="button" className="buybox__bumpbtn buybox__bumpbtn--plain" disabled={busy}
             onClick={() => navigate(`/sell?store=${encodeURIComponent(listing.sellerId)}`, {
               state: {
-                title: listing.title,
-                description: listing.description,
-                category: listing.category,
-                condition: listing.condition,
-                attributes: listing.attributes,
-                tags: listing.tags,
-                photos: listing.photos.map((photo) => ({ blobName: photo.blobName, url: photo.url, isPrimary: photo.isPrimary })),
-                priceMinor: listing.priceMinor,
+                ...itemPrefill({
+                  ...listing, preLotSteps: listing.preLotRoute?.steps,
+                  // A pre-order keeps no count of its own; the next one may well be on the shelf.
+                  quantityMode: listing.preOrder ? 'fixed' : listing.quantityMode,
+                }),
+                // A commission is the item's to offer again; a private deal never pays one.
+                affiliate: listing.affiliate ?? null,
                 copyOf: { id: listing.id, title: listing.title },
               },
             })}>

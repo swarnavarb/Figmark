@@ -2776,11 +2776,9 @@ export interface DealItem {
   tags: string[];
   photos: PhotoDraft[];
   state: DealState;
-  /** The rest of what the shop filled in, so a deal starts exactly as the item was. */
+  /** The rest of what the shop filled in, so a deal starts as the item was (see itemPrefill). */
   attributes?: Listing['attributes'];
-  sourcing?: Listing['sourcing'];
   quantityMode?: Listing['quantityMode'];
-  deliveryEta?: Listing['deliveryEta'];
   shippingMinor?: Listing['shippingMinor'];
   shippingBands?: Listing['shippingBands'];
   advancePercent?: Listing['advancePercent'];

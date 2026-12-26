@@ -1013,8 +1013,9 @@ async function chatPhoto(request: HttpRequest, _context: InvocationContext) {
  * out is exactly the one a buyer asks to have again. Not other buyers' private
  * deals, which are theirs.
  *
- * Each comes with everything the shop filled in on it, so the deal form opens
- * as the item was listed. What it cost goes only to whoever may list for the
+ * Each comes with what the shop filled in on it, so the deal form opens as the
+ * item was listed - but not where it is or its delivery time, which the shop
+ * answers afresh for every deal. What it cost goes only to whoever may list for the
  * shop: speaking for it in a chat is not a reason to see that.
  */
 async function dealItems(request: HttpRequest, _context: InvocationContext) {
@@ -1037,11 +1038,10 @@ async function dealItems(request: HttpRequest, _context: InvocationContext) {
       condition: listing.condition, priceMinor: listing.priceMinor, currency: listing.currency,
       quantityAvailable: listing.quantityAvailable, tags: listing.tags,
       photos: listing.photos.map((photo) => ({ blobName: photo.blobName, url: photo.url, isPrimary: photo.isPrimary })),
-      attributes: listing.attributes, sourcing: listing.sourcing, quantityMode: listing.quantityMode,
-      deliveryEta: listing.deliveryEta, shippingMinor: listing.shippingMinor, shippingBands: listing.shippingBands,
+      attributes: listing.attributes, quantityMode: listing.quantityMode,
+      shippingMinor: listing.shippingMinor, shippingBands: listing.shippingBands,
       advancePercent: listing.advancePercent, advanceFlatMinor: listing.advanceFlatMinor,
-      // A reward for bookings filling up is a pre-order's: a deal has no bookings.
-      offers: (listing.offers ?? []).filter((offer) => offer.kind !== 'fill_tiers' && offer.kind !== 'group_fill'),
+      offers: listing.offers ?? [],
       preLotSteps: listing.preLotRoute?.steps, lotRouteId: listing.lotRouteId,
       ...(seesCosts ? { costSheet: listing.costSheet } : {}),
       state,
