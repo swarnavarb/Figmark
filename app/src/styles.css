@@ -7459,10 +7459,20 @@ body:has(.undobar) .toasts { bottom: calc(var(--tabbar-h) + 17px + 96px); }
    bumps as it lands and pops a +1. The belt is moved by script so it can be
    pushed by hand; touch-action leaves vertical scrolling to the page. */
 .rail--belt {
-  margin: var(--s1) 0 var(--s2) calc(50% - 50vw); padding: var(--s4) 0 var(--s4);
-  background: linear-gradient(180deg, #1E1B4B 0%, #4C1D95 42%, #9D174D 78%, #EA580C 100%);
+  /* Clear room over the backdrop, taken back out of the margin, for the plane
+     and flags to climb into. The fade at the top is the backdrop's alone. */
+  --belt-air: 14px;
+  margin: calc(var(--s1) - var(--belt-air)) 0 var(--s2) calc(50% - 50vw); padding: calc(var(--s4) + var(--belt-air)) 0 var(--s4);
+  -webkit-mask-image: linear-gradient(#000 86%, transparent);
+  mask-image: linear-gradient(#000 86%, transparent);
 }
-.belt__bg { position: absolute; inset: 0; z-index: 0; pointer-events: none; overflow: hidden; }
+.belt__bg {
+  position: absolute; inset: var(--belt-air) 0 0; z-index: 0; pointer-events: none; overflow: hidden;
+  background: linear-gradient(180deg, #1E1B4B 0%, #4C1D95 42%, #9D174D 78%, #EA580C 100%);
+  -webkit-mask-image: linear-gradient(transparent, #000 14%);
+  mask-image: linear-gradient(transparent, #000 14%);
+}
+.belt__sky { position: absolute; inset: 0; z-index: 0; pointer-events: none; overflow: hidden; }
 .belt__sun {
   position: absolute; right: 12%; bottom: 18px; width: 120px; height: 120px; border-radius: 50%;
   background: radial-gradient(circle, rgba(254, 215, 170, 0.75) 0 34%, rgba(251, 146, 60, 0.28) 35%, transparent 70%);
@@ -7490,7 +7500,7 @@ body:has(.undobar) .toasts { bottom: calc(var(--tabbar-h) + 17px + 96px); }
 @keyframes belt-flag-b { 0% { transform: translate(0, 0) rotate(5deg); } 50% { transform: translate(-30px, 6px) rotate(-5deg); } 100% { transform: translate(14px, -6px) rotate(3deg); } }
 @keyframes belt-flag-c { 0% { transform: translate(0, 0); } 33% { transform: translate(18px, 8px) rotate(-8deg); } 66% { transform: translate(-22px, -4px) rotate(6deg); } 100% { transform: translate(8px, -10px); } }
 .belt__plane {
-  position: absolute; top: 2px; left: -60px; width: 46px; height: 22px;
+  position: absolute; top: 14px; left: -60px; width: 46px; height: 22px;
   animation: belt-plane 16s linear infinite;
 }
 /* The contrail, thinning out behind it. */
@@ -7513,16 +7523,10 @@ body:has(.undobar) .toasts { bottom: calc(var(--tabbar-h) + 17px + 96px); }
 
 .belt { position: relative; z-index: 1; overflow: hidden; touch-action: pan-y; cursor: grab; user-select: none; -webkit-user-select: none; }
 .belt:active { cursor: grabbing; }
-.belt__run { display: flex; gap: 14px; width: max-content; padding: 0 7px; will-change: transform; }
-/* Too few lots to loop: one still row the finger scrolls, each lot once. */
-.belt--still {
-  overflow-x: auto; overflow-y: hidden; cursor: auto; touch-action: pan-x pan-y; user-select: auto; -webkit-user-select: auto;
-  overscroll-behavior-x: contain; scrollbar-width: none; -webkit-overflow-scrolling: touch;
-}
-.belt--still:active { cursor: auto; }
-.belt--still::-webkit-scrollbar { display: none; }
-.belt--still .belt__run { transform: none !important; will-change: auto; }
-.belt--still .belt__floor { position: sticky; left: 0; }
+.belt__run { display: flex; width: max-content; will-change: transform; }
+/* One run of the lots, evenly spaced: wider than the screen by a box and its
+   gap, so the same lot is never on screen twice. */
+.belt__lots { display: flex; justify-content: space-around; gap: 14px; min-width: calc(100vw + 118px); padding: 0 7px; }
 /* The belt itself: green and yellow in equal bands, running the way the boxes go. */
 .belt__floor {
   display: block; height: 14px; margin-top: -3px; border-top: 2px solid #CBD5E1; border-radius: 2px 2px 5px 5px;
@@ -7620,6 +7624,7 @@ body:has(.undobar) .toasts { bottom: calc(var(--tabbar-h) + 17px + 96px); }
   }
   .belt::-webkit-scrollbar { display: none; }
   .belt__run { transform: none !important; will-change: auto; }
+  .belt__lots { min-width: 0; }
   /* The floor stays under the screen while the cartons scroll over it. */
   .belt__floor { position: sticky; left: 0; }
   .belt__plane, .belt__flag, .crate__drop, .crate__plus { display: none; }
