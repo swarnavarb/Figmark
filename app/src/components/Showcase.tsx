@@ -459,10 +459,11 @@ export function FillingBoxes({ lots }: { lots: FillingLot[] }) {
       </span>
       {/* Apart from the backdrop, so its fade at the top does not take them too. */}
       <span className="belt__sky" aria-hidden="true">
-        <span className="belt__plane"><Plane /></span>
         {DRIFT.map(([flag, left, top, seconds, delay]) => (
           <i key={flag} className="belt__flag" style={{ left: `${left}%`, top: `${top}%`, animationDuration: `${seconds}s`, animationDelay: `${-delay}s` }}>{flag}</i>
         ))}
+        {/* Last, so it flies in front of the flags. */}
+        <span className="belt__plane"><Plane /></span>
       </span>
       <header className="rail__head">
         <span className="rail__icon"><Svg name="box" size={18} /></span>
