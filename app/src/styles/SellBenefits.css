@@ -12,12 +12,30 @@
   background: var(--surface); color: var(--text); font: inherit; font-size: var(--t-sm); font-weight: var(--w-semi); cursor: pointer;
 }
 
+.sellb__spot { display: grid; gap: 18px; align-items: start; }
+.sellb__spot, .sellb__more { scroll-margin-top: calc(var(--nav-h) + var(--s4)); outline: none; }
+.sellb__spot h2, .sellb__more { font-size: var(--t-xl); text-wrap: balance; }
+.sellb__tag { width: fit-content; margin: 10px 0 0; padding: 3px 10px; border-radius: var(--r-pill); background: var(--violet-soft); color: var(--violet-pale); font-size: var(--t-xs); font-weight: var(--w-semi); }
+.sellb__lede { margin: 10px 0 0; max-width: 60ch; color: var(--text-dim); font-size: var(--t-md); text-wrap: pretty; }
+.sellb__points { display: grid; gap: 14px; margin: 18px 0 0; padding: 0; list-style: none; counter-reset: sellb; }
+.sellb__points li { max-width: 60ch; }
+.sellb__points b { display: block; font-weight: var(--w-semi); }
+.sellb__points span { color: var(--text-dim); text-wrap: pretty; }
+/* A lot's steps are done in order, so they are numbered. */
+.sellb__points--steps li { position: relative; padding-left: 40px; counter-increment: sellb; }
+.sellb__points--steps li::before {
+  content: counter(sellb); position: absolute; left: 0; top: 0; width: 26px; height: 26px; border-radius: 50%;
+  display: grid; place-items: center; background: var(--surface-2); font-size: var(--t-sm); font-weight: var(--w-bold);
+}
+.sellb__more { margin: var(--s4) 0 calc(var(--s3) * -1); padding-top: var(--s6); border-top: 1px solid var(--border); }
+
 .sellb__chapter { scroll-margin-top: calc(var(--nav-h) + var(--s4)); outline: none; }
-.sellb__chapter > h2, .sellb__end h2 { font-size: var(--t-xl); text-wrap: balance; }
+.sellb__chapterhead { font-size: var(--t-lg); }
+.sellb__end h2 { font-size: var(--t-xl); text-wrap: balance; }
 .sellb__note { margin: var(--s2) 0 0; max-width: 60ch; color: var(--text-dim); }
 .sellb__grid { display: grid; gap: 28px 20px; margin: var(--s4) 0 0; padding: 0; list-style: none; }
 .sellb__item { min-width: 0; }
-.sellb__item h3 { margin-top: var(--s3); font-size: var(--t-md); }
+.sellb__item h4 { margin-top: var(--s3); font-size: var(--t-md); }
 .sellb__item p { margin: var(--s1) 0 0; max-width: 52ch; color: var(--text-dim); text-wrap: pretty; }
 .sellb__end { padding: var(--s5) 0 var(--s6); border-top: 1px solid var(--border); }
 .sellb__end p { margin: var(--s2) 0 0; color: var(--text-dim); }
@@ -26,6 +44,8 @@
 @media (min-width: 720px) {
   .sellb { gap: var(--s7); padding-top: var(--s6); }
   .sellb__hero { grid-template-columns: minmax(0, 1fr) minmax(0, 1.1fr); align-items: center; gap: var(--s6); }
+  .sellb__spot { grid-template-columns: minmax(0, 1.1fr) minmax(0, 1fr); gap: var(--s6); }
+  .sellb__spotfilm { position: sticky; top: calc(var(--nav-h) + var(--s4)); }
 }
 @media (min-width: 1000px) { .sellb__grid { grid-template-columns: repeat(3, minmax(0, 1fr)); } }
 @media (hover: hover) and (pointer: fine) { .sellb__jump button:hover { background: var(--surface-hover); } }
