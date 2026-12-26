@@ -1,6 +1,11 @@
-/* What a guest sees on Sell: the features, each with a little film. */
-.sellb { display: grid; gap: var(--s6); padding-top: var(--s5); }
-.sellb__hero { display: grid; gap: 20px; }
+/* What a guest sees on Sell: every feature in a block of its own, with a little film. */
+.sellb { display: grid; gap: var(--s4); padding-top: var(--s4); }
+.sellb__hero, .sellb__spot, .sellb__end { border-radius: var(--r-xl); padding: var(--s3); }
+.sellb__hero {
+  display: grid; gap: 20px;
+  background: radial-gradient(120% 90% at 100% 0%, color-mix(in srgb, #148A8F 48%, transparent), transparent 70%), var(--surface);
+}
+.sellb__pitch { padding: var(--s3) var(--s2) 0; }
 .sellb__pitch h1 { font-size: var(--t-2xl); text-wrap: balance; }
 .sellb__pitch p { margin: var(--s3) 0 0; max-width: 46ch; color: var(--text-dim); font-size: var(--t-md); text-wrap: pretty; }
 .sellb__acts { display: flex; flex-wrap: wrap; gap: 10px; margin-top: 18px; }
@@ -12,42 +17,65 @@
   background: var(--surface); color: var(--text); font: inherit; font-size: var(--t-sm); font-weight: var(--w-semi); cursor: pointer;
 }
 
-.sellb__spot { display: grid; gap: 18px; align-items: start; }
-.sellb__spot, .sellb__more { scroll-margin-top: calc(var(--nav-h) + var(--s4)); outline: none; }
-.sellb__spot h2, .sellb__more { font-size: var(--t-xl); text-wrap: balance; }
-.sellb__tag { width: fit-content; margin: 10px 0 0; padding: 3px 10px; border-radius: var(--r-pill); background: var(--violet-soft); color: var(--violet-pale); font-size: var(--t-xs); font-weight: var(--w-semi); }
-.sellb__lede { margin: 10px 0 0; max-width: 60ch; color: var(--text-dim); font-size: var(--t-md); text-wrap: pretty; }
-.sellb__points { display: grid; gap: 14px; margin: 18px 0 0; padding: 0; list-style: none; counter-reset: sellb; }
-.sellb__points li { max-width: 60ch; }
-.sellb__points b { display: block; font-weight: var(--w-semi); }
-.sellb__points span { color: var(--text-dim); text-wrap: pretty; }
+/* A main feature: a panel in its film's colour, its parts as tiles along the foot. */
+.sellb__spot { display: grid; gap: var(--s4); background: color-mix(in srgb, var(--sky) 30%, var(--surface)); }
+.sellb__spot, .sellb__more, .sellb__chapter { scroll-margin-top: calc(var(--nav-h) + var(--s4)); outline: none; }
+.sellb__spottext { padding: 0 var(--s2); }
+.sellb__spot h2, .sellb__more, .sellb__end h2 { font-size: var(--t-xl); text-wrap: balance; }
+.sellb__tag { width: fit-content; margin: 0 0 10px; padding: 3px 10px; border-radius: var(--r-pill); background: var(--gold-text); color: var(--gold-ink); font-size: var(--t-xs); font-weight: var(--w-bold); }
+.sellb__lede { margin: 10px 0 0; max-width: 56ch; color: #D5DCEA; font-size: var(--t-md); text-wrap: pretty; }
+.sellb__points { display: grid; gap: var(--s2); margin: 0; padding: 0; list-style: none; counter-reset: sellb; }
+.sellb__points li { padding: 14px; border-radius: 14px; background: color-mix(in srgb, var(--sky) 14%, var(--bg)); }
+.sellb__points b { display: block; margin-bottom: 3px; font-weight: var(--w-semi); }
+.sellb__points span { color: #BAC6DA; font-size: var(--t-sm); text-wrap: pretty; }
 /* A lot's steps are done in order, so they are numbered. */
-.sellb__points--steps li { position: relative; padding-left: 40px; counter-increment: sellb; }
-.sellb__points--steps li::before {
-  content: counter(sellb); position: absolute; left: 0; top: 0; width: 26px; height: 26px; border-radius: 50%;
-  display: grid; place-items: center; background: var(--surface-2); font-size: var(--t-sm); font-weight: var(--w-bold);
+.sellb__points--steps li { counter-increment: sellb; }
+.sellb__points--steps b::before {
+  content: counter(sellb); display: inline-grid; place-items: center; width: 24px; height: 24px; margin-right: var(--s2); border-radius: 50%;
+  background: var(--gold-text); color: var(--gold-ink); font-size: var(--t-xs); font-weight: var(--w-bold);
 }
-.sellb__more { margin: var(--s4) 0 calc(var(--s3) * -1); padding-top: var(--s6); border-top: 1px solid var(--border); }
 
-.sellb__chapter { scroll-margin-top: calc(var(--nav-h) + var(--s4)); outline: none; }
+.sellb__more { margin-top: var(--s5); }
+.sellb__chapter { padding-top: var(--s3); }
 .sellb__chapterhead { font-size: var(--t-lg); }
-.sellb__end h2 { font-size: var(--t-xl); text-wrap: balance; }
 .sellb__note { margin: var(--s2) 0 0; max-width: 60ch; color: var(--text-dim); }
-.sellb__grid { display: grid; gap: 28px 20px; margin: var(--s4) 0 0; padding: 0; list-style: none; }
-.sellb__item { min-width: 0; }
-.sellb__item h4 { margin-top: var(--s3); font-size: var(--t-md); }
-.sellb__item p { margin: var(--s1) 0 0; max-width: 52ch; color: var(--text-dim); text-wrap: pretty; }
-.sellb__end { padding: var(--s5) 0 var(--s6); border-top: 1px solid var(--border); }
-.sellb__end p { margin: var(--s2) 0 0; color: var(--text-dim); }
+.sellb__grid { display: grid; gap: var(--s3); margin: var(--s3) 0 0; padding: 0; list-style: none; }
+/* One feature: the film fills the top of its card, the words sit under it. */
+.sellb__item { min-width: 0; overflow: hidden; border-radius: var(--r-lg); background: color-mix(in srgb, var(--sky) 15%, var(--surface)); }
+.sellb__item .sfilm { border-radius: 0; }
+.sellb__itemtext { padding: 14px var(--s4) 18px; }
+.sellb__item h4 { font-size: var(--t-md); }
+.sellb__item p { margin: 5px 0 0; max-width: 56ch; color: #BAC6DA; text-wrap: pretty; }
 
-@media (min-width: 640px) { .sellb__grid { grid-template-columns: repeat(2, minmax(0, 1fr)); } }
-@media (min-width: 720px) {
-  .sellb { gap: var(--s7); padding-top: var(--s6); }
-  .sellb__hero { grid-template-columns: minmax(0, 1fr) minmax(0, 1.1fr); align-items: center; gap: var(--s6); }
-  .sellb__spot { grid-template-columns: minmax(0, 1.1fr) minmax(0, 1fr); gap: var(--s6); }
-  .sellb__spotfilm { position: sticky; top: calc(var(--nav-h) + var(--s4)); }
+.sellb__end { margin: var(--s4) 0 var(--s5); padding: var(--s5) var(--s4); background: radial-gradient(110% 140% at 0% 100%, color-mix(in srgb, #3F1D8F 80%, transparent), transparent 75%), var(--surface); }
+.sellb__end p { margin: var(--s2) 0 0; color: #BAC6DA; }
+
+@media (min-width: 640px) {
+  .sellb__points { display: flex; flex-wrap: wrap; }
+  .sellb__points li { flex: 1 1 200px; }
 }
-@media (min-width: 1000px) { .sellb__grid { grid-template-columns: repeat(3, minmax(0, 1fr)); } }
+@media (min-width: 640px) and (max-width: 999px) {
+  .sellb__grid { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  /* An odd one out takes the whole row, picture beside words. */
+  .sellb__item:last-child:nth-child(odd) { grid-column: 1 / -1; display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); align-items: center; }
+}
+@media (min-width: 720px) {
+  .sellb { gap: 20px; padding-top: var(--s5); }
+  .sellb__hero, .sellb__spot { padding: 20px; }
+  .sellb__hero, .sellb__spot { grid-template-columns: repeat(2, minmax(0, 1fr)); align-items: center; gap: 20px; }
+  .sellb__pitch { padding: 0 var(--s4); }
+  .sellb__spottext { padding: 0 var(--s3); }
+  .sellb__spot h2 { font-size: var(--t-2xl); }
+  .sellb__points { grid-column: 1 / -1; }
+  .sellb__end { padding: 40px 36px; }
+}
+/* Three to a row; what is left over shares its row evenly, so none ends half empty. */
+@media (min-width: 1000px) {
+  .sellb__grid { grid-template-columns: repeat(6, minmax(0, 1fr)); gap: var(--s4); }
+  .sellb__item { grid-column: span 2; }
+  .sellb__grid[data-over='2'] .sellb__item:nth-last-child(-n + 2),
+  .sellb__grid[data-over='1'] .sellb__item:nth-last-child(-n + 4) { grid-column: span 3; }
+}
 @media (hover: hover) and (pointer: fine) { .sellb__jump button:hover { background: var(--surface-hover); } }
 
 /* ── The films ─────────────────────────────────────────────────────────── */
