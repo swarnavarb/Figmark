@@ -1,6 +1,6 @@
 import { firstNameOf, fullNameOf } from '../../../shared/names';
 import { TEXT_SIZES, readTextSize, setTextSize, type TextSize } from '../textSize';
-import { useEffect, useState, type FormEvent } from 'react';
+import { useEffect, useRef, useState, type FormEvent } from 'react';
 import { Link, Navigate, useLocation, useNavigate, useSearchParams } from 'react-router-dom';
 import { labelFor } from '@shared/fulfilment';
 import { actionsFor } from '@shared/orders';
@@ -11,6 +11,7 @@ import { ApiRequestError, api, type OwnerProof, type SavedStoreCard, type Activi
 import { listingRarity } from '@shared/quest';
 import { LootCard } from './FeedPage';
 import { SkeletonText, useToast } from '../components/Feedback';
+import { isRestoringScroll, stillLoading } from '../components/ScrollManager';
 import { SkelCards, SkelGrid, SkelRows } from '../components/PageSkeletons';
 import { CollectionPreview, CollectorHeader, PurchasedCollection, WinsTab, useStuck } from './CollectorProfile';
 import { SocialPostCard } from '../components/SocialPost';
@@ -67,7 +68,7 @@ function waitingOn(data: ActivityResponse, userId: string) {
 
 /**
  * Brings a sticky row of tabs to where it pins - just under the header - and
- * slides its chosen tab to the row's start, as the menu's Saves opens it.
+ * slides its chosen tab into view, as the menu's Saves and Settings open it.
  *
  * Held there while the page above it fills in (the header, the shelf and the
  * verification card all arrive after the tabs), so a late picture does not
@@ -97,8 +98,10 @@ function pinTabs(row: HTMLElement | null): () => void {
       if (on) el.scrollLeft = Math.max(0, on.offsetLeft - parseFloat(getComputedStyle(el).paddingLeft || '0'));
       if (y !== lastY) { lastY = y; quietSince = now; }
     }
+    // What is still loading above will move the row when it arrives.
+    if (stillLoading()) quietSince = now;
     // Settled: the target has not moved for a while, or it has been long enough.
-    if ((el && now - quietSince > 600) || now - started > 4000) { stop(); return; }
+    if ((el && now - quietSince > 1500) || now - started > 12000) { stop(); return; }
     frame = requestAnimationFrame(step);
   };
   for (const kind of ['wheel', 'touchstart', 'keydown', 'mousedown'] as const) window.addEventListener(kind, stop, { passive: true });
@@ -151,21 +154,29 @@ export function ProfilePage() {
   const [tabsRef, stuck, tabsAttach] = useStuck<HTMLDivElement>();
   const verify = useVerifyStatus();
   const location = useLocation();
+  /** The history entry this page opened on, to tell arriving on a tab from tapping one. */
+  const openedAt = useRef(location.key);
   /** Edit profile: the Settings tab, scrolled to, so the tap lands somewhere visible. */
   const editProfile = () => navigate({ search: '?tab=settings', hash: '#settings' }, { replace: true });
 
-  // `#settings` (from Edit profile here or on your public page) brings the
-  // settings into view once the tab has rendered; `#phone`, `#notifications`
+  // `#settings` (from the profile menu or Edit profile), or arriving on the
+  // Settings tab from another page, pins the tabs under the header with
+  // Settings showing in them, its cards right below; `#phone`, `#notifications`
   // and `#password` (from Quests and elsewhere) bring their own section.
   // `#ready` (from Add to collection on an order) brings the deliveries
   // waiting to be added into view; a hash naming nothing on the page lands on
   // the tabs, so the opened tab is at least on screen.
   useEffect(() => {
-    if (!location.hash || deciding) return;
-    const id = location.hash.slice(1);
+    if (deciding) return;
+    const arrived = location.key === openedAt.current && asked === 'settings';
+    const id = location.hash.slice(1) || (arrived ? 'settings' : '');
+    if (!id) return;
     // `#tabs` (Saves and the like, from the profile menu): the row of tabs
     // pinned under the header, the opened one first in it, from the start.
-    if (id === 'tabs') return pinTabs(tabsRef.current);
+    if (id === 'tabs' || id === 'settings') {
+      // Coming Back here returns to the spot you left instead.
+      return isRestoringScroll() ? undefined : pinTabs(tabsRef.current);
+    }
     // The section may render a while after the tab (the collection waits on
     // the server): keep looking for a few seconds, then settle for the tabs.
     let tries = 0;
@@ -245,7 +256,7 @@ export function ProfilePage() {
           {user.username ? (
             <Link to={`/${user.username}`} style={{ color: 'inherit' }}>View your public page</Link>
           ) : (
-            <button type="button" className="linklike" onClick={() => setTab('settings')}>Pick a username</button>
+            <button type="button" className="linklike" onClick={editProfile}>Pick a username</button>
           )}
           {user.sellerProfile?.username && (
             <>
