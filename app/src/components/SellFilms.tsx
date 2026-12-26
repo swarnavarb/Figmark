@@ -127,7 +127,7 @@ const THINGS = {
 } as const;
 
 /** A thing for sale, on its own coloured tile. */
-function Thing({ kind, size = 26 }: { kind: keyof typeof THINGS; size?: number }) {
+export function Thing({ kind, size = 26 }: { kind: keyof typeof THINGS; size?: number }) {
   const [back, drawing] = THINGS[kind];
   return <g transform={`scale(${size / 26})`}><rect width="26" height="26" rx="7" fill={back} />{drawing}</g>;
 }

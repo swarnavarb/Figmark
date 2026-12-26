@@ -1,24 +1,35 @@
 /* What a guest sees on Sell: why, then the main features one screen at a
    time, then every feature in a block of its own. */
 .sellb { --bar-h: 60px; display: grid; grid-template-columns: minmax(0, 1fr); gap: var(--s4); padding-top: var(--s4); }
-.sellb__hero, .sellb__spot, .sellb__end { border-radius: var(--r-xl); }
-.sellb__pitch { padding: var(--s3) var(--s1) 0; }
-.sellb__pitch h1 { font-size: clamp(3rem, 9.5vw, 6.6rem); line-height: 0.98; letter-spacing: -0.035em; text-wrap: balance; }
-.sellb__pitch h1 span { display: inline-block; white-space: pre; }
-.sellb__pitch p { margin: 18px 0 0; max-width: 58ch; color: #BAC6DA; font-size: var(--t-md); line-height: 1.6; text-wrap: pretty; }
-.sellb__pitch p b { color: var(--text); font-weight: var(--w-semi); }
+.sellb__spot, .sellb__lots, .sellb__end { border-radius: var(--r-xl); }
 .sellb__acts { display: flex; flex-wrap: wrap; gap: 10px; margin-top: 18px; }
 
-/* The five answers: one screen, and a button for each that also says it in full. */
-.sellb__why { display: grid; gap: var(--s3); margin-top: 28px; padding: var(--s3); border-radius: var(--r-xl); background: color-mix(in srgb, var(--sky) 34%, var(--surface)); transition: background-color 500ms ease; }
-.sellb__why .sfilm { transition: background-color 500ms ease; }
+/* Why: one block in the colour of the reason being shown, its demo on the same ground. */
+.sellb__hero { display: grid; gap: var(--s3); padding: 28px var(--s3) var(--s3); border-radius: 28px; color: #FFFFFF; transition: background-color 600ms ease; }
+.sellb__hero .sfilm { border-radius: 0; transition: background-color 600ms ease; }
+.sellb__pitch { padding: 0 var(--s2); }
+.sellb__pitch h1 { color: #FFFFFF; font-size: clamp(3.1rem, 7.4vw, 6rem); line-height: 0.95; letter-spacing: -0.035em; text-wrap: balance; }
+.sellb__pitch h1 span { display: inline-block; white-space: pre; }
+.sellb__pitch p { margin: 18px 0 0; max-width: 58ch; color: rgba(255, 255, 255, 0.86); font-size: var(--t-md); line-height: 1.6; text-wrap: pretty; }
+.sellb__pitch p b { color: #FFFFFF; font-weight: var(--w-bold); }
 .sellb__roles, .sellb__points { display: grid; gap: var(--s2); margin: 0; padding: 0; list-style: none; }
+.sellb__role {
+  display: grid; grid-template-columns: 44px 1fr; column-gap: var(--s3); align-items: center; width: 100%; height: 100%; padding: var(--s3); border: 0; border-radius: 18px;
+  background: rgba(8, 11, 18, 0.42); color: #FFFFFF; font: inherit; text-align: left; cursor: pointer;
+  transition: background-color 300ms ease, color 300ms ease, transform 160ms var(--ease-out);
+}
+.sellb__role svg { grid-row: 1 / 3; box-sizing: border-box; width: 44px; height: 44px; padding: 10px; border-radius: 13px; background: rgba(255, 255, 255, 0.16); transition: background-color 300ms ease; }
+.sellb__role b { align-self: end; font-weight: var(--w-bold); }
+.sellb__role span { align-self: start; font-size: var(--t-sm); opacity: 0.88; text-wrap: pretty; }
+.sellb__role[aria-pressed='true'] { background: #FFFFFF; color: #1C1438; }
+.sellb__role[aria-pressed='true'] svg { background: #FFD166; }
+.sellb__role:active, .sellb__pick:active { transform: scale(0.985); }
+
 .sellb__pick {
   position: relative; display: block; width: 100%; min-height: 44px; padding: 13px 14px; border: 0; border-radius: 14px;
   background: color-mix(in srgb, var(--sky) 12%, var(--bg)); color: var(--text); font: inherit; text-align: left; cursor: pointer;
   transition: background-color 300ms ease, transform 160ms var(--ease-out);
 }
-.sellb__pick:active { transform: scale(0.985); }
 .sellb__pick b { display: block; margin-bottom: 3px; font-weight: var(--w-semi); }
 .sellb__pick span { display: block; color: #BAC6DA; font-size: var(--t-sm); text-wrap: pretty; }
 .sellb__pick[aria-pressed='true'] { background: var(--sky); }
@@ -38,23 +49,56 @@
 
 /* A main feature: its screen rests in place while its points go by. */
 .sellb__spot { display: grid; gap: var(--s3); padding: var(--s3); background: color-mix(in srgb, var(--sky) 30%, var(--surface)); }
-.sellb__spot, .sellb__all { scroll-margin-top: calc(var(--nav-h) + var(--bar-h) + var(--s3)); outline: none; }
+.sellb__spot, .sellb__lots, .sellb__all { scroll-margin-top: calc(var(--nav-h) + var(--bar-h) + var(--s3)); outline: none; }
 .sellb__side { display: contents; }
 .sellb__spottext { padding: var(--s3) var(--s2) var(--s1); }
-.sellb__spot h2, .sellb__more, .sellb__end h2 { font-size: var(--t-2xl); text-wrap: balance; }
+.sellb__spot h2, .sellb__lots h2, .sellb__more, .sellb__end h2 { font-size: var(--t-2xl); text-wrap: balance; }
 .sellb__tag { width: fit-content; margin: 0 0 10px; padding: 3px 10px; border-radius: var(--r-pill); background: var(--gold-text); color: var(--gold-ink); font-size: var(--t-xs); font-weight: var(--w-bold); }
 .sellb__lede { margin: 10px 0 0; max-width: 56ch; color: #D5DCEA; font-size: var(--t-md); text-wrap: pretty; }
 /* On its own ground, so points pass behind it cleanly. */
 .sellb__screen { position: sticky; top: calc(var(--nav-h) + var(--bar-h)); z-index: 2; margin: 0 calc(var(--s3) * -1); padding: var(--s2) var(--s3); background: inherit; background-color: color-mix(in srgb, var(--sky) 30%, var(--surface)); }
-.sellb__points { counter-reset: sellb; }
 .sellb__points .sellb__pick { padding: 18px var(--s4); }
 .sellb__points .sellb__pick b { font-size: var(--t-md); }
-/* A lot's steps are done in order, so they are numbered. */
-.sellb__points--steps li { counter-increment: sellb; }
-.sellb__points--steps b::before {
-  content: counter(sellb); display: inline-grid; place-items: center; width: 26px; height: 26px; margin-right: 10px; border-radius: 50%;
-  background: var(--gold-text); color: var(--gold-ink); font-size: var(--t-sm); font-weight: var(--w-bold);
+
+/* Lots and routes: the idea in three steps, then a lot to try it on. */
+.sellb__lots { display: grid; gap: 18px; padding: var(--s3); background: var(--sky); }
+.sellb__lots .sellb__lede { color: #E4DCF7; }
+.sellb__steps { display: grid; gap: 14px; margin: 0; padding: 0 var(--s2); list-style: none; counter-reset: sellb; }
+.sellb__steps li { position: relative; padding-left: 48px; counter-increment: sellb; }
+.sellb__steps li::before { content: counter(sellb); position: absolute; left: 0; top: 0; display: grid; place-items: center; width: 34px; height: 34px; border-radius: 50%; background: #FFD166; color: #1C1438; font: 700 var(--t-md) var(--display); }
+.sellb__steps b { display: block; font-size: var(--t-md); font-weight: var(--w-bold); }
+.sellb__steps span { color: #E4DCF7; font-size: var(--t-sm); text-wrap: pretty; }
+.sellb__after { margin: 0; padding: 0 var(--s2) var(--s2); max-width: 74ch; color: #E4DCF7; text-wrap: pretty; }
+
+.selllot { display: grid; gap: var(--s2); padding: var(--s3); border-radius: var(--r-lg); background: #1D0D49; }
+.selllot__side { min-width: 0; }
+.selllot__who { display: flex; align-items: center; gap: var(--s2); margin: 0 0 10px; font-weight: var(--w-bold); color: #FFD166; }
+.selllot__lot { padding: var(--s4); border-radius: 16px; background: #FFFFFF; color: #1C1438; }
+.selllot__name { display: flex; justify-content: space-between; align-items: baseline; gap: var(--s2); margin: 0; }
+.selllot__name b { font: 700 var(--t-lg) var(--display); }
+.selllot__name span, .selllot__buyer small { color: #5F5680; font-size: var(--t-sm); }
+.selllot__steps { margin: 14px 0 0; padding: 0; list-style: none; }
+.selllot__steps li { position: relative; display: flex; align-items: center; gap: var(--s3); min-height: 40px; color: #5F5680; transition: color 250ms ease; }
+.selllot__steps li:not(:last-child)::after { content: ''; position: absolute; left: 11.5px; top: 32px; height: 16px; width: 3px; background: #D9D2EE; transition: background-color 250ms ease; }
+.selllot__steps li[data-state='done']:not(:last-child)::after { background: #148A57; }
+.selllot__steps li[data-state='done'], .selllot__steps li[data-state='next'] { color: #1C1438; font-weight: var(--w-semi); }
+.selllot__dot { display: grid; place-items: center; flex: none; box-sizing: border-box; width: 26px; height: 26px; border: 3px solid #D9D2EE; border-radius: 50%; color: #FFFFFF; transition: background-color 250ms ease, border-color 250ms ease; }
+[data-state='next'] .selllot__dot { border-color: #6D3BEB; }
+[data-state='done'] .selllot__dot { background: #148A57; border-color: #148A57; }
+.selllot__tick {
+  display: flex; align-items: center; justify-content: center; gap: var(--s2); width: 100%; min-height: 50px; margin-top: 14px; padding: 8px 14px; border: 0; border-radius: 13px;
+  background: #6D3BEB; color: #FFFFFF; font: inherit; font-weight: var(--w-bold); cursor: pointer; transition: background-color 200ms ease, transform 140ms var(--ease-out);
 }
+.selllot__tick:active { transform: scale(0.97); }
+.selllot__to { display: grid; place-items: center; justify-self: center; width: 44px; height: 44px; border-radius: 50%; background: #FFD166; color: #1C1438; transform: rotate(90deg); }
+.selllot__buyers { display: grid; gap: var(--s2); margin: 0; padding: 0; list-style: none; }
+.selllot__buyers li { display: flex; align-items: center; gap: var(--s3); padding: var(--s3); border-radius: 16px; background: #FFFFFF; color: #1C1438; }
+.selllot__buyers svg { flex: none; }
+.selllot__buyer { flex: 1; min-width: 0; }
+.selllot__buyer small { margin-left: 6px; }
+.selllot__told { display: block; margin-top: 2px; color: #0F7046; font-weight: var(--w-semi); }
+.selllot[data-done='0'] .selllot__told { color: #5F5680; }
+.selllot__rest { margin: 10px 0 0; min-height: 3em; color: #E4DCF7; font-size: var(--t-sm); }
 
 /* Every feature's name, sliding past. */
 .sellb__drift { display: grid; gap: 10px; margin: var(--s5) calc(var(--page-pad) * -1); overflow: clip; }
@@ -84,9 +128,20 @@
 }
 @media (min-width: 720px) {
   .sellb { gap: 20px; padding-top: var(--s5); }
-  .sellb__pitch p { font-size: var(--t-lg); }
-  .sellb__because { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: 40px; align-items: end; }
-  .sellb__why { grid-template-columns: minmax(0, 1.25fr) minmax(0, 1fr); align-items: center; gap: 20px; padding: 20px; }
+  .sellb__hero { grid-template-columns: minmax(0, 1fr) minmax(0, 1.08fr); align-items: center; gap: 24px 28px; padding: 40px 24px 24px; }
+  .sellb__pitch { padding: 0 0 0 var(--s4); }
+  .sellb__acts { margin-top: 26px; }
+  .sellb__roles { grid-column: 1 / -1; grid-template-columns: repeat(5, minmax(0, 1fr)); gap: 10px; }
+  .sellb__role { grid-template-columns: 1fr; grid-template-rows: auto auto 1fr; row-gap: 4px; padding: var(--s4); }
+  .sellb__role svg { grid-row: auto; margin-bottom: 10px; }
+  .sellb__lots { gap: 28px; padding: 32px 28px; }
+  .sellb__lots .sellb__spottext { padding: 0 var(--s2); }
+  .sellb__lots h2 { max-width: 20ch; font-size: clamp(2.1rem, 4.4vw, 3.4rem); line-height: 1.04; }
+  .sellb__steps { grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 28px; }
+  .selllot { grid-template-columns: minmax(0, 1fr) auto minmax(0, 1fr); align-items: center; gap: 20px; padding: 24px; }
+  .selllot__to { transform: none; }
+  .selllot__side { align-self: start; }
+  .selllot__rest { min-height: 1.5em; }
   .sellb__spot { grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 28px; padding: 20px; }
   .sellb__side { display: block; position: sticky; top: calc(var(--nav-h) + var(--bar-h) + 20px); align-self: start; }
   .sellb__spottext { padding: var(--s2) var(--s2) 20px; }
@@ -110,6 +165,8 @@
 @media (hover: hover) and (pointer: fine) {
   .sellb__jump button:not([aria-current]):hover, .sellb__filter button[aria-pressed='false']:hover { background: var(--surface-hover); }
   .sellb__pick[aria-pressed='false']:hover { background: color-mix(in srgb, var(--sky) 34%, var(--bg)); }
+  .sellb__role[aria-pressed='false']:hover { background: rgba(8, 11, 18, 0.62); }
+  .selllot__tick:hover { background: #5A2BD1; }
   .sellb__item:hover { background: color-mix(in srgb, var(--sky) 42%, var(--surface)); }
 }
 
@@ -118,6 +175,7 @@
    that can; in the others everything is simply in place. */
 @media (prefers-reduced-motion: no-preference) {
   html:not([data-motion='reduced']) .sellb__pitch h1 span { animation: sellb-word 700ms var(--ease-out) backwards; }
+  html:not([data-motion='reduced']) .selllot__told { animation: sellb-told 420ms var(--ease-out) backwards; }
   html:not([data-motion='reduced']) .sfilm__svg { animation: sellb-cut 260ms var(--ease-out); }
   @supports (animation-timeline: view()) {
     html:not([data-motion='reduced']) .sellb__read {
@@ -133,6 +191,7 @@
   }
 }
 @keyframes sellb-word { from { opacity: 0; transform: translateY(0.5em) rotate(4deg); } }
+@keyframes sellb-told { from { opacity: 0; transform: translateY(10px); } }
 @keyframes sellb-cut { from { opacity: 0; transform: scale(0.97); } }
 @keyframes sellb-read { from { transform: scaleX(0); } }
 @keyframes sellb-rise { from { opacity: 0.2; transform: translateY(48px); } }
