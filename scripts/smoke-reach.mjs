@@ -19,6 +19,8 @@ const F = await import(new URL('fulfilment-routes.js', fns));
 const H = await import(new URL('shipping-routes.js', fns));
 const { sitemapRoute } = await import(new URL('sitemap-routes.js', fns));
 const { getRepository } = await import(new URL('api/src/data/index.js', dist));
+const W = await import(new URL('want-routes.js', fns));
+const S = await import(new URL('social-routes.js', fns));
 const { hasArrived } = await import(new URL('shared/services.js', dist));
 const repository = await getRepository();
 
@@ -80,6 +82,39 @@ await check('the sitemap lists what is on sale and its shops, and no private dea
   assert.ok(!res.body.includes(deal.id), 'a private deal stays private');
   const { sellerProfile } = await repository.getUserById(seller.id);
   assert.ok(res.body.includes(`<loc>https://figmark.example/${sellerProfile.username}</loc>`));
+});
+
+await check('a private deal cannot be shared: not on the wants board, not in a post, not bumped', async () => {
+  const buyer = await newBuyer();
+  const hunter = await newBuyer();
+  const deal = await listing({ title: 'Between us two', privateFor: buyer.id });
+  const { want } = await good(call(W.wantPostRoute, hunter, null, { title: 'Between us two figure', category: 'Figures' }));
+  const answer = (listingId) => W.wantOfferRoute({
+    ...req({ headers: seller.headers, params: { id: want.id }, body: { message: 'I have one of these here', listingId, storeId: seller.id } }),
+    query: new URLSearchParams({ buyer: hunter.id }),
+  }, ctx);
+  const postsNaming = async (id) => (await repository.listPosts(seller.id, 500)).filter((post) => post.listingId === id);
+
+  const refused = await answer(deal.id);
+  assert.equal(refused.status, 409, JSON.stringify(refused.jsonBody));
+  assert.equal(refused.jsonBody.error, 'private_deal');
+  assert.equal((await postsNaming(deal.id)).length, 0, 'and nothing went to the feed');
+  assert.equal((await call(C.bumpListingRoute, seller, deal.id, {})).jsonBody.error, 'private_deal');
+
+  // An answer and its post saved before this was refused: neither shows the deal to anybody now.
+  const open = await listing({ title: 'Anybody can buy' });
+  await good(answer(open.id));
+  const [offer] = await repository.listWantOffers(want.id);
+  const read = async () => (await good(W.wantReadRoute({
+    ...req({ params: { id: want.id } }), query: new URLSearchParams({ buyer: hunter.id }),
+  }, ctx))).offers[0].listing;
+  assert.equal((await read()).id, open.id, 'an ordinary item still shows');
+  await repository.saveWantOffer({ ...offer, listingId: deal.id });
+  assert.equal(await read(), null);
+  const [post] = await postsNaming(open.id);
+  await repository.mutatePost(seller.id, post.id, (saved) => ({ ...saved, listingId: deal.id }));
+  const { posts } = await good(call(S.myPostsRoute, seller));
+  assert.equal(posts.find((card) => card.post.id === post.id).listing, null);
 });
 
 await check('stock that is not a whole number of things is refused, not rounded', async () => {

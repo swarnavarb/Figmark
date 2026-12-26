@@ -480,13 +480,16 @@ export function ListingPage() {
               <Svg name="tag" size={15} /> See the listings
             </button>
           )}
-          <span className="buybox__bump">
-            <button className="buybox__bumpbtn" onClick={() => void bump()} disabled={busy}>
-              <span className="buybox__bumpicon" aria-hidden="true"><Glyph name="bolt" size={14} /></span>
-              <span className="buybox__bumptext"><b>Bump</b><small>Top of the feed for 24h</small></span>
-            </button>
-            <InfoTip label="What Bump does"><BumpHelp /></InfoTip>
-          </span>
+          {/* A private deal is never in the feed, so there is nothing to bump. */}
+          {!listing.privateFor && (
+            <span className="buybox__bump">
+              <button className="buybox__bumpbtn" onClick={() => void bump()} disabled={busy}>
+                <span className="buybox__bumpicon" aria-hidden="true"><Glyph name="bolt" size={14} /></span>
+                <span className="buybox__bumptext"><b>Bump</b><small>Top of the feed for 24h</small></span>
+              </button>
+              <InfoTip label="What Bump does"><BumpHelp /></InfoTip>
+            </span>
+          )}
           {/* The next one of the same thing - another size, colour, or the next
               run - starts from this one instead of an empty form. This item is
               untouched; only a new listing is made. */}
