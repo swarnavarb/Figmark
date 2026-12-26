@@ -20,7 +20,7 @@ import { getRepository } from '../data/index.js';
 import { countCompleted, dropFromCollection } from '../delivery.js';
 import {
   Refusal, activeAlert, activeNotices, availableManagers, bringReleaseUpToDate, bringUpToDate, chargeFee, favouredName, finalizeDecided,
-  commit, holdSubject, isManager, loadLedger, settleSubject, takeDownSubject, managerName, newRound, openCaseCount, orderOf, payoutRef, personName, pickManager,
+  commit, holdSubject, isManager, loadLedger, settleSubject, takeDownSubject, managerName, newRound, openCaseCount, orderOf, payoutRef, personName, sideName, pickManager,
   pickManagerFor, recordSettled, releaseOrderFromDispute,
 } from '../community.js';
 import { rupees } from '../../../shared/payments.js';
@@ -711,7 +711,7 @@ async function reply(request: HttpRequest, _context: InvocationContext) {
   const audience = [dispute.raisedBy, dispute.againstUserId, currentRound(dispute)?.managerId];
   await notify(repository, audience, {
     kind: 'dispute_replied',
-    title: `${isParty(dispute, user.id) ? personName(await repository.getUserById(user.id)) : 'The community manager'} wrote on a dispute`,
+    title: `${isParty(dispute, user.id) ? sideName(dispute, await repository.getUserById(user.id)) : 'The community manager'} wrote on a dispute`,
     body: `${order?.itemName ?? dispute.subjectRef?.excerpt ?? ''}: ${text || 'Added evidence'}`.slice(0, 160),
     link: `/dispute/${dispute.id}`,
   }, { except: user.id });
@@ -803,7 +803,7 @@ async function offer(request: HttpRequest, _context: InvocationContext) {
   // An offer nobody hears about is one that sits there until the clock runs
   // out: the other side has to know there is something to take, and the
   // manager that the two of them may be about to settle without a decision.
-  const who = fromManager ? 'The community manager' : personName(await repository.getUserById(user.id));
+  const who = fromManager ? 'The community manager' : sideName(dispute, await repository.getUserById(user.id));
   await notify(repository, [dispute.raisedBy, dispute.againstUserId, currentRound(dispute)?.managerId], {
     kind: 'dispute_replied',
     title: `${who} proposed a settlement`,
@@ -865,8 +865,8 @@ async function accept(request: HttpRequest, _context: InvocationContext) {
     const waitingOn = [dispute.raisedBy, dispute.againstUserId].find((party) => !taken.includes(party));
     if (waitingOn) {
       dispute.offer = { ...proposed, acceptedBy: taken };
-      const named = personName(await repository.getUserById(user.id));
-      const other = personName(await repository.getUserById(waitingOn));
+      const named = sideName(dispute, await repository.getUserById(user.id));
+      const other = sideName(dispute, await repository.getUserById(waitingOn));
       dispute.messages = [...dispute.messages,
         message(user.id, voiceOf(dispute, order, user.id), `Accepted the community manager's proposal. Waiting on ${other}.`, [])];
       dispute.updatedAt = now;
@@ -904,7 +904,7 @@ async function accept(request: HttpRequest, _context: InvocationContext) {
   let saved = await bringReleaseUpToDate(repository, await commit(repository, dispute));
   await recordSettled(repository, saved, order);
   if (order && proposed.kind) await carryOutSettlement(repository, saved, proposed, options.held);
-  saved = (await settleSubject(repository, saved, user.id, personName(await repository.getUserById(user.id)))) ?? saved;
+  saved = (await settleSubject(repository, saved, user.id, sideName(saved, await repository.getUserById(user.id)))) ?? saved;
   order = await releaseOrderFromDispute(repository, saved, order && ((await repository.getOrder(order.id)) ?? order));
 
   if (order) await tellSettled(repository, order, dispute.id, 'settled', user.id);
@@ -954,7 +954,7 @@ async function withdraw(request: HttpRequest, _context: InvocationContext) {
   } else {
     saved = await commit(repository, dispute);
     order = await releaseOrderFromDispute(repository, saved, order);
-    saved = (await settleSubject(repository, saved, user.id, personName(await repository.getUserById(user.id)))) ?? saved;
+    saved = (await settleSubject(repository, saved, user.id, sideName(saved, await repository.getUserById(user.id)))) ?? saved;
   }
   if (order) await tellSettled(repository, order, dispute.id, 'withdrawn', user.id);
   await notify(repository, [currentRound(dispute)?.managerId, dispute.againstUserId], {
@@ -1425,8 +1425,8 @@ async function cases(request: HttpRequest, _context: InvocationContext) {
       status: dispute.status,
       about: dispute.subjectRef ? DISPUTE_SUBJECT_LABELS[dispute.subjectRef.type] : 'Purchase',
       protected: holdsMoney(dispute) && !dispute.subjectRef,
-      raiser: personName(people.get(dispute.raisedBy)),
-      respondent: personName(people.get(dispute.againstUserId)),
+      raiser: sideName(dispute, people.get(dispute.raisedBy)),
+      respondent: sideName(dispute, people.get(dispute.againstUserId)),
       round: round?.n ?? 1,
       myRounds: mine.map((entry) => entry.n),
       waitingOnMe: waiting,

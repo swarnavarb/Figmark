@@ -911,7 +911,7 @@ export function RequestActions({ view, team, onChanged }: {
           </div>
           {!editingAddress && (
             <p className="faint">
-              {request.status === 'billed' ? 'Check it before you pay — it goes out to this address once paid.' : 'You can change it here until you pay the bill.'}
+              {request.status === 'billed' ? 'Check it before you pay — it goes out to this address once paid.' : request.work ? 'You can change it here until it ships.' : 'You can change it here until you pay the bill.'}
             </p>
           )}
           {editingAddress && (
