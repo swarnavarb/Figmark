@@ -53,6 +53,10 @@
    building, sign and lettering included, so it keeps its proportions - with
    a lamp post in each gap. */
 .shopstrip--band .shoptile { flex: 0 0 160px; zoom: 0.86; }
+/* An iPhone's long press sends no contextmenu event, so its link preview is turned off here. */
+.shopstrip--band .shoptile, .shopstrip--band .shoptile * {
+  -webkit-touch-callout: none; -webkit-user-drag: none; user-select: none; -webkit-user-select: none;
+}
 /* A building casts its shadow on the pavement, not a box around itself: the
    wall keeps only its own edge, and a soft pool spreads at its foot. */
 .shopstrip--band .shoptile { box-shadow: inset 0 0 0 1px rgba(255, 255, 255, 0.05); }
