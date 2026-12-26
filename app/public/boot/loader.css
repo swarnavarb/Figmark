@@ -36,7 +36,7 @@
 /* On the way to the welcome tour, the tour's violet (TOUR_GROUND in TopStrip.tsx). */
 :root[data-tour][data-tone] { --boot-top: #150F2E !important; }
 
-/* Home opens on its own first screen (vite.first-screen.ts), so no logo before it. */
+/* Home and Discover open on their own first screen (vite.first-screen.ts), so no logo before it. */
 [data-first] .boot { display: block; overflow: hidden; place-content: normal; justify-items: normal; }
 [data-first] .boot > .fmload, [data-first] .boot > .boot__word { display: none; }
 /* Not pinned, unlike the logo's screen, and no second strip or pinned header
@@ -50,10 +50,11 @@ html:not([data-first]) .boot__page { display: none; }
 /* Somebody signed in has no welcome and no "Log in". */
 /* Both greetings are drawn (WelcomePanel in Trust.tsx): the one for this browser shows. */
 html:not([data-returning]) .boot__page .fmintro--back, [data-returning] .boot__page .fmintro--new { display: none; }
-[data-member] .boot__page .fmintro, [data-member] .boot__page .navlogin { display: none; }
+[data-member] .boot__page .fmintro, [data-member] .boot__page .navlogin,
+[data-member] .boot__page .dischero__guest { display: none; }
 .boot__page .is-tapped { opacity: 0.6; }
 /* Already on the glass: the app's copy does not arrive a second time. */
-[data-first] .boot__page *, [data-first] #root .page, [data-first] #root .qfeed__band { animation: none; }
+[data-first] .boot__page *, [data-first] #root .page, [data-first] #root .qfeed__band, [data-first] #root .dischero, [data-first] #root .dischero__badge { animation: none; }
 
 .fmload { position: relative; width: 112px; height: 112px; display: grid; place-items: center; }
 

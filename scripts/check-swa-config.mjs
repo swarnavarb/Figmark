@@ -92,6 +92,13 @@ check('both bundles are reachable: one served, one fallen back to', () => {
   );
 });
 
+check('Discover is answered with its own first screen', () => {
+  // The build writes it (app/vite.first-screen.ts); without the rewrite the
+  // page still works, only slower, so nothing else would notice.
+  const route = (config.routes ?? []).find((entry) => entry.route === '/discover');
+  assert.equal(route?.rewrite, '/first-discover.html');
+});
+
 check('shared links answer with their preview, not the bare app', () => {
   // WhatsApp and the rest read a link's preview from the HTML it first
   // answers with and never run the app. Lose one of these rewrites and that
