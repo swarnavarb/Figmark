@@ -1,9 +1,10 @@
-/** Money is stored in minor units throughout; only the UI converts. */
+/** Money is stored in minor units throughout; only the UI converts. Paise show when there are any. */
 export function formatMoney(minor: number, currency = 'INR'): string {
   return new Intl.NumberFormat('en-IN', {
     style: 'currency',
     currency,
-    maximumFractionDigits: 0,
+    minimumFractionDigits: Math.round(minor) % 100 === 0 ? 0 : 2,
+    maximumFractionDigits: Math.round(minor) % 100 === 0 ? 0 : 2,
   }).format(minor / 100);
 }
 

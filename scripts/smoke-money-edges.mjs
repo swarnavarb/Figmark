@@ -85,6 +85,97 @@ const order = (id) => repository.getOrder(id);
 const cancelledCredits = async (id) => ((await order(id)).credits ?? []).filter((credit) => credit.origin === 'cancelled');
 const chatOf = async (person, text) => (await repository.listMessagesForHandles([(await repository.getUserById(person.id)).username])).filter((message) => message.body.includes(text));
 
+/* ── The price while somebody is paying ────────────────────────────────── */
+console.log('the price while somebody is paying');
+
+const hold = (buyer, id) => call(O.holdForPaymentRoute, buyer, id, {});
+const reprice = (item, priceMinor) => good(call(C.editListingRoute, seller, item.id, { priceMinor }));
+/** Moves the end of this checkout's time to pay `minutes` into the past. */
+const ranOut = async (id, minutes) => {
+  const until = new Date(Date.now() - minutes * 60_000).toISOString();
+  const saved = await order(id);
+  await repository.updateOrder({ ...saved, priceHeldUntil: until, stockHold: saved.stockHold ? { until } : null });
+};
+
+for (const [name, extra] of [['a set number', {}], ['no fixed count', { quantityMode: 'multiple' }]]) {
+  await check(`the shop raising the price does not change what a buyer was told to send (${name})`, async () => {
+    const buyer = await newBuyer();
+    const item = await listing(extra);
+    const { id } = await cart(buyer, item);
+    await good(hold(buyer, id));
+    await reprice(item, 140_000);
+    assert.equal((await good(call(O.checkoutRoute, buyer, id))).itemMinor, 100_000, 'the checkout still says the old price');
+    await good(claim(buyer, id));
+    const placed = await order(id);
+    assert.equal(placed.unitPriceMinor, 100_000);
+    assert.equal(placed.paymentClaim.amountMinor, 100_000);
+    // The next buyer pays the new one.
+    assert.equal((await cart(await newBuyer(), item)).unitPriceMinor, 140_000);
+  });
+}
+
+await check('saying so just after the time ran out still counts at that price; much later it does not', async () => {
+  const buyer = await newBuyer();
+  const item = await listing();
+  const { id } = await cart(buyer, item);
+  await good(hold(buyer, id));
+  await ranOut(id, 5);
+  await reprice(item, 140_000);
+  await good(claim(buyer, id));
+  assert.equal((await order(id)).paymentClaim.amountMinor, 100_000);
+
+  const late = await newBuyer();
+  const other = await listing();
+  const open = await cart(late, other);
+  await good(hold(late, open.id));
+  await ranOut(open.id, 120);
+  await reprice(other, 140_000);
+  const refused = await claim(late, open.id);
+  assert.equal(refused.jsonBody.error, 'price_changed');
+  assert.match(refused.jsonBody.message, /message the shop first/);
+  assert.equal((await order(open.id)).placedAt, null);
+});
+
+await check('a price that moved before the buyer was told where to pay is shown first', async () => {
+  const buyer = await newBuyer();
+  const item = await listing();
+  const { id } = await cart(buyer, item);
+  await reprice(item, 140_000);
+  const refused = await hold(buyer, id);
+  assert.equal(refused.jsonBody.error, 'price_changed');
+  await good(hold(buyer, id));
+  assert.equal((await order(id)).unitPriceMinor, 140_000);
+});
+
+/* ── Settling, and the credit the shop keeps ───────────────────────────── */
+console.log('settling, and the credit the shop keeps');
+
+await check('a refund agreed out of kept credit leaves the rest of the credit alone', async () => {
+  const { carryOutSettlement } = await import(new URL('api/src/settlement.js', dist));
+  const { settlementOptions, settlementRest } = await import(new URL('shared/disputes.js', dist));
+  const { keptCreditMinor } = await import(new URL('shared/payments.js', dist));
+  for (const [kind, amountMinor, kept, sent] of [['refund', 30_000, 70_000, 30_000], ['store_credit', 30_000, 70_000, 0], ['refund', 100_000, 0, 100_000]]) {
+    const buyer = await newBuyer();
+    const id = await paidOrder(buyer, await listing());
+    await good(cancel(id));
+    const before = await order(id);
+    await repository.updateOrder({ ...before, status: 'cancelled', credits: before.credits.map((credit) => ({ ...credit, status: 'held' })) });
+    const offer = { kind, amountMinor, fromUserId: buyer.id };
+    const said = settlementRest(offer, settlementOptions({ topic: 'general' }, await order(id)));
+    assert.match(said, kept ? /₹700 stays theirs/ : /comes out of the ₹1,000/);
+    await carryOutSettlement(repository, { id: `dsp_${id}`, orderId: id }, offer, false);
+    const after = await order(id);
+    assert.equal(keptCreditMinor(after), kept, `${kind}: what is still kept`);
+    const open = after.credits.filter((credit) => credit.status === 'open').reduce((sum, credit) => sum + credit.amountMinor - credit.refundedMinor, 0);
+    assert.equal(open, sent, `${kind}: what is owed`);
+  }
+});
+
+await check('amounts with paise are not rounded', async () => {
+  const { rupees } = await import(new URL('shared/money.js', dist));
+  assert.deepEqual([rupees(150), rupees(120_000_00), rupees(0)], ['₹1.50', '₹1,20,000', '₹0']);
+});
+
 /* ── Calling an order off ──────────────────────────────────────────────── */
 console.log('calling an order off');
 

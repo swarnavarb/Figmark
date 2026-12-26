@@ -340,6 +340,20 @@ await check('a signed-up account still works on a worker that never saw it', asy
   await assert.rejects(workerB.requireCapability(carried, ['sell']), (err) => err.code === 'verification_required');
 });
 
+await check('a long profile never makes a cookie the browser would drop', async () => {
+  const seeded = await repository.getUserById('usr_demo');
+  const { pro, sellerProfile } = seeded;
+  for (const times of [1, 10, 200]) {
+    seeded.pro = { until: new Date(Date.now() + 86_400_000).toISOString(), trialUsed: false,
+      history: Array.from({ length: times }, (_, n) => ({ id: `pro_${n}`, at: new Date().toISOString(), source: 'purchase', days: 91 })) };
+    seeded.sellerProfile = { ...sellerProfile, bio: 'A long story. '.repeat(times) };
+    const { token } = await auth.login({ identifier: DEMO_EMAIL, password: DEMO_PASSWORD });
+    assert.ok(`figmark_session=${token}`.length < 4_096, `${token.length} characters`);
+    assert.equal((await auth.getCurrentUser(requestWith({ cookie: `figmark_session=${token}` })))?.id, 'usr_demo');
+  }
+  Object.assign(seeded, { pro, sellerProfile });
+});
+
 await check('the snapshot is a fallback, never an override', async () => {
   // A real store stays authoritative: it is consulted first, and a suspended
   // account is refused even though the token still carries a valid snapshot.

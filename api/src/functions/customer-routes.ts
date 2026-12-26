@@ -19,7 +19,7 @@ import { proRefusal } from '../billing.js';
 import { app, type HttpRequest, type InvocationContext } from '@azure/functions';
 import type { Listing, Order, Post, User } from '../../../shared/models.js';
 import type { PartyRef } from '../../../shared/parties.js';
-import { reviewRevealed } from '../../../shared/orders.js';
+import { countsAsSale, reviewRevealed } from '../../../shared/orders.js';
 import {
   GONE_STATUSES, ORDER_SOURCES, PATH_STEPS, VALUE_LABELS, furthestStep, interestOf, matchScore, nextOrderDue, orderSource,
   owedBy, placedOf, reliabilityOf, reliabilityWord, replyTimes, valueLabel, valueOf, vipCutoff,
@@ -578,8 +578,9 @@ async function overview(request: HttpRequest, _context: InvocationContext) {
     const time = Date.parse(placedOf(order));
     return time >= from && time < to;
   };
+  // An "I paid" the shop has not confirmed is not a sale yet, here as on the shop's own summary.
   const figures = (from: number, to: number, fromDay: string, toDay: string) => {
-    const orders = data.orders.filter((order) => within(order, from, to) && !GONE_STATUSES.has(order.status));
+    const orders = data.orders.filter((order) => within(order, from, to) && countsAsSale(order));
     const buyers = new Set(orders.map((order) => order.buyerId));
     const firstOrder = new Map<string, string>();
     for (const order of data.orders) {
@@ -596,7 +597,7 @@ async function overview(request: HttpRequest, _context: InvocationContext) {
       views,
       saves: data.likes.filter((like) => { const time = Date.parse(like.createdAt); return time >= from && time < to; }).length,
       conversion: views > 0 ? Math.round((orders.length / views) * 1000) / 10 : null,
-      averageOrderMinor: orders.length ? Math.round(revenueMinor / orders.length) : 0,
+      averageOrderMinor: orders.length ? Math.round(revenueMinor / orders.length / 100) * 100 : 0,
     };
   };
   const dayList = lastDays(days, at);
@@ -649,7 +650,7 @@ async function overview(request: HttpRequest, _context: InvocationContext) {
     .filter((listing) => listing.status !== 'archived' && !listing.privateFor)
     .map((listing) => {
       const views = viewsBetween(listing.viewLog, dayList[0]!, dayList[dayList.length - 1]!);
-      const orders = data.orders.filter((order) => order.listingId === listing.id && within(order, since, at.getTime() + 1) && !GONE_STATUSES.has(order.status)).length;
+      const orders = data.orders.filter((order) => order.listingId === listing.id && within(order, since, at.getTime() + 1) && countsAsSale(order)).length;
       const saves = data.likes.filter((like) => like.listingId === listing.id && Date.parse(like.createdAt) >= since).length;
       return {
         listingId: listing.id, title: listing.title, photo: photoOf(listing), views, saves, orders,

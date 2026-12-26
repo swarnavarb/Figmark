@@ -29,12 +29,12 @@ import '../styles/PrivateDeal.css';
  */
 export function useMakeDeal() {
   const navigate = useNavigate();
-  return (us: MessageParty, them: MessageParty, start: { from?: MessageDeal | null; calc?: SavedCalc | null; item?: DealItem | null } = {}) => {
-    const { from, calc, item } = start;
+  return (us: MessageParty, them: MessageParty, start: { from?: MessageDeal | null; calc?: SavedCalc | null; item?: DealItem | null; offerMinor?: number } = {}) => {
+    const { from, calc, item, offerMinor } = start;
     navigate(`/sell?store=${encodeURIComponent(us.userId)}`, {
       state: {
         title: calc?.title ?? item?.title ?? from?.title ?? '',
-        priceMinor: calc?.sellingPriceMinor || item?.priceMinor || from?.priceMinor || undefined,
+        priceMinor: offerMinor || calc?.sellingPriceMinor || item?.priceMinor || from?.priceMinor || undefined,
         // A sold out item is the one being asked for again: one, unless they said more.
         quantity: from?.quantity ?? (item ? Math.max(1, item.quantityAvailable) : undefined),
         costSheet: calc?.steps.length ? { templateId: calc.templateId, templateName: calc.templateName, steps: calc.steps } : null,
@@ -52,6 +52,13 @@ export function useMakeDeal() {
 
 const STATE_LABEL: Record<DealState, string> = { live: 'On sale', bought: 'Sold out', expired: 'Expired', gone: 'Taken down' };
 
+/** The offer "Make an offer" writes into a chat, and the price read back out of one. */
+export const offerLine = (price: string): string => `I'd like to offer ${price} for this. Would you take it?`;
+export function offerIn(body: string): number | undefined {
+  const found = /I'd like to offer ₹\s?([\d,]+(?:\.\d+)?) for this/.exec(body);
+  return found ? Math.round(Number(found[1]!.replace(/,/g, '')) * 100) || undefined : undefined;
+}
+
 /**
  * Pick what a private deal starts from: one of the shop's items - sold out and
  * expired ones too, since those are what buyers come asking for - or nothing.
@@ -59,12 +66,14 @@ const STATE_LABEL: Record<DealState, string> = { live: 'On sale', bought: 'Sold 
  * Opened on a particular item (from a message about it), it goes straight
  * there when that item is found.
  */
-export function DealPicker({ us, them, onClose, focus = null }: {
+export function DealPicker({ us, them, onClose, focus = null, offerMinor }: {
   us: MessageParty;
   them: MessageParty;
   onClose: () => void;
   /** An item to start from without asking, when the chat is already about it. */
   focus?: string | null;
+  /** What the buyer offered for that item: the deal opens at their price. */
+  offerMinor?: number;
 }) {
   const makeDeal = useMakeDeal();
   const [items, setItems] = useState<DealItem[] | null>(null);
@@ -78,7 +87,7 @@ export function DealPicker({ us, them, onClose, focus = null }: {
       .then(({ items: found }) => {
         if (cancelled) return;
         const hit = focus ? found.find((item) => item.id === focus) : null;
-        if (hit) makeDeal(us, them, { item: hit });
+        if (hit) makeDeal(us, them, { item: hit, offerMinor });
         else setItems(found);
       })
       .catch((err: unknown) => !cancelled && setError(err instanceof ApiRequestError ? err.message : 'Could not load your items.'));

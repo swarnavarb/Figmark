@@ -2470,6 +2470,12 @@ export interface Order extends BaseDocument {
    * the seller directly stops being theirs. Null or past means nothing is held.
    */
   stockHold?: { until: string } | null;
+  /**
+   * While this is a checkout: until when the price stays what the buyer was
+   * told to send, whatever the seller changes meanwhile. Set when they are
+   * shown where to pay; see `priceHeld`.
+   */
+  priceHeldUntil?: string | null;
   /** When earlier holds on this checkout ran out unpaid: counted to stop one buyer blocking items. */
   lapsedHolds?: string[];
   /**

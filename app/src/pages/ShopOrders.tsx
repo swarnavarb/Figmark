@@ -1879,7 +1879,7 @@ function OrderRow({
     currency: row.currency,
     dispatched: Boolean(row.dispatchedAt) || row.status === 'shipped',
     shipment: row.shipment,
-    receivedAt: null,
+    receivedAt: row.receivedAt ?? null,
     inHand: row.inHand,
     disputed: row.holdState === 'disputed',
     closure: row.closure,

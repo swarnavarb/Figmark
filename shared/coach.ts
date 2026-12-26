@@ -1,5 +1,5 @@
 import { applyLearning } from './coach-learn.js';
-import { rupees } from './money.js';
+import { wholeRupees as rupees } from './money.js';
 
 /**
  * The shop coach: what a seller should do next, and when.

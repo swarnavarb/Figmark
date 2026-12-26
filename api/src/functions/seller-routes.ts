@@ -10,7 +10,7 @@ import { actionsFor, buyerSettled, countsAsSale, disputeSubjects, isCancelledLik
 import { creditIsLive, creditLeft, expiresSoon, isExpired, isLowStock, keptCreditMinor, orderMoney, upiProblem } from '../../../shared/payments.js';
 import { orderTotalMinor } from '../../../shared/service-stores.js';
 import { payoutsOf } from '../../../shared/payouts.js';
-import { dayKey as indiaDay } from '../../../shared/seller-data.js';
+import { dayKey as indiaDay, lastDays, viewsBetween } from '../../../shared/seller-data.js';
 import { orderLines } from '../../../shared/pieces.js';
 import { USERNAME_PROBLEMS, checkUsername, suggestUsername } from '../../../shared/handles.js';
 import { personRef } from '../../../shared/parties.js';
@@ -717,15 +717,15 @@ async function sellDashboard(request: HttpRequest, _context: InvocationContext) 
     return error(403, 'forbidden', 'You cannot see that store’s work.');
   }
 
-  const [figures, listings, lots, drafts] = await Promise.all([
+  const [figures, everyListing, lots, drafts] = await Promise.all([
     seesOrders || seesMoney || seesLots ? repository.listOrderFiguresForSeller(storeId) : Promise.resolve([]),
     // Every listing of theirs, not only those on sale: sold-out and expired
     // items are counted below, and the on-sale filter does the rest.
-    repository.listListings({ sellerId: storeId, limit: 10_000, includeHidden: true })
-      .then((rows) => rows.filter((listing) => listing.status !== 'archived')),
+    repository.listListings({ sellerId: storeId, limit: 10_000, includeHidden: true }),
     seesLots ? repository.listLots({ sellerId: storeId, limit: 10_000 }) : Promise.resolve([]),
     seesListings ? repository.listListingDrafts(storeId) : Promise.resolve([]),
   ]);
+  const listings = everyListing.filter((listing) => listing.status !== 'archived');
 
   const now = Date.now();
   const dayMs = 86_400_000;
@@ -768,6 +768,9 @@ async function sellDashboard(request: HttpRequest, _context: InvocationContext) 
   const bestListing = best ? listings.find((listing) => listing.id === best[0]) : undefined;
 
   const views = listings.reduce((sum, listing) => sum + listing.viewCount, 0);
+  const days30 = lastDays(30, new Date(now));
+  // Items taken down since still had their views, and their orders are counted too.
+  const views30 = everyListing.reduce((sum, listing) => sum + viewsBetween(listing.viewLog, days30[0]!, days30[days30.length - 1]!), 0);
   const revenue = recent.reduce((sum, order) => sum + value(order), 0);
   const profile = owner.sellerProfile;
 
@@ -824,9 +827,9 @@ async function sellDashboard(request: HttpRequest, _context: InvocationContext) 
       revenuePrev30Minor: before.reduce((sum, order) => sum + value(order), 0),
       orders30: recent.length,
       units30: recent.reduce((sum, order) => sum + order.quantity, 0),
-      averageMinor: recent.length ? Math.round(revenue / recent.length) : 0,
-      // Units sold per view, as the Analytics screen counts it: views are lifetime, so the units are too.
-      conversion: views > 0 ? sold.reduce((sum, order) => sum + order.quantity, 0) / views : 0,
+      averageMinor: recent.length ? Math.round(revenue / recent.length / 100) * 100 : 0,
+      // Orders per view over the same 30 days, as the Overview under it counts them.
+      conversion: views30 > 0 ? recent.length / views30 : 0,
       daily,
     } : null,
     shop: may('admin') ? {

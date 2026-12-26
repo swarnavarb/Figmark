@@ -608,6 +608,9 @@ export function EditListingDialog({ listing, onClose, onSaved }: {
     // A published item with no shipping picked charges buyers none: that is free shipping, so it shows picked.
     return draft.shipping === 'unset' ? { ...draft, shipping: 'free' as const } : draft;
   });
+  const [shippingTouched, setShippingTouched] = useState(false);
+  /** Never said, and still as it was shown: left unsaid, so changing the price alone adds no "Free shipping" tag. */
+  const shippingUnsaid = listing.shippingMinor == null && terms.shipping === 'free' && !shippingTouched;
   const [photos, setPhotos] = useState<PhotoDraft[]>(() => listing.photos.map((photo) => ({
     blobName: photo.blobName ?? '', url: photo.url ?? '', isPrimary: photo.isPrimary,
   })));
@@ -672,6 +675,7 @@ export function EditListingDialog({ listing, onClose, onSaved }: {
       // Only when the category asks anything; an older listing with no answers keeps none.
       ...(visibleFields(listing.category, attributes).length > 0 ? { attributes } : {}),
       ...(pieceMode === 'each' ? {} : { priceMinor: Math.round(Number(price) * 100) }), photos, ...termsBody(terms),
+      ...(shippingUnsaid ? { shippingMinor: null, shippingBands: null } : {}),
       ...(pieceMode === 'each' ? { pieces: items.map((piece) => ({ ...(piece.id ? { id: piece.id } : {}), title: piece.title.trim(), priceMinor: Math.round(Number(piece.price) * 100), boxes: piece.boxes, ...pieceFacts(piece) })) } : {}),
       ...(pieceMode === 'set' ? { setItems: items.map((piece) => ({ title: piece.title.trim(), boxes: piece.boxes, ...pieceFacts(piece) })) } : {}),
       // Sales made while this was open have already taken their units; only the change here is applied.
@@ -765,7 +769,8 @@ export function EditListingDialog({ listing, onClose, onSaved }: {
               setPriceMinor={Math.round(Number(price) * 100)} mixed={mixed} />
           </LBox>
         )}
-        <TermsFields value={terms} onChange={setTerms} preOrder={Boolean(listing.preOrder)} privateDeal={privateDeal}
+        <TermsFields value={terms} preOrder={Boolean(listing.preOrder)}
+          onChange={(next) => { if (next.shipping !== terms.shipping) setShippingTouched(true); setTerms(next); }} privateDeal={privateDeal}
           priceMinor={Math.round(Number(price) * 100)} listingId={listing.id} itemTitle={listing.title} />
         {privateDeal && !dealOver && <DealClock hours={dealHours} onChange={setDealHours} />}
         {error && <ErrorNotice message={error} />}

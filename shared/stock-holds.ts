@@ -79,4 +79,25 @@ export function holdsStock(order: Pick<Order, 'stockHold'>, now = Date.now()): b
   return Boolean(order.stockHold && Date.parse(order.stockHold.until) > now);
 }
 
+/**
+ * How long after the clock runs out an "I paid" still counts at the price the
+ * buyer was told to send: the money may have left before the time was up, and
+ * telling the seller about it takes a minute.
+ */
+export const PRICE_GRACE_MINUTES = 30;
+
+/**
+ * Whether this checkout's price is fixed: its buyer has been told what to
+ * send, so a price edited meanwhile is for the next buyer, not this one.
+ */
+export function priceHeld(order: Pick<Order, 'placedAt' | 'priceHeldUntil'>, now = Date.now()): boolean {
+  return order.placedAt === null && Boolean(order.priceHeldUntil && Date.parse(order.priceHeldUntil) > now);
+}
+
+/** Keeps the price through a claim made just after the time ran out. Does not save. */
+export function keepPriceForClaim(order: Pick<Order, 'placedAt' | 'priceHeldUntil'>, now = Date.now()): void {
+  if (order.placedAt !== null || !order.priceHeldUntil || priceHeld(order, now)) return;
+  if (Date.parse(order.priceHeldUntil) + PRICE_GRACE_MINUTES * 60_000 > now) order.priceHeldUntil = new Date(now + 60_000).toISOString();
+}
+
 export const HOLD_MESSAGE = 'Someone is buying this right now.';
