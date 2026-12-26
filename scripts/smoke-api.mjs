@@ -13322,6 +13322,23 @@ await check('a deal made from an item shows what it took off', async () => {
   assert.equal((await dealItems(req({ headers: auth, params: { handle: 'from_item_buyer' }, query: { as: 'arjun' } }), ctx)).status, 403,
     'a person has no items to deal from');
 
+  // The deal form opens as the item was listed, so everything filled in on it comes along.
+  const full = (await createListing(req({ headers: auth, body: {
+    title: 'Filled In Figure', priceMinor: 30_000, quantityMode: 'multiple', sourcing: 'import', category: 'Figures',
+    deliveryEta: { minDays: 41, maxDays: 48 }, shippingMinor: 9_000, shippingBands: [9_000, 12_000], advancePercent: 30,
+    offers: [{ kind: 'repeat_buyer', discount: { type: 'percent', value: 5 } }, { kind: 'group_fill', freeShipping: true }],
+    preLotSteps: [{ name: 'Ordered', description: '' }, { name: 'At the warehouse', description: '' }],
+    costSheet: { templateId: null, templateName: null, steps: [{ id: 'a', label: 'Item', stage: 'buying', amountMinor: 12_000 }] },
+  } }), ctx)).jsonBody.listing;
+  const filled = (await dealItems(req({ headers: auth, params: { handle: 'from_item_buyer' }, query: { as: 'arjun_collects' } }), ctx))
+    .jsonBody.items.find((item) => item.id === full.id);
+  for (const key of ['sourcing', 'quantityMode', 'deliveryEta', 'shippingMinor', 'shippingBands', 'advancePercent', 'costSheet']) {
+    assert.deepEqual(filled[key], full[key], `${key} comes along`);
+  }
+  assert.equal(filled.costSheet.steps[0].amountMinor, 12_000);
+  assert.deepEqual(filled.preLotSteps.map((step) => step.name), ['Ordered', 'At the warehouse']);
+  assert.deepEqual(filled.offers.map((offer) => offer.kind), ['repeat_buyer'], 'a deal has no bookings to reward');
+
   // Sold out still counts: it is what buyers ask for again.
   await editListing(req({ headers: auth, params: { id: source.id }, body: { quantityAvailable: 0 } }), ctx);
   const again = (await dealItems(req({ headers: auth, params: { handle: 'from_item_buyer' }, query: { as: 'arjun_collects' } }), ctx)).jsonBody.items;
