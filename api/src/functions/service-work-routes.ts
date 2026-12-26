@@ -637,7 +637,7 @@ async function actOnRequest(request: HttpRequest, _context: InvocationContext) {
       doc.quoteNote = note;
       doc.turnaroundDays = Math.max(0, Math.min(365, Math.round(Number(input.days) || 0))) || null;
       doc.status = 'quoted';
-      told = { to: 'customer', title: `${store.companyName} quoted ${refOf(doc)}`, body: `₹${(quote / 100).toLocaleString('en-IN')}${note ? ` · ${note}` : ''}` };
+      told = { to: 'customer', title: `${store.companyName} quoted ${refOf(doc)}`, body: `${rupees(quote)}${note ? ` · ${note}` : ''}` };
       break;
     }
     case 'decline':
@@ -697,7 +697,7 @@ async function actOnRequest(request: HttpRequest, _context: InvocationContext) {
       told = {
         to: 'store',
         title: `${doc.customerName} says they paid ${refOf(doc)}`,
-        body: `${amount < left ? `Part payment: ₹${(amount / 100).toLocaleString('en-IN')} of ${rupees(left)}` : `₹${(amount / 100).toLocaleString('en-IN')}`}${credit > 0 ? ` (₹${(credit / 100).toLocaleString('en-IN')} from store credit)` : ''}${doc.payment.reference ? ` · ref ${doc.payment.reference}` : ''} — check and confirm.`,
+        body: `${amount < left ? `Part payment: ${rupees(amount)} of ${rupees(left)}` : `${rupees(amount)}`}${credit > 0 ? ` (${rupees(credit)} from store credit)` : ''}${doc.payment.reference ? ` · ref ${doc.payment.reference}` : ''} — check and confirm.`,
       };
       break;
     }
@@ -928,9 +928,9 @@ async function actOnRequest(request: HttpRequest, _context: InvocationContext) {
   }
 
   const done: Partial<Record<RequestAction, string>> = {
-    quote: `Quoted ₹${((doc.quoteMinor ?? 0) / 100).toLocaleString('en-IN')}`,
+    quote: `Quoted ${rupeesOf(doc.quoteMinor ?? 0)}`,
     decline: 'Declined', accept: 'Accepted the quote', cancel: 'Cancelled',
-    pay: `Paid ₹${((doc.payment?.amountMinor ?? 0) / 100).toLocaleString('en-IN')}${doc.payment?.reference ? ` (ref ${doc.payment.reference})` : ''}`,
+    pay: `Paid ${rupeesOf(doc.payment?.amountMinor ?? 0)}${doc.payment?.reference ? ` (ref ${doc.payment.reference})` : ''}`,
     confirm_payment: doc.payment ? 'Confirmed the payment arrived'
       : `Confirmed a part payment of ${rupees(doc.paidParts?.at(-1)?.amountMinor ?? 0)} arrived · ${rupees(requestLeftMinor(doc))} left`,
     reject_payment: 'Said the payment has not arrived',
@@ -1068,7 +1068,7 @@ const NOT_REACHABLE = 'You cannot send this person anything right now.';
 
 const holdEnds = () => new Date(Date.now() + PIECE_HOLD_HOURS * 3_600_000).toISOString();
 
-const rupeesOf = (minor: number) => `₹${(minor / 100).toLocaleString('en-IN', { maximumFractionDigits: 2 })}`;
+const rupeesOf = (minor: number) => `₹${(minor / 100).toLocaleString('en-IN', { minimumFractionDigits: minor % 100 ? 2 : 0, maximumFractionDigits: 2 })}`;
 
 /**
  * Holds, sells or frees a ready piece for an order: held while its buyer pays,

@@ -57,9 +57,22 @@ export function personName(user: Pick<User, 'displayName' | 'sellerProfile'> | n
 }
 
 /** The name of the side a decision favours, for messages and notifications. */
-export async function favouredName(repository: Repo, dispute: Pick<Dispute, 'raisedBy' | 'againstUserId'>, favour: 'raiser' | 'respondent'): Promise<string> {
+/**
+ * One side of a dispute by name: the buyer as the person they are, even when
+ * they also run a shop, and the seller as their shop.
+ */
+export function sideName(
+  dispute: Pick<Dispute, 'raisedBy' | 'raisedSide'>,
+  user: Pick<User, 'id' | 'displayName' | 'sellerProfile'> | null | undefined,
+): string {
+  if (!user) return 'Someone';
+  const buying = dispute.raisedSide === (user.id === dispute.raisedBy ? 'buyer' : 'seller');
+  return buying ? user.displayName : personName(user);
+}
+
+export async function favouredName(repository: Repo, dispute: Pick<Dispute, 'raisedBy' | 'raisedSide' | 'againstUserId'>, favour: 'raiser' | 'respondent'): Promise<string> {
   const id = favour === 'raiser' ? dispute.raisedBy : dispute.againstUserId;
-  return id ? personName(await repository.getUserById(id)) : 'the other side';
+  return id ? sideName(dispute, await repository.getUserById(id)) : 'the other side';
 }
 
 export function isManager(user: Pick<User, 'managerRights' | 'suspended'> | null | undefined): user is User {

@@ -2,7 +2,8 @@ import { Spinner } from '../components/Spinner';
 import { confirmAsk } from '../components/Ask';
 import { lazy, useCallback, useEffect, useMemo, useState } from 'react';
 import { Link, useLocation, useNavigate, useSearchParams } from 'react-router-dom';
-import { canonicalCategory, factsOf } from '@shared/catalog';
+import { factsOf } from '@shared/catalog';
+import { readSheet } from '@shared/listing-import';
 import { SOURCING_LABELS } from '@shared/enums';
 import { bookingsClosed, isTakingBookings, preOrderView } from '@shared/preorder';
 import { listingRarity } from '@shared/quest';
@@ -401,51 +402,6 @@ export function MyItems({ store }: { store: StoreAccess }) {
   );
 }
 
-/** One line of a spreadsheet, split on commas, with "quoted, fields" kept whole. */
-function csvCells(line: string): string[] {
-  const cells: string[] = [];
-  let cell = '';
-  let quoted = false;
-  for (let i = 0; i < line.length; i += 1) {
-    const char = line[i]!;
-    if (quoted) {
-      if (char === '"' && line[i + 1] === '"') { cell += '"'; i += 1; }
-      else if (char === '"') quoted = false;
-      else cell += char;
-    } else if (char === '"') quoted = true;
-    else if (char === ',' || char === '\t') { cells.push(cell.trim()); cell = ''; }
-    else cell += char;
-  }
-  cells.push(cell.trim());
-  return cells;
-}
-
-interface ImportRow { title: string; price: string; category: string; quantity: string; description: string; tags: string }
-
-/** The rows of a pasted or uploaded sheet: a header naming the columns, then one item a line. */
-function readSheet(text: string): { rows: ImportRow[]; problem: string | null } {
-  const lines = text.split(/\r?\n/).filter((line) => line.trim());
-  if (lines.length < 2) return { rows: [], problem: lines.length === 0 ? null : 'Add at least one item under the header row.' };
-  const head = csvCells(lines[0]!).map((name) => name.toLowerCase());
-  const at = (names: string[]) => head.findIndex((name) => names.includes(name));
-  const cols = {
-    title: at(['title', 'name', 'item']), price: at(['price', 'price (₹)', 'price (inr)', 'mrp']),
-    category: at(['category']), quantity: at(['quantity', 'qty', 'stock']),
-    description: at(['description', 'details']), tags: at(['tags']),
-  };
-  if (cols.title < 0) return { rows: [], problem: 'The first row needs a "title" column.' };
-  const rows = lines.slice(1).map((line) => {
-    const cells = csvCells(line);
-    const pick = (index: number) => (index >= 0 ? cells[index] ?? '' : '');
-    const category = canonicalCategory(pick(cols.category)) ?? '';
-    return {
-      title: pick(cols.title), price: pick(cols.price).replace(/[^\d.]/g, ''), category,
-      quantity: pick(cols.quantity).replace(/\D/g, ''), description: pick(cols.description), tags: pick(cols.tags),
-    };
-  }).filter((row) => row.title);
-  return { rows, problem: rows.length === 0 ? 'No row has a title.' : null };
-}
-
 const IMPORT_MAX = MAX_IMPORTED_DRAFTS;
 const IMPORT_SAMPLE = 'title,price,category,quantity,tags\n"1/7 scale figure, sealed",1450,Figures,3,"resin, sealed"';
 
@@ -467,9 +423,11 @@ function ImportListings({ store, importedNow, onClose, onDone }: {
   const [text, setText] = useState('');
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
-  const { rows, problem } = useMemo(() => readSheet(text), [text]);
+  const { rows, untitled, problem } = useMemo(() => readSheet(text), [text]);
   const room = Math.max(0, IMPORT_MAX - importedNow);
   const taking = rows.slice(0, room);
+  // The first few, and every row the sheet has a problem with.
+  const shown = taking.filter((row, index) => index < 5 || row.notes.length > 0);
 
   async function make() {
     setBusy(true);
@@ -510,13 +468,15 @@ function ImportListings({ store, importedNow, onClose, onDone }: {
         {problem && <p className="field__hint" role="status">{problem}</p>}
         {taking.length > 0 && (
           <div className="importlist" aria-label="What will be made">
-            {taking.slice(0, 5).map((row, index) => (
+            {shown.map((row, index) => (
               <span key={index} className="importlist__row">
                 <b>{row.title}</b>
-                <span className="faint">{[row.price ? `₹${row.price}` : null, row.category, row.quantity ? `${row.quantity} in stock` : null].filter(Boolean).join(' · ')}</span>
+                <span className="faint">{[row.price ? formatMoney(Math.round(Number(row.price) * 100), 'INR') : 'no price', row.category, row.quantity ? `${row.quantity} in stock` : null].filter(Boolean).join(' · ')}</span>
+                {row.notes.length > 0 && <span className="field__hint">{row.notes.join(' · ')}. Set it on the draft.</span>}
               </span>
             ))}
-            {taking.length > 5 && <span className="faint">and {taking.length - 5} more</span>}
+            {taking.length > shown.length && <span className="faint">and {taking.length - shown.length} more</span>}
+            {untitled > 0 && <span className="field__hint">{untitled === 1 ? '1 row has' : `${untitled} rows have`} no title, so {untitled === 1 ? 'it is' : 'they are'} left out.</span>}
             {rows.length > room && <span className="field__hint">Only the first {room} rows are taken now. Publish some imported drafts to make room for the rest.</span>}
           </div>
         )}

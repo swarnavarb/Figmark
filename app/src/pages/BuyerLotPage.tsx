@@ -94,7 +94,7 @@ export function BuyerLotPage() {
               <b>{mine.orders}</b> {mine.orders === 1 ? 'order' : 'orders'} · <b>{mine.pieces}</b> {mine.pieces === 1 ? 'item' : 'items'} of yours
             </span>
           </div>
-          <p className="blot__hint">{LOT_PHASE_HINTS[lot.phase]}</p>
+          <p className="blot__hint">{lot.phase === 'received' && lot.lotStep === lot.steps.length - 1 ? 'All done - everything in it has reached its buyers.' : LOT_PHASE_HINTS[lot.phase]}</p>
           <PhaseTrack phase={lot.phase} size="lg" />
           {(others > 0 || lot.estimatedDispatchAt || lot.trackingReference) && (
             <div className="blot__facts">

@@ -212,7 +212,10 @@ function nextStep(view: RequestView): { title: string; body?: string } {
       case 'booked': return { title: 'Send your parcel to the warehouse', body: `Send it to the address below, then add the courier and tracking number (AWB) so they can spot it. You pay once it is weighed at the destination.${cover}` };
       case 'sent_in': return { title: 'On its way to the warehouse', body: `They will tell you when it arrives.${cover}` };
       case 'received': return { title: 'At the origin warehouse', body: `It flies out with the next batch.${cover}` };
-      case 'in_progress': return { title: 'In transit', body: 'They mark it received when it lands, then weigh it and send you the bill with a photo of the scale.' };
+      case 'in_progress': if (request.lotId && request.lotArrivedAt) {
+        return { title: 'Landed in India', body: 'They unpack the shipment next, then weigh your parcel and send you the bill with a photo of the scale.' };
+      }
+        return { title: 'In transit', body: 'They mark it received when it lands, then weigh it and send you the bill with a photo of the scale.' };
       case 'arrived': return { title: 'Received in India', body: 'They are weighing it now and will send you the bill with a photo of the scale.' };
       case 'billed': return request.payment && !request.payment.confirmedAt
         ? { title: 'Payment sent — waiting for them to confirm', body: `You said you paid ${formatMoney(request.payment.amountMinor)}${request.payment.reference ? ` (ref ${request.payment.reference})` : ''}.` }
@@ -223,7 +226,7 @@ function nextStep(view: RequestView): { title: string; body?: string } {
         const on = closes ? new Date(closes).toLocaleDateString('en-IN', { day: 'numeric', month: 'short' }) : '';
         return {
           title: request.storeDeliveredAt ? `${request.storeName} says it was delivered — did you get it?` : 'Package dispatched',
-          body: `Tap "I received it" once it reaches you and it closes straight away. Not there yet? Tap "Not received yet" to keep it open longer. If you say nothing it closes by itself on ${on} (${PARCEL_AUTO_DELIVER_DAYS} days after dispatch) - unless you raise a dispute below before then.`,
+          body: `Tap "I received it" once it reaches you and it closes straight away. Not there yet? Tap "Not received yet" to keep it open longer. If you say nothing it closes by itself on ${on} (${PARCEL_AUTO_DELIVER_DAYS + (request.closeExtraDays ?? 0)} days after dispatch) - unless you raise a dispute below before then.`,
         };
       }
       default: break;
@@ -239,7 +242,7 @@ function nextStep(view: RequestView): { title: string; body?: string } {
     case 'received': return { title: request.kind === 'forwarder' ? 'At the warehouse' : 'Arrived at the studio' };
     case 'in_progress': return { title: request.kind === 'forwarder' ? 'On its way to India' : 'Being worked on' };
     case 'shipped': return { title: 'On its way to you', body: 'Tell them once you have it.' };
-    case 'delivered': return request.review ? { title: 'Done — thank you for rating it' } : { title: 'Done. How was it?', body: 'Your rating is what this store’s level is made of. Parcels also close by themselves 10 days after dispatch if nobody raises a problem.' };
+    case 'delivered': return request.review ? { title: 'Done — thank you for rating it' } : { title: 'Done. How was it?', body: 'Your rating is what this store’s level is made of.' };
     case 'declined': return { title: 'They could not take this one' };
     case 'cancelled': return { title: 'Cancelled' };
     default: return { title: statusLabel(request).label };

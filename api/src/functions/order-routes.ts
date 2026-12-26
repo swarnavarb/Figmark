@@ -51,7 +51,7 @@ import { getRepository } from '../data/index.js';
 import { confirmReceived, openDisputeOn, settleDue } from '../delivery.js';
 import { compressPhotoAsync } from '../storage/compress.js';
 import { autoReleaseDays, marketSettings } from '../settings.js';
-import { availableManagers, bringUpToDate, feeGst, managerName, pickManager, quoteFee, recordFee } from '../community.js';
+import { availableManagers, bringUpToDate, feeGst, managerName, pickManager, quoteFee, recordFee, sideName } from '../community.js';
 import { actorName, gistOf, stars, toWhom } from '../../../shared/notifications.js';
 import { notify, orderNames, storeCrew } from './notify.js';
 import { openDisputeRecord } from './dispute-routes.js';
@@ -2260,7 +2260,7 @@ async function myDisputes(request: HttpRequest, _context: InvocationContext) {
       orderId: order?.id ?? null,
       itemName: order?.itemName ?? dispute.subjectRef?.excerpt.slice(0, 80) ?? 'Dispute',
       currency: order?.currency ?? 'INR',
-      counterpartyName: nameOf(counterparty),
+      counterpartyName: sideName(dispute, people.get(counterparty)),
       topic,
       label: dispute.subjectRef ? DISPUTE_SUBJECT_LABELS[dispute.subjectRef.type] : DISPUTE_TOPIC_LABELS[topic],
       amountMinor: dispute.amountMinor ?? (order && topic === 'held_payment' ? order.hold.amountMinor : null),
@@ -2293,7 +2293,7 @@ async function myDisputes(request: HttpRequest, _context: InvocationContext) {
   // What a new dispute could be raised on: their recent orders, either side.
   const choices = [
     ...bought.map((order) => ({ id: order.id, itemName: order.itemName, side: 'buyer' as const, counterpartyName: nameOf(order.sellerId), counterpartyId: order.sellerId, protectedNow: Boolean(order.protection && (order.hold.state === 'held' || order.hold.state === 'disputed')), createdAt: order.createdAt })),
-    ...sold.map((order) => ({ id: order.id, itemName: order.itemName, side: 'seller' as const, counterpartyName: nameOf(order.buyerId), counterpartyId: order.buyerId, protectedNow: Boolean(order.protection && (order.hold.state === 'held' || order.hold.state === 'disputed')), createdAt: order.createdAt })),
+    ...sold.map((order) => ({ id: order.id, itemName: order.itemName, side: 'seller' as const, counterpartyName: people.get(order.buyerId)?.displayName ?? 'Someone', counterpartyId: order.buyerId, protectedNow: Boolean(order.protection && (order.hold.state === 'held' || order.hold.state === 'disputed')), createdAt: order.createdAt })),
   ].sort((a, b) => b.createdAt.localeCompare(a.createdAt)).slice(0, 80);
 
   return json(200, {
