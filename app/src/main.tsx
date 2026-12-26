@@ -66,6 +66,7 @@ const LegalPage = page(loaders.legal, 'LegalPage');
 const TrackPage = page(loaders.track, 'TrackPage');
 const ListingPage = page(loaders.listing, 'ListingPage');
 const SellPage = page(loaders.sell, 'SellPage');
+const SellBenefits = page(loaders.sellBenefits, 'SellBenefits');
 const ShopPage = page(loaders.shop, 'ShopPage');
 const ManagedShopPage = page(loaders.shop, 'ManagedShopPage');
 const LotBoardPage = page(loaders.lotBoard, 'LotBoardPage');
@@ -156,6 +157,7 @@ function App() {
 
   // Anybody can browse. A screen that is only about your own account shows a
   // locked page and asks you to sign in, without leaving the address.
+  // Sell is the exception: it shows what selling here is like (SellBenefits).
   const members = (element: JSX.Element) => (user ? element : <GuestWall />);
 
   // A first-time visitor opening the front door sees the welcome tour first.
@@ -190,8 +192,8 @@ function App() {
         <Route path="/s/x/:channel/:id" element={<SharedPost />} />
         <Route path="/s/t/:slug" element={<SharedTopic />} />
         <Route path="/s/d" element={<SharedDiscover />} />
-        <Route path="/sell" element={members(<SellPage />)} />
-        <Route path="/shop" element={members(<ShopPage />)} />
+        <Route path="/sell" element={user ? <SellPage /> : <SellBenefits />} />
+        <Route path="/shop" element={user ? <ShopPage /> : <SellBenefits />} />
         <Route path="/shop/power-sale" element={members(<PowerSaleBuilderPage />)} />
         <Route path="/lot/:id" element={members(<LotBoardPage />)} />
         {/* Lots live on the Sell tab's own Lots section, not a separate page -
