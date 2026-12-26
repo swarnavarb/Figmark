@@ -1584,6 +1584,8 @@ async function bumpListing(request: HttpRequest, _context: InvocationContext) {
   const owner = await repository.getUserById(listing.sellerId);
   const allowed = owner && (owner.sellerProfile ? can(owner, principal.id, 'listings') : owner.id === principal.id);
   if (!owner || !allowed) return error(403, 'forbidden', 'Only the seller can bump this item.');
+  // Never in the feed, so there is no top of it to go to, and no point to spend.
+  if (listing.privateFor) return error(409, 'private_deal', 'A private deal cannot be shared, so it cannot be bumped.');
   if (listing.status !== 'active' || isOffSale(listing)) return error(409, 'not_active', 'Only a live item can be bumped.');
 
   const presser = owner.id === principal.id ? owner : await repository.getUserById(principal.id);

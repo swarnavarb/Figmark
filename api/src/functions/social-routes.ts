@@ -438,7 +438,8 @@ export async function decorate(
   const [people] = await Promise.all([
     peopleFor(posts, repository, [...actedBy.values()].flatMap((list) => list.slice(0, 3))),
     ids.length === 0 ? Promise.resolve() : repository.listListingsByIds(ids).then((found) => {
-      for (const listing of found) listings.set(listing.id, listing);
+      // A private deal is its one buyer's: a post never shows it, however it came to name it.
+      for (const listing of found) if (!listing.privateFor) listings.set(listing.id, listing);
     }),
     !posts.some((post) => post.channel === 'forum') ? Promise.resolve() : repository.listForums().then((forums) => {
       for (const forum of forums) forumNames.set(forum.id, forum.name);
