@@ -14,7 +14,7 @@ import {
   buyerTag, mergedRating, personFollowId, reviewSide, storeLevel, storeStickers, storeTag,
 } from '../../../shared/storefront.js';
 import { moderation } from '../moderation.js';
-import { accessFor } from '../../../shared/stores.js';
+import { accessFor, can } from '../../../shared/stores.js';
 import { hasRight, isLive, parseStoreChatHandle, STORE_KINDS, storeChatHandle, storeOf, type StoreKind } from '../../../shared/service-stores.js';
 import { isReaction, REACTION_META } from '../../../shared/social.js';
 import { actorName, gistOf, toWhom, whose } from '../../../shared/notifications.js';
@@ -1012,6 +1012,10 @@ async function chatPhoto(request: HttpRequest, _context: InvocationContext) {
  * Everything it has put up, sold out and expired included: an item that ran
  * out is exactly the one a buyer asks to have again. Not other buyers' private
  * deals, which are theirs.
+ *
+ * Each comes with everything the shop filled in on it, so the deal form opens
+ * as the item was listed. What it cost goes only to whoever may list for the
+ * shop: speaking for it in a chat is not a reason to see that.
  */
 async function dealItems(request: HttpRequest, _context: InvocationContext) {
   const auth = await getAuthService();
@@ -1021,6 +1025,8 @@ async function dealItems(request: HttpRequest, _context: InvocationContext) {
   const asHandle = request.query.get('as')?.toLowerCase();
   const us = mine.find((party) => party.handle === asHandle);
   if (!us?.isStore) return error(403, 'forbidden', 'Make deals as one of your shops.');
+  const owner = await repository.getUserById(us.userId);
+  const seesCosts = Boolean(owner && can(owner, user.id, 'listings'));
   const listings = (await repository.listListings({ sellerId: us.userId, limit: 200, includeHidden: true }))
     .filter((listing) => (listing.status === 'active' || listing.status === 'sold_out') && !listing.privateFor)
     .map((listing) => ({ listing, state: stateOf(listing) }))
@@ -1031,6 +1037,13 @@ async function dealItems(request: HttpRequest, _context: InvocationContext) {
       condition: listing.condition, priceMinor: listing.priceMinor, currency: listing.currency,
       quantityAvailable: listing.quantityAvailable, tags: listing.tags,
       photos: listing.photos.map((photo) => ({ blobName: photo.blobName, url: photo.url, isPrimary: photo.isPrimary })),
+      attributes: listing.attributes, sourcing: listing.sourcing, quantityMode: listing.quantityMode,
+      deliveryEta: listing.deliveryEta, shippingMinor: listing.shippingMinor, shippingBands: listing.shippingBands,
+      advancePercent: listing.advancePercent, advanceFlatMinor: listing.advanceFlatMinor,
+      // A reward for bookings filling up is a pre-order's: a deal has no bookings.
+      offers: (listing.offers ?? []).filter((offer) => offer.kind !== 'fill_tiers' && offer.kind !== 'group_fill'),
+      preLotSteps: listing.preLotRoute?.steps, lotRouteId: listing.lotRouteId,
+      ...(seesCosts ? { costSheet: listing.costSheet } : {}),
       state,
     })),
   });
