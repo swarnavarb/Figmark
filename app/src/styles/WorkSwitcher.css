@@ -37,7 +37,7 @@
 .wsw__ping, .wsw__count {
   flex: 0 0 auto; min-width: 20px; height: 20px; padding: 0 6px;
   display: grid; place-items: center; border-radius: var(--r-pill);
-  background: var(--coral); color: #fff; font-size: var(--t-2xs); font-weight: var(--w-bold);
+  background: var(--coral); color: var(--coral-ink); font-size: var(--t-2xs); font-weight: var(--w-bold);
 }
 
 .wsw__menu {

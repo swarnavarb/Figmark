@@ -407,7 +407,7 @@ function EnterSheet({ card, onClose, onEntered }: { card: PostCard; onClose: () 
         {error && <p className="notice notice--error">{error}</p>}
         <div className="row" style={{ justifyContent: 'flex-end', gap: 8 }}>
           <button type="button" className="btn btn--quiet" onClick={onClose}>Cancel</button>
-          <button type="button" className="btn pcontest__go" disabled={!photo || busy} onClick={() => void submit()}>
+          <button type="button" className="btn" disabled={!photo || busy} onClick={() => void submit()}>
             {busy && photo ? 'Entering…' : 'Enter'}
           </button>
         </div>
@@ -458,7 +458,7 @@ function Picker({ card, kind, onCard }: { card: PostCard; kind: 'shortlist' | 'w
         })}
       </div>
       {error && <p className="spost__error">{error}</p>}
-      <button type="button" className="btn pcontest__go" disabled={!ready || busy} onClick={() => void send()}>
+      <button type="button" className="btn" disabled={!ready || busy} onClick={() => void send()}>
         {busy ? 'Saving…' : kind === 'winners' ? `Announce ${chosen.length || ''} winner${chosen.length === 1 ? '' : 's'}` : `Open voting on ${chosen.length}`}
       </button>
     </div>
@@ -567,11 +567,11 @@ export function ContestPlay({ card, disabled, vote, onCard }: {
             <p className="pcontest__in"><Icon name="check" size={14} /> You're in. Voting opens {timeAhead(contest.entriesCloseAt)}.</p>
           ) : !host && !disabled && user && !user.capabilities.canBuy && !user.capabilities.canSell ? (
             // Said before they choose a photo, not after the upload is refused.
-            <Link to="/verify" className="btn btn--quiet pcontest__go pcontest__cta">
+            <Link to="/verify" className="btn pcontest__cta">
               <Icon name="check" size={16} /> Verify your email and WhatsApp to enter
             </Link>
           ) : !host && !disabled && (
-            <button type="button" className="btn pcontest__go pcontest__cta" onClick={() => setEntering(true)}>
+            <button type="button" className="btn pcontest__cta" onClick={() => setEntering(true)}>
               <Icon name="camera" size={16} /> Enter with a photo
             </button>
           )}
@@ -688,7 +688,7 @@ export function GuessPlay({ card, disabled, onCard }: { card: PostCard; disabled
               placeholder={guess.mine !== null ? String(guess.mine / 100) : 'Your guess'}
               onChange={(event) => setAmount(event.target.value.replace(/[^\d.]/g, ''))} />
           </span>
-          <button type="submit" className="btn pcontest__go" disabled={busy || !amount}>{guess.mine !== null ? 'Change' : 'Guess'}</button>
+          <button type="submit" className="btn" disabled={busy || !amount}>{guess.mine !== null ? 'Change' : 'Guess'}</button>
         </form>
       )}
       {!guess.revealed && guess.mine !== null && (

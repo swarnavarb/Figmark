@@ -45,7 +45,7 @@
   .svk-form { grid-template-columns: 1fr 1fr; }
   .svk-form__wide { grid-column: 1 / -1; }
 }
-.svk-req { color: var(--coral, var(--danger)); }
+.svk-req { color: var(--danger-text); }
 .svk-itemlist { display: grid; gap: 8px; }
 .svk-itemlist__row { display: grid; grid-template-columns: minmax(0, 1fr) 64px 120px auto; gap: 6px; align-items: center; }
 @media (max-width: 480px) {

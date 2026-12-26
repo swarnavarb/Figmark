@@ -44,7 +44,7 @@
   font-size: var(--t-2xs); font-weight: var(--w-bold); font-variant-numeric: tabular-nums;
   background: rgba(255, 255, 255, 0.08); color: var(--text-dim);
 }
-.cmsg__link { display: inline-flex; align-items: center; justify-content: center; gap: var(--s1); min-height: 40px; margin-top: 6px; padding: var(--s2) 14px; border-radius: var(--r-pill); background: var(--warn); color: var(--warn-ink); font-size: var(--t-sm); font-weight: var(--w-bold); text-decoration: none; }
+.cmsg__link { display: inline-flex; align-items: center; justify-content: center; gap: var(--s1); min-height: 40px; margin-top: 6px; padding: var(--s2) 14px; border-radius: var(--r-pill); background: var(--acid); color: var(--ink-black); font-size: var(--t-sm); font-weight: var(--w-bold); text-decoration: none; }
 
 /*
  * Styles only pages/MessagesPage.tsx and what it brings in can draw, loaded with that
@@ -66,7 +66,7 @@
   background: var(--pink-soft); color: var(--pink-text); font-variant-numeric: tabular-nums;
 }
 .dealcard__clock.is-done { background: var(--surface-2); color: var(--text-dim); }
-.dealcard.is-urgent .dealcard__clock { background: var(--coral); color: #fff; animation: dealpulse 1.6s ease-in-out infinite; }
+.dealcard.is-urgent .dealcard__clock { background: var(--coral); color: var(--coral-ink); animation: dealpulse 1.6s ease-in-out infinite; }
 .dealcard__title { font-size: var(--t-base); line-height: 1.25; overflow-wrap: anywhere; }
 .dealcard__price { display: flex; align-items: baseline; gap: 6px; font-size: calc(1.2rem * var(--text-scale)); font-weight: var(--w-bold); }
 .dealcard__meta { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; font-size: var(--t-xs); color: var(--text-dim); }
@@ -89,7 +89,7 @@
 .dealstate--live { background: rgba(163, 230, 53, 0.16); color: var(--lime); }
 .dealstate--bought { background: var(--surface-2); color: var(--text-dim); }
 .dealstate--expired { background: rgba(251, 191, 36, 0.15); color: var(--warn); }
-.dealstate--gone { background: rgba(255, 90, 95, 0.14); color: var(--coral); }
+.dealstate--gone { background: var(--danger-soft); color: var(--danger-text); }
 /* The shop's picker: what to start a private deal from. */
 .dealpick { display: grid; gap: 10px; }
 .dealpick__fresh {

@@ -28,7 +28,7 @@
   background:
     radial-gradient(60% 90% at 12% 30%, rgba(124, 58, 237, 0.34), transparent 70%),
     radial-gradient(50% 80% at 88% 10%, rgba(236, 72, 153, 0.22), transparent 70%),
-    radial-gradient(40% 60% at 60% 80%, rgba(255, 90, 95, 0.10), transparent 70%);
+    radial-gradient(40% 60% at 60% 80%, rgba(255, 122, 69, 0.10), transparent 70%);
   -webkit-mask-image: linear-gradient(180deg, #000 55%, transparent);
   mask-image: linear-gradient(180deg, #000 55%, transparent);
 }
@@ -207,7 +207,7 @@
 .spotcard__line { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: var(--t-sm); color: rgba(255, 255, 255, 0.78); }
 .spotcard__cta {
   flex: none; display: inline-flex; align-items: center; gap: var(--s1); padding: 7px 13px; border-radius: var(--r-pill);
-  background: var(--grad-hero); box-shadow: var(--shadow-violet); font-size: var(--t-xs); font-weight: var(--w-bold);
+  background: var(--acid); color: var(--ink-black); font-size: var(--t-xs); font-weight: var(--w-bold);
 }
 .spotdeck__controls { display: flex; align-items: center; justify-content: center; gap: var(--s3); }
 .spotdeck__dots { display: flex; align-items: center; gap: 2px; }
@@ -261,7 +261,7 @@
 }
 .dislens__tab:active { transform: scale(0.96); }
 .dislens__count {
-  min-width: 18px; padding: 0 5px; border-radius: var(--r-pill); background: var(--coral); color: #fff;
+  min-width: 18px; padding: 0 5px; border-radius: var(--r-pill); background: var(--coral); color: var(--coral-ink);
   font-size: var(--t-2xs); line-height: 18px; text-align: center;
 }
 .dislens__tab.is-on { background: var(--grad-hero); border-color: transparent; color: #fff; box-shadow: var(--shadow-violet); }
@@ -386,7 +386,7 @@
   font-size: var(--t-2xs); font-weight: var(--w-bold);
   color: var(--violet-text); background: var(--violet-soft);
 }
-.discitem__why--rare { color: #FF8A8D; background: var(--coral-soft); }
+.discitem__why--rare { color: #FFA27A; background: var(--coral-soft); }
 .discitem__why--filling { color: var(--aqua-pale); background: var(--aqua-soft); }
 .discitem__why--hot { color: var(--warn); background: var(--warn-soft); }
 .discitem__why--yours { color: var(--accent-text); background: var(--accent-soft); }
@@ -442,7 +442,7 @@
 }
 .discweek__block--players { --tint: 245, 197, 66; }
 .discweek__block--shelves { --tint: 236, 72, 153; }
-.discweek__block--debates { --tint: 255, 90, 95; }
+.discweek__block--debates { --tint: 255, 122, 69; }
 .discweek__block--voices { --tint: 34, 211, 238; }
 .discweek__block h2 { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; margin: 0; font-size: var(--t-md); min-width: 0; }
 .discweek__block h2 > svg { color: rgb(var(--tint)); }
@@ -497,7 +497,7 @@ a.discweek__row:active { transform: scale(0.99); }
 .discover__stream .spost[data-kind='poll'] { --kind: 236, 72, 153; }
 .discover__stream .spost[data-kind='flex'],
 .discover__stream .spost[data-kind='photo'] { --kind: 124, 58, 237; }
-.discover__stream .spost[data-kind='iso'] { --kind: 255, 90, 95; }
+.discover__stream .spost[data-kind='iso'] { --kind: 255, 122, 69; }
 .discover__stream .spost[data-kind='thread'] { --kind: 251, 191, 36; }
 .discover__stream .spost[data-kind='vibe'],
 .discover__stream .spost[data-kind='repost'],
