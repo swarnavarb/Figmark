@@ -785,7 +785,7 @@ export function ConsignmentsPage() {
                 {row.store.name} · {row.lot.origin || 'origin not set'}
               </span>
               <div className="jobcard__stats">
-                <span><b>{row.pieces}</b> orders</span>
+                <span><b>{row.pieces}</b> {row.pieces === 1 ? 'item' : 'items'}</span>
                 <span><b>{(row.weightGrams / 1000).toFixed(1)}</b> kg</span>
                 {row.lot.trackingReference && <span className="faint">{row.lot.trackingReference}</span>}
               </div>

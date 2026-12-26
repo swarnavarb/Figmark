@@ -256,7 +256,7 @@ function Hero({ view, onChanged }: { view: DnaView; onChanged: () => Promise<voi
           <div className="dnap__vital">
             <span className="dnap__vitallabel">Typical price</span>
             <span className="dnap__vitalvalue dnap__mono">
-              {price ? <CountUp value={price.typicalMinor} format={(n) => formatMoney(n, price.currency)} /> : '—'}
+              {price ? <CountUp value={price.typicalMinor} format={(n) => formatMoney(n === price.typicalMinor ? n : Math.round(n / 100) * 100, price.currency)} /> : '—'}
             </span>
           </div>
           <div className="dnap__vital">

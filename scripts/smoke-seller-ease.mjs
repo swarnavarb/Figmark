@@ -347,4 +347,29 @@ await check('several orders are answered in one request; one with nothing to acc
   assert.equal(gone.status, 400);
 });
 
+await check('a sheet pasted from a spreadsheet keeps its commas, and what cannot be used is said', async () => {
+  const { readSheet } = await import(new URL('shared/listing-import.js', dist));
+  const pasted = readSheet('Title\tPrice\tCategory\tQty\tDescription\r\nZoro, wano ver.\t₹1,450\tfigure\t2\t"two\nlines"\r\n6" doll\t-5\tToys\t0\t\r\n\t500\tFigures\t1\t');
+  assert.deepEqual(pasted.rows[0], { title: 'Zoro, wano ver.', price: '1450', category: 'Figures', quantity: '2', description: 'two\nlines', tags: '', notes: [] });
+  assert.equal(pasted.rows[1].title, '6" doll');
+  assert.equal(pasted.rows[1].price, '', 'a minus is never read as a price');
+  assert.equal(pasted.rows[1].notes.length, 3, 'price, category and quantity are each named');
+  assert.equal(pasted.untitled, 1);
+  const file = readSheet('title;price;tags\n"A ""b""; c";99.50;x');
+  assert.deepEqual([file.rows[0].title, file.rows[0].price, file.rows[0].tags], ['A "b"; c', '99.50', 'x']);
+  assert.equal(readSheet('title,price\n"1/7, sealed","1,450"').rows[0].price, '1450');
+  assert.ok(readSheet('price\n5').problem, 'no title column');
+});
+
+await check('a buyer who also runs a shop is named as themselves in a dispute, and the seller as the shop', async () => {
+  const { sideName } = await import(new URL('api/src/community.js', dist));
+  const person = { id: 'b', displayName: 'Sneha', sellerProfile: { storefrontName: 'Gadget Grid' } };
+  const seller = { id: 's', displayName: 'Arjun', sellerProfile: { storefrontName: 'Arjun Collects' } };
+  assert.equal(sideName({ raisedBy: 'b', raisedSide: 'buyer' }, person), 'Sneha');
+  assert.equal(sideName({ raisedBy: 'b', raisedSide: 'buyer' }, seller), 'Arjun Collects');
+  assert.equal(sideName({ raisedBy: 's', raisedSide: 'seller' }, person), 'Sneha');
+  assert.equal(sideName({ raisedBy: 's', raisedSide: 'seller' }, seller), 'Arjun Collects');
+  assert.equal(sideName({ raisedBy: 'b', raisedSide: 'member' }, person), 'Gadget Grid');
+});
+
 console.log(`\n${passed} seller-ease checks passed`);

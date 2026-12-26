@@ -12,7 +12,7 @@ import { getAuthService } from '../auth/index.js';
 import { getRepository } from '../data/index.js';
 import {
   applySanction, bringReleaseUpToDate, bringUpToDate, commit, excludedFrom, isManager, loadActions, loadLedger, mutateActions, pickManager,
-  pickManagerFor, reassignRelease, reassignRound,
+  pickManagerFor, reassignRelease, reassignRound, sideName,
 } from '../community.js';
 import { notify } from './notify.js';
 import { forgetIndex } from '../shop-identity.js';
@@ -568,8 +568,8 @@ async function disputes(request: HttpRequest, _context: InvocationContext) {
         heldMinor: order?.hold.amountMinor ?? 0,
         currency: order?.currency ?? 'INR',
         protectionFeeMinor: order?.protection?.feeMinor ?? 0,
-        raiser: raiser ? { id: raiser.id, name: raiser.sellerProfile?.storefrontName ?? raiser.displayName } : null,
-        respondent: respondent ? { id: respondent.id, name: respondent.sellerProfile?.storefrontName ?? respondent.displayName } : null,
+        raiser: raiser ? { id: raiser.id, name: sideName(dispute, raiser) } : null,
+        respondent: respondent ? { id: respondent.id, name: sideName(dispute, respondent) } : null,
         buyer: buyer ? { id: buyer.id, name: buyer.displayName, trust: buyer.buyerTrust } : null,
         seller: seller
           ? {

@@ -789,10 +789,11 @@ button.statuspill:hover { border-color: var(--border-strong); color: var(--text)
 .draftrow__text .draftrow__ends { color: var(--text-faint); }
 .draftrow__text .draftrow__ends--soon { color: var(--warn); font-weight: var(--w-semi); }
 .draftrow__go { flex: none; font-size: var(--t-sm); font-weight: var(--w-semi); color: var(--accent-text); }
-.importlist { display: grid; gap: 6px; padding: var(--s3); border: 1px solid var(--border); border-radius: var(--r-md); }
-.importlist__row { display: flex; justify-content: space-between; gap: var(--s3); font-size: var(--t-sm); }
-.importlist__row b { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.importlist { display: grid; grid-template-columns: minmax(0, 1fr); min-width: 0; gap: 6px; padding: var(--s3); border: 1px solid var(--border); border-radius: var(--r-md); }
+.importlist__row { display: flex; flex-wrap: wrap; justify-content: space-between; gap: var(--s3); font-size: var(--t-sm); }
+.importlist__row b { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .importlist__row span { flex: none; }
+.importlist__row .field__hint { flex: 1 0 100%; }
 
 /* Reasons to tap, under the box they fill. */
 .sayagain { display: flex; flex-wrap: wrap; gap: 6px; }
