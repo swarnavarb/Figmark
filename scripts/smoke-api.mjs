@@ -11308,6 +11308,21 @@ await check('shops do not follow', async () => {
   assert.equal(refused.status, 403);
 });
 
+await check('Discover answers its lists without the finds, and the finds on their own', async () => {
+  const read = async (query) => {
+    const response = await discover(req({ query }), ctx);
+    assert.equal(response.status, 200);
+    return response.jsonBody;
+  };
+  const lists = await read({ lists: '1', finds: '0' });
+  assert.ok(lists.debates && lists.wants && lists.spotted && lists.topics, 'the lists and the other rails are there');
+  assert.equal(lists.finds, undefined, 'nothing waited for the finds');
+  const alone = await read({ finds: '1' });
+  assert.deepEqual(Object.keys(alone).sort(), ['finds', 'leaning']);
+  const whole = await read({ lists: '1' });
+  assert.deepEqual(whole.finds.map((find) => find.listing.id), alone.finds.map((find) => find.listing.id), 'an app from before still gets both');
+});
+
 await check('social search finds people, shops and forums by name or handle', async () => {
   const shops = (await socialSearch(req({ headers: auth, query: { q: 'kaiju' } }), ctx)).jsonBody;
   assert.equal(shops.shops[0].name, 'Kaiju Imports');
@@ -13307,7 +13322,7 @@ await check('a deal made from an item shows what it took off', async () => {
   assert.equal((await dealItems(req({ headers: auth, params: { handle: 'from_item_buyer' }, query: { as: 'arjun' } }), ctx)).status, 403,
     'a person has no items to deal from');
 
-  // The deal form opens as the item was listed, so everything filled in on it comes along.
+  // The deal form opens as the item was listed, so what was filled in on it comes along.
   const full = (await createListing(req({ headers: auth, body: {
     title: 'Filled In Figure', priceMinor: 30_000, quantityMode: 'multiple', sourcing: 'import', category: 'Figures',
     deliveryEta: { minDays: 41, maxDays: 48 }, shippingMinor: 9_000, shippingBands: [9_000, 12_000], advancePercent: 30,
@@ -13317,12 +13332,12 @@ await check('a deal made from an item shows what it took off', async () => {
   } }), ctx)).jsonBody.listing;
   const filled = (await dealItems(req({ headers: auth, params: { handle: 'from_item_buyer' }, query: { as: 'arjun_collects' } }), ctx))
     .jsonBody.items.find((item) => item.id === full.id);
-  for (const key of ['sourcing', 'quantityMode', 'deliveryEta', 'shippingMinor', 'shippingBands', 'advancePercent', 'costSheet']) {
+  for (const key of ['quantityMode', 'shippingMinor', 'offers', 'shippingBands', 'advancePercent', 'costSheet']) {
     assert.deepEqual(filled[key], full[key], `${key} comes along`);
   }
   assert.equal(filled.costSheet.steps[0].amountMinor, 12_000);
   assert.deepEqual(filled.preLotSteps.map((step) => step.name), ['Ordered', 'At the warehouse']);
-  assert.deepEqual(filled.offers.map((offer) => offer.kind), ['repeat_buyer'], 'a deal has no bookings to reward');
+  assert.ok(!('sourcing' in filled) && !('deliveryEta' in filled), 'where it is and when it arrives are answered again');
 
   // Sold out still counts: it is what buyers ask for again.
   await editListing(req({ headers: auth, params: { id: source.id }, body: { quantityAvailable: 0 } }), ctx);

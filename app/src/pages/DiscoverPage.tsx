@@ -1,7 +1,7 @@
 import { seasonLabel } from '@shared/boards';
 import { PeriodTag } from '../components/WinStrip';
 import {
-  useCallback, useEffect, useMemo, useRef, useState, type ReactNode,
+  useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type ReactNode,
   type KeyboardEvent as ReactKeyboardEvent, type MouseEvent as ReactMouseEvent, type PointerEvent as ReactPointerEvent,
 } from 'react';
 import { Link, useLocation, useNavigationType, useSearchParams } from 'react-router-dom';
@@ -394,6 +394,8 @@ function DiscoverBody() {
   const [next, setNext] = useState<number | null>(left?.next ?? null);
   const [more, setMore] = useState(false);
   const [finds, setFinds] = useState<Find[]>(left?.finds ?? []);
+  /** The finds have been read, or could not be. */
+  const [findsReady, setFindsReady] = useState(Boolean(left));
   const [leaning, setLeaning] = useState<string[]>(left?.leaning ?? []);
   const [error, setError] = useState<string | null>(null);
   /** A guest scrolled past the first page: asked to join rather than shown more. */
@@ -450,8 +452,6 @@ function DiscoverBody() {
         setLive(page.live ?? []);
         setContests(page.contests ?? []);
         setSpreads(page.spreads ?? []);
-        setFinds(page.finds ?? []);
-        setLeaning(page.leaning ?? []);
         setNext(page.next ?? null);
       },
       () => {
@@ -459,7 +459,14 @@ function DiscoverBody() {
         setNext(null);
       },
     );
-    await Promise.all([posts, lists]);
+    const found = api.discoverFinds().then(
+      (page) => {
+        setFinds(page.finds ?? []);
+        setLeaning(page.leaning ?? []);
+      },
+      () => undefined,
+    ).then(() => setFindsReady(true));
+    await Promise.all([posts, lists, found]);
   }, [user]);
 
   // Not read again when it was picked up from where it was left; still read
@@ -473,9 +480,9 @@ function DiscoverBody() {
 
   useEffect(() => {
     // Not one that stopped on an error: coming back should try again.
-    if (!flowReady || !flow.length || !stream || error) return;
+    if (!flowReady || !flow.length || !stream || !findsReady || error) return;
     keepVisit(who, readAt.current, { flow, shown, cursor, stream, next, live, contests, spreads, rails, finds, leaning } satisfies Left);
-  }, [who, flowReady, flow, shown, cursor, stream, next, live, contests, spreads, rails, finds, leaning, error]);
+  }, [who, flowReady, flow, shown, cursor, stream, next, live, contests, spreads, rails, finds, findsReady, leaning, error]);
 
   // Every so often, while Discover is open and visible, ask whether anything
   // new has reached the top. Nothing moves under the reader: a button says so.
@@ -586,7 +593,7 @@ function DiscoverBody() {
     [flowReady, flowShown, shown, shownFinds, user, narrowed, shopsForYou, rails.wants, rails.spotted],
   );
   // The finds and the lists are a bonus: the stream is ready once its posts are.
-  const loading = lens === 'all' ? !flowReady : !stream;
+  const loading = lens === 'all' ? !flowReady : !stream || (lens === 'finds' && !findsReady);
 
   /** The reader is near the last card drawn: draw more, and when all are drawn, read the next page. */
   const reach = useCallback(() => {
@@ -699,7 +706,7 @@ function DiscoverBody() {
         ))}
       </nav>
 
-      {!stream && lens === 'all' && <div className="discats" aria-hidden="true"><span className="discat">All</span></div>}
+      {!findsReady && !showChips && lens === 'all' && <div className="discats" aria-hidden="true"><span className="discat">All</span></div>}
       {showChips && (
         <nav className="discats" aria-label="Categories">
           <button type="button" className={`discat${!category ? ' is-on' : ''}`} aria-pressed={!category} onClick={() => setParam('cat', null)}>
@@ -734,8 +741,8 @@ function DiscoverBody() {
       ) : lens === 'all' ? (
         <>
           {/* The lists come after the first posts: their place is held, so nothing jumps. */}
-          {!stream && !narrowed && <DeckSkeleton />}
-          {spots.length > 0 && !words.length && <SpotlightDeck spots={spots} />}
+          {(!stream || (!spots.length && !findsReady)) && !narrowed && <DeckSkeleton />}
+          {stream && spots.length > 0 && !words.length && <SpotlightDeck spots={spots} />}
           {spreads.length > 0 && !narrowed && (
             <SpreadChapter cards={spreads} onAll={() => setLens('spread')} />
           )}
@@ -1248,9 +1255,17 @@ function SpotlightDeck({ spots }: { spots: Spot[] }) {
   const current = ((at % count) + count) % count;
 
   // A narrower deck (a category picked, a search typed) starts again from the top.
+  // Otherwise (the finds, read last, take their places) the card in front stays in front.
+  const before = useRef({ count, front: spots[current]?.id });
+  useLayoutEffect(() => {
+    const was = before.current;
+    const kept = count < was.count ? -1 : spots.findIndex((spot) => spot.id === was.front);
+    if (kept >= 0) setAt((value) => (((value % count) + count) % count === kept ? value : kept));
+    else setAt(0);
+  }, [count, spots]);
   useEffect(() => {
-    setAt(0);
-  }, [count]);
+    before.current = { count, front: spots[current]?.id };
+  }, [count, current, spots]);
 
   /** Send the top card away: left shows the next, right the one before. */
   const fling = useCallback((way: 1 | -1) => {

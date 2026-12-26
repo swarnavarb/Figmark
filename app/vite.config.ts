@@ -106,7 +106,8 @@ function pagesFirst(): Plugin {
     var plain = true;
     try { plain = (localStorage.getItem('figmark.discover.interests') || '[]') === '[]'; } catch (e) { /* Storage refused: nothing stored. */ }
     if (plain) add('preload', 'api/social/discover?stream=1', 'fetch');
-    add('preload', 'api/social/discover?lists=1', 'fetch');
+    add('preload', 'api/social/discover?lists=1&finds=0', 'fetch');
+    add('preload', 'api/social/discover?finds=1', 'fetch');
   }
   pages.some(function (page) {
     if (!new RegExp(page[0]).test(path)) return false;

@@ -2776,11 +2776,9 @@ export interface DealItem {
   tags: string[];
   photos: PhotoDraft[];
   state: DealState;
-  /** The rest of what the shop filled in, so a deal starts exactly as the item was. */
+  /** The rest of what the shop filled in, so a deal starts as the item was (see itemPrefill). */
   attributes?: Listing['attributes'];
-  sourcing?: Listing['sourcing'];
   quantityMode?: Listing['quantityMode'];
-  deliveryEta?: Listing['deliveryEta'];
   shippingMinor?: Listing['shippingMinor'];
   shippingBands?: Listing['shippingBands'];
   advancePercent?: Listing['advancePercent'];
@@ -4603,7 +4601,9 @@ export const api = {
     return request<DiscoverStreamPage>(`/social/discover?${query.toString()}`);
   },
   /** The lists and rails alone - the tabs, the topics, the hunts - read beside the stream. */
-  discoverLists: () => request<DiscoverResponse>('/social/discover?lists=1'),
+  discoverLists: () => request<DiscoverResponse>('/social/discover?lists=1&finds=0'),
+  /** The finds alone: they read the top of the catalogue, and nothing else should wait for that. */
+  discoverFinds: () => request<Pick<DiscoverResponse, 'finds' | 'leaning'>>('/social/discover?finds=1'),
   /** The hunts this person could answer, alone: the column beside Social on a wide screen. */
   discoverHunts: () => request<{ wants: WantRow[] }>('/social/discover?hunts=1'),
   /** The next page of the endless stream, from the cursor the last page gave. */
