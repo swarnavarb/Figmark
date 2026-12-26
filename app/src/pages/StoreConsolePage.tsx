@@ -1,3 +1,4 @@
+import { csvCell, plainCell } from '../csv';
 import { GiveMoneyPanel } from '../components/GiveMoney';
 import { ServiceRecordCard } from '../components/ServiceRecord';
 import { FeeHint, FeeLockBanner, JobFee } from '../components/Billing';
@@ -713,10 +714,9 @@ function exportParcels(rows: RequestRow[], lots: ParcelLotView[], format: 'csv' 
   const day = new Date().toISOString().slice(0, 10);
   let blob: Blob;
   if (format === 'csv') {
-    const cell = (value: unknown) => `"${String(value).replace(/"/g, '""')}"`;
-    blob = new Blob([`\uFEFF${[head, ...body].map((line) => line.map(cell).join(',')).join('\r\n')}`], { type: 'text/csv;charset=utf-8' });
+    blob = new Blob([`\uFEFF${[head, ...body].map((line) => line.map(csvCell).join(',')).join('\r\n')}`], { type: 'text/csv;charset=utf-8' });
   } else {
-    const esc = (value: unknown) => String(value).replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;');
+    const esc = (value: unknown) => plainCell(value).replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;');
     const table = `<table><tr>${head.map((h) => `<th>${esc(h)}</th>`).join('')}</tr>${body.map((line) => `<tr>${line.map((c) => `<td>${esc(c)}</td>`).join('')}</tr>`).join('')}</table>`;
     blob = new Blob([`<html xmlns:x="urn:schemas-microsoft-com:office:excel"><head><meta charset="utf-8"></head><body>${table}</body></html>`], { type: 'application/vnd.ms-excel' });
   }

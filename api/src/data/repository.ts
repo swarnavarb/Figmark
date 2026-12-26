@@ -442,7 +442,8 @@ export interface Repository {
   listReviewsByAuthor(authorId: string): Promise<Review[]>;
   /** Every page review one person wrote. */
   listStoreReviewsByAuthor(authorId: string): Promise<StoreReview[]>;
-  createReview(review: Review): Promise<Review>;
+  /** Null when one with this id is already there: ids are per order and writer. */
+  createReview(review: Review): Promise<Review | null>;
   updateReview(review: Review): Promise<Review>;
 
   createDispute(dispute: Dispute): Promise<Dispute>;

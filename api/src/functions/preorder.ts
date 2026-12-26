@@ -1,7 +1,7 @@
 import { AWAITING_LOT_ID, DIRECT_LOT_ID } from '../../../shared/fulfilment.js';
 import { repriceBasket } from '../offers.js';
 import { fillTierIndex } from '../../../shared/offers.js';
-import { returnSpentStoreCredit } from './placement.js';
+import { takeOffStoreCredit } from './placement.js';
 import type { Listing, Order, WaitlistEntry, PreOrder, PreOrderFullRule, PreOrderShortRule } from '../../../shared/models.js';
 import { isCancelledLike, isStopped } from '../../../shared/orders.js';
 import { deliveredAtOf, dueBy } from '../../../shared/delivery-eta.js';
@@ -463,12 +463,13 @@ async function closeCampaign(work: Working, how: 'short' | 'called_off' | 'undec
     // A checkout never placed is not a booking; the guard keeps it from becoming one.
     if (order.placedAt === null || !CALLABLE.has(order.status)) continue;
     // Store credit spent on it goes back as credit, with the time it was held; the rest is a refund.
-    await returnSpentStoreCredit(repository, order, work.actorId ?? work.listing.sellerId);
+    const credit = await takeOffStoreCredit(repository, order, work.actorId ?? work.listing.sellerId);
     const by = how === 'called_off' ? 'seller' : 'the pre-order closing';
     const claimOpen = Boolean(order.paymentClaim && !order.paymentClaim.decision);
     const owed = callOffOrder(order, reason, work.actorId ?? work.listing.sellerId, by);
     if (claimOpen && owed === 0) unchecked += 1;
     await repository.updateOrder(order);
+    await credit.giveBack();
     if (owed > 0) {
       refunds += 1;
       refundTotal += owed;

@@ -3,6 +3,7 @@ import { brotliCompressSync, constants as zlibConstants, gzipSync } from 'node:z
 import type { HttpRequest, HttpResponseInit, InvocationContext } from '@azure/functions';
 import type { ApiError } from '../../../shared/contracts.js';
 import { AuthError } from '../auth/errors.js';
+import { BodyShapeError, withCheckedBody } from '../body-check.js';
 import { StaleWriteError } from '../data/concurrency.js';
 import { getRepository } from '../data/index.js';
 import { readBackstop, writeBackstop } from '../rate-limit.js';
@@ -29,7 +30,7 @@ import { startTiming } from '../start-times.js';
  * what the browser on Azure would get.
  */
 export function json(status: number, body: unknown, cookies: string[] = []): HttpResponseInit {
-  const headers = new Headers({ 'Content-Type': 'application/json' });
+  const headers = new Headers({ 'Content-Type': 'application/json', 'X-Content-Type-Options': 'nosniff' });
   for (const cookie of cookies.slice(-1)) headers.append('Set-Cookie', cookie);
   return { status, headers, jsonBody: withoutStoreFields(body) };
 }
@@ -119,6 +120,9 @@ export function toErrorResponse(err: unknown, context: InvocationContext): HttpR
       ? err.message
       : 'Someone else changed this at the same moment. Reload and try again.');
   }
+
+  // A body of the wrong shape, on a route that does not answer that itself.
+  if (err instanceof BodyShapeError) return error(400, 'invalid_body', err.message);
 
   context.error('Unhandled error in request handler', err);
 
@@ -311,7 +315,8 @@ export function handler<Args extends unknown[]>(
     if (tooMany) return tooMany;
     const sized = await measured(args[0]);
     if (sized === null) return error(413, 'body_too_large', 'That is more than Figmark accepts in one go. Send something smaller.');
-    const response = await answering.run(true, () => answer(...([sized, ...args.slice(1)] as unknown as typeof args)));
+    // Only what came over the network: a route calling another keeps the request it made, which a batch is known by.
+    const response = await answering.run(true, () => answer(...([withCheckedBody(sized), ...args.slice(1)] as unknown as typeof args)));
     const timing = startTiming();
     if (!timing) return compressed(args[0], response);
     const headers = new Headers(response.headers as ConstructorParameters<typeof Headers>[0]);

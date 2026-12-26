@@ -344,10 +344,10 @@ const report = (id, authorId, reporterId, targetId = id) => ({
   id, kind: 'dispute', targetType: 'post', targetId, parentId: 'usr_demo', authorId, reporterId, reason: 'x', excerpt: 'x', status: 'open', createdAt: ago(0), resolvedAt: null, resolvedBy: null, resolutionNote: null,
 });
 await check('a second removed post warns, a third tells the team; three turned-down reports earn a tip, not a warning', async () => {
-  const { saveReports, loadReports } = await from('api/src/moderation.js');
+  const { changeReports } = await from('api/src/moderation.js');
   const [writer, reporter, second] = [await member('Rude Ravi'), await member('Report Rita'), await member('Also Ali')];
   const decide = async (row, decision, more = []) => {
-    await saveReports(repository, [...await loadReports(repository), row, ...more], 'x');
+    await changeReports(repository, 'x', (rows) => [...rows, row, ...more]);
     const done = await reports.opsReportResolveRoute(req(seller.headers, { id: row.id }, { decision }), ctx);
     assert.equal(done.status, 200, JSON.stringify(done.jsonBody));
   };

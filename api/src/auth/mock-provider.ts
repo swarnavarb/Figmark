@@ -38,7 +38,7 @@ import { verifyGoogleToken, type GoogleIdentity } from './google.js';
 import { googleIdentifier } from '../data/memory-repository.js';
 import { forget, limited } from '../rate-limit.js';
 import { hashRecovery, matchStep, newRecoveryCodes, newSecret, otpauthUri } from './totp.js';
-import { VerificationError, consumePasswordResetCode, startPasswordReset } from '../verification/index.js';
+import { VerificationError, passwordResetCodeIsRight, spendPasswordResetCode, startPasswordReset } from '../verification/index.js';
 
 /** Who a request turned out to be, and the session and account record that said so. */
 interface Resolution {
@@ -632,7 +632,20 @@ export class MockAuthProvider implements AuthService {
     const named = body.identifier?.trim() ?? '';
     const password = body.password ?? '';
     const user = named ? await this.accountFor(named) : null;
-    if (!user || user.suspended) throw new AuthError(410, 'code_expired', 'That code has expired, or none was sent. Ask for a new one.');
+
+    // Wrong codes are counted per account wherever they are tried from, and for
+    // an address with no account just the same: nothing here says which it was.
+    const guesses = user ? `acct:${user.id}` : `acct:${named.toLowerCase()}`;
+    const wait = await limited(guesses, 'reset_guess', { count: false, force: true });
+    if (wait) throw new AuthError(429, 'too_many_attempts', `Too many wrong codes. Try again in ${wait}.`);
+
+    // The emailed code first. Whoever holds it owns the inbox, and only they
+    // are told anything about the account: a password it will not take, or that
+    // two-factor is on.
+    if (!user || user.suspended || !(await passwordResetCodeIsRight(this.repository, user, body.code ?? ''))) {
+      await limited(guesses, 'reset_guess', { force: true });
+      throw new AuthError(400, 'wrong_code', 'That code is not right, or it has expired. Check the email, or ask for a new code.');
+    }
 
     const weak = await passwordProblem(password, {
       email: user.email, username: user.username ?? undefined, displayName: user.displayName,
@@ -644,20 +657,17 @@ export class MockAuthProvider implements AuthService {
     if (mfaOn(user)) {
       if (!body.otp?.trim()) throw new AuthError(401, 'mfa_required', 'Enter the 6-digit code from your authenticator app too.');
       if (!(await this.spendSecondFactor(user, body.otp))) {
+        await limited(guesses, 'reset_guess', { force: true });
         throw new AuthError(401, 'mfa_invalid', 'That authenticator code is not right. Use the newest code, or a recovery code.');
       }
     }
-    try {
-      await consumePasswordResetCode(this.repository, user, body.code ?? '');
-    } catch (err) {
-      if (err instanceof VerificationError) throw new AuthError(err.status, err.code, err.message);
-      throw err;
-    }
+    spendPasswordResetCode(user);
     user.passwordHash = await hashPasswordAsync(password);
     user.sessionsValidAfter = new Date().toISOString();
     user.updatedAt = new Date().toISOString();
     await this.repository.updateUser(user);
     await forget(`acct:${user.id}`, 'login_fail_account');
+    await forget(guesses, 'reset_guess');
     await forget(`${named.toLowerCase()}|${client.ip ?? 'unknown'}`, 'login_fail');
 
     return this.sessionFor(user);

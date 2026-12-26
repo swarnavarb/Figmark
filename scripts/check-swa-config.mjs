@@ -176,4 +176,11 @@ check('neither page carries an inline script the policy would block', () => {
   }
 });
 
+check('a page the API answers carries the same headers as the files do', () => {
+  // Azure puts globalHeaders on files only, so api/src/page-headers.ts repeats them.
+  const source = readFileSync(new URL('../api/src/page-headers.ts', import.meta.url), 'utf8');
+  const literal = source.slice(source.indexOf('= {') + 2, source.lastIndexOf('};') + 1);
+  assert.deepEqual(new Function(`return (${literal});`)(), config.globalHeaders);
+});
+
 console.log(`\n${passed} checks passed`);

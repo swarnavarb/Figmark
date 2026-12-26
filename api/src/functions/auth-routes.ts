@@ -247,7 +247,7 @@ async function resetConfirm(request: HttpRequest, _context: InvocationContext) {
   if (!(auth instanceof MockAuthProvider)) {
     return error(501, 'not_implemented', 'Passwords are managed by the identity provider. Reset it there.');
   }
-  let body: { identifier?: string; code?: string; password?: string };
+  let body: { identifier?: string; code?: string; password?: string; otp?: string };
   try {
     body = (await request.json()) as typeof body;
   } catch {
