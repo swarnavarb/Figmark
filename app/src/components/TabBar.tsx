@@ -2,7 +2,7 @@ import type React from 'react';
 import { Suspense, lazy, useEffect, useState } from 'react';
 import { NavLink, useLocation } from 'react-router-dom';
 import { useSession } from '../session';
-import { warmTab } from '../pageLoaders';
+import { loaders, warmTab } from '../pageLoaders';
 import { haptic } from '../haptics';
 import { workHome } from './WorkSwitcher';
 
@@ -89,7 +89,6 @@ export const TABS: readonly Tab[] = [
         <path d="m4 8.5 8 4.5 8-4.5M12 13v7" />
       </>
     ),
-    members: 'Sign in to open your shop and sell.',
   },
   {
     id: 'services',
@@ -179,15 +178,17 @@ export function TabBar() {
 
   const tabLink = (tab: Tab) => {
     const on = tab === active;
-    // Sell goes back to whichever workspace this device was last working in.
-    const to = tab.id === 'sell' ? workHome() : tab.to;
+    // Sell goes back to whichever workspace this device was last working in;
+    // a guest gets the page on what selling here is like, at the shop's address.
+    const guestSell = tab.id === 'sell' && !user;
+    const to = tab.id === 'sell' && user ? workHome() : tab.to;
     return (
       <NavLink
         key={tab.id}
         to={to}
         className={`tab-item${on ? ' is-on' : ''}`}
         aria-current={on ? 'page' : undefined}
-        onPointerDown={() => warmTab(to)}
+        onPointerDown={() => (guestSell ? void loaders.sellBenefits().catch(() => undefined) : warmTab(to))}
         onClick={(event) => {
           if (user || !tab.members) {
             if (!on) haptic();

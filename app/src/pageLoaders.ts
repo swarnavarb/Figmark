@@ -18,6 +18,8 @@ export const loaders = {
   track: () => import('./pages/TrackPage'),
   listing: () => import('./pages/ListingPage'),
   sell: () => import('./pages/SellPage'),
+  // The Sell tab for somebody signed out.
+  sellBenefits: () => import('./pages/SellBenefits'),
   shop: () => import('./pages/ShopPage'),
   // The shop console's own lazy parts (ShopPage.tsx imports the same modules).
   shopCoach: () => import('./components/ShopCoach'),

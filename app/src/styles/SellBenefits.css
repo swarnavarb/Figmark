@@ -1,0 +1,77 @@
+/* What a guest sees on Sell: the features, each with a little film. */
+.sellb { display: grid; gap: var(--s6); padding-top: var(--s5); }
+.sellb__hero { display: grid; gap: 20px; }
+.sellb__pitch h1 { font-size: var(--t-2xl); text-wrap: balance; }
+.sellb__pitch p { margin: var(--s3) 0 0; max-width: 46ch; color: var(--text-dim); font-size: var(--t-md); text-wrap: pretty; }
+.sellb__acts { display: flex; flex-wrap: wrap; gap: 10px; margin-top: 18px; }
+
+.sellb__jump { display: flex; gap: var(--s2); margin: 0 calc(var(--page-pad) * -1); padding: 0 var(--page-pad); overflow-x: auto; scrollbar-width: none; }
+.sellb__jump::-webkit-scrollbar { display: none; }
+.sellb__jump button {
+  flex: none; min-height: 44px; padding: 0 var(--s4); border: 1px solid var(--border-strong); border-radius: var(--r-pill);
+  background: var(--surface); color: var(--text); font: inherit; font-size: var(--t-sm); font-weight: var(--w-semi); cursor: pointer;
+}
+
+.sellb__chapter { scroll-margin-top: calc(var(--nav-h) + var(--s4)); outline: none; }
+.sellb__chapter > h2, .sellb__end h2 { font-size: var(--t-xl); text-wrap: balance; }
+.sellb__note { margin: var(--s2) 0 0; max-width: 60ch; color: var(--text-dim); }
+.sellb__grid { display: grid; gap: 28px 20px; margin: var(--s4) 0 0; padding: 0; list-style: none; }
+.sellb__item { min-width: 0; }
+.sellb__item h3 { margin-top: var(--s3); font-size: var(--t-md); }
+.sellb__item p { margin: var(--s1) 0 0; max-width: 52ch; color: var(--text-dim); text-wrap: pretty; }
+.sellb__end { padding: var(--s5) 0 var(--s6); border-top: 1px solid var(--border); }
+.sellb__end p { margin: var(--s2) 0 0; color: var(--text-dim); }
+
+@media (min-width: 640px) { .sellb__grid { grid-template-columns: repeat(2, minmax(0, 1fr)); } }
+@media (min-width: 720px) {
+  .sellb { gap: var(--s7); padding-top: var(--s6); }
+  .sellb__hero { grid-template-columns: minmax(0, 1fr) minmax(0, 1.1fr); align-items: center; gap: var(--s6); }
+}
+@media (min-width: 1000px) { .sellb__grid { grid-template-columns: repeat(3, minmax(0, 1fr)); } }
+@media (hover: hover) and (pointer: fine) { .sellb__jump button:hover { background: var(--surface-hover); } }
+
+/* ── The films ─────────────────────────────────────────────────────────── */
+.sfilm { position: relative; overflow: hidden; border-radius: var(--r-lg); aspect-ratio: 320 / 206; }
+.sfilm__svg { display: block; width: 100%; }
+.sfilm__line { position: absolute; left: 14px; right: 54px; bottom: 11px; height: 3px; border-radius: 3px; overflow: hidden; background: rgba(255, 255, 255, 0.28); }
+.sfilm__line span { display: block; height: 100%; background: #FFFFFF; transform-origin: left; transition: transform 500ms var(--ease-out); }
+/* The button is small to look at and a full 44px to press. */
+.sfilm__play {
+  position: absolute; right: 0; bottom: 0; width: 44px; height: 44px; padding: 0; border: 0; background: none; color: #FFFFFF;
+  display: grid; place-items: end; cursor: pointer;
+}
+.sfilm__play svg { box-sizing: content-box; margin: 0 6px 4px 0; padding: 4px; border-radius: 50%; background: rgba(21, 15, 46, 0.55); }
+.sfilm__play:focus-visible { outline: 3px solid #FFFFFF; outline-offset: -4px; border-radius: var(--r-md); }
+
+/* Lettering is sized in the picture's own units, so it scales with the drawing. */
+.sfilm__svg text { fill: #1C1438; }
+.sfilm__svg .sfilm-t1 { font: 700 12.5px var(--display); }
+.sfilm__svg .sfilm-t2 { font: 500 11px var(--ui); fill: #5F5680; }
+.sfilm__svg .sfilm-t3 { font: 600 11.5px var(--ui); fill: #FFFFFF; }
+.sfilm__svg .sfilm-head { font: 700 18px var(--display); }
+.sfilm__svg .sfilm-clock { font: 700 34px var(--display); fill: #FFFFFF; }
+.sfilm__svg .sfilm-white { fill: #FFFFFF; }
+
+/* Everything moves by changing step, so each part glides from wherever it is. */
+.sfilm-in {
+  opacity: 0; transform: translateY(8px) scale(0.94); transform-box: fill-box; transform-origin: center;
+  transition: opacity 180ms var(--ease-out), transform 180ms var(--ease-out);
+}
+.sfilm-in.is-on { opacity: 1; transform: none; transition: opacity 260ms var(--ease-out), transform var(--spring-bouncy-dur) var(--spring-bouncy); }
+.sfilm-move { transition: transform 800ms cubic-bezier(0.77, 0, 0.175, 1), opacity 240ms var(--ease-out); }
+.sfilm-bar { transform-box: fill-box; transform-origin: left; transition: transform 800ms cubic-bezier(0.77, 0, 0.175, 1); }
+.sfilm-col { transform-box: fill-box; transform-origin: bottom; transition: transform 600ms var(--ease-out); }
+.sfilm-tint { transition: fill var(--dur-2) ease; }
+.sfilm-btn { transform-box: fill-box; transform-origin: center; transition: transform var(--dur-1) var(--ease-out); }
+.sfilm-btn.is-down { transform: scale(0.94); }
+.sfilm-ring { fill: #FFFFFF; stroke: #1C1438; stroke-width: 1.5px; opacity: 0; transform: scale(1.3); transition: opacity 200ms var(--ease-out), transform 260ms var(--ease-out); }
+.sfilm-ring.is-on { opacity: 0.45; transform: scale(0.8); }
+.sfilm-fade { opacity: 0; transition: opacity 300ms var(--ease-out); }
+.sfilm-fade.is-on { opacity: 0.7; }
+.sfilm-fade.is-dim { opacity: 0.55; }
+
+/* Asked to play under reduced motion: the pictures change, nothing travels. */
+@media (prefers-reduced-motion: reduce) {
+  .sfilm-in, .sfilm-in.is-on { transform: none; transition: opacity 180ms linear; }
+  .sfilm-move, .sfilm-bar, .sfilm-col, .sfilm-btn, .sfilm-ring, .sfilm__line span { transition: none; }
+}
