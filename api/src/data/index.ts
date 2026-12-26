@@ -1,4 +1,5 @@
 import { config } from '../config.js';
+import { timedStore } from '../start-times.js';
 import { CosmosRepository } from './cosmos-repository.js';
 import { MemoryRepository } from './memory-repository.js';
 import { withLotView } from './lot-view.js';
@@ -54,9 +55,9 @@ export function openOnce(
   };
 }
 
-const configured = openOnce(() => prepared(
+const configured = openOnce(() => timedStore(() => prepared(
   config.cosmos ? new CosmosRepository(config.cosmos) : new MemoryRepository(),
-));
+)));
 
 let chosen: Promise<Repository> | null = null;
 

@@ -66,6 +66,7 @@ import type { QuestView, StickerView } from '@shared/quest';
 import type { BoardInfo, BoardScope, BoardView } from '@shared/boards';
 import type { CollectionGroup, CollectionItem, ShareEvent, ShareKind } from '@shared/models';
 import type { LearnDoc } from '@shared/learn';
+import { fetchOpening } from './askAgain';
 import type { AffiliateEarningStatus } from '@shared/affiliate';
 
 /** Somebody named on a screen, and the page their name opens. */
@@ -287,7 +288,7 @@ export function primeStartupReads(): void {
       }
     }
   };
-  void fetch('/api/bootstrap', { credentials: 'same-origin' })
+  void fetchOpening('/api/bootstrap', { credentials: 'same-origin' })
     .then((response) => (response.ok ? response.json() : { answers: {} }))
     .then((body: { answers?: Record<string, { status: number; body: unknown }> }) => finish(body.answers ?? {}))
     .catch(() => finish({}));
@@ -420,17 +421,18 @@ function runaway(method: string, path: string): boolean {
 }
 
 async function send<T>(path: string, init?: RequestInit): Promise<T> {
-  if (runaway((init?.method ?? 'GET').toUpperCase(), path)) {
+  const method = (init?.method ?? 'GET').toUpperCase();
+  if (runaway(method, path)) {
     throw new ApiRequestError(0, 'runaway_loop', 'Something on this screen kept repeating, so it was stopped. Reload the page.');
   }
   let response: Response;
   try {
     // A request that never answers must end, so a screen waiting on it can say
     // something instead of showing a spinner or nothing for ever.
-    const give = init?.signal || (init?.method ?? 'GET').toUpperCase() !== 'GET' ? null : new AbortController();
+    const give = init?.signal || method !== 'GET' ? null : new AbortController();
     const timer = give ? setTimeout(() => give.abort(), REQUEST_TIMEOUT_MS) : null;
     try {
-      response = await fetch(`/api${path}`, {
+      response = await (method === 'GET' ? fetchOpening : fetch)(`/api${path}`, {
         credentials: 'same-origin',
         headers: { 'Content-Type': 'application/json', ...(init?.headers ?? {}) },
         ...(give ? { signal: give.signal } : {}),
@@ -453,12 +455,12 @@ async function send<T>(path: string, init?: RequestInit): Promise<T> {
   if (!response.ok) {
     const body = (await response.json().catch(() => null)) as ApiError | null;
     if (response.status === 401 && !EXPECTS_401.some((prefix) => path.startsWith(prefix))) {
-      onSessionRejected?.((init?.method ?? 'GET').toUpperCase());
+      onSessionRejected?.(method);
     }
     // Only for something they pressed: a screen's own reads refusing would
     // otherwise pop this up just for looking. Those screens say it inline.
     if (response.status === 403 && (body?.error === 'verification_required' || body?.error === 'trade_paused')
-      && (init?.method ?? 'GET').toUpperCase() !== 'GET') {
+      && method !== 'GET') {
       onVerificationRequired?.(body.message, body.error === 'trade_paused');
     }
     throw new ApiRequestError(

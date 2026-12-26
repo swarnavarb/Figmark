@@ -1,0 +1,50 @@
+/**
+ * Ask again when an answer is late, and take whichever comes first.
+ *
+ * Azure starts a new copy of the API when several requests land together, and
+ * whoever's request is given to the new copy waits up to 12 seconds for it to
+ * start, while its neighbours are answered in half a second. Asked a second
+ * time, the same read almost always lands on a copy already running.
+ *
+ * Only for reads that every visit opens with and that change nothing: not an
+ * item's page, which counts a view.
+ */
+const OPENING_READS = /^\/api\/(bootstrap$|feed\?|social\/discover\?(stream|lists|finds)=1)/;
+/** Slower than a running copy ever answers, far quicker than a new one starts. */
+const LATE_MS = 2000;
+
+export function fetchOpening(url: string, init: RequestInit = {}): Promise<Response> {
+  if (!OPENING_READS.test(url)) return fetch(url, init);
+  return new Promise<Response>((resolve, reject) => {
+    const tries: AbortController[] = [];
+    let waiting = 0;
+    let done = false;
+    const end = (settle: () => void, winner?: AbortController) => {
+      if (done) return;
+      done = true;
+      clearTimeout(late);
+      init.signal?.removeEventListener('abort', stop);
+      for (const attempt of tries) if (attempt !== winner) attempt.abort();
+      settle();
+    };
+    const ask = (extra: RequestInit) => {
+      const attempt = new AbortController();
+      tries.push(attempt);
+      waiting += 1;
+      fetch(url, { ...init, ...extra, signal: attempt.signal }).then((response) => {
+        waiting -= 1;
+        // A server fault is only the answer when nothing better is on its way.
+        if (response.status < 500 || !waiting) end(() => resolve(response), attempt);
+      }, (error: unknown) => {
+        waiting -= 1;
+        if (!waiting) end(() => reject(error));
+      });
+    };
+    // Past the browser's cache: a browser holds a second request for an address until the first is answered.
+    const late = setTimeout(() => ask({ cache: 'no-store' }), LATE_MS);
+    const stop = () => end(() => reject(new DOMException('Aborted', 'AbortError')));
+    if (init.signal?.aborted) return stop();
+    init.signal?.addEventListener('abort', stop);
+    ask({});
+  });
+}

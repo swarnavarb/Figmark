@@ -121,6 +121,11 @@ export class CosmosRepository implements Repository {
   async init(): Promise<void> {
     this.database = this.client.database(this.cosmosConfig.database);
     const via = this.cosmosConfig.key ? 'an account key' : 'managed identity';
+    // Asked together: the database is a country away from the API, and the
+    // first request to a new copy waits for every trip made one after another.
+    const listed = this.ensureContainers();
+    const counted = this.countSignInAccounts().then((count) => ({ count }), (error: unknown) => ({ error }));
+    listed.catch(() => undefined);
     try {
       // A database read is the cheapest call that proves endpoint, credential
       // and database name are all correct.
@@ -145,7 +150,7 @@ export class CosmosRepository implements Repository {
     // somebody re-ran a script by hand. Creating what is missing is cheap,
     // idempotent, and removes the manual step from between a deploy and a
     // working feature.
-    const containers = await this.ensureContainers();
+    const containers = await listed;
     let created = '';
     if (containers.created.length > 0) {
       created = ` Created missing container(s): ${containers.created.join(', ')}.`;
@@ -165,7 +170,11 @@ export class CosmosRepository implements Repository {
     // wrong", so establish which of the two we are in before any request does.
     let signInAccounts: number | null;
     try {
-      signInAccounts = await this.countSignInAccounts();
+      const answer = await counted;
+      if ('count' in answer) signInAccounts = answer.count;
+      // Counted before the containers were there to count in.
+      else if (containers.created.length > 0) signInAccounts = await this.countSignInAccounts();
+      else throw answer.error;
     } catch (error) {
       this.state = {
         connected: false,
