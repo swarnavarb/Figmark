@@ -1,6 +1,7 @@
 import { Fragment, useCallback, useEffect, useRef, useState, type CSSProperties } from 'react';
 import { Link } from 'react-router-dom';
 import { Icon, type IconName } from '../components/Icon';
+import { ProBadge } from '../components/ProBadge';
 import { SellLot } from '../components/SellLot';
 import { FILMS, type FilmId } from '../components/SellFilms';
 import { UPCOMING } from '../components/Trust';
@@ -23,9 +24,9 @@ import '../styles/SellBenefits.css';
 interface Feature { film: FilmId; title: string; text: string }
 interface Chapter { id: string; short: string; title: string; sky: string; note?: string; features: Feature[] }
 /** One part of a main feature, and the film (or the stretch of one, in steps) that shows it. */
-interface Point { name: string; text: string; film: FilmId; part?: [from: number, to: number] }
+interface Point { name: string; text: string; film: FilmId; part?: [from: number, to: number]; pro?: boolean }
 /** One of the main features, at more length: what it is, then each part of it. */
-interface Spotlight { id: string; short: string; title: string; text: string; sky: string; tag?: string; points: Point[] }
+interface Spotlight { id: string; short: string; title: string; text: string; sky: string; pro?: boolean; points: Point[] }
 
 /** What Figmark is to a seller: the answer to why, one demo each. */
 const ROLES: { icon: IconName; film: FilmId; sky: string; name: string; text: string }[] = [
@@ -47,7 +48,7 @@ const SPOTLIGHTS: Spotlight[] = [
     ],
   },
   {
-    id: 'drops', short: 'Live drops', sky: '#8A1C4E', title: 'Launch it at one price, list it at a higher one', tag: 'Part of Pro',
+    id: 'drops', short: 'Live drops', sky: '#8A1C4E', title: 'Launch it at one price, list it at a higher one', pro: true,
     text: 'Drop anything you sell to your followers at a special price for a set time. When the time is up, Figmark lists it in the Shop at the higher price for you.',
     points: [
       { film: 'drop', name: 'You set both prices', text: 'Choose the drop price, the price after it, and how many minutes the drop price lasts.' },
@@ -74,7 +75,7 @@ const SPOTLIGHTS: Spotlight[] = [
       { film: 'affiliate', name: 'Buyers who bring buyers', text: 'Pay a commission only when somebody’s link makes a sale, or give store credit for each new person they bring.' },
       { film: 'bump', name: 'More eyes on Figmark', text: 'Your items show up in the Shop, in search and in photo search. Earn bump points and use them to put an item back at the top.' },
       { film: 'coach', name: 'A coach that plans it', text: 'It tells you what to post, where to share it and the best time to do it, based on your own shop.' },
-      { film: 'insights', name: 'See what worked', text: 'Insights shows whether visitors came from the feed, search or shared links, so you can do more of it. Part of Pro.' },
+      { film: 'insights', pro: true, name: 'See what worked', text: 'Insights shows whether visitors came from the feed, search or shared links, so you can do more of it.' },
     ],
   },
 ];
@@ -263,7 +264,7 @@ function Why({ join, login }: { join: () => void; login: () => void }) {
  * A main feature. Its screen stays put while its points scroll past, and
  * shows whichever point is being read; pressing a point shows it at once.
  */
-function Spot({ id, title, text, sky, tag, points }: Spotlight) {
+function Spot({ id, title, text, sky, pro, points }: Spotlight) {
   const [at, setAt] = useState(0);
   const list = useRef<HTMLUListElement>(null);
   useEffect(() => {
@@ -284,7 +285,7 @@ function Spot({ id, title, text, sky, tag, points }: Spotlight) {
     <section id={`sell-${id}`} tabIndex={-1} className="sellb__spot" style={tint(sky)} aria-labelledby={`sell-${id}-title`}>
       <div className="sellb__side">
         <div className="sellb__spottext">
-          {tag && <p className="sellb__tag">{tag}</p>}
+          {pro && <p className="sellb__pro"><ProBadge size="md" title="Part of Pro" /></p>}
           <h2 id={`sell-${id}-title`}>{title}</h2>
           <p className="sellb__lede">{text}</p>
         </div>
@@ -294,7 +295,7 @@ function Spot({ id, title, text, sky, tag, points }: Spotlight) {
         {points.map((each, n) => (
           <li key={each.name}>
             <button type="button" className="sellb__pick" aria-pressed={n === at} onClick={() => setAt(n)}>
-              <b>{each.name}</b><span>{each.text}</span>
+              <b>{each.name}{each.pro && <> <ProBadge title="Part of Pro" /></>}</b><span>{each.text}</span>
             </button>
           </li>
         ))}
