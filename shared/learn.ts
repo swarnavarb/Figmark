@@ -214,6 +214,7 @@ const BUY: LearnTab = {
       steps: [
         step('Open Shop', 'Tap **Shop** at the bottom of the screen.', '/learn/buy-feed.jpg', 'The Shop page.'),
         step('Search', 'Tap the search icon at the top. Type a name, a series or a brand.'),
+        step('Or search with a photo', 'Tap the camera in the search box and pick a photo. You see matching items and the shops that sell them. If there are many things in the photo, tap the one you want.'),
         step('Pick a type', 'Tap a picture like **Figures**, **Model kits** or **Cards** to see only those.', '/learn/buy-filters.jpg', 'Pick a type, then choose Pre-orders or In hand.'),
         step('Make the list shorter', 'Tap **In hand** or **Pre-orders**. Tap **Filters** for more choices, and **Newest** to change the order.'),
         step('Save it for later', 'Tap the heart on an item. You find it again under **Saves** in your account menu. We tell you if the price drops.'),
@@ -226,6 +227,12 @@ const BUY: LearnTab = {
       steps: [
         step('See more', 'Tap the card to see all photos, the description and the seller.', '/learn/buy-cards.jpg', 'Item cards on the Shop page.'),
       ],
+    },
+    {
+      id: 'product-dna',
+      title: 'Product DNA',
+      body: 'Each product has one page with everything about it. Tap **Product DNA** on an item or under a photo.\n\n- **Who has it**: shops that sell it now, sold it before, or could get it.\n- **What it sells for**: the lowest, typical and highest price.\n- **What owners say**: reviews of the product.\n- **Follow**: we tell you when the price or stock changes.\n- **I want this**: shops can send you an offer.',
+      steps: [],
     },
     {
       id: 'rarity',

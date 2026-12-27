@@ -84,6 +84,114 @@ const haggle: Film = {
   ),
 };
 
+/* ── Searching with a photo ─────────────────────────────────────────────── */
+
+const snap: Film = {
+  steps: 4,
+  draw: (s) => (
+    <>
+      <rect x="20" y="14" width="112" height="148" rx="18" fill="#150F2E" /><rect x="28" y="24" width="96" height="104" rx="8" fill="#F3E4C8" />
+      <g transform="translate(48 46)"><Thing kind="robot" size={56} /></g>
+      <circle cx="76" cy="145" r="11" fill="#FFFFFF" /><g transform="translate(76 145)"><circle r="22" className={`sfilm-ring${s === 1 ? ' is-on' : ''}`} /></g>
+      <Move x={28} y={s >= 2 ? 122 : 26} on={s === 2 || s === 1}><rect width="96" height="4" rx="2" fill="#0C8F80" /></Move>
+      <Pill x={146} y={14} w={158} text="2 shops sell it" fill={GOLD} ink={INK} on={s >= 3} />
+      <Card x={146} y={52} w={158} face={3} title="Rohan’s shop" sub="₹3,450, in hand" on={s >= 3} />
+      <Card x={146} y={102} w={158} face={5} title="Kit Corner" sub="₹2,900, import" on={s >= 4} />
+    </>
+  ),
+};
+
+const pickone: Film = {
+  steps: 4,
+  draw: (s) => {
+    const at = s >= 4 ? 1 : 0;
+    return (
+      <>
+        <rect x="16" y="14" width="150" height="148" rx="14" fill="#F3E4C8" /><path d="M16 88h150M16 150h150" stroke="#C99B62" strokeWidth="6" />
+        {([['robot', 34, 38], ['shoe', 102, 38], ['card', 34, 100], ['box', 102, 100]] as const).map(([kind, x, y]) => (
+          <g key={kind} transform={`translate(${x} ${y})`}><Thing kind={kind} size={44} /></g>
+        ))}
+        <Move x={at ? 97 : 29} y={33} on={s >= 2}><rect width="54" height="54" rx="10" fill="none" stroke={VIOLET} strokeWidth="4" /></Move>
+        {[[78, 38], [146, 38], [78, 100], [146, 100]].map(([x, y], n) => (
+          <In key={n} x={x!} y={y!} on={s >= 1} delay={n * 110}><circle r="9" fill="#150F2E" /><text y="4" textAnchor="middle" className="sfilm-t3">{n + 1}</text></In>
+        ))}
+        <Card x={178} y={34} w={126} art={<Thing kind={at ? 'shoe' : 'robot'} />} title={at ? 'Sneakers' : 'Robot'} sub={at ? '3 for sale' : '2 for sale'} on={s >= 2} />
+        <Pill x={178} y={92} w={126} text="Tap another one" on={s >= 3} />
+      </>
+    );
+  },
+};
+
+const askposter: Film = {
+  steps: 3,
+  draw: (s) => (
+    <>
+      <Card x={16} y={12} w={176} face={2} title="Dev’s new shelf" sub="A photo you like" />
+      <Card x={104} y={64} w={200} face={1} title="Where did you get it?" sub="You ask in one tap" on={s >= 1} />
+      <Card x={16} y={116} w={200} face={2} title="From Rohan’s shop" sub="Dev answers" on={s >= 2} />
+      <In x={262} y={138} on={s >= 3}><Tick x={0} y={0} r={22} /></In>
+    </>
+  ),
+};
+
+/* ── Product DNA ────────────────────────────────────────────────────────── */
+
+const dnashops: Film = {
+  steps: 3,
+  draw: (s) => (
+    <>
+      {([['Selling now', 3, 'Rohan’s shop', '₹3,450', GREEN], ['Sold it before', 5, 'Kit Corner', '4 sold', '#6A6188'], ['Could get it', 7, 'Tokyo Finds', 'Ask them', VIOLET]] as const).map(([label, face, name, sub, fill], n) => (
+        <g key={label}>
+          <Card x={16} y={14 + n * 50} w={162} face={face} title={name} sub={sub} on={s >= n + 1} />
+          <Pill x={188} y={21 + n * 50} w={116} text={label} fill={fill} on={s >= n + 1} delay={160} />
+        </g>
+      ))}
+    </>
+  ),
+};
+
+const dnaprice: Film = {
+  steps: 4,
+  draw: (s) => (
+    <Sheet x={24} y={12} w={272} h={156}>
+      <Words x={16} y={24} big>What it sells for</Words>
+      <path d="M22 72h228" stroke={PALE} strokeWidth="9" strokeLinecap="round" />
+      {[[22, GREEN], [130, INK], [250, '#E08A00']].map(([x, fill], n) => <In key={n} x={Number(x)} y={72} on={s >= 1} delay={n * 130}><circle r="8" fill={String(fill)} /></In>)}
+      <In x={130} y={52} on={s >= 2}><text textAnchor="middle" className="sfilm-t2">Typical ₹3,300</text></In>
+      <Words x={14} y={96} big>₹2,900</Words><Words x={258} y={96} big end>₹3,800</Words>
+      <In x={14} y={106} on={s >= 3}><path d="M4 34 44 26 84 30 124 16 160 6" fill="none" stroke={VIOLET} strokeWidth="3.5" strokeLinecap="round" strokeLinejoin="round" /><circle cx="160" cy="6" r="5" fill={VIOLET} /></In>
+      <In x={186} y={112} on={s >= 4}><Words x={0} y={10}>Sold for,</Words><Words x={0} y={25}>by week</Words></In>
+    </Sheet>
+  ),
+};
+
+const dnaowners: Film = {
+  steps: 4,
+  draw: (s) => (
+    <>
+      <Card x={16} y={14} w={288} face={4} title="“Joints are strong, paint is neat”" sub="Isha" on={s >= 1} />
+      <In x={226} y={36} on={s >= 2}><rect width="68" height="18" rx="9" fill="#DDF5E9" /><text x="34" y="13" textAnchor="middle" className="sfilm-t3" style={{ fill: GREEN }}>Owner</text></In>
+      <Sheet x={16} y={72} w={288} h={84}>
+        <Words x={16} y={28} big>How wanted it is</Words><Words x={272} y={28} head end>{s >= 3 ? '82' : '0'}</Words>
+        <Bar x={16} y={42} w={256} h={11} part={s >= 3 ? 0.82 : 0} fill="#EF5027" />
+        <In x={16} y={58} on={s >= 4}><Words x={0} y={14}>From saves, views, sales and wants</Words></In>
+      </Sheet>
+    </>
+  ),
+};
+
+const dnafollow: Film = {
+  steps: 4,
+  draw: (s) => (
+    <>
+      <Card x={16} y={12} w={176} art={<Thing kind="robot" />} title="Robot figure" sub="Product DNA" />
+      <Button x={204} y={18} w={100} text={s >= 2 ? 'Following' : 'Follow'} down={s === 1} fill={s >= 2 ? '#6A6188' : VIOLET} />
+      <Card x={50} y={66} w={220} face={1} title="Now from ₹2,900" on={s >= 3} />
+      <Card x={50} y={116} w={220} face={1} title="A new shop has it" sub="Both sent automatically" on={s >= 4} />
+    </>
+  ),
+};
+
 /* ── Checking the seller ────────────────────────────────────────────────── */
 
 const trust: Film = {
@@ -398,6 +506,7 @@ export const hunt: Film = {
 };
 
 export const BUY_FILMS = {
+  snap, pickone, askposter, dnashops, dnaprice, dnaowners, dnafollow,
   find, filter, saved, restock, haggle, trust, stars, identity, ask, total, hold, ipaid, cover,
   follow, family, book, received, both, moneyback, watched, block, credit, shelf, quest, loot, hunt,
 } satisfies Record<string, Film>;

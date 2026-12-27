@@ -70,7 +70,7 @@ test('a guest who opens Sell sees what selling here is like, and signs up from t
   // The buttons over the list go to their part of it, and leave the rest in place.
   await page.getByRole('navigation', { name: 'More features' }).getByRole('button', { name: 'Trust' }).click();
   await expect(page.getByRole('heading', { name: 'Be the seller people trust' })).toBeInViewport();
-  await expect(page.locator('.sellb__item')).toHaveCount(18);
+  await expect(page.locator('.sellb__item')).toHaveCount(20);
 
   await page.getByRole('button', { name: 'Start selling' }).first().click();
   await expect(sheet.getByRole('tab', { name: 'Create account' })).toHaveAttribute('aria-selected', 'true');

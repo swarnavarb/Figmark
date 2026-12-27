@@ -23,8 +23,8 @@ const SPOTLIGHTS: Spotlight[] = [
       { film: SOCIAL_FILMS.stream, name: 'A mix made for you', text: 'Good shelves, busy debates and new posts in one stream. Each one says why it is there.' },
       { film: SOCIAL_FILMS.live, name: 'What is open now', text: 'The Live tab lists polls, guesses and competitions you can still join. What closes soon comes first.' },
       { film: SOCIAL_FILMS.finds, name: 'Good finds', text: 'Items that are almost gone, just got cheaper or are in demand, picked out automatically from every shop.' },
-      { film: SOCIAL_FILMS.product, name: 'One page for each product', text: 'See the shops that sell it, its price, what owners say and how many people want it.' },
-      { film: SOCIAL_FILMS.spotted, name: 'From a photo to the item', text: 'Like something in someone’s photo? Tap Product DNA under it to see what it is and where to get it.' },
+      { film: SOCIAL_FILMS.product, name: 'Product DNA', text: 'The Products tab has one page for each product. See who sells it, what it costs, what owners say and how many people want it.' },
+      { film: SOCIAL_FILMS.spotted, name: 'From a photo to the item', text: 'Like something in someone’s photo? Tap Product DNA under it to see each item in the photo, who sells it and who could get it.' },
     ],
   },
   {
