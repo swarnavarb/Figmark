@@ -810,10 +810,13 @@ async function artistAct(request: HttpRequest, _context: InvocationContext) {
       jobEvent(job, user.id, `Quoted ${(price / 100).toLocaleString('en-IN')} rupees${job.turnaroundDays ? `, ${job.turnaroundDays} days` : ''}.`);
       break;
     }
-    case 'decline':
-      job.status = 'declined';
-      jobEvent(job, user.id, note || 'The artist cannot take this one.');
+    case 'decline': {
+      const agreed = job.status === 'accepted';
+      if (agreed && note.length < 4) return error(400, 'no_reason', 'Say why, so the customer knows where they stand.');
+      job.status = agreed ? 'cancelled' : 'declined';
+      jobEvent(job, user.id, agreed ? `Cancelled by the artist - ${note}` : note || 'The artist cannot take this one.');
       break;
+    }
     case 'confirm_payment':
       job.payments = job.payments.map((payment) => payment.confirmedAt ? payment : { ...payment, confirmedAt: new Date().toISOString() });
       job.status = 'paid';
@@ -822,7 +825,7 @@ async function artistAct(request: HttpRequest, _context: InvocationContext) {
     case 'reject_payment':
       job.payments = job.payments.filter((payment) => payment.confirmedAt);
       job.method = null;
-      jobEvent(job, user.id, `The payment has not arrived${note ? ` - ${note}` : ''}. Check the transfer and pay again, or cancel.`);
+      jobEvent(job, user.id, `The payment has not arrived${note ? ` - ${note}` : ''}. Check the transfer and pay again.`);
       break;
     case 'start':
       job.status = 'working';
@@ -1545,7 +1548,7 @@ async function commissionAct(request: HttpRequest, _context: InvocationContext) 
     case 'cancel':
       if (job.payments.length > 0) return error(409, 'paid', 'Money has moved on this one - ask the artist, or open a dispute on the order.');
       job.status = 'cancelled';
-      jobEvent(job, user.id, 'Cancelled by the buyer.');
+      jobEvent(job, user.id, 'Withdrawn by the buyer.');
       break;
     case 'pay': {
       const price = job.quoteMinor ?? 0;

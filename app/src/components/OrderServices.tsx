@@ -300,7 +300,7 @@ function JobTracker({ orderId, view, onChanged, onError }: {
         <div className="os-card__acts">
           {commission.actions.includes('accept') && <button type="button" className="btn" disabled={busy} onClick={() => void act('accept')}>Accept the quote</button>}
           {commission.actions.includes('complete') && <button type="button" className="btn" disabled={busy} onClick={() => void act('complete')}><Icon name="check" size={14} /> I have it — all done</button>}
-          {commission.actions.includes('cancel') && !claimed && <button type="button" className="btn btn--quiet" disabled={busy} onClick={() => void act('cancel')}>Cancel the commission</button>}
+          {commission.actions.includes('cancel') && !claimed && <button type="button" className="btn btn--quiet" disabled={busy} onClick={() => void act('cancel')}>Withdraw the request</button>}
           {job.status === 'completed' && <Link to="/services/artist" className="btn btn--ghost">Commission something else</Link>}
         </div>
       )}

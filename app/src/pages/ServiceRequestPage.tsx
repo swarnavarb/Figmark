@@ -163,6 +163,15 @@ function coverBack(request: RequestView['request'], side: 'store' | 'customer'):
   return side === 'store' ? `They say they paid ${amount} for the cover. Check whether it arrived.` : `You said you paid ${amount} for the cover. They are checking whether it arrived; if it did, it comes back to you.`;
 }
 
+/** Who called an artist's order off, and what they said. */
+function calledOff(request: RequestView['request'], side: 'store' | 'customer'): { title: string; body?: string } {
+  const last = [...request.history].reverse().find((row) => row.status === 'cancelled');
+  if (last?.by === 'system') return { title: 'Not paid in time', body: 'It went back on sale.' };
+  if (last && last.by === request.customerId) return { title: side === 'customer' ? 'You withdrew this' : 'The customer withdrew this' };
+  const why = last?.note.split(' — ').slice(1).join(' — ');
+  return { title: side === 'customer' ? 'The artist cancelled this order' : 'You cancelled this order', body: why || undefined };
+}
+
 /** The same moments as `nextStep`, told to the store's own team. */
 function storeStep(view: RequestView): { title: string; body?: string } {
   const { request } = view;
@@ -190,7 +199,7 @@ function storeStep(view: RequestView): { title: string; body?: string } {
     case 'shipped': return { title: request.storeDeliveredAt ? 'You said it was delivered' : 'Sent to the customer', body: 'Waiting for them to say it reached them.' };
     case 'delivered': return { title: 'Done - it reached the customer' };
     case 'declined': return { title: 'You turned this one down', body: coverBack(request, 'store') };
-    case 'cancelled': return { title: 'Cancelled', body: coverBack(request, 'store') };
+    case 'cancelled': return request.kind === 'artist' ? calledOff(request, 'store') : { title: 'Cancelled', body: coverBack(request, 'store') };
     default: return { title: statusLabel(request).label };
   }
 }
@@ -206,7 +215,7 @@ function nextStep(view: RequestView): { title: string; body?: string } {
       case 'quoted': return { title: made ? 'Your commission is ready to start' : 'Ready to buy', body: `${formatMoney(view.due)}${request.turnaroundDays ? ` · about ${request.turnaroundDays} days to make` : ''}. Accept, then pay the artist direct — every step is tracked here.` };
       case 'accepted': return claimed
         ? { title: 'Payment sent — waiting for the artist to confirm', body: `You said you paid ${formatMoney(request.payment!.amountMinor)}${request.payment!.reference ? ` (ref ${request.payment!.reference})` : ''}.` }
-        : { title: made ? 'Pay to start your commission' : 'Reserved for you — pay to make it yours', body: `Pay ${formatMoney(view.left)} to the details below, attach the screenshot and add where it should be delivered.${made ? '' : ' Nobody else can buy it while you pay.'}` };
+        : { title: made ? 'Pay to start your commission' : 'Reserved for you — pay to make it yours', body: `Pay ${formatMoney(view.left)} to the details below, attach the screenshot and add where it should be delivered.${made ? '' : ' Nobody else can buy it while you pay.'} Changed your mind? Only the artist can cancel it, so message them.` };
       case 'paid': return made ? { title: 'Paid — you are in the queue', body: 'The artist starts on it next. You will see each step here.' } : { title: 'Paid — being packed', body: 'The artist packs it and sends you the tracking number.' };
       case 'in_progress': return { title: 'Being made', body: `The artist is working on it${request.turnaroundDays ? ` — about ${request.turnaroundDays} days in all` : ''}. Questions? Ask them in chat.` };
       // The buttons below say what to tap and when it closes by itself.
@@ -257,7 +266,7 @@ function nextStep(view: RequestView): { title: string; body?: string } {
     case 'shipped': return { title: 'On its way to you', body: 'Tell them once you have it.' };
     case 'delivered': return request.review ? { title: 'Done — thank you for rating it' } : { title: 'Done. How was it?', body: 'Your rating is what this store’s level is made of.' };
     case 'declined': return { title: 'They could not take this one', body: coverBack(request, 'customer') };
-    case 'cancelled': return { title: 'Cancelled', body: coverBack(request, 'customer') };
+    case 'cancelled': return request.kind === 'artist' ? calledOff(request, 'customer') : { title: 'Cancelled', body: coverBack(request, 'customer') };
     default: return { title: statusLabel(request).label };
   }
 }

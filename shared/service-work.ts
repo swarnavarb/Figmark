@@ -726,13 +726,15 @@ export const MADE_MOVES: Moves = {
   not_received: { by: 'customer', from: ['shipped'] },
   review: { by: 'customer', from: ['delivered'] },
   review_customer: { by: 'store', from: ['delivered'] },
-  cancel: { by: 'customer', from: ['submitted', 'quoted', 'accepted'] },
+  // Turning a quote down. Once they have bought it, only the artist cancels (`decline`), as only a shop does.
+  cancel: { by: 'customer', from: ['submitted', 'quoted'] },
   assign: { by: 'store', from: ['submitted', 'quoted', 'accepted', 'paid', 'in_progress', 'shipped'] },
 };
 
 export const REQUEST_MOVES: Moves = {
   quote: { by: 'store', from: ['submitted', 'quoted'] },
-  decline: { by: 'store', from: ['submitted', 'quoted'] },
+  // An artist also cancels one that was accepted; a forwarder's customer does that themselves (see requestActions).
+  decline: { by: 'store', from: ['submitted', 'quoted', 'accepted'] },
   confirm_payment: { by: 'store', from: ['accepted'] },
   reject_payment: { by: 'store', from: ['accepted'] },
   receive: { by: 'store', from: ['paid'] },
@@ -759,7 +761,7 @@ export const ACTION_LABELS: Record<StoreKind, Partial<Record<RequestAction, stri
   artist: {
     quote: 'Send quote', decline: 'Decline', confirm_payment: 'The money arrived', reject_payment: 'Not received', receive: 'The piece is here',
     start: 'Start work', ship: 'Shipped back', deliver: 'Mark complete',
-    accept: 'Accept quote', pay: 'I have paid', cancel: 'Cancel request', complete: 'I got it back', review: 'Rate this',
+    accept: 'Accept quote', pay: 'I have paid', cancel: 'Withdraw request', complete: 'I got it back', review: 'Rate this',
   },
 };
 
@@ -767,7 +769,7 @@ export const ACTION_LABELS: Record<StoreKind, Partial<Record<RequestAction, stri
 const WORK_ACTION_LABELS: Partial<Record<RequestAction, string>> = {
   start: 'Start making it', ship: 'Mark dispatched', deliver: 'Mark delivered', accept: 'Accept & continue',
   complete: 'I received it', not_received: 'Not received yet', review_customer: 'Rate the customer',
-  decline: 'Release it', cancel: 'Cancel order', address: 'Save delivery address',
+  decline: 'Withdraw it', cancel: 'No, thanks', address: 'Save delivery address',
 };
 
 /** The words on a request's buttons. */
@@ -995,17 +997,18 @@ export function requestActions(request: ActionInput, side: 'store' | 'customer')
     // Money has already moved: walking away now is a refund to agree, not a button.
     if ((request.paidParts?.length ?? 0) > 0 && (action === 'cancel' || action === 'decline' || action === 'quote')) return false;
     const claimed = Boolean(request.payment && !request.payment.confirmedAt);
+    // With an artist, an agreed order is the artist's to cancel and never the customer's.
+    const artist = Boolean(request.work) || request.kind === 'artist';
+    if (request.status === 'accepted' && action === (artist ? 'cancel' : 'decline')) return false;
     if (action === 'pay') return !claimed;
     // Nor while the store checks money the customer says they sent. Paid only
     // with the store's own credit, nothing was sent: cancelling gives it back.
-    if (action === 'cancel') return !claimed || (request.payment!.creditMinor ?? 0) >= request.payment!.amountMinor;
+    if (action === 'cancel' || action === 'decline') return !claimed || (request.payment!.creditMinor ?? 0) >= request.payment!.amountMinor;
     if (action === 'confirm_payment' || action === 'reject_payment') return claimed;
     if (action === 'not_received') return (request.notReceived?.length ?? 0) < NOT_RECEIVED_MAX;
     if (action === 'deliver' && (request.billing === 'arrival' || request.work)) return !request.storeDeliveredAt;
     // A ready piece is already made: it goes straight from paid to dispatched.
     if (action === 'start' && request.work === 'piece') return false;
-    // An unpaid artwork can be released, but not once the customer says they paid.
-    if (action === 'decline' && request.work) return !claimed;
     if (action === 'address' && request.work) return true;
     if (action === 'review') return !request.review;
     if (action === 'review_customer') return !request.customerReview;

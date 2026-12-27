@@ -617,6 +617,8 @@ async function actOnRequest(request: HttpRequest, _context: InvocationContext) {
     address?: unknown; useCredit?: boolean; screenshotUrl?: unknown;
     /** The price on the customer's screen when they accepted. */
     seenMinor?: number;
+    /** An artist cancelling a ready piece: whether it goes back on sale. */
+    restock?: boolean;
   }>(request);
   if (!input?.action || !(Object.hasOwn(REQUEST_MOVES, input.action) || Object.hasOwn(ARRIVAL_MOVES, input.action))) return error(400, 'invalid_action', 'Unknown move.');
   const action = input.action;
@@ -639,6 +641,14 @@ async function actOnRequest(request: HttpRequest, _context: InvocationContext) {
   const label = (status: ServiceRequest['status']) => statusLabel({ kind, status, billing: doc.billing }).label;
   const rupees = (minor: number) => `₹${(minor / 100).toLocaleString('en-IN', { minimumFractionDigits: minor % 100 ? 2 : 0, maximumFractionDigits: 2 })}`;
 
+  // Called off after paying with store credit the store had not confirmed yet: it goes back.
+  const giveCreditBack = () => {
+    const said = doc.payment;
+    if (!said || said.confirmedAt || !said.creditMinor || !doc.customerId) return;
+    after.push(() => unspendStoreCredit(repository, doc.customerId!, creditStoreId(kind, doc.ownerId), said.creditSpendId ?? doc.id));
+    doc.payment = null;
+  };
+
   switch (action) {
     case 'quote': {
       const quote = money(input.quoteMinor);
@@ -650,11 +660,20 @@ async function actOnRequest(request: HttpRequest, _context: InvocationContext) {
       told = { to: 'customer', title: `${store.companyName} quoted ${refOf(doc)}`, body: `${rupees(quote)}${note ? ` · ${note}` : ''}` };
       break;
     }
-    case 'decline':
-      doc.status = 'declined';
-      if (doc.work === 'piece') after.push(() => settlePiece(repository, owner.id, doc, 'release'));
-      told = { to: 'customer', title: `${store.companyName} declined ${refOf(doc)}`, body: `${note || 'They cannot take this one.'}${coverToReturnMinor(doc) > 0 ? ` They owe you ${rupees(coverToReturnMinor(doc))} back for the cover.` : ''}` };
+    case 'decline': {
+      const agreed = doc.status === 'accepted';
+      if (agreed && note.length < 4) return error(400, 'no_reason', 'Say why, so the customer knows where they stand.');
+      if (doc.work === 'piece') {
+        // Only the artist knows whether it can still be sold, so nothing is assumed.
+        if (typeof input.restock !== 'boolean') return error(400, 'choose_stock', 'Say whether the piece goes back on sale.');
+        const to = input.restock ? 'release' : 'withdraw';
+        after.push(() => settlePiece(repository, owner.id, doc, to));
+      }
+      doc.status = agreed ? 'cancelled' : 'declined';
+      giveCreditBack();
+      told = { to: 'customer', title: `${store.companyName} ${agreed ? 'cancelled' : 'declined'} ${refOf(doc)}`, body: `${note || 'They cannot take this one.'}${coverToReturnMinor(doc) > 0 ? ` They owe you ${rupees(coverToReturnMinor(doc))} back for the cover.` : ''}` };
       break;
+    }
     case 'accept':
       if (input.seenMinor !== undefined && Math.round(Number(input.seenMinor)) !== requestDueMinor(doc)) {
         return error(409, 'price_changed', `The price is now ${rupees(requestDueMinor(doc))}. Check it and accept again.`);
@@ -937,15 +956,9 @@ async function actOnRequest(request: HttpRequest, _context: InvocationContext) {
     }
     case 'cancel': {
       doc.status = 'cancelled';
-      // Paid with store credit the store had not confirmed yet: it goes back.
-      const said = doc.payment;
-      if (said && !said.confirmedAt && said.creditMinor && doc.customerId) {
-        after.push(() => unspendStoreCredit(repository, doc.customerId!, creditStoreId(kind, doc.ownerId), said.creditSpendId ?? doc.id));
-        doc.payment = null;
-      }
-      if (doc.work === 'piece') after.push(() => settlePiece(repository, owner.id, doc, 'release'));
+      giveCreditBack();
       told = {
-        to: 'store', title: `${doc.customerName} cancelled ${refOf(doc)}`,
+        to: 'store', title: `${doc.customerName} ${kind === 'artist' ? 'withdrew' : 'cancelled'} ${refOf(doc)}`,
         body: coverToReturnMinor(doc) > 0 ? `${note ? `${note} ` : ''}They paid ${rupees(coverToReturnMinor(doc))} for the cover: send it back and mark it returned.`
           : doc.coverPayment && !doc.coverPayment.confirmedAt ? `${note ? `${note} ` : ''}They say they paid ${rupees(doc.coverPayment.amountMinor)} for the cover: check whether it arrived.`
           : note || 'Nothing more to do.',
@@ -981,7 +994,7 @@ async function actOnRequest(request: HttpRequest, _context: InvocationContext) {
 
   const done: Partial<Record<RequestAction, string>> = {
     quote: `Quoted ${rupeesOf(doc.quoteMinor ?? 0)}`,
-    decline: 'Declined', accept: 'Accepted the quote', cancel: 'Cancelled',
+    decline: doc.status === 'cancelled' ? 'Cancelled' : 'Declined', accept: 'Accepted the quote', cancel: kind === 'artist' ? 'Withdrawn' : 'Cancelled',
     pay: `Paid ${rupeesOf(doc.payment?.amountMinor ?? 0)}${doc.payment?.reference ? ` (ref ${doc.payment.reference})` : ''}`,
     confirm_payment: doc.payment ? 'Confirmed the payment arrived'
       : `Confirmed a part payment of ${rupees(doc.paidParts?.at(-1)?.amountMinor ?? 0)} arrived · ${rupees(requestLeftMinor(doc))} left`,
@@ -1133,9 +1146,10 @@ const rupeesOf = (minor: number) => `₹${(minor / 100).toLocaleString('en-IN', 
 
 /**
  * Holds, sells or frees a ready piece for an order: held while its buyer pays,
- * sold once the money is confirmed, back on sale if the order falls through.
+ * sold once the money is confirmed, back on sale if the order falls through -
+ * or, when the artist cancels and says so, off sale and kept in the collection.
  */
-async function settlePiece(repository: Repo, ownerId: string, doc: ServiceRequest, to: 'sold' | 'release') {
+async function settlePiece(repository: Repo, ownerId: string, doc: ServiceRequest, to: 'sold' | 'release' | 'withdraw') {
   if (!doc.piece) return;
   const now = new Date().toISOString();
   // The request is already saved, so this has to land whoever else is saving
@@ -1148,7 +1162,8 @@ async function settlePiece(repository: Repo, ownerId: string, doc: ServiceReques
       artistProfile: {
         ...profile,
         portfolio: profile.portfolio.map((piece) => (piece.id !== doc.piece!.id || piece.heldFor !== doc.id ? piece
-          : to === 'sold' ? { ...piece, heldFor: null, soldAt: now } : { ...piece, heldFor: null })),
+          : to === 'sold' ? { ...piece, heldFor: null, soldAt: now }
+            : to === 'withdraw' ? { ...piece, heldFor: null, availability: 'unavailable' as const } : { ...piece, heldFor: null })),
       },
     };
   });
