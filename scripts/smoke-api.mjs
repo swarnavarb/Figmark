@@ -10306,11 +10306,19 @@ await check('the buyer can save and read back their Payment Reversal Details', a
   const bad = await saveReversalDetails(req({ headers: buyer.headers, body: { method: '', identifier: '', accountName: '' } }), ctx);
   assert.equal(bad.status, 400);
 
+  // The QR is a photo uploaded here: a link to anywhere else is refused.
+  const outside = await saveReversalDetails(req({
+    headers: buyer.headers, body: { method: 'UPI', identifier: 'settings@upi', accountName: 'Settings Buyer', qrCodeUrl: 'https://example.test/qr.png' },
+  }), ctx);
+  assert.equal(outside.status, 400);
+  const qr = await (await proofStore()).upload(new Uint8Array(Buffer.from('PNG')), 'image/png', buyer.id);
+
   const saved = await saveReversalDetails(req({
     headers: buyer.headers,
-    body: { method: 'UPI', identifier: 'settings@upi', accountName: 'Settings Buyer', qrCodeUrl: 'https://example.test/qr.png' },
+    body: { method: 'UPI', identifier: 'settings@upi', accountName: 'Settings Buyer', qrCodeUrl: qr.url },
   }), ctx);
-  assert.equal(saved.status, 200);
+  assert.equal(saved.status, 200, JSON.stringify(saved.jsonBody));
+  assert.equal(saved.jsonBody.reversalDetails.qrCodeUrl, qr.url);
   assert.equal(saved.jsonBody.reversalDetails.identifier, 'settings@upi');
 
   const read = await readReversalDetails(req({ headers: buyer.headers }), ctx);
@@ -13965,7 +13973,11 @@ await check('a store opens only when an operator approves it, and says why when 
   const renamed = await saveStore(req({ headers: applicant.headers, params: { kind: 'forwarder', ownerId: applicant.id }, body: { username: 'pearlriverfwd' } }), ctx);
   assert.equal(renamed.status, 200, JSON.stringify(renamed.jsonBody));
   assert.equal(renamed.jsonBody.handle, 'pearlriverfwd', 'the crew writes as the new username');
-  assert.equal(await repository.getByHandle(named), null, 'the old one is let go');
+  // Its first name stays its own: its chats are kept under it, so nobody else may ever answer to it.
+  assert.equal((await repository.getByHandle(named)).user.id, applicant.id);
+  assert.equal((await saveStore(req({ headers: applicant.headers, params: { kind: 'forwarder', ownerId: applicant.id }, body: { username: 'pearlrivertwo' } }), ctx)).status, 200);
+  assert.equal(await repository.getByHandle('pearlriverfwd'), null, 'one it passed through is let go');
+  assert.equal((await saveStore(req({ headers: applicant.headers, params: { kind: 'forwarder', ownerId: applicant.id }, body: { username: 'pearlriverfwd' } }), ctx)).status, 200);
   const opened = (await publicProfile(req({ params: { handle: 'pearlriverfwd' } }), ctx)).jsonBody;
   assert.match(opened.redirect, /^\/services\/forwarder\//, '/<username> opens the store page');
   assert.equal(edited.jsonBody.status, 'approved');

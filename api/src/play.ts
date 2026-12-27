@@ -10,6 +10,7 @@ import { percentages } from '../../shared/social.js';
 import { referralLeaders, type ReferralPayout } from '../../shared/referral.js';
 import { creditExpiry } from '../../shared/play.js';
 import { verifiedChecks } from '../../shared/verification.js';
+import { changeUser } from './change.js';
 import type { getRepository } from './data/index.js';
 import { notify, storeCrew } from './functions/notify.js';
 
@@ -50,21 +51,44 @@ export interface Reward {
 export async function reward(
   repository: Repo, userId: string, given: Reward, creditDays: number | null = null,
 ): Promise<{ credit: boolean; badge: boolean }> {
-  const user = await repository.getUserById(userId);
-  if (!user) return { credit: false, badge: false };
   const now = new Date().toISOString();
-  const credits = user.storeCredits ?? [];
-  const badges = user.badges ?? [];
-  const credit = Boolean(given.credit && given.credit.amountMinor > 0 && !credits.some((entry) => entry.id === given.credit!.id));
-  const badge = Boolean(given.badge && !badges.some((entry) => entry.id === given.badge!.id));
-  if (!credit && !badge) return { credit, badge };
-  await repository.updateUser({
-    ...user,
-    // The shop decides how long prize credit lasts; it lapses on its own after that, read by read.
-    ...(credit ? { storeCredits: [...credits, { ...given.credit!, spentMinor: 0, spends: [], createdAt: now, expiresAt: creditExpiry(creditDays, Date.parse(now)) }] } : {}),
-    ...(badge ? { badges: [...badges, { ...given.badge!, at: now } satisfies Badge] } : {}),
+  let won = { credit: false, badge: false };
+  // Two prizes landing at the same moment are both kept: the later one is added to what the other left.
+  await changeUser(repository, userId, (user) => {
+    const credits = user.storeCredits ?? [];
+    const badges = user.badges ?? [];
+    const credit = Boolean(given.credit && given.credit.amountMinor > 0 && !credits.some((entry) => entry.id === given.credit!.id));
+    const badge = Boolean(given.badge && !badges.some((entry) => entry.id === given.badge!.id));
+    won = { credit, badge };
+    if (!credit && !badge) return null;
+    return {
+      ...user,
+      // The shop decides how long prize credit lasts; it lapses on its own after that, read by read.
+      ...(credit ? { storeCredits: [...credits, { ...given.credit!, spentMinor: 0, spends: [], createdAt: now, expiresAt: creditExpiry(creditDays, Date.parse(now)) }] } : {}),
+      ...(badge ? { badges: [...badges, { ...given.badge!, at: now } satisfies Badge] } : {}),
+    };
   });
-  return { credit, badge };
+  return won;
+}
+
+/** `reward` for one of several winners: a prize that could not be saved never costs the others theirs. */
+async function rewardOne(repository: Repo, userId: string, given: Reward, creditDays: number | null): ReturnType<typeof reward> {
+  try {
+    return await reward(repository, userId, given, creditDays);
+  } catch (err) {
+    console.error('A prize was not paid', given.credit?.id ?? given.badge?.id, err);
+    return { credit: false, badge: false };
+  }
+}
+
+/**
+ * Who of these may be paid a shop's prize: a real person each, so a verified
+ * phone, and never the shop's own people - it is their credit.
+ */
+async function mayWin(repository: Repo, storeId: string, userIds: readonly string[]): Promise<Set<string>> {
+  const [people, shop] = await Promise.all([repository.listUsersByIds([...new Set(userIds)]), repository.getUserById(storeId)]);
+  const crew = new Set(shop ? storeCrew(shop) : [storeId]);
+  return new Set(people.filter((person) => verifiedChecks(person).phone && !person.suspended && !crew.has(person.id)).map((person) => person.id));
 }
 
 /**
@@ -148,7 +172,7 @@ export async function payContest(repository: Repo, post: Post): Promise<void> {
   for (const winner of contest.winners) {
     const prize = contest.prizes.find((entry) => entry.place === winner.place);
     const amountMinor = contest.host === 'store' && contest.storeId ? prize?.amountMinor ?? 0 : 0;
-    await reward(repository, winner.userId, {
+    await rewardOne(repository, winner.userId, {
       credit: amountMinor > 0 && contest.storeId
         ? {
             id: `prz_${post.id}_${winner.place}`,
@@ -233,9 +257,9 @@ async function settleContest(repository: Repo, post: Post, now: number): Promise
 /* ── Debates ────────────────────────────────────────────────────────────── */
 
 /** The most-liked top-level argument by somebody other than the debate's author. */
-export function bestArgument(post: Post) {
+export function bestArgument(post: Post, among: ReadonlySet<string> | null = null) {
   return [...(post.comments ?? [])]
-    .filter((comment) => comment.parentId === null && comment.authorId !== post.authorId && !comment.asStore && comment.likedBy.length > 0)
+    .filter((comment) => (!among || among.has(comment.authorId)) && comment.parentId === null && comment.authorId !== post.authorId && !comment.asStore && comment.likedBy.length > 0)
     .sort((a, b) => b.likedBy.length - a.likedBy.length || a.createdAt.localeCompare(b.createdAt))[0] ?? null;
 }
 
@@ -264,10 +288,13 @@ export async function payDebate(repository: Repo, post: Post): Promise<void> {
  * when the likes decide it.
  */
 async function settleDebate(repository: Repo, post: Post, nowIso: string): Promise<void> {
+  // A prize is only won by somebody who can be paid it.
+  const prized = post.debate?.prize;
+  const winners = prized ? await mayWin(repository, prized.storeId, (post.comments ?? []).map((comment) => comment.authorId)) : null;
   const marked = await repository.mutatePost(post.channelId, post.id, (current) => {
     if (current.resultsSentAt) return null;
     const judgedByLikes = !current.debate?.prize || current.debate.prize.judge === 'likes';
-    const top = judgedByLikes && !current.debate?.best ? bestArgument(current) : null;
+    const top = judgedByLikes && !current.debate?.best ? bestArgument(current, winners) : null;
     return {
       ...current,
       resultsSentAt: nowIso,
@@ -318,13 +345,14 @@ async function payVoters(repository: Repo, post: Post, nowIso: string): Promise<
   if (!marked || !prize || prize.paidAt !== nowIso) return;
   const top = Math.max(0, ...marked.poll!.options.map((option) => option.voterIds.length));
   if (top === 0) return;
-  const voters = marked.poll!.options.filter((option) => option.voterIds.length === top)
+  const picked = marked.poll!.options.filter((option) => option.voterIds.length === top)
     .flatMap((option) => option.voterIds)
-    .filter((id) => id !== marked.authorId)
-    .slice(0, prize.maxVoters);
+    .filter((id) => id !== marked.authorId);
+  const able = await mayWin(repository, prize.storeId, picked);
+  const voters = picked.filter((id) => able.has(id)).slice(0, prize.maxVoters);
   const link = linkOf(marked);
   for (const id of voters) {
-    await reward(repository, id, {
+    await rewardOne(repository, id, {
       credit: { id: `prz_${marked.id}_${id}`, storeId: prize.storeId, storeName: prize.storeName, amountMinor: prize.amountMinor, reason: `Voted for the winner: ${gist(marked.body)}`, link },
     }, marked.creditDays ?? null);
   }
@@ -341,6 +369,8 @@ async function payVoters(repository: Repo, post: Post, nowIso: string): Promise<
 /* ── Guess the price ────────────────────────────────────────────────────── */
 
 async function revealGuess(repository: Repo, post: Post, nowIso: string): Promise<void> {
+  const prized = post.guess?.prize;
+  const able = prized ? await mayWin(repository, prized.storeId, post.guess!.guesses.map((entry) => entry.userId)) : null;
   const marked = await repository.mutatePost(post.channelId, post.id, (current) => {
     if (!current.guess || current.guess.revealedAt) return null;
     const ranked = closestGuess(current.guess);
@@ -348,7 +378,7 @@ async function revealGuess(repository: Repo, post: Post, nowIso: string): Promis
     const prize = current.guess.prize;
     // The closest are paid at the reveal; a shop that picks does so after.
     const paid = prize && prize.judge === 'closest' && ranked.length
-      ? ranked.slice(0, prize.winners).map((entry) => ({ userId: entry.userId, name: entry.name, amountMinor: entry.amountMinor }))
+      ? ranked.filter((entry) => able?.has(entry.userId)).slice(0, prize.winners).map((entry) => ({ userId: entry.userId, name: entry.name, amountMinor: entry.amountMinor }))
       : null;
     return {
       ...current,
@@ -395,7 +425,7 @@ export async function payGuess(repository: Repo, post: Post): Promise<void> {
   if (!guess || !prize || !guess.winners?.length) return;
   const link = linkOf(post);
   for (const [index, winner] of guess.winners.entries()) {
-    await reward(repository, winner.userId, {
+    await rewardOne(repository, winner.userId, {
       credit: {
         id: `prz_${post.id}_guess_${winner.userId}`, storeId: prize.storeId, storeName: prize.storeName, amountMinor: prize.amountMinor,
         reason: `${prize.judge === 'store' ? 'Picked guess' : index === 0 ? 'Closest guess' : `#${index + 1} closest guess`}: ${gist(post.body)}`, link,
@@ -561,7 +591,7 @@ async function settleReferral(repository: Repo, post: Post, nowIso: string): Pro
     ? ` and ${reachedGoals.length === 1 ? 'a goal' : `${reachedGoals.length} goals`} everyone reached together` : '';
   for (const payout of payouts) {
     if (payout.amountMinor <= 0) continue;
-    const { credit } = await reward(repository, payout.userId, {
+    const { credit } = await rewardOne(repository, payout.userId, {
       credit: {
         id: `ref_${marked.id}_${payout.userId}`,
         storeId: referral.storeId,
@@ -584,7 +614,7 @@ async function settleReferral(repository: Repo, post: Post, nowIso: string): Pro
   const welcome = referral.welcomeMinor ?? 0;
   if (welcome > 0) {
     for (const join of counted.joins) {
-      const { credit } = await reward(repository, join.userId, {
+      const { credit } = await rewardOne(repository, join.userId, {
         credit: {
           id: `refw_${marked.id}_${join.userId}`,
           storeId: referral.storeId,

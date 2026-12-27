@@ -16,6 +16,7 @@
  */
 import { lineCount, orderLines } from '../../../shared/pieces.js';
 import { proRefusal } from '../billing.js';
+import { randomUUID } from 'node:crypto';
 import { app, type HttpRequest, type InvocationContext } from '@azure/functions';
 import type { Listing, Order, Post, User } from '../../../shared/models.js';
 import type { PartyRef } from '../../../shared/parties.js';
@@ -531,9 +532,20 @@ async function messageGroup(request: HttpRequest, _context: InvocationContext) {
 
   // A day's allowance, counted on the shop's own record of what it sent.
   const logId = `shop-messages-${shopId}`;
-  const log = (await repository.getSiteContent(logId))?.data as { sent?: { at: string; count: number }[] } | undefined;
-  const today = (log?.sent ?? []).filter((row) => now() - Date.parse(row.at) < DAY);
-  if (today.length >= GROUP_MESSAGES_PER_DAY) {
+  type Sent = { at: string; count: number; id?: string };
+  const changeLog = (change: (rows: Sent[]) => Sent[]) => repository.mutateSiteContent(logId, (current) => {
+    const at = new Date().toISOString();
+    const kept = ((current?.data as { sent?: Sent[] } | null)?.sent ?? []).filter((row) => now() - Date.parse(row.at) < 7 * DAY);
+    return { id: logId, data: { sent: change(kept) }, updatedBy: user.id, ttl: 8 * 86_400, createdAt: current?.createdAt ?? at, updatedAt: at };
+  });
+  // Taken before anything goes out, so messages sent together cannot all see the same room left.
+  const turn = randomUUID();
+  let left = -1;
+  await changeLog((rows) => {
+    left = GROUP_MESSAGES_PER_DAY - rows.filter((row) => now() - Date.parse(row.at) < DAY).length - 1;
+    return left < 0 ? rows : [...rows, { at: new Date().toISOString(), count: 0, id: turn }];
+  });
+  if (left < 0) {
     return error(429, 'too_many_today', `A shop can send ${GROUP_MESSAGES_PER_DAY} group messages a day. Try again tomorrow.`);
   }
 
@@ -551,12 +563,8 @@ async function messageGroup(request: HttpRequest, _context: InvocationContext) {
     await notify(repository, [person.id], { kind: 'shop_message', title: `${shopName} says`, body: text, link }, { except: user.id });
     sent += 1;
   }
-  await repository.mutateSiteContent(logId, (current) => {
-    const at = new Date().toISOString();
-    const kept = ((current?.data as typeof log)?.sent ?? []).filter((row) => now() - Date.parse(row.at) < 7 * DAY);
-    return { id: logId, data: { sent: [...kept, { at, count: sent }] }, updatedBy: user.id, ttl: 8 * 86_400, createdAt: current?.createdAt ?? at, updatedAt: at };
-  });
-  return json(200, { sent, optedOut, recent, skipped: ids.length - people.length, left: GROUP_MESSAGES_PER_DAY - today.length - 1 });
+  await changeLog((rows) => rows.map((row) => (row.id === turn ? { ...row, count: sent } : row)));
+  return json(200, { sent, optedOut, recent, skipped: ids.length - people.length, left });
 }
 
 const now = () => Date.now();

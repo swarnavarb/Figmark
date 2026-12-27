@@ -210,8 +210,10 @@ export async function createWant(
   body: {
     title?: string; details?: string; category?: string; budgetMinor?: number | null;
     condition?: string | null; photoUrls: string[]; shownPhotos: string[]; days?: unknown;
+    /** Names the hunt by what it is for, so two taps make one. */
+    id?: string;
   },
-): Promise<string | { refusal: ReturnType<typeof error> } | { want: Want; matches: number }> {
+): Promise<string | { refusal: ReturnType<typeof error> } | { want: Want; matches: number; existing?: true }> {
   const title = (body.title ?? '').trim();
   if (title.length < 3) return 'Say what you are looking for.';
   if (title.length > MAX_TITLE) return `Keep the title under ${MAX_TITLE} characters.`;
@@ -243,7 +245,7 @@ export async function createWant(
   const photoUrls = [...body.photoUrls, ...body.shownPhotos].slice(0, MAX_PHOTOS);
 
   const want: Want = {
-    id: `wnt_${randomUUID().slice(0, 12)}`,
+    id: body.id ?? `wnt_${randomUUID().slice(0, 12)}`,
     buyerId: user.id,
     buyerName: who.name,
     buyerHandle: who.handle,
@@ -262,7 +264,9 @@ export async function createWant(
     updatedAt: now,
   };
 
-  const savedWant = await repository.saveWant(want);
+  const savedWant = await repository.createWant(want);
+  // The other tap got there first: its hunt is this one.
+  if (!savedWant) return { want, matches: 0, existing: true };
   await claimPhotos(body.photoUrls, `want:${savedWant.id}`);
   // Counted for the collector game now, so deleting it later takes nothing away.
   await countWants(repository, user.id, true).catch(() => undefined);

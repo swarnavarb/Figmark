@@ -359,6 +359,12 @@ await check('a medal card under its own words is a card for certain: never a dou
   const photo = await (await getPhotoStore()).upload(bytes, 'image/jpeg', poster.id);
   const about = '🥈 I finished 2nd on the Trading cards leaderboard on Figmark in November 2026!';
   const ask = (who) => photoSalesRoute(req({ headers: who.headers, body: { url: photo.url, about, by: poster.id } }), ctx);
+  // Posted, as every card is: the words alone prove nothing (smoke-abuse.mjs).
+  const at = new Date().toISOString();
+  await (await getRepository()).createPost({
+    id: 'pst_medal_words', channelId: poster.id, channel: 'user', kind: 'photo', authorId: poster.id, authorName: 'Meera', body: about, listingId: null,
+    photoUrl: photo.url, photoUrls: [photo.url], likeCount: 0, replyCount: 0, voice: 'person', reach: 'feed', reactions: [], comments: [], createdAt: at, updatedAt: at,
+  });
   const seen = (await ask(poster)).jsonBody;
   assert.equal(seen.noDna, true);
   assert.equal(seen.card, true);

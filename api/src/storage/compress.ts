@@ -37,6 +37,8 @@ export interface CompressedPhoto {
   recompressed: boolean;
   /** Set when a JPEG could not be decoded - which a real photo always can. */
   undecodable?: true;
+  /** With `undecodable`: a whole picture, only with more pixels than are read here. */
+  tooManyPixels?: true;
   /** The kept picture's pixels, when it was decoded: its fingerprint needs no second decode. */
   pixels?: Raw;
   /** A small copy for cards and grids (THUMB_EDGE on its long side), when the photo is bigger than that. */
@@ -131,8 +133,10 @@ export function compressPhoto(input: Uint8Array, contentType: string): Compresse
   let raw: Raw;
   try {
     raw = decodeJpeg(input);
-  } catch {
-    return { ...untouched, undecodable: true };
+  } catch (err) {
+    // The decoder's own words for its two caps, on pixels and on memory.
+    const big = /limit exceeded/.test(err instanceof Error ? err.message : '');
+    return { ...untouched, undecodable: true, ...(big ? { tooManyPixels: true as const } : {}) };
   }
 
   let candidate: Uint8Array | null = null;

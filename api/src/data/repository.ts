@@ -298,6 +298,8 @@ export interface Repository {
   listWantsBy(buyerId: string): Promise<Want[]>;
   getWant(id: string, buyerId: string): Promise<Want | null>;
   saveWant(want: Want): Promise<Want>;
+  /** A hunt whose id says what it is for: null when it is already there. */
+  createWant(want: Want): Promise<Want | null>;
   /** Like `mutatePost`, for a hunt: null when there is no such hunt. */
   mutateWant(id: string, buyerId: string, change: (want: Want) => Want | null): Promise<Want | null>;
   listWantOffers(wantId: string): Promise<WantOffer[]>;
@@ -620,6 +622,7 @@ export interface Repository {
   listMessagesForHandles(handles: readonly string[], limit?: number, before?: string): Promise<Message[]>;
   sendMessage(message: Message): Promise<Message>;
   /** Like `mutatePost`, for a message: two reactions at once are both kept. */
+  getMessage(threadId: string, id: string): Promise<Message | null>;
   mutateMessage(threadId: string, id: string, change: (message: Message) => Message | null): Promise<Message | null>;
   /** Removes one message from its thread. */
   deleteMessage(threadId: string, id: string): Promise<void>;

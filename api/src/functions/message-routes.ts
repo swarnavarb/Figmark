@@ -3,6 +3,9 @@ import { isProActive } from '../../../shared/billing.js';
 import { createHash, randomUUID } from 'node:crypto';
 import { app, type HttpRequest, type InvocationContext } from '@azure/functions';
 import { checkUsername, threadIdFor, USERNAME_PROBLEMS } from '../../../shared/handles.js';
+import {
+  between, involves, keepAddress, keptVoice, nameOf, personVoice, savingRename, serviceVoice, shopVoice, shownMessage, shownVoice, voiceNamed,
+} from '../voices.js';
 import type { StickerView } from '../../../shared/quest.js';
 import type { Listing, Message, MessageDeal, MessageItem, MessageLink, MessageParty, User } from '../../../shared/models.js';
 import { dealLength, dealLengthText, type DealState } from '../../../shared/deals.js';
@@ -15,13 +18,14 @@ import {
 } from '../../../shared/storefront.js';
 import { moderation } from '../moderation.js';
 import { accessFor, can } from '../../../shared/stores.js';
-import { hasRight, isLive, parseStoreChatHandle, STORE_KINDS, storeChatHandle, storeOf, type StoreKind } from '../../../shared/service-stores.js';
+import { hasRight, isLive, parseStoreChatHandle, STORE_KINDS, storeOf, type StoreKind } from '../../../shared/service-stores.js';
 import { isReaction, REACTION_META, type ReactionKind } from '../../../shared/social.js';
 import { actorName, gistOf, toWhom, whose } from '../../../shared/notifications.js';
 import { notify, readGroup, storeCrew } from './notify.js';
 import { AuthError, getAuthService } from '../auth/index.js';
 import { tooFast } from '../rate-limit.js';
 import { getRepository } from '../data/index.js';
+import { StaleWriteError } from '../data/concurrency.js';
 import { error, handler, json } from './http.js';
 import { SALE_MILESTONES, badgeDetail, topSaleBadge, type Badge, type BadgeKind } from '../../../shared/play.js';
 import { affiliateUnitMinor } from '../../../shared/affiliate.js';
@@ -54,31 +58,20 @@ async function handlesFor(userId: string, repository: Repo): Promise<MessagePart
   if (!me) return [];
 
   const parties: MessageParty[] = [];
-  if (me.username) {
-    parties.push({ handle: me.username, userId: me.id, isStore: false, displayName: me.displayName });
-  }
+  const self = personVoice(me);
+  if (self) parties.push(self);
 
   // Speaking as a store needs the `posts` right, which is the same permission
   // that lets someone put words in the shop's mouth publicly.
-  const own = me.sellerProfile?.username;
-  if (own) {
-    parties.push({
-      handle: own, userId: me.id, isStore: true,
-      displayName: me.sellerProfile!.storefrontName,
-    });
-  }
+  const own = shopVoice(me);
+  if (own) parties.push(own);
   // Only the shops that name this account as a manager can lend it their voice.
   for (const owner of await repository.listStoresManagedBy(userId)) {
     if (owner.id === userId) continue;
     const access = accessFor(owner, userId);
     if (!access?.permissions.includes('posts')) continue;
-    const handle = owner.sellerProfile?.username;
-    if (handle) {
-      parties.push({
-        handle, userId: owner.id, isStore: true,
-        displayName: owner.sellerProfile!.storefrontName,
-      });
-    }
+    const shop = shopVoice(owner);
+    if (shop) parties.push(shop);
   }
   // Forwarders and studios answer as themselves too: whoever works the jobs
   // reads and replies to the store's chats, whether they own it or not.
@@ -133,15 +126,7 @@ function isSelf(callerId: string, us: MessageParty, them: MessageParty): boolean
 
 /** A forwarder's or studio's own voice in chat, or null if it has no store of that kind. */
 export function serviceParty(owner: User, kind: StoreKind): MessageParty | null {
-  const store = storeOf(owner, kind);
-  if (!store) return null;
-  return {
-    handle: storeChatHandle(kind, store),
-    userId: owner.id,
-    isStore: true,
-    displayName: store.companyName,
-    service: { kind, ownerId: owner.id, slug: store.directorySlug },
-  };
+  return serviceVoice(owner, kind);
 }
 
 /** The party a username resolves to, or null when nobody holds it. */
@@ -163,11 +148,9 @@ async function partyFor(username: string, repository: Repo): Promise<MessagePart
     return serviceParty(found.user, found.service);
   }
   const { user, isStore } = found;
+  const voice = isStore ? shopVoice(user) : personVoice(user);
   return {
-    handle: username.trim().toLowerCase(),
-    userId: user.id,
-    isStore,
-    displayName: isStore ? (user.sellerProfile?.storefrontName ?? user.displayName) : user.displayName,
+    ...(voice ?? { handle: username.trim().toLowerCase(), userId: user.id, isStore, displayName: user.displayName }),
     level: isStore ? storeTag(user.sellerProfile?.levelCache) : buyerTag(user.quest?.levelCache),
   };
 }
@@ -204,20 +187,25 @@ async function inbox(request: HttpRequest, _context: InvocationContext) {
 
   const mine = await handlesFor(user.id, repository);
   const byHandle = new Map(mine.map((party) => [party.handle, party]));
-  const [messages, me] = await Promise.all([
+  const [found, me] = await Promise.all([
     everyMessage(repository, [...byHandle.keys()]),
     repository.getUserById(user.id),
   ]);
+  // What was said to or by an earlier owner of one of these names is theirs, not ours.
+  const messages = found.filter((message) => involves(message, mine));
+  const isOurs = (end: MessageParty) => byHandle.get(end.handle)?.userId === end.userId;
   const blocked = new Set(me?.messageBlocks ?? []);
   const muted = new Set(me?.mutedThreads ?? []);
 
   // Newest message per thread wins the row; the rest are history.
   const threads = new Map<string, { message: Message; unread: number }>();
   for (const message of messages) {
-    const existing = threads.get(message.threadId);
-    const unread = !message.readAt && byHandle.has(message.to.handle) ? 1 : 0;
+    // A name that went from one person to another is two conversations.
+    const key = `${message.threadId} ${(isOurs(message.from) ? message.to : message.from).userId}`;
+    const existing = threads.get(key);
+    const unread = !message.readAt && isOurs(message.to) ? 1 : 0;
     if (!existing) {
-      threads.set(message.threadId, { message, unread });
+      threads.set(key, { message, unread });
     } else {
       existing.unread += unread;
       if (message.createdAt > existing.message.createdAt) existing.message = message;
@@ -226,11 +214,12 @@ async function inbox(request: HttpRequest, _context: InvocationContext) {
 
   const rows = [...threads.values()].map(({ message, unread }) => {
     // "Us" is whichever end of this thread is one of ours.
-    const usIsSender = byHandle.has(message.from.handle);
+    const usIsSender = isOurs(message.from);
+    const ours = usIsSender ? message.from : message.to;
     const isMuted = muted.has(message.threadId);
     return {
       threadId: message.threadId,
-      us: usIsSender ? message.from : message.to,
+      us: shownVoice({ ...ours, username: byHandle.get(ours.handle)?.username }),
       them: usIsSender ? message.to : message.from,
       lastMessage: message.body,
       lastAt: message.createdAt,
@@ -248,13 +237,16 @@ async function inbox(request: HttpRequest, _context: InvocationContext) {
   for (const row of rows) {
     const person = people.get(row.them.userId);
     if (person) {
+      const now = row.them.service ? serviceVoice(person, row.them.service.kind) : row.them.isStore ? shopVoice(person) : personVoice(person);
       row.them = {
         ...row.them,
+        // Under the username they have now, when the chat is kept under an earlier one.
+        ...(now?.handle === row.them.handle ? { handle: nameOf(now) } : {}),
         level: row.them.service ? undefined : row.them.isStore ? storeTag(person.sellerProfile?.levelCache) : buyerTag(person.quest?.levelCache),
       };
     }
   }
-  return json(200, { handles: mine, threads: rows });
+  return json(200, { handles: mine.map(shownVoice), threads: rows });
 }
 
 /**
@@ -279,7 +271,7 @@ async function thread(request: HttpRequest, _context: InvocationContext) {
 
   const asHandle = request.query.get('as')?.toLowerCase();
   const us = asHandle
-    ? mine.find((party) => party.handle === asHandle)
+    ? voiceNamed(mine, asHandle)
     : await defaultVoice(mine, them.handle, repository);
   if (!us) return error(403, 'forbidden', 'That is not one of your handles.');
   if (them.handle === us.handle || isSelf(user.id, us, them)) return error(400, 'invalid_handle', 'You cannot message yourself.');
@@ -289,7 +281,8 @@ async function thread(request: HttpRequest, _context: InvocationContext) {
   // while it is open, and only carries what is new.
   const before = request.query.get('before') || undefined;
   const since = request.query.get('since') || null;
-  const page = await repository.listMessages(threadId, THREAD_PAGE, before);
+  const read = await repository.listMessages(threadId, THREAD_PAGE, before);
+  const page = read.filter((message) => between(message, us, them));
   // Inclusive, as `before` is: the app drops what it already has.
   const messages = since ? page.filter((message) => message.createdAt >= since) : page;
   // Where the reader left off, worked out before reading it marks it read:
@@ -313,14 +306,11 @@ async function thread(request: HttpRequest, _context: InvocationContext) {
   // Every voice the caller has, so the thread can offer a switch rather than
   // making them go back to the inbox to change who is speaking.
   return json(200, {
-    us, them, handles: mine, threadId,
+    us: shownVoice(us), them: shownVoice(them), handles: mine.map(shownVoice), threadId,
     // Under the names the two go by now, not the ones they had when they wrote.
-    messages: (await withLiveItems(messages, repository)).map((message) => {
-      const from = message.from.handle === them.handle ? them : message.from.handle === us.handle ? us : null;
-      return from ? { ...message, from: { ...message.from, displayName: from.displayName } } : message;
-    }),
+    messages: (await withLiveItems(messages, repository)).map((message) => shownMessage(message, [us, them])),
     /** Whether there is more to page back to. */
-    more: !since && page.length === THREAD_PAGE,
+    more: !since && read.length === THREAD_PAGE,
     /** The oldest message to you that you had not read, and how many there were. */
     firstUnreadId,
     unread,
@@ -394,6 +384,13 @@ async function withLiveAddressChanges(messages: Message[], repository: Repo): Pr
   });
 }
 
+/** One message of the conversation between two voices, however far back it is, or null. */
+async function messageIn(repository: Repo, us: MessageParty, them: MessageParty, id: unknown): Promise<Message | null> {
+  if (typeof id !== 'string' || !/^[\w-]{1,80}$/.test(id)) return null;
+  const message = await repository.getMessage(threadIdFor(us.handle, them.handle), id);
+  return message && between(message, us, them) ? message : null;
+}
+
 /** How many messages a conversation opens with, and each page back adds. */
 const THREAD_PAGE = 60;
 
@@ -411,6 +408,25 @@ async function blockedBetween(fromUserId: string, to: Pick<MessageParty, 'userId
   if (isBanned(sender, to.userId, 'message')) return 'you_banned';
   if (isBanned(recipient, fromUserId, 'message')) return 'them';
   return null;
+}
+
+/**
+ * The refusal when a voice may not reach the other end, or null when it may.
+ *
+ * Asked for the voice's account as well as whoever is typing: a shop somebody
+ * blocked stays blocked whichever of its team writes.
+ */
+async function wallBetween(callerId: string, us: MessageParty, them: MessageParty, repository: Repo) {
+  const own = await blockedBetween(callerId, them, repository);
+  const wall = own ?? (us.userId !== callerId ? await blockedBetween(us.userId, them, repository) : null);
+  if (!wall) return null;
+  const name = nameOf(them);
+  if (wall === 'you') {
+    return error(403, 'blocked', own ? `You blocked @${name}. Unblock them to write.` : `${us.displayName} blocked @${name}. Its owner can unblock them.`);
+  }
+  if (wall === 'you_banned') return error(403, 'blocked', `Your shop keeps @${name} out of messaging. Lift it under Profile → Settings → Restricted from your shop to write.`);
+  // Not saying who blocked whom: being told is its own message.
+  return error(403, 'blocked', `@${name} is not taking messages from you.`);
 }
 
 /** Whether either of two accounts has shut the other out of messaging. */
@@ -496,7 +512,7 @@ async function mute(request: HttpRequest, _context: InvocationContext) {
   if (typeof body.mute !== 'boolean') return error(400, 'invalid_body', 'Say mute: true or false.');
   const mine = await handlesFor(user.id, repository);
   const us = typeof body.as === 'string'
-    ? mine.find((party) => party.handle === (body.as as string).toLowerCase())
+    ? voiceNamed(mine, body.as)
     : await defaultVoice(mine, them.handle, repository);
   if (!us) return error(403, 'forbidden', 'That is not one of your handles.');
   const threadId = threadIdFor(us.handle, them.handle);
@@ -539,9 +555,8 @@ const messageGroup = (threadId: string) => `msg:${threadId}`;
  * conversations to someone who runs a shop - and folds a run of them into
  * "Arjun sent Kaiju Imports 3 messages".
  */
-async function announceMessage(message: Message, senderId: string, repository: Repo): Promise<void> {
-  const { from, to } = message;
-  const sender = actorName(from.displayName, from.handle);
+async function announceMessage(message: Message, from: MessageParty, to: MessageParty, senderId: string, repository: Repo): Promise<void> {
+  const sender = actorName(from.displayName, nameOf(from));
   const recipient = toWhom(to.isStore ? to.displayName : null);
   const first = message.deal?.edited
     ? `${sender} edited a private deal for ${recipient}`
@@ -556,7 +571,7 @@ async function announceMessage(message: Message, senderId: string, repository: R
     title: first,
     body: gistOf(message.body, photo || 'New message'),
     // Opens the conversation in the voice it reached, not whichever is default.
-    link: `/messages/${encodeURIComponent(from.handle)}?as=${encodeURIComponent(to.handle)}`,
+    link: `/messages/${encodeURIComponent(nameOf(from))}?as=${encodeURIComponent(nameOf(to))}`,
     group: {
       key: messageGroup(message.threadId),
       actor: sender,
@@ -677,8 +692,8 @@ export async function messageFromServiceStore(
   const message: Message = {
     id: `msg_${randomUUID().slice(0, 12)}`,
     threadId: threadIdFor(us.handle, them.handle),
-    from: us,
-    to: them,
+    from: keptVoice(us),
+    to: keptVoice(them),
     body: text,
     readAt: null,
     ...(extras.link ? { link: extras.link } : {}),
@@ -688,7 +703,7 @@ export async function messageFromServiceStore(
     updatedAt: now,
   };
   const saved = await repository.sendMessage(message);
-  await announceMessage(message, senderId, repository);
+  await announceMessage(message, us, them, senderId, repository);
   return saved;
 }
 
@@ -702,12 +717,8 @@ async function shopThreadMessage(
   extras: Pick<Message, 'link' | 'addressChange' | 'item' | 'deal'>,
 ): Promise<Message | null> {
   const [shop, buyer] = await Promise.all([repository.getUserById(shopId), repository.getUserById(buyerId)]);
-  const shopHandle = shop?.sellerProfile?.username;
-  if (!shop || !buyer?.username || !shopHandle) return null;
-  const store: MessageParty = {
-    handle: shopHandle.toLowerCase(), userId: shop.id, isStore: true,
-    displayName: shop.sellerProfile!.storefrontName || shop.displayName,
-  };
+  const store = shop ? shopVoice(shop) : null;
+  if (!store || !buyer?.username) return null;
   const person = await partyFor(buyer.username, repository);
   if (!person) return null;
   const [us, them] = speaker === 'shop' ? [store, person] : [person, store];
@@ -717,8 +728,8 @@ async function shopThreadMessage(
   const message: Message = {
     id: `msg_${randomUUID().slice(0, 12)}`,
     threadId: threadIdFor(us.handle, them.handle),
-    from: us,
-    to: them,
+    from: keptVoice(us),
+    to: keptVoice(them),
     body: text,
     readAt: null,
     ...(extras.link ? { link: extras.link } : {}),
@@ -729,7 +740,7 @@ async function shopThreadMessage(
     updatedAt: now,
   };
   const saved = await repository.sendMessage(message);
-  await announceMessage(message, senderId, repository);
+  await announceMessage(message, us, them, senderId, repository);
   return saved;
 }
 
@@ -800,15 +811,12 @@ async function send(request: HttpRequest, _context: InvocationContext) {
   if (!them) return error(404, 'not_found', `Nobody holds @${other}.`);
 
   const us = body.as
-    ? mine.find((party) => party.handle === body.as!.toLowerCase())
+    ? voiceNamed(mine, body.as)
     : await defaultVoice(mine, them.handle, repository);
   if (!us) return error(403, 'forbidden', 'That is not one of your handles.');
   if (them.handle === us.handle || isSelf(user.id, us, them)) return error(400, 'invalid_handle', 'You cannot message yourself.');
-  const wall = await blockedBetween(user.id, them, repository);
-  if (wall === 'you') return error(403, 'blocked', `You blocked @${them.handle}. Unblock them to write.`);
-  if (wall === 'you_banned') return error(403, 'blocked', `Your shop keeps @${them.handle} out of messaging. Lift it under Profile → Settings → Restricted from your shop to write.`);
-  // Not saying who blocked whom: being told is its own message.
-  if (wall === 'them') return error(403, 'blocked', `@${them.handle} is not taking messages from you.`);
+  const wall = await wallBetween(user.id, us, them, repository);
+  if (wall) return wall;
 
   // Photos: each must be one this account uploaded and has not already sent.
   // Checked here, once both ends are known, so a name cannot be lifted from
@@ -894,7 +902,7 @@ async function send(request: HttpRequest, _context: InvocationContext) {
   const threadId = threadIdFor(us.handle, them.handle);
   let replyTo: Message['replyTo'] = null;
   if (typeof body.replyToId === 'string' && body.replyToId) {
-    const original = (await repository.listMessages(threadId)).find((entry) => entry.id === body.replyToId);
+    const original = await messageIn(repository, us, them, body.replyToId);
     if (!original) return error(404, 'not_found', 'That message is not in this conversation.');
     const line = original.body.replace(/\s+/g, ' ').trim();
     replyTo = {
@@ -908,8 +916,8 @@ async function send(request: HttpRequest, _context: InvocationContext) {
   const message: Message = {
     id: `msg_${randomUUID().slice(0, 12)}`,
     threadId,
-    from: us,
-    to: them,
+    from: keptVoice(us),
+    to: keptVoice(them),
     body: text,
     readAt: null,
     ...(photoNames.length > 0 ? { photos: photoNames } : {}),
@@ -929,8 +937,8 @@ async function send(request: HttpRequest, _context: InvocationContext) {
     await Promise.all(photoNames.map((name) => store.attachPrivate(name, threadKey)));
   }
   const [sent] = await withLiveItems([saved], repository);
-  await announceMessage(message, user.id, repository);
-  return json(201, { message: sent });
+  await announceMessage(message, us, them, user.id, repository);
+  return json(201, { message: sent && shownMessage(sent, [us, them]) });
 }
 
 /** A name the private photo store gave out: a uuid and an extension, nothing else. */
@@ -984,7 +992,7 @@ async function chatPhoto(request: HttpRequest, _context: InvocationContext) {
   if (mine.length === 0 || !them) return missing;
   const asHandle = request.query.get('as')?.toLowerCase();
   const us = asHandle
-    ? mine.find((party) => party.handle === asHandle)
+    ? voiceNamed(mine, asHandle)
     : await defaultVoice(mine, them.handle, repository);
   if (!us || us.handle === them.handle) return missing;
 
@@ -1024,7 +1032,7 @@ async function dealItems(request: HttpRequest, _context: InvocationContext) {
   const repository = await getRepository();
   const mine = await handlesFor(user.id, repository);
   const asHandle = request.query.get('as')?.toLowerCase();
-  const us = mine.find((party) => party.handle === asHandle);
+  const us = asHandle ? voiceNamed(mine, asHandle) : undefined;
   if (!us?.isStore) return error(403, 'forbidden', 'Make deals as one of your shops.');
   const owner = await repository.getUserById(us.userId);
   const seesCosts = Boolean(owner && can(owner, user.id, 'listings'));
@@ -1075,12 +1083,12 @@ async function deleteMessage(request: HttpRequest, _context: InvocationContext) 
   const them = await partyFor(other, repository);
   if (!them) return error(404, 'not_found', `Nobody holds @${other}.`);
   const us = body.as
-    ? mine.find((party) => party.handle === body.as!.toLowerCase())
+    ? voiceNamed(mine, body.as)
     : await defaultVoice(mine, them.handle, repository);
   if (!us) return error(403, 'forbidden', 'That is not one of your handles.');
 
   const threadId = threadIdFor(us.handle, them.handle);
-  const message = (await repository.listMessages(threadId)).find((entry) => entry.id === body.messageId);
+  const message = await messageIn(repository, us, them, body.messageId);
   if (!message) return error(404, 'not_found', 'That message is not in this conversation.');
   if (message.from.handle !== us.handle) return error(403, 'forbidden', 'You can only delete what you sent.');
 
@@ -1145,15 +1153,21 @@ async function reactToMessage(request: HttpRequest, _context: InvocationContext)
   const them = await partyFor(other, repository);
   if (!them) return error(404, 'not_found', `Nobody holds @${other}.`);
   const us = body.as
-    ? mine.find((party) => party.handle === body.as!.toLowerCase())
+    ? voiceNamed(mine, body.as)
     : await defaultVoice(mine, them.handle, repository);
   if (!us) return error(403, 'forbidden', 'That is not one of your handles.');
 
-  const message = (await repository.listMessages(threadIdFor(us.handle, them.handle)))
-    .find((entry) => entry.id === body.messageId);
+  const message = await messageIn(repository, us, them, body.messageId);
   if (!message) return error(404, 'not_found', 'That message is not in this conversation.');
 
   const kind = body.kind;
+  // Taking a reaction back is always allowed; a new one is a word to somebody who may not want it.
+  if (kind) {
+    const slow = await tooFast(user.id, 'react');
+    if (slow) return slow;
+    const wall = await wallBetween(user.id, us, them, repository);
+    if (wall) return wall;
+  }
   let had: ReactionKind | null = null;
   const saved = await repository.mutateMessage(message.threadId, message.id, (now) => {
     const others = (now.reactions ?? []).filter((entry) => entry.handle !== us.handle);
@@ -1165,14 +1179,14 @@ async function reactToMessage(request: HttpRequest, _context: InvocationContext)
   // A first reaction to somebody else's message is news to them; changing it
   // or taking it back is not.
   if (body.kind && !had && message.from.handle !== us.handle) {
-    const reactor = actorName(us.displayName, us.handle);
+    const reactor = actorName(us.displayName, nameOf(us));
     const theirs = whose(message.from.isStore ? message.from.displayName : null);
     const emoji = REACTION_META[body.kind].emoji;
     await notify(repository, await listenersFor(message.from, message.threadId, repository), {
       kind: 'message_reacted',
       title: `${reactor} reacted ${emoji} to ${theirs} message`,
       body: gistOf(message.body, 'A message'),
-      link: `/messages/${encodeURIComponent(us.handle)}?as=${encodeURIComponent(message.from.handle)}`,
+      link: `/messages/${encodeURIComponent(nameOf(us))}?as=${encodeURIComponent(nameOf(them))}`,
       group: {
         key: `msgr:${message.threadId}`,
         actor: reactor,
@@ -1182,7 +1196,7 @@ async function reactToMessage(request: HttpRequest, _context: InvocationContext)
       },
     }, { except: user.id });
   }
-  return json(200, { reactions: saved.reactions ?? [] });
+  return json(200, { reactions: shownMessage(saved, [us, them]).reactions ?? [] });
 }
 
 /**
@@ -1275,7 +1289,8 @@ async function publicProfile(request: HttpRequest, _context: InvocationContext) 
   // Kept on the account so every name elsewhere can wear it without a recount.
   if (level && shop && shop.levelCache !== level.level) {
     shop.levelCache = level.level;
-    await repository.updateUser(user);
+    // Only a remembered number: losing it to another write is no reason to refuse the page.
+    await repository.updateUser(user).catch((err: unknown) => { if (!(err instanceof StaleWriteError)) throw err; });
   }
 
   // How many a shop has sold is for the shop alone: a visitor's copy leaves
@@ -1389,10 +1404,11 @@ async function setUsername(request: HttpRequest, _context: InvocationContext) {
     if (!(await repository.reserveHandle(wanted, record.id, false))) {
       return error(409, 'username_taken', `@${wanted} is already taken.`);
     }
-    if (record.username) await repository.releaseHandle(record.username);
+    const was = record.username;
+    keepAddress(record, was);
     record.username = wanted;
     record.updatedAt = new Date().toISOString();
-    await repository.updateUser(record);
+    await savingRename(repository, record, was, wanted, () => repository.updateUser(record));
   }
 
   return json(200, { username: record.username });
