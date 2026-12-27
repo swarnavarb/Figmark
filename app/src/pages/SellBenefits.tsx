@@ -2,6 +2,7 @@ import { Fragment, useCallback, useEffect, useRef, useState, type CSSProperties 
 import { Link } from 'react-router-dom';
 import { Icon, type IconName } from '../components/Icon';
 import { ProBadge } from '../components/ProBadge';
+import { SellInsights } from '../components/SellInsights';
 import { SellLot } from '../components/SellLot';
 import { FILMS, type FilmId } from '../components/SellFilms';
 import { UPCOMING } from '../components/Trust';
@@ -21,8 +22,8 @@ import '../styles/SellBenefits.css';
  * named it says so. When it opens, drop UPCOMING from it here.
  */
 
-interface Feature { film: FilmId; title: string; text: string }
-interface Chapter { id: string; short: string; title: string; sky: string; note?: string; features: Feature[] }
+interface Feature { film: FilmId; title: string; text: string; pro?: boolean }
+interface Chapter { id: string; short: string; title: string; sky: string; features: Feature[] }
 /** One part of a main feature, and the film (or the stretch of one, in steps) that shows it. */
 interface Point { name: string; text: string; film: FilmId; part?: [from: number, to: number]; pro?: boolean }
 /** One of the main features, at more length: what it is, then each part of it. */
@@ -44,17 +45,17 @@ const SPOTLIGHTS: Spotlight[] = [
     points: [
       { film: 'direct', name: 'Direct payment', text: 'The buyer pays your own UPI or bank account. The money is yours straight away, with no payout to wait for.' },
       { film: 'protect', name: `Buyer Protection ${UPCOMING}`, text: 'Figmark will hold the payment until the buyer has the item, then release it to you. It helps new buyers feel safe with a shop they don’t know yet.' },
-      { film: 'advance', name: 'Every rupee on the order', text: 'Advances, balances, proof of payment and refunds all sit on the order, so neither of you has to search old chats.' },
+      { film: 'advance', name: 'Advances and balances', text: 'Take part of the price now and the rest later, which suits pre-orders and expensive pieces. Each order adds up what has come in and shows what is left.' },
     ],
   },
   {
     id: 'drops', short: 'Live drops', sky: '#8A1C4E', title: 'Launch it at one price, list it at a higher one', pro: true,
     text: 'Drop anything you sell to your followers at a special price for a set time. When the time is up, Figmark lists it in the Shop at the higher price for you.',
     points: [
-      { film: 'drop', name: 'You set both prices', text: 'Choose the drop price, the price after it, and how many minutes the drop price lasts.' },
+      { film: 'prices', name: 'You set both prices', text: 'Choose the drop price, the price after it, and how many minutes the drop price lasts.' },
       { film: 'queue', name: 'Line up to 30 items', text: 'They go live one after another, on your timing. Schedule the sale once and get on with your day.' },
-      { film: 'drop', part: [0, 4], name: 'Followers get there first', text: 'Every follower is told when the drop opens. While the drop price lasts, the item shows only in your channel and not in the Shop, which is a real reason to follow you.' },
-      { film: 'drop', part: [4, 6], name: 'The price goes up by itself', text: 'Whatever is left becomes a normal public listing at the higher price. You don’t have to relist or edit anything.' },
+      { film: 'notify', name: 'Followers get there first', text: 'Every follower is told when the drop opens. While the drop price lasts, the item shows only in your channel and not in the Shop, which is a real reason to follow you.' },
+      { film: 'raise', name: 'The price goes up by itself', text: 'Whatever is left becomes a normal public listing at the higher price. You don’t have to relist or edit anything.' },
     ],
   },
   {
@@ -69,13 +70,12 @@ const SPOTLIGHTS: Spotlight[] = [
   },
   {
     id: 'marketing', short: 'Marketing', sky: '#0B6E63', title: 'Marketing, with most of the work done',
-    text: 'You don’t need a designer or an ad budget. Figmark makes the pictures, gives other people a reason to share your items, and shows you what is working.',
+    text: 'You don’t need a designer or an ad budget. Figmark makes the pictures, gives other people a reason to share your items, and helps you get back to the top.',
     points: [
       { film: 'share', name: 'Pictures ready to post', text: 'Share any item or your whole shop as a finished picture with your link, for WhatsApp, Instagram and your groups.' },
-      { film: 'affiliate', name: 'Buyers who bring buyers', text: 'Pay a commission only when somebody’s link makes a sale, or give store credit for each new person they bring.' },
-      { film: 'bump', name: 'More eyes on Figmark', text: 'Your items show up in the Shop, in search and in photo search. Earn bump points and use them to put an item back at the top.' },
-      { film: 'coach', name: 'A coach that plans it', text: 'It tells you what to post, where to share it and the best time to do it, based on your own shop.' },
-      { film: 'insights', pro: true, name: 'See what worked', text: 'Insights shows whether visitors came from the feed, search or shared links, so you can do more of it.' },
+      { film: 'affiliate', name: 'Others sell for you', text: 'Set a commission on an item. People share it with their own link and earn only when it sells. You can give their buyers a discount as well.' },
+      { film: 'spread', name: 'Buyers bring buyers', text: 'Give store credit for each new person who joins through a buyer’s link. They spend it in your shop, so it brings them back too.' },
+      { film: 'bump', name: 'Back to the top', text: 'Complete shop quests, like posting and earning good reviews, to collect bump points. Each one puts an item back at the top of the feed.' },
     ],
   },
 ];
@@ -85,7 +85,6 @@ const CHAPTERS: Chapter[] = [
     id: 'money', short: 'Payments', title: 'Always know who has paid', sky: '#1D45D1',
     features: [
       { film: 'proof', title: 'Proof with the payment', text: 'Buyers add a reference and a screenshot when they pay you directly. Check your own bank app, then confirm in one tap. The buyer is told straight away.' },
-      { film: 'advance', title: 'Advances and balances', text: 'Take part of the price now and the rest later, which suits pre-orders and expensive pieces. Each order adds up what has come in and shows what is left.' },
       { film: 'remind', title: 'One-tap reminders', text: 'See who still owes you and send a polite reminder. You don’t have to write an awkward message or remember who you have already asked.' },
       { film: 'free', title: 'Free to list', text: 'List as many items as you like for nothing. There is a small fee when something sells, and you see it while you are listing.' },
       { film: 'refund', title: 'Refunds in one list', text: 'Everything you need to pay back is in one place, with where to send it. Add the reference, and the buyer says when it has reached them.' },
@@ -102,23 +101,18 @@ const CHAPTERS: Chapter[] = [
     ],
   },
   {
-    id: 'deliver', short: 'Shipping', title: 'Bring it in and send it out', sky: '#3F1D8F',
+    id: 'deliver', short: 'Shipping and costs', title: 'Bring it in and know your costs', sky: '#3F1D8F',
     features: [
-      { film: 'track', title: 'Live tracking for buyers', text: 'Buyers follow each step from your supplier to their door, and can share the tracking page with someone at home. They don’t need to message you to ask.' },
       { film: 'costs', title: 'What each item really cost', text: 'Enter the freight, customs and packing for a lot. Figmark splits them across the items in it, so you can see the true cost and profit of each one.' },
       { film: 'forwarder', title: 'Freight forwarders', text: 'Compare forwarders by rating, days and price per kg, and book space with them here. Their updates stay with your shipment.' },
+      { pro: true, film: 'calculator', title: 'Profit calculator', text: 'Type what you paid. Shipping, customs and packing are added using your own rates, and you see a good selling price and what you would make.' },
     ],
   },
   {
-    id: 'buyers', short: 'Finding buyers', title: 'Find people who want it', sky: '#B0286A',
+    id: 'buyers', short: 'Buyers', title: 'Find buyers and keep them', sky: '#B0286A',
     features: [
-      { film: 'share', title: 'Ready-made share pictures', text: 'Tap Share on an item and get a picture with its photo and price, plus a link. Send both to a chat or save the picture for your story.' },
       { film: 'wanted', title: 'Wanted posts', text: 'See what collectors are looking for and how much they will pay. Others can say “me too”, so you know the demand before you spend on stock.' },
-      { film: 'affiliate', title: 'Others sell for you', text: 'Set a commission on an item. People share it with their own link and earn only when it sells. You can give their buyers a discount as well.' },
-      { film: 'spread', title: 'Spread the word', text: 'Reward buyers with store credit for each new person who joins through their link. They spend it in your shop, so it brings them back too.' },
-      { film: 'bump', title: 'Bump to the top', text: 'Complete shop quests, like posting and earning good reviews, to collect bump points. Each one puts an item back at the top of the feed.' },
-      { film: 'poll', title: 'Polls', text: 'Ask buyers to choose between items, colours or photos. You can give a little store credit to everyone who picked the winner.' },
-      { film: 'contest', title: 'Photo competitions', text: 'Buyers post photos of their collections and people vote for the best. You get fresh pictures of your items and a lot of people talking about your shop.' },
+      { pro: true, film: 'loyalty', title: 'Loyalty cards', text: 'Buyers collect stamps as their orders arrive and win rewards you choose, like cashback, a free item or money off. The stamps are added for you.' },
     ],
   },
   {
@@ -135,16 +129,6 @@ const CHAPTERS: Chapter[] = [
       { film: 'coach', title: 'A shop coach', text: 'It looks at your shop and tells you what to do next to sell more. Every 20 followers opens it for 15 days, and 100 opens it for good.' },
       { film: 'crew', title: 'Bring your crew', text: 'Add people to help with listings, shipments or posts, and choose exactly what each of them can see and do.' },
       { film: 'pause', title: 'Take a break', text: 'Pause for up to 3 days and your shop reopens by itself, or close it until you are back. Nobody can order while you are away.' },
-    ],
-  },
-  {
-    id: 'pro', short: 'Pro', title: 'Go further with Pro', sky: '#5B1A8C',
-    note: 'Optional tools for bigger shops, live drops included. You pay once for 3, 6 or 12 months, and it does not renew by itself.',
-    features: [
-      { film: 'loyalty', title: 'Loyalty cards', text: 'Buyers collect stamps as their orders arrive and win rewards you choose, like cashback, a free item or money off. The stamps are added for you.' },
-      { film: 'insights', title: 'Insights', text: 'See your real profit, what is trending, who saved your items and who stopped before paying. Find your best time to post and what to buy next.' },
-      { film: 'calculator', title: 'Profit calculator', text: 'Type what you paid. Shipping, customs and packing are added using your own rates, and you see a good selling price and what you would make.' },
-      { film: 'signals', title: 'Message the right buyers', text: 'See who saved or asked for an item. When it arrives, write to just those people and leave everyone else alone.' },
     ],
   },
 ];
@@ -321,7 +305,7 @@ function Lots() {
         {LOT_STEPS.map(({ name, text }) => <li key={name}><b>{name}</b><span>{text}</span></li>)}
       </ol>
       <SellLot />
-      <p className="sellb__after">Each buyer sees only their own order. When the lot arrives, send each parcel with its courier and tracking number, and they follow it to their door.</p>
+      <p className="sellb__after">Each buyer sees only their own order. When the lot arrives, send each parcel with its courier and tracking number, and they follow it to their door. They can share the tracking page with someone at home too.</p>
     </section>
   );
 }
@@ -359,7 +343,7 @@ function useReading(ids: string[]) {
   return reading;
 }
 
-const PARTS = [...SPOTLIGHTS.flatMap(({ id, short }) => (id === 'drops' ? [{ id: 'lots', short: 'Lots and routes' }, { id, short }] : [{ id, short }])), { id: 'all', short: 'All features' }];
+const PARTS = [...SPOTLIGHTS.flatMap(({ id, short }) => (id === 'drops' ? [{ id: 'lots', short: 'Lots and routes' }, { id, short }] : [{ id, short }])), { id: 'insights', short: 'Insights' }, { id: 'all', short: 'More features' }];
 const PART_IDS = PARTS.map(({ id }) => id);
 
 export function SellBenefits() {
@@ -396,10 +380,21 @@ export function SellBenefits() {
 
       {SPOTLIGHTS.map((spot) => <Fragment key={spot.id}>{spot.id === 'drops' && <Lots />}<Spot {...spot} /></Fragment>)}
 
+      <section id="sell-insights" tabIndex={-1} className="sellb__dig" style={tint('#5B1A8C')} aria-labelledby="sell-insights-title">
+        <div className="sellb__spottext">
+          <p className="sellb__pro"><ProBadge size="md" title="Part of Pro" /></p>
+          <h2 id="sell-insights-title">Dig into your shop with Insights</h2>
+          <p className="sellb__lede">Pick a question. Insights answers it from your own shop’s numbers, and helps you decide what to do next.</p>
+        </div>
+        <SellInsights />
+        <p className="sellb__after">The first page also lists what needs you today, like an item about to sell out, and a weekly digest sums up what went well and what to watch.</p>
+      </section>
+
       <Drift />
 
       <section id="sell-all" tabIndex={-1} className="sellb__all" aria-labelledby="sell-all-title">
-        <h2 id="sell-all-title" className="sellb__more">All the features</h2>
+        <h2 id="sell-all-title" className="sellb__more">More features</h2>
+        <p className="sellb__note">Anything marked <ProBadge title="Pro" />{' '} comes with Pro, an optional plan for bigger shops. You pay once for 3, 6 or 12 months, and it does not renew by itself.</p>
         <div className="sellb__filter" role="group" aria-label="Show features about">
           {[{ id: '', short: 'Everything' }, ...CHAPTERS].map(({ id, short }) => (
             <button key={id} type="button" aria-pressed={group === id} onClick={() => setGroup(id)}>{short}</button>
@@ -408,13 +403,12 @@ export function SellBenefits() {
         {CHAPTERS.filter((chapter) => !group || chapter.id === group).map((chapter) => (
           <section key={chapter.id} className="sellb__chapter" style={tint(chapter.sky)} aria-labelledby={`sell-${chapter.id}-title`}>
             <h3 id={`sell-${chapter.id}-title`} className="sellb__chapterhead">{chapter.title}</h3>
-            {chapter.note && <p className="sellb__note">{chapter.note}</p>}
             <ul className="sellb__grid" data-over={chapter.features.length % 3}>
-              {chapter.features.map(({ film, title, text }) => (
+              {chapter.features.map(({ film, title, text, pro }) => (
                 <li key={film} className="sellb__item">
                   <FeatureFilm film={film} title={title} sky={chapter.sky} />
                   <div className="sellb__itemtext">
-                    <h4>{title}</h4>
+                    <h4>{title}{pro && <> <ProBadge title="Part of Pro" /></>}</h4>
                     <p>{text}</p>
                   </div>
                 </li>
