@@ -421,6 +421,48 @@ export class CosmosRepository implements Repository {
     throw new StaleWriteError('This is too busy to change right now. Try again.');
   }
 
+  /** Writes a document only if there is none by its id; null when there is. */
+  private async createOnce<T extends { id: string }>(name: keyof typeof CONTAINERS, doc: T): Promise<T | null> {
+    try {
+      const { resource } = await this.container(name).items.create<T>(doc);
+      return resource ?? doc;
+    } catch (error) {
+      if (isConflict(error)) return null;
+      throw error;
+    }
+  }
+
+  /**
+   * Changes one document against what is stored at that moment: replaced only
+   * if nobody else wrote in between, and on losing that race read again and
+   * the change redone against what won, up to eight times. `change` returns null to
+   * leave it alone, and may refuse by throwing.
+   */
+  private async mutateIn<T extends { id: string }>(
+    name: keyof typeof CONTAINERS, partition: string, id: string, change: (doc: T) => T | null,
+  ): Promise<T | null> {
+    const item = this.container(name).item(id, partition);
+    for (let attempt = 0; attempt < 8; attempt += 1) {
+      // A crowd on one document (everybody joining a new forum) spreads out rather than colliding again.
+      if (attempt > 0) await new Promise((resolve) => { setTimeout(resolve, Math.random() * 25 * attempt); });
+      const { resource, etag } = await item.read<T>().catch((error: unknown) => {
+        if (isNotFound(error)) return { resource: undefined, etag: undefined };
+        throw error;
+      });
+      if (!resource) return null;
+      const next = change(resource);
+      if (!next) return resource;
+      try {
+        const { resource: saved } = await item.replace<T>(next, { accessCondition: { type: 'IfMatch', condition: etag ?? '' } });
+        return (saved as T | undefined) ?? next;
+      } catch (error) {
+        if (isNotFound(error)) return null;
+        if ((error as { code?: number }).code !== 412) throw error;
+      }
+    }
+    throw new StaleWriteError('This is too busy to change right now. Try again.');
+  }
+
   async getUserById(id: string): Promise<User | null> {
     let row: User | undefined;
     try {
@@ -902,9 +944,8 @@ export class CosmosRepository implements Repository {
     await this.container('messages').item(id, threadId).delete().catch(ignoreMissing);
   }
 
-  async updateMessage(message: Message): Promise<Message> {
-    const { resource } = await this.container('messages').items.upsert(message);
-    return (resource as Message | undefined) ?? message;
+  async mutateMessage(threadId: string, id: string, change: (doc: Message) => Message | null): Promise<Message | null> {
+    return this.mutateIn('messages', threadId, id, change);
   }
 
   /**
@@ -960,13 +1001,7 @@ export class CosmosRepository implements Repository {
   }
 
   async createReview(review: Review): Promise<Review | null> {
-    try {
-      const { resource } = await this.container('reviews').items.create(review);
-      return resource ?? review;
-    } catch (error) {
-      if (isConflict(error)) return null;
-      throw error;
-    }
+    return this.createOnce('reviews', review);
   }
 
   async updateReview(review: Review): Promise<Review> {
@@ -974,9 +1009,12 @@ export class CosmosRepository implements Repository {
     return resource ?? review;
   }
 
-  async createDispute(dispute: Dispute): Promise<Dispute> {
-    const { resource } = await this.container('disputes').items.create(dispute);
-    return resource ?? dispute;
+  async createDispute(dispute: Dispute): Promise<Dispute | null> {
+    return this.createOnce('disputes', dispute);
+  }
+
+  async deleteDispute(orderId: string, id: string): Promise<void> {
+    await this.container('disputes').item(id, orderId).delete().catch(ignoreMissing);
   }
 
   async getDispute(orderId: string, id: string): Promise<Dispute | null> {
@@ -1259,6 +1297,10 @@ export class CosmosRepository implements Repository {
     return resource!;
   }
 
+  async mutateWant(id: string, buyerId: string, change: (doc: Want) => Want | null): Promise<Want | null> {
+    return this.mutateIn('wants', buyerId, id, change);
+  }
+
   async listWantOffers(wantId: string): Promise<WantOffer[]> {
     const { resources } = await this.container('wantOffers')
       .items.query<WantOffer>(
@@ -1274,6 +1316,10 @@ export class CosmosRepository implements Repository {
     return resource!;
   }
 
+  async createWantOffer(offer: WantOffer): Promise<WantOffer | null> {
+    return this.createOnce('wantOffers', offer);
+  }
+
   async listWantSeekers(wantId: string): Promise<WantSeeker[]> {
     const { resources } = await this.container('wantSeekers')
       .items.query<WantSeeker>({ query: 'SELECT * FROM c' }, { partitionKey: wantId })
@@ -1281,9 +1327,8 @@ export class CosmosRepository implements Repository {
     return resources;
   }
 
-  async saveWantSeeker(seeker: WantSeeker): Promise<WantSeeker> {
-    const { resource } = await this.container('wantSeekers').items.upsert<WantSeeker>(seeker);
-    return resource!;
+  async createWantSeeker(seeker: WantSeeker): Promise<WantSeeker | null> {
+    return this.createOnce('wantSeekers', seeker);
   }
 
   async listWantIdsSeekingBy(userId: string): Promise<string[]> {
@@ -1298,8 +1343,14 @@ export class CosmosRepository implements Repository {
     return resources;
   }
 
-  async deleteWantSeeker(id: string, wantId: string): Promise<void> {
-    await this.container('wantSeekers').item(id, wantId).delete();
+  async deleteWantSeeker(id: string, wantId: string): Promise<boolean> {
+    try {
+      await this.container('wantSeekers').item(id, wantId).delete();
+      return true;
+    } catch (error) {
+      if (isNotFound(error)) return false;
+      throw error;
+    }
   }
 
   async listWantsEndedBefore(beforeIso: string, limit: number): Promise<Want[]> {
@@ -1831,8 +1882,8 @@ export class CosmosRepository implements Repository {
     let changed = 0;
     for (const message of unread) {
       if (message.to.handle !== handle.toLowerCase() || message.readAt) continue;
-      message.readAt = now;
-      await this.container('messages').items.upsert(message);
+      // On top of what is there now: a reaction that landed since stays.
+      await this.mutateMessage(threadId, message.id, (fresh) => (fresh.readAt ? null : { ...fresh, readAt: now }));
       changed += 1;
     }
     return changed;
@@ -2143,35 +2194,11 @@ export class CosmosRepository implements Repository {
   }
 
   async mutatePost(channelId: string, id: string, change: (post: Post) => Post | null): Promise<Post | null> {
-    // Optimistic: replace only if nobody else wrote in between, and on losing
-    // that race read again and redo the change against what won. A handful of
-    // attempts is plenty for a reaction; past that something else is wrong.
-    for (let attempt = 0; attempt < 5; attempt += 1) {
-      const { resource, etag } = await this.container('posts').item(id, channelId).read<Post>()
-        .catch((error: unknown) => {
-          if (isNotFound(error)) return { resource: undefined, etag: undefined };
-          throw error;
-        });
-      if (!resource) return null;
-      const next = change(resource);
-      // Nothing to change: what was read is still the freshest copy there is,
-      // so the cache takes it - a game settled elsewhere stops looking due here.
-      if (!next) {
-        this.patchRecent(resource);
-        return resource;
-      }
-      try {
-        const { resource: saved } = await this.container('posts').item(id, channelId).replace<Post>(next, {
-          accessCondition: { type: 'IfMatch', condition: etag ?? '' },
-        });
-        this.patchRecent(saved ?? next);
-        return saved ?? next;
-      } catch (error) {
-        if ((error as { code?: number }).code === 412) continue;
-        throw error;
-      }
-    }
-    throw new Error('That post is too busy to change right now. Try again.');
+    // Changed or not, what comes back is the freshest copy there is, so the
+    // cache takes it - a game settled elsewhere stops looking due here.
+    const post = await this.mutateIn('posts', channelId, id, change);
+    if (post) this.patchRecent(post);
+    return post;
   }
 
   /** Forums change rarely and are read by every feed with a forum post in it. */
@@ -2208,10 +2235,12 @@ export class CosmosRepository implements Repository {
     return resource ?? forum;
   }
 
-  async saveForum(forum: Forum): Promise<Forum> {
-    this.forumCache = null;
-    const { resource } = await this.container('forums').items.upsert(forum);
-    return (resource as Forum | undefined) ?? forum;
+  async mutateForum(id: string, change: (doc: Forum) => Forum | null): Promise<Forum | null> {
+    try {
+      return await this.mutateIn('forums', id, id, change);
+    } finally {
+      this.forumCache = null;
+    }
   }
 
   listDemoAccounts(): DemoAccount[] {
@@ -2698,9 +2727,8 @@ export class CosmosRepository implements Repository {
     return resource ?? comment;
   }
 
-  async updateComment(comment: ListingComment): Promise<ListingComment> {
-    const { resource } = await this.container('comments').items.upsert(comment);
-    return (resource as ListingComment | undefined) ?? comment;
+  async mutateComment(listingId: string, id: string, change: (doc: ListingComment) => ListingComment | null): Promise<ListingComment | null> {
+    return this.mutateIn('comments', listingId, id, change);
   }
 
   async toggleLike(userId: string, listingId: string): Promise<boolean> {

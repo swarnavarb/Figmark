@@ -404,7 +404,7 @@ await check('once its time is up a hunt is deleted, with its answers, names and 
     id: 'wof_dna_1', wantId: hunt.id, sellerId: otherSeller, sellerName: 'Shop', sellerHandle: null, voice: 'shop',
     listingId: null, priceMinor: null, message: 'I can get it', createdAt: new Date().toISOString(), updatedAt: new Date().toISOString(),
   });
-  await repository.saveWantSeeker({ id: 'wsk_dna_1', wantId: hunt.id, userId: otherSeller, createdAt: new Date().toISOString(), updatedAt: new Date().toISOString() });
+  await repository.createWantSeeker({ id: 'wsk_dna_1', wantId: hunt.id, userId: otherSeller, createdAt: new Date().toISOString(), updatedAt: new Date().toISOString() });
   const deleted = await wants.sweepEndedWants(repository);
   assert.ok(deleted >= 1);
   assert.equal(await repository.getWant(hunt.id, me.id), null);

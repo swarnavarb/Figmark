@@ -47,7 +47,7 @@ export async function renameEverywhere(repository: Repository, user: User, befor
   const jobs: (() => Promise<unknown>)[] = [
     ...[...posts.values()].map((post) => () => repository.mutatePost(post.channelId, post.id, (now) => renamed(now, user, was, theirs))),
     ...reviews.map((review) => () => repository.saveStoreReview({ ...review, authorName: user.displayName })),
-    ...wants.map((want) => () => repository.saveWant({ ...want, buyerName: user.displayName })),
+    ...wants.map((want) => () => repository.mutateWant(want.id, want.buyerId, (now) => ({ ...now, buyerName: user.displayName }))),
   ];
   for (let i = 0; i < jobs.length; i += 10) await Promise.all(jobs.slice(i, i + 10).map((job) => job()));
 }

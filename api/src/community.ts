@@ -102,23 +102,6 @@ export async function commit(repository: Repo, dispute: Dispute): Promise<Disput
 
 /* ── The gateway ─────────────────────────────────────────────────────────── */
 
-/**
- * Every fee goes through the payment gateway; nothing is paid person to person.
- *
- * There is no live gateway wired yet, so a charge is simulated and recorded
- * with a reference, the way checkout's own payment is (`simulatedPayment`).
- * Swapping in a real one changes this function and nothing that calls it.
- */
-export async function chargeFee(
-  repository: Repo,
-  input: FeeInput,
-  settings?: MarketSettings,
-): Promise<FeePayment> {
-  const payment = quoteFee(input, settings ?? await marketSettings(repository), await feeGst(repository, input.kind));
-  await recordFee(repository, input, payment);
-  return payment;
-}
-
 export type FeeInput = { kind: FeePayment['kind']; payerId: string; amountMinor: number; currency: string; reference: string; managerId: string | null };
 
 /**
@@ -153,7 +136,14 @@ export async function feeGst(repository: Repo, kind: FeePayment['kind']): Promis
   return gstFor(pricing.gst, kind === 'protection' ? 'protection' : kind === 'pro' ? 'pro' : kind === 'platform' ? 'platform' : 'disputes');
 }
 
-/** Charges a fee quoted by `quoteFee`. */
+/**
+ * Charges a fee quoted by `quoteFee`, once what it is for is saved. Every fee
+ * goes through the payment gateway; nothing is paid person to person.
+ *
+ * There is no live gateway wired yet, so a charge is simulated and recorded
+ * with a reference, the way checkout's own payment is (`simulatedPayment`).
+ * Swapping in a real one changes this function and nothing that calls it.
+ */
 export async function recordFee(repository: Repo, input: FeeInput, payment: FeePayment): Promise<void> {
   await recordLedger(repository, { ...payment, reference: input.reference, managerId: input.managerId });
 }
@@ -918,8 +908,7 @@ async function republish(repository: Repo, target: ReportTarget, id: string, par
     return;
   }
   if (target === 'comment') {
-    const comment = (await repository.listComments(parentId)).find((entry) => entry.id === id);
-    if (comment) await repository.updateComment({ ...comment, createdAt: now, updatedAt: now });
+    await repository.mutateComment(parentId, id, (comment) => ({ ...comment, createdAt: now, updatedAt: now }));
     return;
   }
   if (target === 'post' || target === 'forum_post') {

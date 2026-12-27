@@ -18,6 +18,7 @@ import { isExpired, isMultiple, rupees } from '../../../shared/payments.js';
 import { personRef, sellerRef, type PartyRef } from '../../../shared/parties.js';
 import { PERSON_FOLLOW, isPersonFollow, personFollowId } from '../../../shared/storefront.js';
 import { getAuthService } from '../auth/index.js';
+import { Refusal } from '../community.js';
 import { getRepository } from '../data/index.js';
 import { ownPhotos } from '../storage/index.js';
 import { claimPhotos, releasePostPhotos } from '../storage/release.js';
@@ -3717,21 +3718,24 @@ async function joinForum(request: HttpRequest, _context: InvocationContext) {
   // Say which: `{ join: true }` or `{ join: false }`, so a double tap cannot
   // join and leave again. A bare call still toggles, for older clients.
   const wanted = (await readJson<{ join?: unknown }>(request))?.join;
-  const members = new Set(forum.memberIds ?? []);
-  const join = typeof wanted === 'boolean' ? wanted : !members.has(user.id);
-  if (join === members.has(user.id)) return json(200, { forum: forumRow(forum, user.id) });
-  if (join && (forum.bannedIds ?? []).includes(user.id)) {
-    return error(403, 'forum_banned', `The moderators of ${forum.name} removed you from it.`);
-  }
-  // The founder cannot walk out of their own room and leave it unrun.
-  if (!join && forum.createdBy === user.id) {
-    return error(409, 'forum_founder', 'You run this forum. Founders stay in their own room.');
-  }
-  if (join) members.add(user.id);
-  else members.delete(user.id);
-  forum.memberIds = [...members];
-  forum.updatedAt = new Date().toISOString();
-  const saved = await repository.saveForum(forum);
+  const join = typeof wanted === 'boolean' ? wanted : !(forum.memberIds ?? []).includes(user.id);
+  // Decided on the room as it is when it is written, so nobody walks in past
+  // a ban made at the same moment, or takes somebody else's seat with theirs.
+  const saved = await repository.mutateForum(forum.id, (now) => {
+    const members = new Set(now.memberIds ?? []);
+    if (join === members.has(user.id)) return null;
+    if (join && (now.bannedIds ?? []).includes(user.id)) {
+      throw new Refusal(403, 'forum_banned', `The moderators of ${now.name} removed you from it.`);
+    }
+    // The founder cannot walk out of their own room and leave it unrun.
+    if (!join && now.createdBy === user.id) {
+      throw new Refusal(409, 'forum_founder', 'You run this forum. Founders stay in their own room.');
+    }
+    if (join) members.add(user.id);
+    else members.delete(user.id);
+    return { ...now, memberIds: [...members], updatedAt: new Date().toISOString() };
+  });
+  if (!saved) return error(404, 'not_found', 'No such forum.');
   return json(200, { forum: forumRow(saved, user.id) });
 }
 
@@ -3952,11 +3956,14 @@ async function moderateForum(request: HttpRequest, _context: InvocationContext) 
 
   const now = new Date().toISOString();
   if (action === 'edit') {
-    const description = typeof body.description === 'string' ? body.description.trim() : forum.description;
-    const rules = typeof body.rules === 'string' ? body.rules.trim() : forum.rules ?? '';
-    if (description.length > FORUM_ABOUT_MAX) return error(400, 'invalid_forum', `Keep the description under ${FORUM_ABOUT_MAX} characters.`);
-    if (rules.length > 1000) return error(400, 'invalid_forum', 'Keep the rules under 1000 characters.');
-    const saved = await repository.saveForum({ ...forum, description, rules, updatedAt: now });
+    const description = typeof body.description === 'string' ? body.description.trim() : null;
+    const rules = typeof body.rules === 'string' ? body.rules.trim() : null;
+    if ((description ?? '').length > FORUM_ABOUT_MAX) return error(400, 'invalid_forum', `Keep the description under ${FORUM_ABOUT_MAX} characters.`);
+    if ((rules ?? '').length > 1000) return error(400, 'invalid_forum', 'Keep the rules under 1000 characters.');
+    const saved = await repository.mutateForum(forum.id, (fresh) => ({
+      ...fresh, description: description ?? fresh.description, rules: rules ?? fresh.rules ?? '', updatedAt: now,
+    }));
+    if (!saved) return error(404, 'not_found', 'No such forum.');
     return json(200, { forum: forumRow(saved, user.id) });
   }
 
@@ -3967,68 +3974,75 @@ async function moderateForum(request: HttpRequest, _context: InvocationContext) 
   if (!them) return error(404, 'not_found', `Nobody is called @${who}.`);
   if (them.id === forum.createdBy) return error(403, 'forbidden', 'Nobody can act against the forum\'s admin.');
   if (them.id === user.id) return error(400, 'invalid_user', 'Not on yourself.');
-  const theirRole = forumRole(forum, them.id);
-  // Moderators are equals: one cannot remove, warn or ban another.
-  if (role === 'moderator' && theirRole === 'moderator') return error(403, 'forbidden', 'Only the admin can act on a moderator.');
-  if ((action === 'promote' || action === 'demote') && role !== 'admin') {
-    return error(403, 'forbidden', 'Only the forum\'s admin appoints moderators.');
-  }
-
-  const members = new Set(forum.memberIds ?? []);
-  const mods = new Set(forum.moderatorIds ?? []);
-  const banned = new Set(forum.bannedIds ?? []);
-  const warnings = [...(forum.warnings ?? [])];
   const note = typeof body.note === 'string' ? body.note.trim().slice(0, 300) : '';
   let notice: string | null = null;
 
-  switch (action) {
-    case 'add':
-      if (banned.has(them.id)) return error(409, 'forum_banned', `Let @${them.username ?? them.displayName} back in first.`);
-      members.add(them.id);
-      notice = `You were added to ${forum.name}.`;
-      break;
-    case 'remove':
-      members.delete(them.id);
-      mods.delete(them.id);
-      notice = `You were removed from ${forum.name}.`;
-      break;
-    case 'ban':
-      members.delete(them.id);
-      mods.delete(them.id);
-      banned.add(them.id);
-      notice = `You were removed from ${forum.name} and cannot rejoin.`;
-      break;
-    case 'unban':
-      banned.delete(them.id);
-      notice = `You may join ${forum.name} again.`;
-      break;
-    case 'warn':
-      if (!note) return error(400, 'invalid_note', 'Say what the warning is for.');
-      warnings.push({ userId: them.id, byId: user.id, note, at: now });
-      notice = `Warning from the moderators of ${forum.name}`;
-      break;
-    case 'promote':
-      if (!members.has(them.id)) return error(409, 'not_a_member', 'Only a member can be a moderator.');
-      if (!mods.has(them.id) && mods.size >= FORUM_MODERATORS_MAX) {
-        return error(409, 'too_many_moderators', `A forum has ${FORUM_MODERATORS_MAX} moderators at most. Stand one down first.`);
-      }
-      mods.add(them.id);
-      notice = `You are now a moderator of ${forum.name}.`;
-      break;
-    case 'demote':
-      mods.delete(them.id);
-      notice = `You are no longer a moderator of ${forum.name}.`;
-      break;
-  }
+  // Checked and changed on the room as it is when it is written: a ban, a new
+  // moderator and three people joining at once all stand.
+  const saved = await repository.mutateForum(forum.id, (fresh) => {
+    const mine = forumRole(fresh, user.id);
+    if (mine !== 'admin' && mine !== 'moderator') throw new Refusal(403, 'forbidden', 'Only the forum\'s admin and moderators can do that.');
+    // Moderators are equals: one cannot remove, warn or ban another.
+    if (mine === 'moderator' && forumRole(fresh, them.id) === 'moderator') {
+      throw new Refusal(403, 'forbidden', 'Only the admin can act on a moderator.');
+    }
+    if ((action === 'promote' || action === 'demote') && mine !== 'admin') {
+      throw new Refusal(403, 'forbidden', 'Only the forum\'s admin appoints moderators.');
+    }
 
-  const saved = await repository.saveForum({
-    ...forum,
-    memberIds: [...members],
-    moderatorIds: [...mods],
-    bannedIds: [...banned],
-    warnings: warnings.slice(-200),
-    updatedAt: now,
+    const members = new Set(fresh.memberIds ?? []);
+    const mods = new Set(fresh.moderatorIds ?? []);
+    const banned = new Set(fresh.bannedIds ?? []);
+    const warnings = [...(fresh.warnings ?? [])];
+    switch (action) {
+      case 'add':
+        if (banned.has(them.id)) throw new Refusal(409, 'forum_banned', `Let @${them.username ?? them.displayName} back in first.`);
+        members.add(them.id);
+        notice = `You were added to ${fresh.name}.`;
+        break;
+      case 'remove':
+        members.delete(them.id);
+        mods.delete(them.id);
+        notice = `You were removed from ${fresh.name}.`;
+        break;
+      case 'ban':
+        members.delete(them.id);
+        mods.delete(them.id);
+        banned.add(them.id);
+        notice = `You were removed from ${fresh.name} and cannot rejoin.`;
+        break;
+      case 'unban':
+        banned.delete(them.id);
+        notice = `You may join ${fresh.name} again.`;
+        break;
+      case 'warn':
+        if (!note) throw new Refusal(400, 'invalid_note', 'Say what the warning is for.');
+        warnings.push({ userId: them.id, byId: user.id, note, at: now });
+        notice = `Warning from the moderators of ${fresh.name}`;
+        break;
+      case 'promote':
+        if (!members.has(them.id)) throw new Refusal(409, 'not_a_member', 'Only a member can be a moderator.');
+        if (!mods.has(them.id) && mods.size >= FORUM_MODERATORS_MAX) {
+          throw new Refusal(409, 'too_many_moderators', `A forum has ${FORUM_MODERATORS_MAX} moderators at most. Stand one down first.`);
+        }
+        mods.add(them.id);
+        notice = `You are now a moderator of ${fresh.name}.`;
+        break;
+      case 'demote':
+        mods.delete(them.id);
+        notice = `You are no longer a moderator of ${fresh.name}.`;
+        break;
+    }
+    return {
+      ...fresh,
+      memberIds: [...members],
+      moderatorIds: [...mods],
+      bannedIds: [...banned],
+      warnings: warnings.slice(-200),
+      updatedAt: now,
+    };
   });
+  if (!saved) return error(404, 'not_found', 'No such forum.');
   if (notice) {
     await notify(repository, [them.id], {
       kind: 'forum_moderation',

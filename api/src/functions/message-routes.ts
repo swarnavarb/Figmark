@@ -16,7 +16,7 @@ import {
 import { moderation } from '../moderation.js';
 import { accessFor, can } from '../../../shared/stores.js';
 import { hasRight, isLive, parseStoreChatHandle, STORE_KINDS, storeChatHandle, storeOf, type StoreKind } from '../../../shared/service-stores.js';
-import { isReaction, REACTION_META } from '../../../shared/social.js';
+import { isReaction, REACTION_META, type ReactionKind } from '../../../shared/social.js';
 import { actorName, gistOf, toWhom, whose } from '../../../shared/notifications.js';
 import { notify, readGroup, storeCrew } from './notify.js';
 import { AuthError, getAuthService } from '../auth/index.js';
@@ -1153,11 +1153,14 @@ async function reactToMessage(request: HttpRequest, _context: InvocationContext)
     .find((entry) => entry.id === body.messageId);
   if (!message) return error(404, 'not_found', 'That message is not in this conversation.');
 
-  const others = (message.reactions ?? []).filter((entry) => entry.handle !== us.handle);
-  const had = (message.reactions ?? []).find((entry) => entry.handle === us.handle)?.kind ?? null;
-  message.reactions = body.kind && body.kind !== had ? [...others, { handle: us.handle, kind: body.kind }] : others;
-  message.updatedAt = new Date().toISOString();
-  const saved = await repository.updateMessage(message);
+  const kind = body.kind;
+  let had: ReactionKind | null = null;
+  const saved = await repository.mutateMessage(message.threadId, message.id, (now) => {
+    const others = (now.reactions ?? []).filter((entry) => entry.handle !== us.handle);
+    had = (now.reactions ?? []).find((entry) => entry.handle === us.handle)?.kind ?? null;
+    return { ...now, reactions: kind && kind !== had ? [...others, { handle: us.handle, kind }] : others, updatedAt: new Date().toISOString() };
+  });
+  if (!saved) return error(404, 'not_found', 'That message is not in this conversation.');
 
   // A first reaction to somebody else's message is news to them; changing it
   // or taking it back is not.

@@ -595,9 +595,8 @@ export class MemoryRepository implements Repository {
     return comment;
   }
 
-  async updateComment(comment: ListingComment): Promise<ListingComment> {
-    this.comments.set(comment.id, comment);
-    return comment;
+  async mutateComment(_listingId: string, id: string, change: (doc: ListingComment) => ListingComment | null): Promise<ListingComment | null> {
+    return this.mutateIn(this.comments, id, change);
   }
 
   async toggleLike(userId: string, listingId: string): Promise<boolean> {
@@ -760,9 +759,8 @@ export class MemoryRepository implements Repository {
     this.messages.delete(id);
   }
 
-  async updateMessage(message: Message): Promise<Message> {
-    this.messages.set(message.id, message);
-    return message;
+  async mutateMessage(_threadId: string, id: string, change: (doc: Message) => Message | null): Promise<Message | null> {
+    return this.mutateIn(this.messages, id, change);
   }
 
   async listReviewsAbout(subjectId: string): Promise<Review[]> {
@@ -795,6 +793,10 @@ export class MemoryRepository implements Repository {
     return want;
   }
 
+  async mutateWant(id: string, _buyerId: string, change: (doc: Want) => Want | null): Promise<Want | null> {
+    return this.mutateIn(this.wants, id, change);
+  }
+
   async listWantOffers(wantId: string): Promise<WantOffer[]> {
     return [...this.wantOffers.values()]
       .filter((offer) => offer.wantId === wantId)
@@ -806,11 +808,17 @@ export class MemoryRepository implements Repository {
     return offer;
   }
 
+  async createWantOffer(offer: WantOffer): Promise<WantOffer | null> {
+    if (this.wantOffers.has(offer.id)) return null;
+    return this.saveWantOffer(offer);
+  }
+
   async listWantSeekers(wantId: string): Promise<WantSeeker[]> {
     return [...this.wantSeekers.values()].filter((seeker) => seeker.wantId === wantId);
   }
 
-  async saveWantSeeker(seeker: WantSeeker): Promise<WantSeeker> {
+  async createWantSeeker(seeker: WantSeeker): Promise<WantSeeker | null> {
+    if (this.wantSeekers.has(seeker.id)) return null;
     this.wantSeekers.set(seeker.id, seeker);
     return seeker;
   }
@@ -821,8 +829,8 @@ export class MemoryRepository implements Repository {
       .map((seeker) => seeker.wantId);
   }
 
-  async deleteWantSeeker(id: string): Promise<void> {
-    this.wantSeekers.delete(id);
+  async deleteWantSeeker(id: string): Promise<boolean> {
+    return this.wantSeekers.delete(id);
   }
 
   async listWantsEndedBefore(beforeIso: string, limit: number): Promise<Want[]> {
@@ -1089,9 +1097,14 @@ export class MemoryRepository implements Repository {
     return review;
   }
 
-  async createDispute(dispute: Dispute): Promise<Dispute> {
+  async createDispute(dispute: Dispute): Promise<Dispute | null> {
+    if (this.disputes.has(dispute.id)) return null;
     this.disputes.set(dispute.id, structuredClone(dispute));
     return dispute;
+  }
+
+  async deleteDispute(_orderId: string, id: string): Promise<void> {
+    this.disputes.delete(id);
   }
 
   // Copies out, like a database read: two requests each get their own, so
@@ -1403,6 +1416,16 @@ export class MemoryRepository implements Repository {
     return post && post.channelId === channelId ? structuredClone(post) : null;
   }
 
+  /** Read, changed and written in one step: nothing is awaited in between. */
+  private mutateIn<T>(docs: Map<string, T>, id: string, change: (doc: T) => T | null): T | null {
+    const current = docs.get(id);
+    if (!current) return null;
+    const next = change(structuredClone(current));
+    if (!next) return structuredClone(current);
+    docs.set(id, next);
+    return structuredClone(next);
+  }
+
   async mutatePost(channelId: string, id: string, change: (post: Post) => Post | null): Promise<Post | null> {
     const current = await this.getPost(channelId, id);
     if (!current) return null;
@@ -1425,9 +1448,8 @@ export class MemoryRepository implements Repository {
     return forum;
   }
 
-  async saveForum(forum: Forum): Promise<Forum> {
-    this.forums.set(forum.id, forum);
-    return forum;
+  async mutateForum(id: string, change: (doc: Forum) => Forum | null): Promise<Forum | null> {
+    return this.mutateIn(this.forums, id, change);
   }
 }
 
