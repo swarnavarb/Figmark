@@ -1,4 +1,5 @@
 import { useEffect, useState } from 'react';
+import { Link } from 'react-router-dom';
 import { CREDIT_LIFE_DAYS } from '@shared/play';
 import { GIFT_METHOD_LABELS, type GiftMethod, type GiverKind, type StoreGift } from '@shared/billing';
 import { ApiRequestError, api, type GiftsView } from '../api';
@@ -22,10 +23,13 @@ const STATUS_WORDS: Record<StoreGift['status'], string> = {
   credited: 'Store credit',
 };
 
+type Holder = GiftsView['creditHolders'][number];
+
 export function GiveMoneyPanel({ kind, ownerId }: { kind: GiverKind; ownerId?: string }) {
   const [view, setView] = useState<GiftsView | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [open, setOpen] = useState(false);
+  const [returning, setReturning] = useState<Holder | null>(null);
 
   const load = () => api.storeGifts(kind, ownerId).then(setView)
     .catch((err) => setError(err instanceof ApiRequestError ? err.message : 'Could not load what this store has paid out.'));
@@ -43,6 +47,20 @@ export function GiveMoneyPanel({ kind, ownerId }: { kind: GiverKind; ownerId?: s
           Pay or credit
         </button>
       </div>
+      {view && view.creditHolders.length > 0 && (
+        <div className="stack" style={{ gap: 6 }}>
+          <b>Refund money you keep as credit</b>
+          <small className="faint">It is theirs. They can spend it with you, or you can pay it back.</small>
+          <ul className="stack" style={{ listStyle: 'none', margin: 0, padding: 0, gap: 6 }}>
+            {view.creditHolders.map((holder) => (
+              <li key={holder.id} className="row" style={{ justifyContent: 'space-between', gap: 8, borderTop: '1px solid var(--border)', paddingTop: 6 }}>
+                <span style={{ minWidth: 0 }}><b>{holder.name}</b> · {formatMoney(holder.leftMinor)}</span>
+                <button type="button" className="btn btn--sm btn--ghost" onClick={() => setReturning(holder)}>Pay it back</button>
+              </li>
+            ))}
+          </ul>
+        </div>
+      )}
       {view && view.gifts.length > 0 && (
         <ul className="stack" style={{ listStyle: 'none', margin: 0, padding: 0, gap: 6 }}>
           {view.gifts.slice(0, 20).map((gift) => (
@@ -62,7 +80,61 @@ export function GiveMoneyPanel({ kind, ownerId }: { kind: GiverKind; ownerId?: s
         <GiveMoneyForm view={view} kind={kind} ownerId={ownerId} onClose={() => setOpen(false)}
           onSent={() => { setOpen(false); void load(); }} />
       )}
+      {returning && (
+        <PayBackForm holder={returning} kind={kind} ownerId={ownerId} onClose={() => setReturning(null)}
+          onSent={() => { setReturning(null); void load(); }} />
+      )}
     </section>
+  );
+}
+
+/** Refund money kept as credit, sent back by UPI or bank transfer. */
+function PayBackForm({ holder, kind, ownerId, onClose, onSent }: {
+  holder: Holder; kind: GiverKind; ownerId?: string; onClose: () => void; onSent: () => void;
+}) {
+  const [amount, setAmount] = useState(String(holder.leftMinor / 100));
+  const [reference, setReference] = useState('');
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+  const minor = Math.round(Number(amount) * 100);
+  const ready = minor > 0 && minor <= holder.leftMinor && reference.trim();
+
+  async function send() {
+    setBusy(true);
+    setError(null);
+    try {
+      await api.giveMoney({
+        kind, owner: ownerId, recipient: holder.id, amountMinor: minor, method: 'direct', reason: '', reference: reference.trim(), fromCredit: true,
+      });
+      onSent();
+    } catch (err) {
+      setError(err instanceof ApiRequestError ? err.message : 'That did not go through.');
+      setBusy(false);
+    }
+  }
+
+  return (
+    <Modal title={`Pay back ${holder.name}`} onClose={onClose}>
+      <div className="stack">
+        <p className="faint" style={{ margin: 0 }}>
+          {holder.handle ? <><Link to={`/messages/${encodeURIComponent(holder.handle)}`}>Ask {holder.name}</Link> where to send it.</> : <>Ask {holder.name} where to send it.</>}
+          {' '}Send the money first, then say so here. It comes off their credit, and goes back on if they say it did not arrive.
+        </p>
+        <label className="field">
+          <span>Amount (₹)</span>
+          <input type="number" inputMode="decimal" min={0.01} max={holder.leftMinor / 100} step="0.01" value={amount} onChange={(e) => setAmount(e.target.value)} />
+          <small className="faint">Up to {formatMoney(holder.leftMinor)}</small>
+        </label>
+        <label className="field">
+          <span>UPI or bank reference</span>
+          <input value={reference} onChange={(e) => setReference(e.target.value)} maxLength={80} />
+        </label>
+        {error && <p className="notice notice--error">{error}</p>}
+        <button type="button" className="btn" disabled={!ready || busy} onClick={() => void send()}>
+          {busy ? 'Saving…' : `I have sent ${formatMoney(minor > 0 ? minor : 0)}`}
+        </button>
+      </div>
+    </Modal>
   );
 }
 

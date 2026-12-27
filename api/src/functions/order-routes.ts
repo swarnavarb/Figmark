@@ -65,6 +65,7 @@ import { releaseWindow } from '../../../shared/preorder.js';
 import { error, handler, json } from './http.js';
 import { simulatedMoneyRefused } from '../simulated-money.js';
 import { addToReversal, callOffOrder } from './call-off.js';
+import { giveUpIfBuyerGone } from '../given-up.js';
 import { checkBehaviour, settleUnpaidHolds } from '../behaviour-watch.js';
 import { ownPhotoName, ownPhotos } from '../storage/index.js';
 import { dropPublicCopy, keepInlineProof, keepUploadedProof, orderProof } from '../storage/proofs.js';
@@ -1280,6 +1281,8 @@ async function settleClaim(request: HttpRequest, _context: InvocationContext) {
   } else if (body.accept && order.cancelReason && wasCancelled) {
     owedBack = callOffOrder(order, order.cancelReason, user.id, 'seller');
   }
+  // Nobody left to return it to.
+  if (owedBack > 0 && await giveUpIfBuyerGone(repository, order)) owedBack = 0;
 
   // The price came down while the claim waited - a second item joined an offer,
   // say - so they sent more than it costs now: the rest is theirs back.
@@ -2880,7 +2883,9 @@ async function cancelOrder(request: HttpRequest, _context: InvocationContext) {
   const shippedOut = order.status === 'shipped';
   // Store credit spent on it goes back as credit, with the time it was held; the rest is a refund.
   const credit = await takeOffStoreCredit(repository, order, user.id);
-  const owed = callOffOrder(order, reason, user.id);
+  let owed = callOffOrder(order, reason, user.id);
+  // A buyer who closed their account gave this up when they did.
+  if (owed > 0 && !buyer && await giveUpIfBuyerGone(repository, order)) owed = 0;
   if (user.id === order.sellerId) order.sellerCancelledAt = new Date().toISOString();
   await repository.updateOrder(order);
   await credit.giveBack();

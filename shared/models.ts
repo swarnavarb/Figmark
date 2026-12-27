@@ -2589,6 +2589,8 @@ export interface OrderAffiliate {
   /** When the shop says it paid the commission out. */
   paidAt?: string | null;
   paidReference?: string | null;
+  /** Whoever earned it closed their account and gave it up. */
+  givenUpAt?: string | null;
 }
 
 /** Who is carrying a parcel, and the number to track it by. */
@@ -2628,6 +2630,8 @@ export interface OrderReversal {
   disputeRaisedAt: string | null;
   /** The last "still owed" reminder sent to the seller, as days since it was called off. */
   remindedDay?: number | null;
+  /** The buyer closed their account and gave the money up: it was never sent, and no longer has to be. */
+  givenUpAt?: string | null;
   /** A settlement agreed the money goes again, so this return no longer stands: the dispute that agreed it. */
   redoneFor?: string | null;
 }
@@ -2765,8 +2769,11 @@ export interface CreditRecord {
    * back and the buyer has not answered. `refunded` / `applied` - nothing left.
    * `choosing` - an offer lowered the price after it was paid, and the buyer
    * has yet to choose money back or the store credit the shop offers instead.
+   * `given_up` - the buyer closed their account and gave up what was left.
    */
-  status: 'open' | 'held' | 'refund_pending' | 'refunded' | 'applied' | 'choosing';
+  status: 'open' | 'held' | 'refund_pending' | 'refunded' | 'applied' | 'choosing' | 'given_up';
+  /** What the buyer gave up when they closed their account: owed to nobody any more. */
+  givenUpMinor?: number;
   /**
    * Money owed back because an offer lowered the price: the store credit the
    * shop offers instead of a refund - never less than what is owed, and only

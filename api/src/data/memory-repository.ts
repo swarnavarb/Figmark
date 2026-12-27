@@ -1091,6 +1091,12 @@ export class MemoryRepository implements Repository {
       .map((user) => user.id);
   }
 
+  async listUserIdsWithRefundCredit(storeIds: string[]): Promise<string[]> {
+    return [...this.users.values()]
+      .filter((user) => (user.storeCredits ?? []).some((credit) => storeIds.includes(credit.storeId) && credit.refund && credit.amountMinor > credit.spentMinor))
+      .map((user) => user.id);
+  }
+
   async listUsersByPushEndpoint(endpoint: string): Promise<User[]> {
     return [...this.users.values()]
       .filter((user) => (user.pushEndpoints ?? []).some((entry) => entry.endpoint === endpoint));

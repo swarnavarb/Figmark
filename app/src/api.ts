@@ -3530,6 +3530,8 @@ export interface GiftsView {
   store: { kind: GiverKind; ownerId: string; name: string };
   gifts: StoreGift[];
   people: { id: string; name: string; handle: string | null }[];
+  /** Refund money the store keeps for people as credit, and can pay back. */
+  creditHolders: { id: string; name: string; handle: string | null; leftMinor: number }[];
 }
 
 /** A shop's live loyalty cards, and where the viewer stands on each. */
@@ -3628,6 +3630,8 @@ export const api = {
     refund?: boolean;
     /** Credit only, not a refund: how many days it lasts. */
     creditDays?: number;
+    /** Direct only: pays back refund credit they hold here, and comes off it. */
+    fromCredit?: boolean;
   }) => post<{ gift: StoreGift }>('/me/gifts/give', body),
   giftsReceived: () => request<{ gifts: StoreGift[] }>('/me/gifts/received'),
   answerGift: (id: string, arrived: boolean) => post<{ status: StoreGift['status'] }>(`/me/gifts/${encodeURIComponent(id)}/answer`, { arrived }),

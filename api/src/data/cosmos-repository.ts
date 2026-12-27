@@ -1555,6 +1555,7 @@ export class CosmosRepository implements Repository {
     const { resources } = await this.container('serviceWork')
       .items.query<ServiceRequest>({
         query: "SELECT * FROM c WHERE c.type = 'request' AND c.status = 'cancelled' AND c.refund.amountMinor > 0 AND IS_NULL(c.refund.sentAt)"
+          + ' AND NOT IS_STRING(c.refund.givenUpAt)'
           + " AND (@owner = '' OR c.ownerId = @owner)",
         parameters: [{ name: '@owner', value: ownerId ?? '' }],
       })
@@ -1566,6 +1567,7 @@ export class CosmosRepository implements Repository {
     const { resources } = await this.container('orders')
       .items.query<Order>({
         query: 'SELECT * FROM c WHERE c.artistJob.refund.amountMinor > 0 AND IS_NULL(c.artistJob.refund.sentAt)'
+          + ' AND NOT IS_STRING(c.artistJob.refund.givenUpAt)'
           + " AND (@artist = '' OR c.artistJob.artistId = @artist)",
         parameters: [{ name: '@artist', value: artistId ?? '' }],
       })
@@ -1762,6 +1764,20 @@ export class CosmosRepository implements Repository {
           + ' AND NOT IS_STRING(s.remindedAt) AND s.amountMinor > s.spentMinor'
           + ' OFFSET 0 LIMIT @limit',
         parameters: [{ name: '@from', value: fromIso }, { name: '@to', value: toIso }, { name: '@limit', value: limit }],
+      })
+      .fetchAll();
+    return resources;
+  }
+
+  /* Cross-partition over the rewards parts, but only when a store looks at
+     what it has paid out, or its owner closes the account. */
+  async listUserIdsWithRefundCredit(storeIds: string[]): Promise<string[]> {
+    if (storeIds.length === 0) return [];
+    const { resources } = await this.container('userParts')
+      .items.query<string>({
+        query: "SELECT DISTINCT VALUE c.userId FROM c JOIN s IN c.storeCredits WHERE c.part = 'rewards'"
+          + ' AND ARRAY_CONTAINS(@stores, s.storeId) AND s.refund = true AND s.amountMinor > s.spentMinor',
+        parameters: [{ name: '@stores', value: storeIds }],
       })
       .fetchAll();
     return resources;

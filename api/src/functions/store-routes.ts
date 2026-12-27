@@ -848,13 +848,16 @@ async function artistAct(request: HttpRequest, _context: InvocationContext) {
       const paidMinor = job.payments.filter((payment) => payment.confirmedAt).reduce((sum, payment) => sum + payment.amountMinor, 0);
       if (paidMinor > 0) {
         job.refund = newStudioRefund(paidMinor, 0, note, now);
-        if (!(await repository.getUserById(order.buyerId))?.reversalDetails) {
+        const buyer = await repository.getUserById(order.buyerId);
+        // They closed their account, and gave this up when they did.
+        if (!buyer) job.refund.givenUpAt = now;
+        else if (!buyer.reversalDetails) {
           job.refund.askedAt = now;
           after.push(() => tellNeedsDetails(repository, order.buyerId, job.artistName, order.itemName, paidMinor));
         }
       }
       jobEvent(job, user.id, !agreed ? note || 'The artist cannot take this one.'
-        : `Cancelled by the artist - ${note.replace(/[.\s]*$/, '')}.${paidMinor > 0 ? ` They are returning ${rupees(paidMinor)}.` : ''}`);
+        : `Cancelled by the artist - ${note.replace(/[.\s]*$/, '')}.${paidMinor > 0 && !job.refund?.givenUpAt ? ` They are returning ${rupees(paidMinor)}.` : ''}`);
       break;
     }
     case 'ask_details': {

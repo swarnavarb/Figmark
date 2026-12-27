@@ -1,10 +1,14 @@
+import { affiliateCommissionMinor, affiliateStatus } from '../../shared/affiliate.js';
+import { creditStoreId, type GiverKind } from '../../shared/billing.js';
 import type { ArtistJob, Order, User } from '../../shared/models.js';
 import { awaitingBuyerConfirm, isOpenUnpaid, isPlaced, isStopped } from '../../shared/orders.js';
-import { creditLeft } from '../../shared/payments.js';
+import { creditLeft, rupees } from '../../shared/payments.js';
+import { storeCreditLeft, type StoreCredit } from '../../shared/play.js';
 import { coverToReturnMinor, storeKey, type ServiceRequest } from '../../shared/service-work.js';
 import { STORE_KINDS, storeOf } from '../../shared/service-stores.js';
 import { refundPending, refundToSend, type StudioRefund } from '../../shared/studio-refund.js';
 import type { getRepository } from './data/index.js';
+import { giftsFrom } from './functions/billing-routes.js';
 
 /*
  * The unfinished business an account would leave behind if it were deleted:
@@ -62,7 +66,7 @@ function saleOwesMoney(order: Order, now: number): boolean {
     || (credit.status === 'refund_pending' && since(credit.pendingRefund?.sentAt, now))));
 }
 
-/** Money on its way back to the buyer. Credit a shop keeps for them is not: it was theirs to spend. */
+/** Money on its way back to the buyer. Credit a shop keeps for them is not: it is counted on its own. */
 const buyerIsOwed = (order: Order) => order.status === 'payment_reversal_pending'
   || (order.credits ?? []).some((credit) => creditLeft(credit) > 0 && ['open', 'choosing', 'refund_pending'].includes(credit.status));
 
@@ -73,6 +77,17 @@ const buyerIsWaiting = (order: Order) => isPlaced(order) && !isStopped(order.sta
 /** Sent to them, or with them, and not paid for in full. A payment the shop has yet to check is not a debt. */
 const buyerOwes = (order: Order) => isPlaced(order) && !order.managerClosure && (isOpenUnpaid(order)
   || (order.status === 'shipped' && !order.closure && (order.paymentStatus === 'unpaid' || order.paymentStatus === 'partially_paid')));
+
+/** Money of theirs a store kept for them as credit, and still has. */
+const refundCredit = (credits: readonly StoreCredit[] | undefined, at: (storeId: string) => boolean) => (credits ?? [])
+  .filter((credit) => credit.refund && at(credit.storeId))
+  .reduce((sum, credit) => sum + storeCreditLeft(credit), 0);
+
+/** Who is still here to be owed anything: an account that closed gave up what it was due. */
+async function stillHere(repository: Repo, ids: Iterable<string | null | undefined>): Promise<Set<string>> {
+  const asked = [...new Set([...ids].filter((id): id is string => Boolean(id)))];
+  return new Set((asked.length > 0 ? await repository.listUsersByIds(asked) : []).map((user) => user.id));
+}
 
 const count = (n: number, one: string, many: string) => (n === 1 ? one : `${n} ${many}`);
 
@@ -94,10 +109,36 @@ export async function accountHolds(repository: Repo, id: string, now = Date.now(
   if (sales > 0) {
     owes.push(`${count(sales, 'One order from your shop is', 'orders from your shop are')} not finished. Deliver, reject or cancel ${sales === 1 ? 'it' : 'them'} first.`);
   }
-  const refunds = sold.filter((order) => saleOwesMoney(order, now)).length;
+  const owing = sold.filter((order) => saleOwesMoney(order, now));
+  const commissions = sold.filter((order) => affiliateStatus(order) === 'earned' && affiliateCommissionMinor(order) > 0);
+  const jobsOwing = requests.filter((request) => studioOwes(request.refund, now) || coverToReturnMinor(request) > 0);
+  const commissionsOwing = jobsForMe.filter((order) => studioOwes(order.artistJob!.refund, now));
+  const here = await stillHere(repository, [
+    ...[...owing, ...commissionsOwing].map((order) => order.buyerId), ...commissions.map((order) => order.affiliate!.referrerId),
+    ...jobsOwing.map((request) => request.customerId),
+  ]);
+  const refunds = owing.filter((order) => here.has(order.buyerId)).length;
   if (refunds > 0) {
     owes.push(`Your shop still has money to return on ${count(refunds, 'one order', 'orders')}. Send it back, and give the buyer time to confirm it.`);
   }
+  const shares = commissions.filter((order) => here.has(order.affiliate!.referrerId));
+  if (shares.length > 0) {
+    owes.push(`You owe ${rupees(shares.reduce((sum, order) => sum + affiliateCommissionMinor(order), 0))} in commission on ${count(shares.length, 'one order', 'orders')} `
+      + `people brought you. Pay it and mark it paid on ${shares.length === 1 ? 'the order' : 'each order'}.`);
+  }
+  const stores = [...(owner?.sellerProfile ? ['shop' as const] : []), ...kinds] as GiverKind[];
+  const storeIds = stores.map((kind) => creditStoreId(kind, id));
+  const holders = (await repository.listUsersByIds(await repository.listUserIdsWithRefundCredit(storeIds))).filter((user) => user.id !== id);
+  const kept = holders.reduce((sum, user) => sum + refundCredit(user.storeCredits, (storeId) => storeIds.includes(storeId)), 0);
+  if (kept > 0) {
+    owes.push(`${count(holders.length, 'One customer still has', 'customers still have')} ${rupees(kept)} of refund money with you as store credit. `
+      + 'Pay it back under Pay or credit someone, on your Refunds page.');
+  }
+  // Said to be paid back, and they have not answered yet.
+  const unanswered = (await giftsFrom(repository, id)).filter((gift) => gift.fromCredit && gift.status === 'sent' && since(gift.at, now));
+  const answering = await stillHere(repository, unanswered.map((gift) => gift.recipientId));
+  const asking = unanswered.filter((gift) => answering.has(gift.recipientId)).length;
+  if (asking > 0) owes.push(`${count(asking, 'One customer has', 'customers have')} not said yet whether the credit you paid back arrived. Give them time to confirm it.`);
   const debts = bought.filter(buyerOwes).length;
   if (debts > 0) {
     owes.push(`You have ${count(debts, 'one order', 'orders')} sent to you and not fully paid for. Pay the rest first.`);
@@ -106,8 +147,9 @@ export async function accountHolds(repository: Repo, id: string, now = Date.now(
   if (jobs > 0) {
     owes.push(`${count(jobs, 'One job your studio or forwarding store took on is', 'jobs your studio or forwarding store took on are')} not finished. Complete or cancel ${jobs === 1 ? 'it' : 'them'} first.`);
   }
-  const jobRefunds = requests.filter((request) => studioOwes(request.refund, now) || coverToReturnMinor(request) > 0).length
-    + jobsForMe.filter((order) => studioOwes(order.artistJob!.refund, now)).length;
+  // An order placed without an account names nobody to be gone.
+  const jobRefunds = jobsOwing.filter((request) => !request.customerId || here.has(request.customerId)).length
+    + commissionsOwing.filter((order) => here.has(order.buyerId)).length;
   if (jobRefunds > 0) {
     owes.push(`You owe a customer money back on ${count(jobRefunds, 'one cancelled job', 'cancelled jobs')}. Send it, and give them time to confirm it.`);
   }
@@ -122,5 +164,13 @@ export async function accountHolds(repository: Repo, id: string, now = Date.now(
     + asked.filter((request) => refundPending(request.refund) || coverToReturnMinor(request) > 0).length
     + bought.filter((order) => refundPending(order.artistJob?.refund)).length;
   if (back > 0) owed.push(`Money is still on its way back to you for ${count(back, 'one cancelled order', 'cancelled orders')}.`);
+  // Kept as store credit, or on an order for the next one: either way it goes with the account.
+  const credit = refundCredit(owner?.storeCredits, () => true)
+    + bought.flatMap((order) => order.credits ?? []).filter((entry) => entry.status === 'held').reduce((sum, entry) => sum + creditLeft(entry), 0);
+  if (credit > 0) owed.push(`You have ${rupees(credit)} of refund money kept as store credit.`);
+  const earned = (await Promise.all((owner?.affiliateOrderIds ?? []).map((orderId) => repository.getOrder(orderId))))
+    .filter((order): order is Order => Boolean(order && order.affiliate?.referrerId === id && ['pending', 'earned'].includes(affiliateStatus(order))))
+    .reduce((sum, order) => sum + affiliateCommissionMinor(order), 0);
+  if (earned > 0) owed.push(`You are owed ${rupees(earned)} in commission that has not been paid to you yet.`);
   return { owes, owed };
 }

@@ -44,6 +44,10 @@ export const MAX_SALE_ITEMS = 30;
 /** Floors, so a sale cannot be configured into a wall of posts. */
 export const MIN_EVERY_MINUTES = 1;
 export const MIN_WINDOW_MINUTES = 5;
+/** A day between items, a week at the members' price, and a start within a year: longer is a slipped key. */
+export const MAX_EVERY_MINUTES = 1440;
+export const MAX_WINDOW_MINUTES = 7 * 1440;
+export const MAX_AHEAD_DAYS = 366;
 /**
  * The least time between the opening message and the first item.
  *
@@ -54,8 +58,9 @@ export const MIN_WINDOW_MINUTES = 5;
  */
 export const MIN_LEAD_MINUTES = 30;
 
+/** Never more than a year: one sale saved with an endless number must not make a date that cannot be written. */
 function minutes(n: number): number {
-  return n * 60_000;
+  return Math.min(n, MAX_AHEAD_DAYS * 1440) * 60_000;
 }
 
 /**
@@ -297,6 +302,9 @@ export async function advancePowerSale(
 
   const shop = await repository.getUserById(sale.sellerId);
   if (!shop?.sellerProfile) return sale;
+  // A suspended shop sells nothing and tells nobody: its sale is called off
+  // here, and does not start again by itself when the suspension is lifted.
+  if (shop.suspended) return (await stopSale(repository, sale.sellerId, sale.id)) ?? sale;
 
   // 1. The opening message. Nothing else can happen before it: an item posted
   //    into a room that was never told a sale was starting is just an item.
@@ -693,6 +701,13 @@ export async function tickPowerSales(repository: Repo, now = new Date()): Promis
       /* One stuck sale must not hold up the others; it is retried next pass. */
     }
   }
+  return live.length;
+}
+
+/** Calls off every sale a shop has scheduled or running. Returns how many. */
+export async function stopLiveSales(repository: Repo, sellerId: string): Promise<number> {
+  const live = (await repository.listPowerSales(sellerId)).filter((sale) => sale.status === 'scheduled' || sale.status === 'running');
+  for (const sale of live) await stopSale(repository, sellerId, sale.id);
   return live.length;
 }
 
