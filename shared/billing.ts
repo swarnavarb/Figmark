@@ -859,6 +859,8 @@ export interface StoreGift {
   orderId: string | null;
   by: string;
   byName: string;
+  /** Refund credit they held here, paid back as money: off their credit once sent, and back on it if it never arrives. */
+  fromCredit?: boolean;
   /** Direct payments wait on the person saying it arrived. */
   status: 'sent' | 'received' | 'not_received' | 'credited';
   answeredAt: string | null;

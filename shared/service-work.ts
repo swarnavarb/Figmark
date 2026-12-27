@@ -803,6 +803,8 @@ export interface RequestPayment {
   confirmedBy: string | null;
   /** Cover paid on a parcel that was then called off: when the store sent it back. */
   returnedAt?: string | null;
+  /** The customer closed their account and gave it up instead. */
+  givenUpAt?: string | null;
   returnedReference?: string | null;
 }
 
@@ -974,7 +976,7 @@ export function coverOwedMinor(request: Pick<ServiceRequest, 'billing' | 'coverD
 /** Cover money the store still has to send back: paid on a parcel that was then called off. */
 export function coverToReturnMinor(request: Pick<ServiceRequest, 'status' | 'coverPayment'>): number {
   if (request.status !== 'cancelled' && request.status !== 'declined') return 0;
-  return request.coverPayment?.confirmedAt && !request.coverPayment.returnedAt ? request.coverPayment.amountMinor : 0;
+  return request.coverPayment?.confirmedAt && !request.coverPayment.returnedAt && !request.coverPayment.givenUpAt ? request.coverPayment.amountMinor : 0;
 }
 
 /**

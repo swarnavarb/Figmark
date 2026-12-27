@@ -445,6 +445,8 @@ export interface Repository {
    * (see credit-reminders.ts). Ids only, at most `limit`.
    */
   listUserIdsWithLapsingCredit(fromIso: string, toIso: string, limit: number): Promise<string[]>;
+  /** Accounts holding credit one of these stores gave as a refund: money it still owes them. */
+  listUserIdsWithRefundCredit(storeIds: string[]): Promise<string[]>;
   /** Every account's reported devices, for the operators' install figures. */
   listClientDevices(): Promise<Array<{ id: string; clientDevices: ClientDevice[] }>>;
   saveWantOffer(offer: WantOffer): Promise<WantOffer>;

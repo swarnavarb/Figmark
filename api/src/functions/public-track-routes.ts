@@ -6,6 +6,7 @@ import { ladderBeforeLot, withReceivedAs } from '../../../shared/buttons.js';
 import {
   currentStepOf, itemStepOn, renderStepText, routeOf, ticksOf, triggeredStep,
 } from '../../../shared/routes.js';
+import { isStopped } from '../../../shared/orders.js';
 import { AuthError } from '../auth/errors.js';
 import { getAuthService } from '../auth/index.js';
 import { config } from '../config.js';
@@ -68,7 +69,7 @@ export function trackKeyOpens(order: Pick<Order, 'id' | 'status' | 'updatedAt' |
   const mine = order.trackLink;
   const known = (mine && same(key, mine.key)) || (!mine?.replaced && same(key, signature(order.id)));
   if (!known) return false;
-  const over = ['delivered', 'cancelled', 'rejected', 'cancelled_reversed'].includes(order.status);
+  const over = order.status === 'delivered' || isStopped(order.status);
   const since = Math.max(Date.parse(order.updatedAt), Date.parse(mine?.at ?? '') || 0);
   return !over || now - since < LINK_KEEP_DAYS * 86_400_000;
 }
@@ -107,7 +108,8 @@ async function publicTracking(request: HttpRequest, _context: InvocationContext)
   if (!stored || !trackKeyOpens(stored, asked.key)) return error(404, 'not_found', 'This tracking link is no longer active. Ask whoever sent it for a new one.');
   // What the buyer would see: a dispatch that can still be taken back has not happened yet.
   const order = asBuyerSees(stored);
-  const stopped = order.status === 'cancelled' || order.status === 'rejected' || order.status === 'cancelled_reversed';
+  // Called off, whether or not its refund has gone back yet: nothing is on its way.
+  const stopped = isStopped(order.status);
 
   const [lot, sellers, listing] = await Promise.all([
     inLot(order) ? repository.getLot(order.sellerId, order.lotId) : Promise.resolve(null),

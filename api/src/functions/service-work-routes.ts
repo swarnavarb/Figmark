@@ -698,7 +698,10 @@ async function actOnRequest(request: HttpRequest, _context: InvocationContext) {
         for (const part of paid.payments) {
           if (part.creditMinor) after.push(() => unspendStoreCredit(repository, customerId, creditStoreId(kind, doc.ownerId), part.creditSpendId ?? doc.id));
         }
-        if (paid.cashMinor > 0 && !(await repository.getUserById(customerId))?.reversalDetails) {
+        const customer = await repository.getUserById(customerId);
+        // They closed their account, and gave this up when they did.
+        if (paid.cashMinor > 0 && !customer) doc.refund.givenUpAt = now;
+        else if (paid.cashMinor > 0 && !customer?.reversalDetails) {
           doc.refund.askedAt = now;
           after.push(() => tellNeedsDetails(repository, customerId, store.companyName, refOf(doc), paid.cashMinor));
         }

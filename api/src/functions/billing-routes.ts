@@ -18,9 +18,12 @@ import { getRepository } from '../data/index.js';
 import { audited } from '../audit.js';
 import {
   loadFeeIndex, loadPricing, primeFor, recordEarning, refreshFees, savePricing, settleFees,
+  unspendStoreCredit,
 } from '../billing.js';
 import { loadLedger, mutateList } from '../community.js';
+import { changeUser } from '../change.js';
 import { tooFast } from '../rate-limit.js';
+import { messagesBlocked } from './message-routes.js';
 import { AuthError } from '../auth/errors.js';
 import { storeKey, type ServiceRequest } from '../../../shared/service-work.js';
 import { notify } from './notify.js';
@@ -313,6 +316,30 @@ export async function loadGifts(repository: Repo, id: string): Promise<StoreGift
   const list = (saved?.data as { gifts?: StoreGift[] } | undefined)?.gifts;
   return Array.isArray(list) ? list : [];
 }
+/** Everything this owner's stores have paid out or credited. */
+export const giftsFrom = (repository: Repo, ownerId: string): Promise<StoreGift[]> => loadGifts(repository, `${GIFTS_PREFIX}${ownerId}`);
+
+const refundCreditAt = (user: Pick<User, 'storeCredits'> | null, storeId: string) => (user?.storeCredits ?? [])
+  .filter((credit) => credit.refund && credit.storeId === storeId).reduce((sum, credit) => sum + storeCreditLeft(credit), 0);
+
+/** Takes money paid back off somebody's refund credit, oldest first. False when they no longer have that much. */
+async function takeRefundCredit(repository: Repo, userId: string, storeId: string, gift: Pick<StoreGift, 'id' | 'amountMinor'>, at: string): Promise<boolean> {
+  return Boolean(await changeUser(repository, userId, (person) => {
+    if ((person.storeCredits ?? []).some((credit) => credit.spends.some((spend) => spend.orderId === gift.id))) return person;
+    if (refundCreditAt(person, storeId) < gift.amountMinor) return null;
+    let left = gift.amountMinor;
+    return {
+      ...person,
+      storeCredits: [...person.storeCredits!].sort((a, b) => a.createdAt.localeCompare(b.createdAt)).map((credit) => {
+        const take = credit.refund && credit.storeId === storeId ? Math.min(left, storeCreditLeft(credit)) : 0;
+        if (take <= 0) return credit;
+        left -= take;
+        return { ...credit, spentMinor: credit.spentMinor + take, spends: [...credit.spends, { orderId: gift.id, itemName: 'Paid back to you', amountMinor: take, at }] };
+      }),
+    };
+  }));
+}
+
 const mutateGifts = (repository: Repo, id: string, by: string, change: (list: StoreGift[]) => StoreGift[]) =>
   mutateList<StoreGift>(repository, id, 'gifts', 2_000, by, change);
 
@@ -365,12 +392,21 @@ async function listGiven(request: HttpRequest, _context: InvocationContext) {
     }
     people = [...seen.values()].slice(0, 40);
   }
-  return json(200, { store: { kind, ownerId: found.owner.id, name: found.name }, gifts: [...gifts].reverse(), people });
+  // Refund money this store still keeps for people as credit: theirs, so it can be paid back.
+  const storeId = creditStoreId(kind, found.owner.id);
+  const creditHolders = (await repository.listUsersByIds(await repository.listUserIdsWithRefundCredit([storeId])))
+    .map((entry) => ({ id: entry.id, name: entry.displayName, handle: entry.username ?? null, leftMinor: refundCreditAt(entry, storeId) }))
+    .filter((entry) => entry.leftMinor > 0);
+  return json(200, { store: { kind, ownerId: found.owner.id, name: found.name }, gifts: [...gifts].reverse(), people, creditHolders });
 }
 
 /**
  * POST /api/me/gifts - a store pays or credits somebody.
- * { kind, owner?, recipient (id or @handle), amountMinor, method, reason, reference?, orderId? }
+ * { kind, owner?, recipient (id or @handle), amountMinor, method, reason, reference?, orderId?, fromCredit? }
+ *
+ * `fromCredit` pays back, directly, refund money the store was keeping for
+ * them as credit: it comes off that credit, and goes back on if they say it
+ * never arrived.
  */
 async function give(request: HttpRequest, _context: InvocationContext) {
   const auth = await getAuthService();
@@ -385,17 +421,24 @@ async function give(request: HttpRequest, _context: InvocationContext) {
   if (!isMethod(input.method)) return error(400, 'bad_method', 'Pick how to send it: direct, the gateway, or store credit.');
   const found = await giverStore(repository, user.id, kind, input.owner);
   if (!found) return error(403, 'forbidden', 'You cannot pay out of that store.');
-  if (found.owner.feeLock) return error(409, 'fee_locked', 'Pay your overdue platform fees first.');
+  const fromCredit = input.fromCredit === true;
+  if (fromCredit && input.method !== 'direct') return error(400, 'bad_method', 'Credit is paid back directly, by UPI or bank transfer.');
+  if (found.owner.feeLock && !fromCredit) return error(409, 'fee_locked', 'Pay your overdue platform fees first.');
 
   const amount = money(input.amountMinor);
   if (!amount) return error(400, 'invalid_amount', 'Enter an amount.');
-  const reason = text(input.reason, 200);
+  const reason = fromCredit ? 'Your refund credit, paid back as money' : text(input.reason, 200);
   if (!reason) return error(400, 'no_reason', 'Say what it is for - a refund, goodwill, a mistake put right.');
   const raw = text(input.recipient, 80);
   let recipient = raw && !raw.startsWith('@') ? await repository.getUserById(raw) : null;
   if (!recipient && raw) recipient = (await repository.getByHandle(raw.replace(/^@/, '').toLowerCase()))?.user ?? null;
   if (!recipient) return error(404, 'no_person', 'Nobody by that name. Pick a customer or type their @handle.');
   if (recipient.id === found.owner.id) return error(400, 'self', 'A store cannot pay itself.');
+
+  // A gift carries the store's own words, so it is a message like any other. Money of theirs going back is not.
+  if (!fromCredit && (await messagesBlocked(found.owner.id, recipient.id, repository) || await messagesBlocked(user.id, recipient.id, repository))) {
+    return error(403, 'blocked', 'They are not taking messages from you, so you cannot send them this. Money owed on an order goes back from Refunds.');
+  }
 
   const reference = text(input.reference, 80) || null;
   if (input.method === 'direct' && !reference) return error(400, 'no_reference', 'Add the UPI or bank reference, so they can find it.');
@@ -429,9 +472,13 @@ async function give(request: HttpRequest, _context: InvocationContext) {
     byName: user.displayName,
     status: input.method === 'direct' ? 'sent' : input.method === 'credit' ? 'credited' : 'received',
     answeredAt: input.method === 'direct' ? null : now,
+    ...(fromCredit ? { fromCredit: true } : {}),
     ...(input.method === 'credit' ? { refund: asRefund, expiresAt: asRefund ? null : creditExpiry(creditDays, Date.parse(now)) } : {}),
   };
 
+  if (fromCredit && !await takeRefundCredit(repository, recipient.id, creditStoreId(kind, found.owner.id), gift, now)) {
+    return error(409, 'not_enough', `They have ${rupees(refundCreditAt(await repository.getUserById(recipient.id), creditStoreId(kind, found.owner.id)))} of refund credit here. Pay back up to that.`);
+  }
   if (gift.method === 'credit') {
     const credit: StoreCredit = {
       id: gift.id,
@@ -489,6 +536,14 @@ async function answer(request: HttpRequest, _context: InvocationContext) {
   if (mine.status === 'received') return error(409, 'answered', 'You already said it arrived.');
   const status: StoreGift['status'] = input?.arrived === true ? 'received' : 'not_received';
   const now = new Date().toISOString();
+  if (mine.fromCredit) {
+    // Not here after all: it is their credit again. Here in the end: it comes off once more.
+    const storeId = creditStoreId(mine.giverKind, mine.ownerId);
+    if (status === 'not_received') await unspendStoreCredit(repository, user.id, storeId, mine.id);
+    else if (!await takeRefundCredit(repository, user.id, storeId, mine, now)) {
+      return error(409, 'credit_spent', 'You have used that credit since. Ask the store about this payment.');
+    }
+  }
   const change = (list: StoreGift[]) => list.map((gift) => (gift.id === id ? { ...gift, status, answeredAt: now } : gift));
   await Promise.all([
     mutateGifts(repository, `${GIFTS_IN_PREFIX}${user.id}`, user.id, change),

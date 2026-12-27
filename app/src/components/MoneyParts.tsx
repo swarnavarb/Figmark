@@ -123,7 +123,7 @@ export function PaymentHistory({ order, side }: {
       )}
       {(order.credits ?? []).map((credit) => (
         <div key={credit.id}
-          className={`creditline${credit.status === 'refunded' || credit.status === 'applied' ? ' is-done' : ''}`}>
+          className={`creditline${['refunded', 'applied', 'given_up'].includes(credit.status) ? ' is-done' : ''}`}>
           <span>
             ↩️ {REFUND_ORIGIN_LABELS[credit.origin ?? 'overpaid']}: <b>{formatMoney(credit.amountMinor, order.currency)}</b>
           </span>
@@ -154,6 +154,8 @@ function creditStory(credit: CreditRecord, currency: string): string {
     parts.push(`${formatMoney(creditLeft(credit), currency)} kept as credit for future orders`);
   } else if (credit.status === 'open') {
     parts.push(`${formatMoney(creditLeft(credit), currency)} still to refund`);
+  } else if (credit.status === 'given_up') {
+    parts.push(`${formatMoney(credit.givenUpMinor ?? 0, currency)} given up by the buyer, who closed their account`);
   }
   return parts.join(' · ');
 }

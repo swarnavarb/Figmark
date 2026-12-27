@@ -10,6 +10,7 @@ import {
   holdsMoney, inDays, isClosed, isParty, offerFromManager, reasonsFor, roundsOf, standingDecision, subjectPartition,
   PARCEL_CUSTOMER_REASONS, PARCEL_STORE_REASONS, settlementLine, settlementNext, settlementOptions, subjectIsContent, subjectStaysUp,
 } from '../../../shared/disputes.js';
+import { asBuyerSees } from '../../../shared/fulfilment.js';
 import { tooFast } from '../rate-limit.js';
 import { REASON_MIN, REPORT_TARGETS, type ReportTarget } from '../../../shared/moderation.js';
 import { actionsFor, isStopped, sideOf } from '../../../shared/orders.js';
@@ -678,6 +679,10 @@ function partyOf(id: string, user: User | undefined, order: Order | null) {
   return { id, name: user ? ref.name : personName(user), shop, handle: ref.handle };
 }
 
+/** The order as this reader may see it: a buyer finds here what their order page shows, and no more. */
+const seenBy = (order: Order | null | undefined, viewerId: string): Order | null =>
+  (!order ? null : order.buyerId === viewerId ? asBuyerSees(order) : order);
+
 /** GET /api/disputes/{id} - the whole thread, as any of the three sees it. */
 async function read(request: HttpRequest, _context: InvocationContext) {
   const auth = await getAuthService();
@@ -699,7 +704,7 @@ async function read(request: HttpRequest, _context: InvocationContext) {
 
   return json(200, {
     dispute,
-    order,
+    order: seenBy(order, user.id),
     side: order ? sideOf(order, user.id) : null,
     role,
     actions: communityActionsFor(dispute, user.id, undefined, order),
@@ -943,7 +948,7 @@ async function accept(request: HttpRequest, _context: InvocationContext) {
         body: `${order?.itemName ?? dispute.subjectRef?.excerpt ?? 'Dispute'}: ${terms || 'the terms proposed'}`.slice(0, 160),
         link: `/dispute/${dispute.id}`,
       }, { except: user.id });
-      return json(200, { dispute: saved, order });
+      return json(200, { dispute: saved, order: seenBy(order, user.id) });
     }
   }
 
@@ -981,7 +986,7 @@ async function accept(request: HttpRequest, _context: InvocationContext) {
     link: `/dispute/${dispute.id}`,
   }, { except: user.id });
 
-  return json(200, { dispute: saved, order });
+  return json(200, { dispute: saved, order: seenBy(order, user.id) });
 }
 
 /** POST /api/disputes/{id}/withdraw - the person who raised it drops it, before anyone has decided. */
@@ -1027,7 +1032,7 @@ async function withdraw(request: HttpRequest, _context: InvocationContext) {
     kind: 'dispute_settled', title: 'A dispute was withdrawn', body: dispute.reason.slice(0, 160), link: `/dispute/${dispute.id}`,
   }, { except: user.id });
 
-  return json(200, { dispute: saved, order });
+  return json(200, { dispute: saved, order: seenBy(order, user.id) });
 }
 
 /* ── Deciding and escalating ─────────────────────────────────────────────── */
@@ -1181,7 +1186,7 @@ async function decide(request: HttpRequest, _context: InvocationContext) {
     });
   }
 
-  return json(200, { dispute: saved, order: order ? await repository.getOrder(order.id) : null });
+  return json(200, { dispute: saved, order: order ? seenBy(await repository.getOrder(order.id), user.id) : null });
 }
 
 /**
@@ -1328,7 +1333,7 @@ async function closeOrder(request: HttpRequest, _context: InvocationContext) {
     body: `${order.itemName}: closed after the round ${round.n} decision. Escalating the dispute reopens it.`,
     link: `/order/${order.id}`,
   });
-  return json(200, { dispute: committed, order: saved });
+  return json(200, { dispute: committed, order: seenBy(saved, user.id) });
 }
 
 /**
@@ -1410,7 +1415,7 @@ async function agree(request: HttpRequest, _context: InvocationContext) {
       link: `/dispute/${dispute.id}`,
     });
   }
-  return json(200, { dispute: saved, order: order ? await repository.getOrder(order.id) : null });
+  return json(200, { dispute: saved, order: order ? seenBy(await repository.getOrder(order.id), user.id) : null });
 }
 
 /**
@@ -1454,7 +1459,7 @@ async function release(request: HttpRequest, _context: InvocationContext) {
     body: order.itemName,
     link: `/dispute/${dispute.id}`,
   });
-  return json(200, { dispute, order: saved });
+  return json(200, { dispute, order: seenBy(saved, user.id) });
 }
 
 /* ── The community manager's workspace ───────────────────────────────────── */

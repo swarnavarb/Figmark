@@ -3,11 +3,13 @@ import { storeKey, type CustomQuote, type ServiceRequest } from '../../shared/se
 import { STORE_KINDS, storeOf } from '../../shared/service-stores.js';
 import { accountHolds, jobIsOpen, requestIsOpen } from './account-holds.js';
 import { getRepository } from './data/index.js';
+import { giveUpWhatIsOwed, leaveWaitlists } from './given-up.js';
 import { eraseHabits } from './habits.js';
 import { eraseWarningsSent } from './ops-inbox.js';
 import { StaleWriteError, inBatches } from './data/concurrency.js';
 import { notify } from './functions/notify.js';
 import { consoleLink, crewIds, customerLink, refOf, settlePiece } from './functions/service-work-routes.js';
+import { stopLiveSales } from './functions/power-sale.js';
 import { releaseListingPhotos, releasePostPhotos } from './storage/release.js';
 
 /*
@@ -126,6 +128,10 @@ async function closeOpenWork(id: string, repository: Repo): Promise<void> {
  */
 export async function eraseAccount(id: string, repository: Repo): Promise<{ user: string; listings: number; lots: number; posts: number }> {
   await closeOpenWork(id, repository);
+  // What was owed to it is given up, its places in line go to the next person, and a sale it had running stops.
+  await giveUpWhatIsOwed(repository, id, await repository.getUserById(id));
+  await leaveWaitlists(repository, id);
+  await stopLiveSales(repository, id);
   const [listings, lots, posts] = await Promise.all([
     repository.listListings({ sellerId: id, includeHidden: true }),
     repository.listLots({ sellerId: id }),

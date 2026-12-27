@@ -66,7 +66,7 @@ async function markAffiliatePaid(request: HttpRequest, _context: InvocationConte
   if (status === 'paid') return json(200, { order });
   if (status !== 'earned') {
     return error(409, 'not_earned', status === 'void'
-      ? 'This order was called off, so no commission is owed.'
+      ? order.affiliate.givenUpAt ? 'They closed their account, so no commission is owed.' : 'This order was called off, so no commission is owed.'
       : 'The commission is owed once the item is delivered.');
   }
 

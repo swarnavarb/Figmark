@@ -23,6 +23,8 @@ export interface StudioRefund {
   answeredAt: string | null;
   /** The last reminder day the artist was told about. */
   remindedDay?: number | null;
+  /** The customer closed their account and gave it up: there is nobody left to send it to. */
+  givenUpAt?: string | null;
 }
 
 type Maybe = StudioRefund | null | undefined;
@@ -32,15 +34,16 @@ export function newStudioRefund(amountMinor: number, creditMinor: number, reason
 }
 
 /** Owed, and not sent yet: what the reminders and the warnings count. */
-export const refundUnsent = (refund: Maybe): boolean => Boolean(refund && refund.amountMinor > 0 && !refund.sentAt);
+export const refundUnsent = (refund: Maybe): boolean => Boolean(refund && refund.amountMinor > 0 && !refund.givenUpAt && !refund.sentAt);
 
 /** The artist's to send: not sent yet, or sent and the customer says it never came. */
 export const refundToSend = (refund: Maybe): boolean =>
-  Boolean(refund && refund.amountMinor > 0 && (!refund.sentAt || refund.answer === 'not_received'));
+  Boolean(refund && refund.amountMinor > 0 && !refund.givenUpAt && (!refund.sentAt || refund.answer === 'not_received'));
 
 /** The customer's to answer: sent, and not yet said to have arrived. */
 export const refundToAnswer = (refund: Maybe): boolean =>
-  Boolean(refund && refund.amountMinor > 0 && refund.sentAt && refund.answer !== 'received');
+  Boolean(refund && refund.amountMinor > 0 && !refund.givenUpAt && refund.sentAt && refund.answer !== 'received');
 
-/** Not over until the customer has the money. */
-export const refundPending = (refund: Maybe): boolean => Boolean(refund && refund.amountMinor > 0 && refund.answer !== 'received');
+/** Not over until the customer has the money, or has given it up. */
+export const refundPending = (refund: Maybe): boolean =>
+  Boolean(refund && refund.amountMinor > 0 && !refund.givenUpAt && refund.answer !== 'received');
