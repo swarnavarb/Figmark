@@ -149,3 +149,27 @@ test('Learn opens a tour of selling, buying, and Discover and Social', async ({ 
   await expect(blocks.getByRole('link')).toHaveCount(1);
   await expect(blocks.getByRole('link', { name: 'Why buy on Figmark?' })).toBeVisible();
 });
+
+test('reading a guide cuts its ties and sets its toy free, and is remembered', async ({ page }) => {
+  await page.goto('/learn?tab=quests');
+  await expect(page.getByText('0 of 8 free')).toBeVisible();
+  const parts = page.locator('.learn__part');
+  const count = await parts.count();
+  expect(count).toBeGreaterThan(1);
+  for (let n = 0; n < count; n += 1) {
+    // One part is open at a time: cutting its tie closes it and opens the next.
+    await expect(parts.nth(n).getByRole('button', { expanded: true })).toBeVisible();
+    await parts.nth(n).getByRole('button', { name: /^Got it, cut/ }).click();
+  }
+  await expect(page.getByText('I’m free! Thank you!')).toBeVisible();
+  await expect(page.getByText('1 of 8 free')).toBeVisible();
+  await page.getByRole('button', { name: /^Free .+ next$/ }).click();
+  await expect(page).toHaveURL(/tab=help$/);
+  await page.reload();
+  await expect(page.getByText('1 of 8 free')).toBeVisible();
+  // A link straight to a part opens it, wherever it is in the guide.
+  await page.goto('/learn?tab=buy#protection');
+  await expect(page.getByRole('button', { name: 'Direct payment and Buyer Protection', expanded: true })).toBeInViewport();
+  const wide = await page.evaluate(() => document.documentElement.scrollWidth - window.innerWidth);
+  expect(wide, 'nothing sticks out sideways').toBeLessThanOrEqual(0);
+});

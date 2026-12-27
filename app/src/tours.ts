@@ -1,7 +1,6 @@
 /**
  * The blocks on Learn that open the tours, less their pictures. `tab` is the
- * guide each one belongs to. Apart from TourBlocks so that Learn's skeleton
- * can say the same words without bringing the pictures with it.
+ * guide each one belongs to.
  */
 export interface TourBlock { tab: string; to: string; sky: string; title: string; text: string }
 
