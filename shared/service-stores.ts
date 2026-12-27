@@ -275,16 +275,17 @@ export type ArtistJobAction =
 /** Which side of a commission may press which move, and from where. */
 export const ARTIST_JOB_MOVES: Record<ArtistJobAction, { by: 'artist' | 'buyer'; from: readonly ArtistJobStatus[] }> = {
   quote: { by: 'artist', from: ['requested', 'quoted'] },
-  decline: { by: 'artist', from: ['requested', 'quoted'] },
+  // Once the quote is accepted only the artist can call it off, until money has moved.
+  decline: { by: 'artist', from: ['requested', 'quoted', 'accepted'] },
   confirm_payment: { by: 'artist', from: ['accepted'] },
-  // The money never came: the claim is taken back, and the buyer pays again or cancels.
+  // The money never came: the claim is taken back, and the buyer pays again.
   reject_payment: { by: 'artist', from: ['accepted'] },
   start: { by: 'artist', from: ['paid'] },
   ready: { by: 'artist', from: ['working'] },
   ship: { by: 'artist', from: ['ready'] },
   accept: { by: 'buyer', from: ['quoted'] },
   pay: { by: 'buyer', from: ['accepted'] },
-  cancel: { by: 'buyer', from: ['requested', 'quoted', 'accepted'] },
+  cancel: { by: 'buyer', from: ['requested', 'quoted'] },
   complete: { by: 'buyer', from: ['ready', 'shipped'] },
 };
 
@@ -299,7 +300,7 @@ export function jobActionsFor(job: Pick<ArtistJob, 'status' | 'payments' | 'meth
     if (action === 'pay') return !claimed;
     if (action === 'confirm_payment' || action === 'reject_payment') return claimed;
     // Not while the artist checks money the buyer says they sent.
-    if (action === 'cancel') return (job.payments ?? []).length === 0;
+    if (action === 'cancel' || action === 'decline') return (job.payments ?? []).length === 0;
     return true;
   });
 }
