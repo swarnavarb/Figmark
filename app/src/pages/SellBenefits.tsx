@@ -351,7 +351,6 @@ export function SellBenefits() {
   const reduced = useReducedMotion();
   const reading = useReading(PART_IDS);
   const bar = useRef<HTMLElement>(null);
-  const [group, setGroup] = useState('');
   const join = () => promptAuth('Create a free account to open your shop.', 'signup');
   const jump = (id: string) => {
     const part = document.getElementById(`sell-${id}`);
@@ -384,7 +383,7 @@ export function SellBenefits() {
         <div className="sellb__spottext">
           <p className="sellb__pro"><ProBadge size="md" title="Part of Pro" /></p>
           <h2 id="sell-insights-title">Dig into your shop with Insights</h2>
-          <p className="sellb__lede">Pick a question. Insights answers it from your own shop’s numbers, and helps you decide what to do next.</p>
+          <p className="sellb__lede">Power Analytics that helps you take predictive decisions.</p>
         </div>
         <SellInsights />
         <p className="sellb__after">The first page also lists what needs you today, like an item about to sell out, and a weekly digest sums up what went well and what to watch.</p>
@@ -395,13 +394,11 @@ export function SellBenefits() {
       <section id="sell-all" tabIndex={-1} className="sellb__all" aria-labelledby="sell-all-title">
         <h2 id="sell-all-title" className="sellb__more">More features</h2>
         <p className="sellb__note">Anything marked <ProBadge title="Pro" />{' '} comes with Pro, an optional plan for bigger shops. You pay once for 3, 6 or 12 months, and it does not renew by itself.</p>
-        <div className="sellb__filter" role="group" aria-label="Show features about">
-          {[{ id: '', short: 'Everything' }, ...CHAPTERS].map(({ id, short }) => (
-            <button key={id} type="button" aria-pressed={group === id} onClick={() => setGroup(id)}>{short}</button>
-          ))}
-        </div>
-        {CHAPTERS.filter((chapter) => !group || chapter.id === group).map((chapter) => (
-          <section key={chapter.id} className="sellb__chapter" style={tint(chapter.sky)} aria-labelledby={`sell-${chapter.id}-title`}>
+        <nav className="sellb__filter" aria-label="More features">
+          {CHAPTERS.map(({ id, short }) => <button key={id} type="button" onClick={() => jump(id)}>{short}</button>)}
+        </nav>
+        {CHAPTERS.map((chapter) => (
+          <section key={chapter.id} id={`sell-${chapter.id}`} tabIndex={-1} className="sellb__chapter" style={tint(chapter.sky)} aria-labelledby={`sell-${chapter.id}-title`}>
             <h3 id={`sell-${chapter.id}-title`} className="sellb__chapterhead">{chapter.title}</h3>
             <ul className="sellb__grid" data-over={chapter.features.length % 3}>
               {chapter.features.map(({ film, title, text, pro }) => (
