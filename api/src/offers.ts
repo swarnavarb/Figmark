@@ -2,6 +2,7 @@ import { priceHeld } from '../../shared/stock-holds.js';
 import { priceBasket, earlyBirdOpen, offerPerk } from '../../shared/offers.js';
 import type { LinePricing, OfferLine, ListingOffer } from '../../shared/offers.js';
 import type { Listing, Order } from '../../shared/models.js';
+import { deliveredAtOf } from '../../shared/delivery-eta.js';
 import { inLot } from '../../shared/fulfilment.js';
 import { isStopped } from '../../shared/orders.js';
 import { inRound } from '../../shared/preorder.js';
@@ -9,7 +10,7 @@ import { hasAdvance, orderMoney, rupees } from '../../shared/payments.js';
 import { orderTotalMinor, shippingNotYetDueMinor } from '../../shared/service-stores.js';
 import type { getRepository } from './data/index.js';
 import { notify, orderNames } from './functions/notify.js';
-import { choiceLink, choiceMessage, isOfferChoice, offerSettledMinor, orderMessage, syncOfferChoice } from './offer-refund.js';
+import { choiceLink, choiceMessage, isOfferChoice, orderMessage, settlePriceChange } from './offer-refund.js';
 
 type Repo = Awaited<ReturnType<typeof getRepository>>;
 
@@ -80,6 +81,7 @@ function lineOf(order: Order, listing: Listing | null, groupFilled: boolean, gro
     quantity: order.quantity,
     // Several items picked from one photo are one line; they count as what they are.
     items: order.pieces?.length ? order.pieces.length * order.quantity : order.quantity,
+    piecePrices: order.pieces?.length ? order.pieces.map((piece) => piece.priceMinor) : null,
     unitPriceMinor: order.unitPriceMinor,
     shippingPerItemMinor: shipping,
     shippingBands: placed ? order.shipBands ?? null : listing ? listing.shippingBands ?? null : order.shipBands ?? null,
@@ -88,6 +90,8 @@ function lineOf(order: Order, listing: Listing | null, groupFilled: boolean, gro
     groupFilled,
     groupBooked,
     paidInFull: order.paidInFull === true,
+    placedAt: order.placedAt,
+    finishedAt: order.status === 'delivered' ? deliveredAtOf(order) : null,
     active: !isStopped(order.status),
   };
 }
@@ -195,23 +199,7 @@ export async function repriceBasket(
     const after = orderTotalMinor(order);
     // Money already paid: say what is owed back or owed on top, and keep the
     // payment status honest for orders settled outside Figmark.
-    // What an offer already gave back - a refund the buyer chose, or store
-    // credit they took instead - is no longer theirs to claim on this order.
-    const money = orderMoney(order);
-    const kept = money.paidMinor - offerSettledMinor(order);
-    if (money.paidMinor > 0) {
-      order.offerRefundDueMinor = Math.max(0, kept - after);
-      order.offerBalanceDueMinor = Math.max(0, after - kept);
-      if (order.hold.state === 'none' || (order.shippingDueAt && order.hold.state === 'held')) {
-        if (order.paymentStatus === 'paid' && kept < after) order.paymentStatus = 'partially_paid';
-        else if (order.paymentStatus === 'partially_paid' && kept >= after) order.paymentStatus = 'paid';
-      }
-    } else {
-      order.offerRefundDueMinor = 0;
-      order.offerBalanceDueMinor = 0;
-    }
-    // Owed back: the buyer chooses a refund or the shop's store credit.
-    const choice = syncOfferChoice(order, order.updatedAt);
+    const choice = settlePriceChange(order, order.updatedAt);
     await repository.updateOrder(order);
     changed.push(order);
 

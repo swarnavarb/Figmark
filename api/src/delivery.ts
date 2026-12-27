@@ -2,8 +2,10 @@ import { takeFeeOnRelease } from './billing.js';
 import { rupees } from '../../shared/payments.js';
 import { inLot } from '../../shared/fulfilment.js';
 import type { Order, StageEvent } from '../../shared/models.js';
-import { CONFIRM_PROMPT_AFTER_DAYS, autoReleaseDue, awaitingBuyerConfirm, closesAt, daysFrom, daysLeft, isStopped } from '../../shared/orders.js';
+import { CONFIRM_PROMPT_AFTER_DAYS, autoReleaseDue, awaitingBuyerConfirm, closesAt, daysFrom, daysLeft, isStopped, statusBeforeSent } from '../../shared/orders.js';
 import { isClosed } from '../../shared/disputes.js';
+import { changeUser } from './change.js';
+import { StaleWriteError } from './data/concurrency.js';
 import { autoReleaseDays } from './settings.js';
 import { coarseStage, lotEndIndex, routeOf } from '../../shared/routes.js';
 import type { getRepository } from './data/index.js';
@@ -84,7 +86,7 @@ export function undeliver(order: Order, options: { now?: string }): 'ok' | 'lock
   if (order.status !== 'delivered') return 'not_delivered';
   if (isDeliveryLocked(order)) return 'locked';
   const now = options.now ?? new Date().toISOString();
-  order.status = order.checkpoints?.dispatched ? 'shipped' : inLot(order) ? 'in_fulfilment' : 'confirmed';
+  order.status = order.checkpoints?.dispatched ? 'shipped' : statusBeforeSent(order, inLot(order));
   order.completedAt = null;
   order.checkpoints = { ...(order.checkpoints ?? {}), delivered: null };
   order.updatedAt = now;
@@ -156,20 +158,22 @@ function appendEvent(order: Order, event: { note: string; by: string; now: strin
  *
  * A protected order counts when its money is released; an unprotected one,
  * with no money held, counts when it is delivered. Either way the marker on
- * the order stops a redo or a late release counting it twice.
+ * the order stops a redo or a late release counting it twice. The marker is
+ * put on here and the count is what this returns, for once the order is saved:
+ * of two that finish it at the same moment only one saves, and only it counts.
  */
-export async function countCompleted(order: Order, repository: Repo): Promise<void> {
-  if (order.trustCountedAt) return;
+export function countCompleted(order: Order, repository: Repo): () => Promise<void> {
+  if (order.trustCountedAt) return async () => {};
   const now = new Date().toISOString();
   order.trustCountedAt = now;
-  for (const id of [order.buyerId, order.sellerId]) {
-    const person = await repository.getUserById(id);
-    if (!person) continue;
-    const signals = id === order.buyerId ? person.buyerTrust : person.sellerTrust;
-    signals.completedTransactions += 1;
-    person.updatedAt = now;
-    await repository.updateUser(person);
-  }
+  return async () => {
+    for (const id of [order.buyerId, order.sellerId]) {
+      await changeUser(repository, id, (person) => {
+        const side = id === order.buyerId ? 'buyerTrust' as const : 'sellerTrust' as const;
+        return { ...person, [side]: { ...person[side], completedTransactions: person[side].completedTransactions + 1 }, updatedAt: now };
+      });
+    }
+  };
 }
 
 /**
@@ -229,8 +233,9 @@ export async function releaseHeld(order: Order, reason: string, by: string, repo
   order.completedAt = order.completedAt ?? now;
   order.updatedAt = now;
   appendEvent(order, { note: reason, by, now });
-  await countCompleted(order, repository);
+  const count = countCompleted(order, repository);
   let saved = await repository.updateOrder(order);
+  await count();
   if (newlyDelivered && inLot(saved)) {
     await syncLotDelivery(saved, repository);
     saved = (await repository.getOrder(saved.id)) ?? saved;
@@ -264,6 +269,20 @@ export async function releaseHeld(order: Order, reason: string, by: string, repo
  * "released unless the buyer disputed" is the rule without saying it twice.
  */
 export async function settleDue(order: Order, repository: Repo): Promise<Order> {
+  let current = order;
+  for (let attempt = 1; ; attempt += 1) {
+    try {
+      return await settleNow(current, repository);
+    } catch (err) {
+      // The other side opened it at the same moment and settled it first: what
+      // they saved is the answer, not a page that failed to open.
+      if (!(err instanceof StaleWriteError) || attempt >= 5) throw err;
+      current = (await repository.getOrder(order.id)) ?? order;
+    }
+  }
+}
+
+async function settleNow(order: Order, repository: Repo): Promise<Order> {
   if (!autoReleaseDue(order)) return closeIfQuiet(order, repository);
   // Worded without a number: the window this order was given may have been
   // set before an operator changed the setting.
@@ -306,8 +325,9 @@ async function closeIfQuiet(order: Order, repository: Repo): Promise<Order> {
   });
   order.completedAt = order.completedAt ?? now;
   order.updatedAt = now;
-  await countCompleted(order, repository);
+  const count = countCompleted(order, repository);
   let saved = await repository.updateOrder(order);
+  await count();
   if (newlyDelivered && inLot(saved)) {
     await syncLotDelivery(saved, repository);
     saved = (await repository.getOrder(saved.id)) ?? saved;

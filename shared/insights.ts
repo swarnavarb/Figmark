@@ -1,7 +1,7 @@
 import { countCheckpoints, type CheckpointCount } from './board.js';
 import { ORDER_CHECKPOINTS, type OrderCheckpoint } from './enums.js';
 import type { Lot, Order } from './models.js';
-import { isCancelledLike } from './orders.js';
+import { isStopped } from './orders.js';
 
 /**
  * What a shop's consignments have actually been doing.
@@ -31,9 +31,9 @@ import { isCancelledLike } from './orders.js';
 
 const DAY_MS = 86_400_000;
 
-/** Orders that still count. A cancelled one is not demand, stock or money. */
+/** Orders that still count. One called off, refunded or reversed is not demand, stock or money. */
 export function live(orders: readonly Order[]): Order[] {
-  return orders.filter((order) => !isCancelledLike(order.status));
+  return orders.filter((order) => !isStopped(order.status));
 }
 
 function ticked(order: Order, checkpoint: OrderCheckpoint): string | null {

@@ -1,3 +1,4 @@
+import { indiaDate } from '../../shared/india-time.js';
 import type { HabitKind } from '../../shared/habits.js';
 import { disputeDueSoon } from '../../shared/deadlines.js';
 import { addOpsAlert, type OpsAlertKind } from './ops-inbox.js';
@@ -480,7 +481,7 @@ export async function bringUpToDate(repository: Repo, dispute: Dispute, now = ne
     dispute.updatedAt = now.toISOString();
     await notifyOperators(repository, {
       title: `${late.managerName} has not decided a dispute in time`,
-      body: `Round ${late.n} was due ${late.decideBy.slice(0, 10)}. Reassign it, or it moves to another manager ${graceWords(settings.reassignGraceDays)}.`,
+      body: `Round ${late.n} was due ${indiaDate(late.decideBy)}. Reassign it, or it moves to another manager ${graceWords(settings.reassignGraceDays)}.`,
       kind: 'dispute',
       link: 'disputes',
     });
@@ -717,7 +718,7 @@ export async function bringReleaseUpToDate(repository: Repo, dispute: Dispute, n
       dispute.updatedAt = now.toISOString();
       await notifyOperators(repository, {
         title: `${current.managerName} has not released a held payment in time`,
-        body: `It was due ${current.dueBy.slice(0, 10)}. Reassign it, or it moves to another manager ${graceWords(settings.reassignGraceDays)}.`,
+        body: `It was due ${indiaDate(current.dueBy)}. Reassign it, or it moves to another manager ${graceWords(settings.reassignGraceDays)}.`,
         kind: 'dispute',
         link: 'disputes',
       });

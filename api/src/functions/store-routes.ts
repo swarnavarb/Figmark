@@ -27,7 +27,7 @@ import {
 import { isCancelledLike, protectionFeeMinor } from '../../../shared/orders.js';
 import { marketSettings } from '../settings.js';
 import { availableManagers, feeGst, managerName, pickManager, quoteFee, recordFee } from '../community.js';
-import { isPaymentWayEmpty, orderMoney, upiProblem } from '../../../shared/payments.js';
+import { isPaymentWayEmpty, orderMoney, rupees, upiProblem } from '../../../shared/payments.js';
 import { can } from '../../../shared/stores.js';
 import { getAuthService } from '../auth/index.js';
 import { ratingIsNews, ratingRefusal } from '../rating-guard.js';
@@ -38,6 +38,7 @@ import { ownedLot } from './fulfilment-routes.js';
 import { isPendingUndo } from '../../../shared/fulfilment.js';
 import { gistOf } from '../../../shared/notifications.js';
 import { notify, orderNames } from './notify.js';
+import { COVER_REMOVED, choiceLink, choiceMessage, isOfferChoice, orderMessage, settlePriceChange } from '../offer-refund.js';
 import { addOpsAlert, resolveOpsAlerts } from '../ops-inbox.js';
 import { stableId } from '../stable-id.js';
 import { error, handler, json } from './http.js';
@@ -812,6 +813,11 @@ async function artistAct(request: HttpRequest, _context: InvocationContext) {
       job.status = 'paid';
       jobEvent(job, user.id, 'Payment received.');
       break;
+    case 'reject_payment':
+      job.payments = job.payments.filter((payment) => payment.confirmedAt);
+      job.method = null;
+      jobEvent(job, user.id, `The payment has not arrived${note ? ` - ${note}` : ''}. Check the transfer and pay again, or cancel.`);
+      break;
     case 'start':
       job.status = 'working';
       jobEvent(job, user.id, note || 'Work started.');
@@ -1418,19 +1424,36 @@ async function setInsurance(request: HttpRequest, _context: InvocationContext) {
       removedAt: null,
     };
   }
+  const premiumBefore = liveAddOns(order).reduce((sum, addOn) => sum + addOn.premiumMinor, 0);
   order.addOns = added ? [...kept, added] : kept;
+  const lower = liveAddOns(order).reduce((sum, addOn) => sum + addOn.premiumMinor, 0) < premiumBefore;
   order.stageHistory = [...order.stageHistory, {
     stage: order.stage, enteredAt: now, recordedBy: user.id,
     note: added ? `🛡 Transit cover added — ${added.planName} by ${added.providerName}.` : '🛡 Transit cover removed.',
   }];
   // Paid in full before is partly paid now, when cover adds to the total -
-  // and the balance is paid the way any balance is.
-  if (order.paymentStatus !== 'claimed' && (order.payments ?? []).length > 0) {
+  // and the balance is paid the way any balance is. Cover paid for and then
+  // taken off, or swapped for a cheaper plan, is money back: the buyer chooses
+  // a refund or store credit, as whenever the price drops after paying.
+  const paidOn = (order.payments ?? []).length > 0;
+  const choice = paidOn ? settlePriceChange(order, now, COVER_REMOVED) : null;
+  if (paidOn && order.paymentStatus !== 'claimed') {
     const money = orderMoney(order);
-    order.paymentStatus = money.outstandingMinor === 0 ? 'paid' : money.paidMinor > 0 ? 'partially_paid' : 'unpaid';
+    order.paymentStatus = money.shortMinor === 0 ? 'paid' : money.paidMinor > 0 ? 'partially_paid' : 'unpaid';
   }
   order.updatedAt = now;
   const saved = await repository.updateOrder(order);
+  const open = (order.credits ?? []).find(isOfferChoice);
+  if (open && lower && (choice === 'opened' || choice === 'changed')) {
+    await orderMessage(repository, order, 'seller', choiceMessage(order, open), choiceLink(order));
+    const named = await orderNames(repository, order);
+    await notify(repository, [order.sellerId], {
+      kind: 'offer_changed',
+      title: `${named.buyer} ${added ? 'changed' : 'removed'} transit cover on ${order.itemName}`,
+      body: `They had paid for it, so ${rupees(open.amountMinor)} is owed back: they choose a refund or store credit.`,
+      link: '/shop?tab=refunds',
+    }, { except: user.id });
+  }
   return json(200, { order: saved });
 }
 

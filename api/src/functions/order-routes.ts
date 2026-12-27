@@ -1,3 +1,4 @@
+import { indiaDate } from '../../../shared/india-time.js';
 import { tipReviewer } from '../habits.js';
 import { releasePieces } from '../../../shared/pieces.js';
 import { reviewTextProblem, cleanReviewText } from '../../../shared/review-text.js';
@@ -150,8 +151,11 @@ function record(
 
 /** Paid in full once nothing is outstanding; partly paid while something is. */
 function statusFromMoney(order: Order): void {
-  const money = orderMoney(order);
-  order.paymentStatus = money.outstandingMinor === 0 ? 'paid' : money.paidMinor > 0 ? 'partially_paid' : 'unpaid';
+  // Closed unpaid asks for nothing more, but it was not paid.
+  const { shortMinor, paidMinor } = orderMoney(order);
+  order.paymentStatus = shortMinor === 0 ? 'paid' : paidMinor > 0 ? 'partially_paid' : 'unpaid';
+  // What an ended offer added to the price, less what has now been paid of it.
+  if (order.offerBalanceDueMinor) order.offerBalanceDueMinor = Math.min(order.offerBalanceDueMinor, shortMinor);
 }
 
 /** How much the chosen plan asks for now, or the refusal. */
@@ -514,7 +518,7 @@ async function notReceived(request: HttpRequest, _context: InvocationContext) {
     order.closeExtraDays = (order.closeExtraDays ?? 0) + NOT_RECEIVED_EXTRA_DAYS;
   }
   const closes = closesAt(order, await autoReleaseDays(repository));
-  const dated = closes ? new Date(closes).toLocaleDateString('en-IN', { day: 'numeric', month: 'short' }) : null;
+  const dated = closes ? indiaDate(closes) : null;
   const since = sentAt ? `${days} ${days === 1 ? 'day' : 'days'} since dispatch` : 'not dispatched yet';
   note(order, `Buyer says it has not arrived yet (${since}).${dated ? ` The order now stays open until ${dated}.` : ''}`, user.id);
   order.updatedAt = at;
@@ -774,22 +778,34 @@ async function unboxing(request: HttpRequest, _context: InvocationContext) {
  * dropping to zero: unrated is not the same as badly rated.
  */
 async function rescore(subjectId: string, repository: Repo): Promise<void> {
-  const person = await repository.getUserById(subjectId);
-  if (!person) return;
-
-  const reviews = await repository.listReviewsAbout(subjectId);
-  for (const direction of ['buyer_to_seller', 'seller_to_buyer'] as const) {
-    const ratings = reviews.filter((r) => reviewRevealed(r) && r.direction === direction).map((r) => r.rating);
-    const score = scoreFrom(ratings);
-    if (score === null) continue;
-    // A review of a seller scores their seller side; of a buyer, their buyer side.
-    const signals = direction === 'buyer_to_seller' ? person.sellerTrust : person.buyerTrust;
-    signals.score = score;
-    signals.computedAt = new Date().toISOString();
+  // Several buyers can review one shop at the same moment. The review is
+  // already written, so a lost race is worked out again from every review
+  // there is by then, and never shown to the person who wrote theirs.
+  for (let attempt = 1; attempt <= RESCORE_TRIES; attempt += 1) {
+    const person = await repository.getUserById(subjectId);
+    if (!person) return;
+    const reviews = await repository.listReviewsAbout(subjectId);
+    for (const direction of ['buyer_to_seller', 'seller_to_buyer'] as const) {
+      const ratings = reviews.filter((r) => reviewRevealed(r) && r.direction === direction).map((r) => r.rating);
+      const score = scoreFrom(ratings);
+      if (score === null) continue;
+      // A review of a seller scores their seller side; of a buyer, their buyer side.
+      const signals = direction === 'buyer_to_seller' ? person.sellerTrust : person.buyerTrust;
+      signals.score = score;
+      signals.computedAt = new Date().toISOString();
+    }
+    person.updatedAt = new Date().toISOString();
+    try {
+      await repository.updateUser(person);
+      return;
+    } catch (err) {
+      // Out of tries, the score catches up with the next review.
+      if (!(err instanceof StaleWriteError)) throw err;
+    }
   }
-  person.updatedAt = new Date().toISOString();
-  await repository.updateUser(person);
 }
+
+const RESCORE_TRIES = 10;
 
 /**
  * GET /api/orders/{id}/state - everything the order screen needs to decide.

@@ -1,3 +1,4 @@
+import { indiaDay } from '@shared/india-time';
 import { csvCell, plainCell } from '../csv';
 import { GiveMoneyPanel } from '../components/GiveMoney';
 import { ServiceRecordCard } from '../components/ServiceRecord';
@@ -15,7 +16,7 @@ import {
   ApiRequestError, api, type ArtistJobRow, type ForwarderLotRow, type QuoteRow, type RequestRow, type StoreConsole, type StoreDraft, type StoreInsightsView, type StoreWork, type TeamRow, type ServiceQuestBoard,
 } from '../api';
 import {
-  BATTERY_RULE_LABELS, PARCEL_TAGS, parcelBatteryText, parcelItemsText, parcelItemsValueMinor, PARCEL_TAG_LABELS, parcelTag, QUOTE_MAX_DAYS, LOT_STAGE_LABELS, addressLine, coverOwedMinor, deliveryOf, lotStageLabel, requestIsOpen, type LotStage, type ParcelLotView, type ParcelTag, type ServiceRequest,
+  BATTERY_RULE_LABELS, PARCEL_TAGS, parcelBatteryText, parcelItemsText, parcelItemsValueMinor, PARCEL_TAG_LABELS, parcelTag, QUOTE_MAX_DAYS, LOT_STAGE_LABELS, addressLine, canJoinLot, coverOwedMinor, coverToReturnMinor, deliveryOf, lotStageLabel, requestIsOpen, type LotStage, type ParcelLotView, type ParcelTag, type ServiceRequest,
   requestLeftMinor, requestPartsMinor,
 } from '@shared/service-work';
 import type { BatteryRule } from '@shared/models';
@@ -622,7 +623,7 @@ function RequestsBoard({ kind, as, ownerId, lots, onReload, rows, team, focus, s
               <div className="sc-pickhead">
                 <span>{picked.length === 0 ? 'Tick the parcels to put in a lot. Locked ones are already in one.' : `${picked.length} selected`}</span>
                 <button type="button" className="btn btn--ghost btn--sm"
-                  onClick={() => setPicked(rows.filter((row) => requestIsOpen(row.request) && !row.request.lotId).map((row) => row.request.id))}>Select all unassigned</button>
+                  onClick={() => setPicked(rows.filter((row) => canJoinLot(row.request) && !row.request.lotId).map((row) => row.request.id))}>Select all unassigned</button>
               </div>
               {picked.length > 0 && (
                 <LotPicker ownerId={ownerId} picked={picked} lots={lots}
@@ -634,7 +635,7 @@ function RequestsBoard({ kind, as, ownerId, lots, onReload, rows, team, focus, s
             <div key={row.request.id} id={`r_${row.request.id}`} className={`sc-req${open === row.request.id ? ' is-open' : ''}${flash === row.request.id ? ' is-flash' : ''}${forwarder && requestIsOpen(row.request) ? ` ${TAG_CLASS[parcelTag(row.request)]}` : ''}`}>
               <div className="sc-req__line">
                 {/* A parcel already in a lot stays there until it is taken out: no tick box for it. */}
-                {forwarder && picking && requestIsOpen(row.request) && (row.request.lotId ? (
+                {forwarder && picking && (row.request.lotId ? requestIsOpen(row.request) : canJoinLot(row.request)) && (row.request.lotId ? (
                   <span className="sc-req__pick is-locked" title={`Already in ${lotName(row.request.lotId) ?? 'a lot'}. Take it out of that lot first.`}>
                     <Icon name="lock" size={15} />
                   </span>
@@ -709,9 +710,9 @@ function exportParcels(rows: RequestRow[], lots: ParcelLotView[], format: 'csv' 
     r.customerName, awbOf(r), PARCEL_TAG_LABELS[parcelTag(r)], r.status.replace('_', ' '), lotOf(r.lotId), r.subject?.label ?? r.title,
     parcelItemsText(r) || 'Not given', (() => { const v = parcelItemsValueMinor(r); return v ? v / 100 : ''; })(), parcelBatteryText(r) || 'Not given',
     r.bill?.weightKg ?? '', r.bill ? Math.round(r.bill.totalMinor) / 100 : '', (() => { const d = deliveryOf(r); return d ? addressLine(d) : ''; })(),
-    r.createdAt.slice(0, 10), r.updatedAt.slice(0, 10),
+    indiaDay(r.createdAt), indiaDay(r.updatedAt),
   ]);
-  const day = new Date().toISOString().slice(0, 10);
+  const day = indiaDay(Date.now());
   let blob: Blob;
   if (format === 'csv') {
     blob = new Blob([`\uFEFF${[head, ...body].map((line) => line.map(csvCell).join(',')).join('\r\n')}`], { type: 'text/csv;charset=utf-8' });
@@ -758,6 +759,7 @@ function RequestDetail({ kind, as, row, team, onChanged }: { kind: StoreKind; as
         <p className={`sc-req__pay${request.coverPayment.confirmedAt ? ' is-ok' : ''}`}>
           <PaidLink payment={request.coverPayment}>{request.coverPayment.confirmedAt ? '✓ Cover payment confirmed' : 'Customer says they paid the cover'} {formatMoney(request.coverPayment.amountMinor)}</PaidLink>
           {request.coverPayment.reference ? ` · ref ${request.coverPayment.reference}` : ''}
+          {coverToReturnMinor(request) > 0 ? ' · to send back' : request.coverPayment.returnedAt ? ' · sent back' : ''}
         </p>
       )}
       {request.bill && <BillCard bill={request.bill} />}
@@ -1393,6 +1395,11 @@ function JobCard({ ownerId, row, onChanged }: { ownerId: string; row: ArtistJobR
           {row.actions.includes('confirm_payment') && (
             <button type="button" className="btn" disabled={busy} onClick={() => void act(null, 'confirm_payment')}>
               <Icon name="check" size={14} /> The money arrived
+            </button>
+          )}
+          {row.actions.includes('reject_payment') && (
+            <button type="button" className="btn btn--danger" disabled={busy} onClick={() => void act(null, 'reject_payment')}>
+              <Icon name="close" size={14} /> Not received
             </button>
           )}
           {row.actions.includes('start') && (

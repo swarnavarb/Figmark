@@ -627,8 +627,8 @@ export function OrderPage() {
             {(order.offerBalanceDueMinor ?? 0) > 0 && (
               <p className="offr-warn">
                 {state.side === 'seller'
-                  ? `An offer no longer applies, so this order now comes to ${formatMoney(order.offerBalanceDueMinor!, order.currency)} more than was paid.`
-                  : `An offer no longer applies, so ${formatMoney(order.offerBalanceDueMinor!, order.currency)} more is now due.`}
+                  ? `The price went up after they paid - an offer ended or something was added - so ${formatMoney(order.offerBalanceDueMinor!, order.currency)} more is due.`
+                  : `The price went up after you paid - an offer ended or something was added - so ${formatMoney(order.offerBalanceDueMinor!, order.currency)} more is now due.`}
               </p>
             )}
             {state.offerImpact && state.offerImpact.extraMinor > 0 && (

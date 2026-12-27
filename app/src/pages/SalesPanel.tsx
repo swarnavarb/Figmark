@@ -1,3 +1,4 @@
+import { indiaDay } from '@shared/india-time';
 import { csvCell } from '../csv';
 import { useEffect, useState } from 'react';
 import { SkelRows } from '../components/PageSkeletons';
@@ -63,7 +64,7 @@ export function SalesPanel({ shop }: { shop?: string }) {
     const lines = [
       cells(['Date', 'Order', 'Item', 'Buyer', 'Handle', 'Qty', 'Unit price', 'Total', 'Paid', 'Outstanding', 'Currency', 'Status', 'Payment', 'Lot']),
       ...data.rows.map((row) => cells([
-        row.date.slice(0, 10), row.orderId, row.item, row.buyer, row.handle ?? '', row.quantity,
+        indiaDay(row.date), row.orderId, row.item, row.buyer, row.handle ?? '', row.quantity,
         rupees(row.unitPriceMinor), rupees(row.totalMinor), rupees(row.paidMinor), rupees(row.outstandingMinor),
         row.currency, row.status, row.payment, row.lot,
       ])),
@@ -71,7 +72,7 @@ export function SalesPanel({ shop }: { shop?: string }) {
     const blob = new Blob([lines.join('\n')], { type: 'text/csv' });
     const link = document.createElement('a');
     link.href = URL.createObjectURL(blob);
-    link.download = `figmark-orders-${days}d-${new Date().toISOString().slice(0, 10)}.csv`;
+    link.download = `figmark-orders-${days}d-${indiaDay(Date.now())}.csv`;
     link.click();
     URL.revokeObjectURL(link.href);
   }

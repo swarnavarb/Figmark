@@ -153,6 +153,16 @@ export function ServiceRequestPage() {
   );
 }
 
+/** What happens to money paid for cover on a request that was called off. */
+function coverBack(request: RequestView['request'], side: 'store' | 'customer'): string | undefined {
+  const paid = request.coverPayment;
+  if (!paid) return undefined;
+  const amount = formatMoney(paid.amountMinor);
+  if (paid.returnedAt) return `${amount} for the cover was sent back${paid.returnedReference ? ` (ref ${paid.returnedReference})` : ''}.`;
+  if (paid.confirmedAt) return side === 'store' ? undefined : `${request.storeName} owes you ${amount} back for the cover. You are told here once they send it.`;
+  return side === 'store' ? `They say they paid ${amount} for the cover. Check whether it arrived.` : `You said you paid ${amount} for the cover. They are checking whether it arrived; if it did, it comes back to you.`;
+}
+
 /** The same moments as `nextStep`, told to the store's own team. */
 function storeStep(view: RequestView): { title: string; body?: string } {
   const { request } = view;
@@ -179,8 +189,8 @@ function storeStep(view: RequestView): { title: string; body?: string } {
     case 'billed': return claimed ? { title: 'The customer says they paid', body: says } : { title: 'Bill sent - waiting for the payment', body: `${formatMoney(view.left)} to come.` };
     case 'shipped': return { title: request.storeDeliveredAt ? 'You said it was delivered' : 'Sent to the customer', body: 'Waiting for them to say it reached them.' };
     case 'delivered': return { title: 'Done - it reached the customer' };
-    case 'declined': return { title: 'You turned this one down' };
-    case 'cancelled': return { title: 'Cancelled' };
+    case 'declined': return { title: 'You turned this one down', body: coverBack(request, 'store') };
+    case 'cancelled': return { title: 'Cancelled', body: coverBack(request, 'store') };
     default: return { title: statusLabel(request).label };
   }
 }
@@ -220,7 +230,10 @@ function nextStep(view: RequestView): { title: string; body?: string } {
       case 'billed': return request.payment && !request.payment.confirmedAt
         ? { title: 'Payment sent — waiting for them to confirm', body: `You said you paid ${formatMoney(request.payment.amountMinor)}${request.payment.reference ? ` (ref ${request.payment.reference})` : ''}.` }
         : { title: `Arrived — pay ${formatMoney(view.left)} to get it delivered`, body: 'Check the weight, the photo and where it is delivered below — change the address now if it needs to go somewhere else. Questions? Ask in their channel before paying.' };
-      case 'paid': return { title: 'Paid — delivering soon', body: 'They hand it to a courier next and send you the tracking number.' };
+      case 'paid': if (view.actions.includes('address')) {
+        return { title: 'Nothing to pay — where should it go?', body: 'Add the delivery address below so they can send it.' };
+      }
+        return { title: request.payment?.amountMinor === 0 ? 'Nothing to pay — delivering soon' : 'Paid — delivering soon', body: 'They hand it to a courier next and send you the tracking number.' };
       case 'shipped': {
         const closes = parcelClosesAt(request);
         const on = closes ? new Date(closes).toLocaleDateString('en-IN', { day: 'numeric', month: 'short' }) : '';
@@ -243,8 +256,8 @@ function nextStep(view: RequestView): { title: string; body?: string } {
     case 'in_progress': return { title: request.kind === 'forwarder' ? 'On its way to India' : 'Being worked on' };
     case 'shipped': return { title: 'On its way to you', body: 'Tell them once you have it.' };
     case 'delivered': return request.review ? { title: 'Done — thank you for rating it' } : { title: 'Done. How was it?', body: 'Your rating is what this store’s level is made of.' };
-    case 'declined': return { title: 'They could not take this one' };
-    case 'cancelled': return { title: 'Cancelled' };
+    case 'declined': return { title: 'They could not take this one', body: coverBack(request, 'customer') };
+    case 'cancelled': return { title: 'Cancelled', body: coverBack(request, 'customer') };
     default: return { title: statusLabel(request).label };
   }
 }

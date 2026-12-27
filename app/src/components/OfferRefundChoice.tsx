@@ -8,7 +8,8 @@ import { useToast } from './Feedback';
 import '../styles/OfferRefundChoice.css';
 
 /**
- * Money an offer made owed back after it was paid, and how it goes back.
+ * Money owed back because the price went down after it was paid - an offer, or
+ * cover taken off - and how it goes back.
  *
  * The buyer chooses: a refund of what is owed, or the shop's store credit,
  * which the shop can raise to tempt them. The shop sees what it has offered
@@ -59,15 +60,15 @@ export function OfferRefundChoice({ orderId, creditId, amountMinor, offerMinor, 
   const moreOk = Number.isFinite(moreMinor) && moreMinor > offer && moreMinor <= amountMinor * CREDIT_OFFER_MAX_TIMES;
 
   return (
-    <section className="orc" aria-label="Money back from an offer">
+    <section className="orc" aria-label="Money back after a lower price">
       <header className="orc__head">
         <span className="orc__icon" aria-hidden="true">🎁</span>
         <span className="orc__lead">
           <b>{formatMoney(amountMinor, currency)} back{itemName ? ` · ${itemName}` : ''}</b>
           <small>
             {side === 'buyer'
-              ? 'An offer lowered the price after you paid. Choose how you get it back.'
-              : 'An offer lowered the price after they paid. The buyer chooses a refund or your store credit.'}
+              ? 'The price went down after you paid. Choose how you get it back.'
+              : 'The price went down after they paid. The buyer chooses a refund or your store credit.'}
           </small>
         </span>
       </header>
