@@ -1,3 +1,4 @@
+import { ratingIsNews, ratingRefusal } from '../rating-guard.js';
 import { tooFast } from '../rate-limit.js';
 import { renameEverywhere } from '../public-name.js';
 import { firstNameOf, fullNameOf, setName, showFirstNameOnly } from '../../../shared/names.js';
@@ -197,7 +198,8 @@ async function pageReviews(request: HttpRequest, _context: InvocationContext) {
  *
  * One per person, replaced rather than appended: a page where somebody can
  * write ten is a page that says nothing about them and everything about who had
- * the most time. Nobody reviews themselves, for the obvious reason.
+ * the most time. Nobody reviews themselves, for the obvious reason, and only
+ * somebody whose email is confirmed can (rating-guard.ts).
  */
 async function writePageReview(request: HttpRequest, _context: InvocationContext) {
   const auth = await getAuthService();
@@ -207,6 +209,8 @@ async function writePageReview(request: HttpRequest, _context: InvocationContext
   const id = request.params.id;
   if (!id) return error(400, 'invalid_request', 'A user id is required.');
   if (id === user.id) return error(400, 'self_review', 'You cannot review your own page.');
+  const refused = await ratingRefusal(user);
+  if (refused) return refused;
 
   const subject = await repository.getUserById(id);
   if (!subject) return error(404, 'not_found', 'No such account.');
@@ -258,7 +262,7 @@ async function writePageReview(request: HttpRequest, _context: InvocationContext
   if (side === 'store') await tipReviewer(repository, user.id, rating);
   const store = side === 'store' ? subject.sellerProfile!.storefrontName : null;
   const handle = side === 'store' ? subject.sellerProfile!.username : subject.username;
-  await notify(repository, [subject.id], {
+  if (await ratingIsNews(review.id, Boolean(existing))) await notify(repository, [subject.id], {
     kind: 'review_received',
     title: existing
       ? `${who} updated ${whose(store)} review to ${stars(rating)}`

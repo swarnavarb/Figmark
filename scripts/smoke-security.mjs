@@ -352,11 +352,23 @@ await check('the client address is read from the platform\'s headers, without a 
 await check('on Azure the address comes from the platform, never from what the caller sent', () => {
   process.env.WEBSITE_INSTANCE_ID = 'test-instance';
   try {
-    // A caller rotating x-client-ip or the first forwarded hop stays one address.
-    assert.equal(clientIp({ headers: new Headers({ 'x-client-ip': '10.0.0.9', 'x-forwarded-for': '10.0.0.9, 203.0.113.7' }) }), '203.0.113.7');
-    assert.equal(clientIp({ headers: new Headers({ 'x-forwarded-for': '10.1.1.1, 10.2.2.2, 203.0.113.8:5050' }) }), '203.0.113.8');
-    assert.equal(clientIp({ headers: new Headers({ 'x-azure-clientip': '203.0.113.9', 'x-forwarded-for': '10.0.0.1' }) }), '203.0.113.9');
-    assert.equal(clientIp({ headers: new Headers({ 'x-client-ip': '10.0.0.9' }) }), 'unknown');
+    // What Static Web Apps hands on: the visitor, then its own front end, each with a port.
+    const real = '203.0.113.7:25685, 20.205.74.1:17932';
+    const from = (headers) => clientIp({ headers: new Headers(headers) });
+    assert.equal(from({ 'x-forwarded-for': real }), '203.0.113.7');
+    // Whatever the caller types ahead of it, or in a header of its own, they stay one address.
+    for (const typed of ['198.51.100.1', '198.51.100.2, 198.51.100.3', '20.205.74.1:1, 198.51.100.4:2']) {
+      assert.equal(from({ 'x-forwarded-for': `${typed}, ${real}` }), '203.0.113.7', typed);
+    }
+    for (const name of ['x-azure-clientip', 'x-azure-socketip', 'x-client-ip', 'client-ip', 'x-real-ip']) {
+      assert.equal(from({ [name]: '198.51.100.9', 'x-forwarded-for': real }), '203.0.113.7', name);
+      assert.equal(from({ [name]: '198.51.100.9' }), 'unknown', name);
+    }
+    // Two visitors behind one front end are two addresses.
+    assert.equal(from({ 'x-forwarded-for': '203.0.113.8:1, 20.205.74.1:17932' }), '203.0.113.8');
+    assert.equal(from({ 'x-forwarded-for': '[2001:db8::1]:443, 20.205.74.1:17932' }), '2001:db8::1');
+    // One hop only: nobody is in front, and it is the connection itself.
+    assert.equal(from({ 'x-forwarded-for': '203.0.113.9:5050' }), '203.0.113.9');
   } finally {
     delete process.env.WEBSITE_INSTANCE_ID;
   }

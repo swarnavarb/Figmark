@@ -966,6 +966,10 @@ export class MemoryRepository implements Repository {
     return entry;
   }
 
+  async mutateWaitlistEntry(id: string, _listingId: string, change: (entry: WaitlistEntry) => WaitlistEntry | null): Promise<WaitlistEntry | null> {
+    return this.mutateIn(this.waitlist, id, change);
+  }
+
   async deleteWaitlistEntry(id: string): Promise<void> {
     this.waitlist.delete(id);
   }
@@ -1011,6 +1015,10 @@ export class MemoryRepository implements Repository {
   async savePowerSale(sale: PowerSale): Promise<PowerSale> {
     this.powerSales.set(sale.id, sale);
     return sale;
+  }
+
+  async mutatePowerSale(_sellerId: string, id: string, change: (sale: PowerSale) => PowerSale | null): Promise<PowerSale | null> {
+    return this.mutateIn(this.powerSales, id, change);
   }
 
   async listNotifications(userId: string, limit = 40, before?: string): Promise<Notification[]> {

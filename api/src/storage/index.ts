@@ -36,13 +36,21 @@ const PHOTO_NAME = /^[\w.-]+$/;
 export async function ownPhotoName(url: string): Promise<string | null> {
   const local = url.match(/^\/api\/photos\/([^/?#]+)$/);
   if (local) {
-    const name = decodeURIComponent(local[1]!);
-    return PHOTO_NAME.test(name) ? name : null;
+    return photoNameIn(local[1]!);
   }
   const prefix = (await getPhotoStore()).urlFor('');
   if (!prefix || !/^https:\/\//.test(prefix) || !url.startsWith(prefix)) return null;
-  const name = decodeURIComponent(url.slice(prefix.length));
-  return PHOTO_NAME.test(name) ? name : null;
+  return photoNameIn(url.slice(prefix.length));
+}
+
+/** A photo's name out of an address, or null when it is not one - a stray `%` included. */
+function photoNameIn(encoded: string): string | null {
+  try {
+    const name = decodeURIComponent(encoded);
+    return PHOTO_NAME.test(name) ? name : null;
+  } catch {
+    return null;
+  }
 }
 
 /**

@@ -36,6 +36,19 @@ requests could still do.
 | Somebody joining a forum could undo a ban made at the same moment | `mutateForum` decides on the forum as it is when written | `smoke-races-community`, `smoke-cosmos-writes` |
 | Reactions to messages and comments, and answers and +Me on wants, were lost or miscounted | `mutateMessage`, `mutateComment`, `mutateWant` | `smoke-races-community`, `smoke-cosmos-writes` |
 
+### Third pass, 27 December
+
+| What went wrong | Now | Check |
+| --- | --- | --- |
+| Limits per address (sign-up, sign-in, reset, photo scans) believed a header the caller types, `x-azure-clientip`; without it, everybody behind one Azure front end shared an address | `clientIp` reads the second hop from the end of `x-forwarded-for`, which only Static Web Apps writes | `smoke-security` |
+| New accounts with nothing confirmed could rate any page, store or product | A confirmed email first, and 10 ratings a minute, 60 a day (`api/src/rating-guard.ts`) | `smoke-ratings`, `smoke-dna` |
+| Changing one rating over and over told the shop every time | A new rating always, a changed one once a day | `smoke-ratings` |
+| A timed sale stopped while the clock was running it kept running | Stopped first, tidied after; the clock adds what it did to the sale as it is now | `smoke-races-sales` |
+| Platform fees paid twice at once were paid twice | The payment is refused if another was written since the bill was read | `smoke-races-sales` |
+| Two people pressing "Remind me" together: one was forgotten | `mutatePowerSale` | `smoke-races-sales`, `smoke-cosmos-writes` |
+| A buyer leaving a waitlist as the shop accepted them was put back, and could be counted as a no-show | A decision is written only on the place as it was read (`changeEntry`) | `smoke-races-sales`, `smoke-cosmos-writes` |
+| Discarding a photo with a malformed address answered 500 | No such photo | `smoke-api` |
+
 ## For whoever changes this next
 
 - **A fee:** `quoteFee`, save what it is for, then `recordFee`. Never the fee before the save that can lose.
@@ -46,4 +59,6 @@ requests could still do.
 - **One of something per person:** give it a `stableId`, not a random one.
 - **Overlapping requests** never show on the local store as it is. Use
   `scripts/race-store.mjs`, which makes it behave like Cosmos.
+- **The visitor's address** is `clientIp` and nothing else. No header but
+  `x-forwarded-for` is the platform's, and only its last two hops are.
 - **A new field that is always text** goes in the list in `body-check.ts`.

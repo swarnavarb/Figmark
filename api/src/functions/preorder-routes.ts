@@ -10,7 +10,7 @@ import { getRepository } from '../data/index.js';
 import { error, handler, json } from './http.js';
 import { notify, shopLink, storeCrew } from './notify.js';
 import {
-  askedUnits, editPreOrder, payFromOf, holdsPlace, isWaiting, reconcilePreOrder, rosterOf, sellerDecides, shopWaitlist,
+  askedUnits, editPreOrder, payFromOf, holdsPlace, isWaiting, reconcilePreOrder, recountPreOrder, rosterOf, sellerDecides, shopWaitlist,
   type PreOrderEdit, type SellerAction,
   roundRows,
 } from './preorder.js';
@@ -139,7 +139,7 @@ async function waitlist(request: HttpRequest, _context: InvocationContext) {
     }, { linkFor: shopLink(listing.sellerId, '?tab=payments') });
   }
 
-  const settled = await reconcilePreOrder(repository, current, { actorId: user.id });
+  const settled = await recountPreOrder(repository, current, { actorId: user.id });
   return json(200, await rosterOf(repository, settled.listing, settled.entries, settled.orders, user.id));
 }
 

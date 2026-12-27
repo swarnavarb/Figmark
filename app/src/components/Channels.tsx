@@ -249,6 +249,8 @@ function Room() {
   const { voice } = useVoice();
   const [data, setData] = useState<ChannelThread | null>(null);
   const [error, setError] = useState<string | null>(null);
+  // No such channel, rather than one that would not load.
+  const [missing, setMissing] = useState(false);
   const [show, setShow] = useState<Show>('everything');
   const [replyTo, setReplyTo] = useState<PostCard | null>(null);
   const [fresh, setFresh] = useState(0);
@@ -295,7 +297,9 @@ function Room() {
       if (quiet && arrived.length > 0 && wasNear) window.setTimeout(() => toBottom(), 50);
       markSeen(id);
     } catch (err) {
-      if (!quiet) setError(err instanceof ApiRequestError ? err.message : 'Could not load this channel.');
+      if (quiet) return;
+      setMissing(err instanceof ApiRequestError && err.status === 404);
+      setError(err instanceof ApiRequestError ? err.message : 'Could not load this channel.');
     }
   }, [id, voice.storeId]);
 
@@ -303,6 +307,7 @@ function Room() {
     known.current = new Set();
     firstLoad.current = true;
     setData(null);
+    setError(null);
     void load();
   }, [load]);
 
@@ -348,7 +353,14 @@ function Room() {
     return (
       <div className="social">
         <RoomBar onBack={back} avatar={<Avatar name="?" size={34} />} title="Channel" />
-        <main className="page social"><ErrorNotice message={error} /></main>
+        <main className="page social">
+          {missing ? (
+            <EmptyState icon={<Icon name="forum" size={26} />} title="There is no channel here"
+              actions={<Link className="btn btn--sm" to="/social?view=channels">See all channels</Link>}>
+              The link may be mistyped, or the shop has closed.
+            </EmptyState>
+          ) : <ErrorNotice message={error} />}
+        </main>
       </div>
     );
   }

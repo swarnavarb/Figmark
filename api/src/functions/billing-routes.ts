@@ -111,7 +111,7 @@ async function payFees(request: HttpRequest, _context: InvocationContext) {
   const amount = input?.amountMinor === undefined ? statement.owedMinor : money(input.amountMinor);
   if (amount <= 0) return error(400, 'invalid_amount', 'Enter an amount to pay.');
   if (amount > statement.owedMinor) return error(400, 'too_much', `You owe ${rupees(statement.owedMinor)}.`);
-  const settlement = await settleFees(repository, account, amount, user.id);
+  const settlement = await settleFees(repository, account, amount, user.id, statement);
   const fresh = (await repository.getUserById(account.id)) ?? account;
   const after = await refreshFees(repository, fresh);
   await notify(repository, [account.id], {
@@ -725,7 +725,7 @@ async function opsWaiveFees(request: HttpRequest, _context: InvocationContext) {
   const { statement } = await refreshFees(repository, account);
   const amount = Math.min(money(input?.amountMinor) || statement.owedMinor, statement.owedMinor);
   if (amount <= 0) return error(409, 'nothing_owed', 'This account owes nothing.');
-  await settleFees(repository, account, amount, user.displayName ?? user.email, { waived: true, note: text(input?.note, 200) || null });
+  await settleFees(repository, account, amount, user.displayName ?? user.email, statement, { waived: true, note: text(input?.note, 200) || null });
   const after = await refreshFees(repository, (await repository.getUserById(account.id)) ?? account);
   return json(200, { statement: after.statement, locked: Boolean(after.owner.feeLock) });
 }

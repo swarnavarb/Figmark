@@ -12,6 +12,7 @@ import {
   shortRuleOf, thresholdProblem, releaseProblem, releaseWindow, etaStartOf, monthIso, type PreOrderState, type PreOrderView,
   inRound, payDaysProblem,
 } from '../../../shared/preorder.js';
+import { StaleWriteError } from '../data/concurrency.js';
 import type { getRepository } from '../data/index.js';
 import { callOffOrder } from './call-off.js';
 import { capital, notify, shopLink, storeCrew } from './notify.js';
@@ -304,41 +305,57 @@ export function payFromOf(entry: WaitlistEntry): string | null {
 }
 
 /**
+ * Change one place on the waitlist, if it is still as this reconcile read it.
+ *
+ * False when it is not: they left, or somebody else decided about them at the
+ * same moment. What was decided first stands - somebody who has left is never
+ * put back by an acceptance that crossed with it - and `entries` is brought
+ * in line, so whoever asked can say so and tell nobody anything untrue.
+ */
+async function changeEntry(repository: Repo, entries: WaitlistEntry[], entry: WaitlistEntry, fields: Partial<WaitlistEntry>): Promise<boolean> {
+  let mine = false;
+  const { createdAt, updatedAt } = entry;
+  const saved = await repository.mutateWaitlistEntry(entry.id, entry.listingId, (current) => {
+    // `createdAt` too: leaving and joining again is a new place at the back.
+    mine = current.createdAt === createdAt && current.updatedAt === updatedAt;
+    return mine ? { ...current, ...fields } : null;
+  });
+  if (saved) Object.assign(entry, saved);
+  else if (entries.includes(entry)) entries.splice(entries.indexOf(entry), 1);
+  return Boolean(saved) && mine;
+}
+
+/**
  * Accept somebody off the waitlist: they hold a place until `payBy`, and are
  * told to pay before then. If they do not, the place goes back by itself (see
  * `minderWaitlist`); the seller can also reject them sooner.
  */
-async function admit(work: Working, entry: WaitlistEntry, payBy?: string, units?: number): Promise<void> {
-  if (units !== undefined && units !== entry.units) {
-    entry.requestedUnits = askedUnits(entry);
-    entry.unitsWas = entry.units;
-    entry.units = units;
-    entry.changedAt = work.iso;
-  }
-  entry.admittedAt = work.iso;
-  entry.payBy = payBy ?? waitlistPayBy(work.next, work.now);
-  entry.payFrom = work.iso;
-  entry.remindedAt = null;
-  entry.updatedAt = work.iso;
-  await work.repository.saveWaitlistEntry(entry);
+async function admit(work: Working, entry: WaitlistEntry, payUntil?: string, units?: number): Promise<boolean> {
+  const payBy = payUntil ?? waitlistPayBy(work.next, work.now);
+  const done = await changeEntry(work.repository, work.entries, entry, {
+    ...(units !== undefined && units !== entry.units
+      ? { requestedUnits: askedUnits(entry), unitsWas: entry.units, units, changedAt: work.iso }
+      : {}),
+    admittedAt: work.iso, payBy, payFrom: work.iso, remindedAt: null, updatedAt: work.iso,
+  });
+  if (!done) return false;
   // The listing stays up for them until they have had their time to pay.
-  keepOpenUntil(work, entry.payBy);
+  keepOpenUntil(work, payBy);
   const spots = entry.units === 1 ? 'Your spot is' : `Your ${entry.units} spots are`;
   const fewer = entry.units < askedUnits(entry) ? ` You asked for ${askedUnits(entry)}; ${work.names.shop} accepted ${entry.units}.` : '';
   await notify(work.repository, [entry.userId], {
     kind: 'preorder_offer',
-    title: `Pay by ${when(entry.payBy)}: ${work.names.shop} accepted you for ${work.names.item}`,
-    body: `${spots} held for you until ${when(entry.payBy)}.${fewer} Pay before then - if you do not, ${entry.units === 1 ? 'it goes' : 'they go'} to the next buyer on the waitlist.`,
+    title: `Pay by ${when(payBy)}: ${work.names.shop} accepted you for ${work.names.item}`,
+    body: `${spots} held for you until ${when(payBy)}.${fewer} Pay before then - if you do not, ${entry.units === 1 ? 'it goes' : 'they go'} to the next buyer on the waitlist.`,
     link: work.names.link,
   });
+  return true;
 }
 
 /** Turn somebody on the waitlist away - or an accepted buyer who has not paid. */
-async function reject(work: Working, entry: WaitlistEntry, why: 'seller' | 'auto' | 'lapsed' = 'seller'): Promise<void> {
-  entry.rejectedAt = work.iso;
-  entry.rejectedWhy = why;
-  entry.updatedAt = work.iso;
-  await work.repository.saveWaitlistEntry(entry);
+async function reject(work: Working, entry: WaitlistEntry, why: 'seller' | 'auto' | 'lapsed' = 'seller'): Promise<boolean> {
+  const done = await changeEntry(work.repository, work.entries, entry, { rejectedAt: work.iso, rejectedWhy: why, updatedAt: work.iso });
+  if (!done) return false;
   await notify(work.repository, [entry.userId], {
     kind: 'preorder_changed',
     title: why === 'lapsed'
@@ -351,6 +368,7 @@ async function reject(work: Working, entry: WaitlistEntry, why: 'seller' | 'auto
         : 'The spots are all taken this round, so you were let go from the waitlist. Nothing was charged.',
     link: work.names.link,
   });
+  return true;
 }
 
 /**
@@ -365,15 +383,13 @@ async function minderWaitlist(work: Working): Promise<void> {
   // paid. It runs from now, so nobody loses a place they were never timed on.
   for (const entry of counts(work.entries, work.orders).live) {
     if (entry.payBy) continue;
-    entry.payBy = waitlistPayBy(work.next, work.now);
-    entry.payFrom = work.iso;
-    entry.updatedAt = work.iso;
-    await repository.saveWaitlistEntry(entry);
-    keepOpenUntil(work, entry.payBy);
+    const payBy = waitlistPayBy(work.next, work.now);
+    if (await changeEntry(repository, work.entries, entry, { payBy, payFrom: work.iso, updatedAt: work.iso })) keepOpenUntil(work, payBy);
   }
-  const lapsed = counts(work.entries, work.orders).live
-    .filter((entry) => entry.payBy && Date.parse(entry.payBy) <= work.now.getTime());
-  for (const entry of lapsed) await reject(work, entry, 'lapsed');
+  const lapsed: WaitlistEntry[] = [];
+  for (const entry of counts(work.entries, work.orders).live) {
+    if (entry.payBy && Date.parse(entry.payBy) <= work.now.getTime() && await reject(work, entry, 'lapsed')) lapsed.push(entry);
+  }
   // Each lapse counts towards that buyer's warning signs.
   for (const userId of new Set(lapsed.map((entry) => entry.userId))) await checkBehaviour(repository, userId, Date.now(), 'waitlist_no_shows');
   if (lapsed.length > 0) {
@@ -393,9 +409,7 @@ async function minderWaitlist(work: Working): Promise<void> {
     if (!entry.payBy || entry.remindedAt) continue;
     const left = Date.parse(entry.payBy) - work.now.getTime();
     if (left <= 0 || left > PAY_REMINDER_HOURS * 3_600_000) continue;
-    entry.remindedAt = work.iso;
-    entry.updatedAt = work.iso;
-    await repository.saveWaitlistEntry(entry);
+    if (!(await changeEntry(repository, work.entries, entry, { remindedAt: work.iso, updatedAt: work.iso }))) continue;
     await notify(repository, [entry.userId], {
       kind: 'preorder_offer',
       title: `Reminder: pay for ${names.item} by ${when(entry.payBy)}`,
@@ -408,17 +422,17 @@ async function minderWaitlist(work: Working): Promise<void> {
   const waiting = counts(work.entries, work.orders).waiting;
   for (const [index, entry] of waiting.entries()) {
     const position = index + 1;
-    if (entry.toldPosition !== undefined && entry.toldPosition !== null && position < entry.toldPosition) {
+    const told = entry.toldPosition;
+    if (told === position) continue;
+    // Not stamped: their place in line is only what they were last told, never a decision about them.
+    if (!(await changeEntry(repository, work.entries, entry, { toldPosition: position }))) continue;
+    if (told !== undefined && told !== null && position < told) {
       await notify(repository, [entry.userId], {
         kind: 'preorder_changed',
         title: position === 1 ? `You're next in line for ${names.item}` : `You moved up to #${position} for ${names.item}`,
         body: `${names.shop} accepts the waitlist in order. Nothing is charged until you are accepted and pay.`,
         link: names.link,
       });
-    }
-    if (entry.toldPosition !== position) {
-      entry.toldPosition = position;
-      await repository.saveWaitlistEntry(entry);
     }
   }
 }
@@ -586,11 +600,11 @@ export async function reconcilePreOrder(
       && (!entry.admittedAt || order.createdAt >= entry.admittedAt));
     if (bought.length === 0) continue;
     const got = bought.reduce((total, order) => total + order.quantity, 0);
-    entry.paidOrderIds = [...counted, ...bought.map((order) => order.id)];
-    if (got >= entry.units) entry.orderId = bought[0]!.id;
-    else entry.units -= got;
-    entry.updatedAt = work.iso;
-    await repository.saveWaitlistEntry(entry);
+    await changeEntry(repository, entries, entry, {
+      paidOrderIds: [...counted, ...bought.map((order) => order.id)],
+      ...(got >= entry.units ? { orderId: bought[0]!.id } : { units: entry.units - got }),
+      updatedAt: work.iso,
+    });
   }
   if (!settled()) await minderWaitlist(work);
 
@@ -782,6 +796,45 @@ async function save(work: Working, was: PreOrder): Promise<{ listing: Listing; e
   return { listing: saved, entries: work.entries, orders: work.orders };
 }
 
+/** How often a count that lost a race is worked out again before giving up. */
+const COUNT_TRIES = 5;
+
+/**
+ * `save`, for a decision that is already written on the waitlist itself. The
+ * listing only carries the count of it, so losing a race for the listing means
+ * counting again on top of what won - never telling the seller it failed.
+ */
+async function saveCounts(work: Working, was: PreOrder): Promise<{ listing: Listing; entries: WaitlistEntry[]; orders: Order[] }> {
+  let before = was;
+  for (let attempt = 1; ; attempt += 1) {
+    try {
+      return await save(work, before);
+    } catch (err) {
+      if (!(err instanceof StaleWriteError) || attempt >= COUNT_TRIES) throw err;
+      const listing = await work.repository.getListing(work.listing.id);
+      if (!listing?.preOrder) throw err;
+      Object.assign(work, await roundRows(work.repository, listing), { listing, next: { ...listing.preOrder } });
+      before = listing.preOrder;
+      if (listing.expiresAt) work.expiresAt = later(work.expiresAt, listing.expiresAt);
+    }
+  }
+}
+
+/** `reconcilePreOrder` after somebody joined or left, counted again if it loses a race for the listing. */
+export async function recountPreOrder(
+  repository: Repo, listing: Listing, options: { actorId?: string } = {},
+): Promise<{ listing: Listing; entries: WaitlistEntry[]; orders: Order[] }> {
+  let current = listing;
+  for (let attempt = 1; ; attempt += 1) {
+    try {
+      return await reconcilePreOrder(repository, current, options);
+    } catch (err) {
+      if (!(err instanceof StaleWriteError) || attempt >= COUNT_TRIES) throw err;
+      current = (await repository.getListing(listing.id)) ?? current;
+    }
+  }
+}
+
 /* ── What the seller can do ───────────────────────────────────────────── */
 
 export type SellerAction =
@@ -930,7 +983,9 @@ export async function sellerDecides(
       const chosen = nextInLine(waiting, decision.spots);
       if (chosen.length === 0) return { refusal: 'Nobody waiting fits the freed spots.' };
       const payBy = new Date(now.getTime() + decision.payDays * 86_400_000).toISOString();
-      for (const entry of chosen) await admit(work, entry, payBy);
+      let admitted = 0;
+      for (const entry of chosen) if (await admit(work, entry, payBy)) admitted += 1;
+      if (admitted === 0) return { refusal: 'That person is no longer on the waitlist.' };
       break;
     }
     case 'admit':
@@ -953,9 +1008,13 @@ export async function sellerDecides(
           if (problem) return { refusal: problem };
         }
         const payBy = days ? new Date(now.getTime() + days * 86_400_000).toISOString() : undefined;
-        for (const entry of chosen) await admit(work, entry, payBy, units);
+        let done = 0;
+        for (const entry of chosen) if (await admit(work, entry, payBy, units)) done += 1;
+        if (done === 0) return { refusal: 'That person is no longer on the waitlist.' };
       } else {
-        for (const entry of chosen) await reject(work, entry);
+        let done = 0;
+        for (const entry of chosen) if (await reject(work, entry)) done += 1;
+        if (done === 0) return { refusal: 'That person is no longer on the waitlist.' };
       }
       break;
     }
@@ -977,12 +1036,15 @@ export async function sellerDecides(
         && work.orders.some((order) => order.buyerId === entry.userId && order.placedAt !== null && !isStopped(order.status)
           && (!entry.admittedAt || order.createdAt >= entry.admittedAt) && !(entry.paidOrderIds ?? []).includes(order.id));
       if (placed) return { refusal: 'They have already placed their order for these spots. Wait for their payment, or reject them.' };
-      await adjust(work, entry, units, payDays);
+      if (!(await adjust(work, entry, units, payDays))) return { refusal: 'That person is no longer on the waitlist - they may have paid already.' };
       break;
     }
   }
-  return save(work, preOrder);
+  return ON_THE_WAITLIST.has(decision.action) ? saveCounts(work, preOrder) : save(work, preOrder);
 }
+
+/** Decisions about people waiting, written on their own rows before the listing is. */
+const ON_THE_WAITLIST: ReadonlySet<SellerAction['action']> = new Set(['offer', 'admit', 'dismiss', 'adjust'] as const);
 
 /** Why this person cannot be given `units` spots, or null. */
 function unitsProblem(units: unknown, entry: WaitlistEntry): string | null {
@@ -997,26 +1059,22 @@ function unitsProblem(units: unknown, entry: WaitlistEntry): string | null {
  * The buyer is told what changed; a checkout they already opened for the
  * spots follows the new number, at the price as it is now.
  */
-async function adjust(work: Working, entry: WaitlistEntry, units?: number, payDays?: number): Promise<void> {
+async function adjust(work: Working, entry: WaitlistEntry, units?: number, payDays?: number): Promise<boolean> {
   const { repository, names } = work;
   const said: string[] = [];
+  const fields: Partial<WaitlistEntry> = {};
   if (units !== undefined && units !== entry.units) {
-    entry.requestedUnits = askedUnits(entry);
-    entry.unitsWas = entry.units;
+    Object.assign(fields, { requestedUnits: askedUnits(entry), unitsWas: entry.units, units });
     said.push(`changed your spots from ${entry.units} to ${units}`);
-    entry.units = units;
   }
   if (payDays !== undefined) {
-    entry.payBy = new Date(work.now.getTime() + payDays * 86_400_000).toISOString();
-    entry.payFrom = work.iso;
-    entry.remindedAt = null;
-    keepOpenUntil(work, entry.payBy);
-    said.push(`gave you until ${when(entry.payBy)} to pay`);
+    const payBy = new Date(work.now.getTime() + payDays * 86_400_000).toISOString();
+    Object.assign(fields, { payBy, payFrom: work.iso, remindedAt: null });
+    said.push(`gave you until ${when(payBy)} to pay`);
   }
-  if (said.length === 0) return;
-  entry.changedAt = work.iso;
-  entry.updatedAt = work.iso;
-  await repository.saveWaitlistEntry(entry);
+  if (said.length === 0) return true;
+  if (!(await changeEntry(repository, work.entries, entry, { ...fields, changedAt: work.iso, updatedAt: work.iso }))) return false;
+  if (fields.payBy) keepOpenUntil(work, fields.payBy);
 
   // A checkout already open for these spots buys exactly what is held now.
   if (units !== undefined && holdsPlace(entry)) {
@@ -1045,6 +1103,7 @@ async function adjust(work: Working, entry: WaitlistEntry, units?: number, payDa
       : `You are still on the waitlist, now for ${spotsWord(entry.units)}. Nothing is charged until you are accepted and pay.`,
     link: names.link,
   });
+  return true;
 }
 
 /** The people next in line whose requests fit into `spots`, in the order they joined. */

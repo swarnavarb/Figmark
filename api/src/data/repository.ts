@@ -373,6 +373,8 @@ export interface Repository {
    */
   listListingsWithLapsedHolds(nowIso: string, limit: number): Promise<Listing[]>;
   saveWaitlistEntry(entry: WaitlistEntry): Promise<WaitlistEntry>;
+  /** Like `mutatePost`, for a waitlist place: null when they have left. */
+  mutateWaitlistEntry(id: string, listingId: string, change: (entry: WaitlistEntry) => WaitlistEntry | null): Promise<WaitlistEntry | null>;
   deleteWaitlistEntry(id: string, listingId: string): Promise<void>;
   /** The pre-orders this person has a waitlist entry on: one query, across them all. */
   listWaitlistListingIds(userId: string): Promise<string[]>;
@@ -409,6 +411,8 @@ export interface Repository {
   listLivePowerSales(): Promise<PowerSale[]>;
   getPowerSale(sellerId: string, id: string): Promise<PowerSale | null>;
   savePowerSale(sale: PowerSale): Promise<PowerSale>;
+  /** Like `mutatePost`, for a timed sale: a reminder, a stop and the clock can all land at once. */
+  mutatePowerSale(sellerId: string, id: string, change: (sale: PowerSale) => PowerSale | null): Promise<PowerSale | null>;
   /** Everything waiting for one person, newest first. */
   /** Newest first; with `before`, only those written before that moment - the next page. */
   listNotifications(userId: string, limit?: number, before?: string): Promise<Notification[]>;
