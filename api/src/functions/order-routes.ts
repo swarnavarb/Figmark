@@ -2292,12 +2292,10 @@ async function flagDispute(request: HttpRequest, _context: InvocationContext) {
   // Raised with a community manager of the raiser's choosing (or the
   // system's, if they left it), and paid through the gateway - unless the
   // purchase is still protected, when its holder hears it for free.
-  const dispute = await openDisputeRecord(repository, order, {
+  const { dispute, order: saved } = await openDisputeRecord(repository, order, {
     raisedBy: user.id, side, topic, subject, reasonCode, reason, amountMinor, evidence,
     managerId: body.managerId ?? null,
-  });
-  note(order, `⚖️ Dispute raised by the ${side} — ${DISPUTE_TOPIC_LABELS[topic]}${typed ? `: ${typed}` : ''}`, user.id);
-  const saved = await repository.updateOrder(order);
+  }, (fresh) => note(fresh, `⚖️ Dispute raised by the ${side} — ${DISPUTE_TOPIC_LABELS[topic]}${typed ? `: ${typed}` : ''}`, user.id));
 
   return json(201, { order: saved, dispute });
 }
@@ -3228,14 +3226,15 @@ async function raiseDispute(request: HttpRequest, _context: InvocationContext) {
   const reversal = order.reversal as NonNullable<Order['reversal']>;
   // The same dispute record every other dispute is, so it is worked on the
   // same page and listed in the same place.
-  const dispute = await openDisputeRecord(repository, order, {
+  const { dispute, order: saved } = await openDisputeRecord(repository, order, {
     raisedBy: user.id, side: 'buyer', topic: 'reversal_rejected', subject: `reversal-buyer:${reversal.reversedAt}`,
     reasonCode: 'other', reason: 'The reversed payment never arrived.', amountMinor: reversal.amountMinor,
+  }, (fresh) => {
+    if (!actionsFor(fresh, user.id).includes('raise_dispute')) return false;
+    fresh.status = 'dispute_raised';
+    fresh.reversal = { ...(fresh.reversal ?? reversal), disputeRaisedAt: now };
+    note(fresh, 'Dispute raised: buyer reports payment not received.', user.id);
   });
-  order.status = 'dispute_raised';
-  order.reversal = { ...reversal, disputeRaisedAt: now };
-  note(order, 'Dispute raised: buyer reports payment not received.', user.id);
-  await repository.updateOrder(order);
 
   const named = await orderNames(repository, order);
   await notify(repository, [order.sellerId], {
@@ -3245,7 +3244,7 @@ async function raiseDispute(request: HttpRequest, _context: InvocationContext) {
     link: `/dispute/${dispute.id}`,
   });
 
-  return json(200, { order, dispute });
+  return json(200, { order: saved, dispute });
 }
 
 

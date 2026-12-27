@@ -23,8 +23,23 @@ No route let one person read or change what belongs to another.
 | Password reset said which addresses have an account, and never stopped counting out authenticator codes | One answer for every wrong code; ten tries an hour an account | `smoke-bad-input` |
 | A buyer's name that is a formula could run in a downloaded spreadsheet | Defused (`app/src/csv.ts`) | `smoke-bad-input` |
 
+### Second pass, 27 December
+
+The same check again. Everything above held; these are what overlapping
+requests could still do.
+
+| What went wrong | Now | Check |
+| --- | --- | --- |
+| A dispute on an order, or on somebody's words, opened twice at once was two disputes and two fees | One: its id is worked out from the order and how many it has had, and the fee is taken after | `smoke-races-community` |
+| A paid appeal, or an artist paid with protection, sent twice at once took the fee twice | Saved first, charged after | `smoke-races-community` |
+| A reply to a dispute could undo a settlement, or another reply | Every write checks the version; a reply is added again to what is there now | `smoke-races-community` |
+| Somebody joining a forum could undo a ban made at the same moment | `mutateForum` decides on the forum as it is when written | `smoke-races-community`, `smoke-cosmos-writes` |
+| Reactions to messages and comments, and answers and +Me on wants, were lost or miscounted | `mutateMessage`, `mutateComment`, `mutateWant` | `smoke-races-community`, `smoke-cosmos-writes` |
+
 ## For whoever changes this next
 
+- **A fee:** `quoteFee`, save what it is for, then `recordFee`. Never the fee before the save that can lose.
+- **A document many people write** (a forum, a message, a want): `mutate...`, never read, change and save.
 - **Money between two documents:** save the one that decides first, then the
   other with `changeOrder` / `changeUser` (`api/src/change.ts`), which read
   again when they lose a race.

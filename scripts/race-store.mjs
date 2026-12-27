@@ -61,7 +61,7 @@ export async function behaveLikeCosmos(repository, dist) {
       return doc;
     };
   }
-  for (const name of ['createReview', 'saveStoreReview', 'createPost', 'createOrder', 'takeStock', 'saveSiteContent']) {
+  for (const name of ['createDispute', 'updateDispute', 'saveDisputeIfVersion', 'createReview', 'saveStoreReview', 'createPost', 'createOrder', 'takeStock', 'saveSiteContent']) {
     repository[name] = async (...args) => { await travel(); return structuredClone(await proto[name].apply(inner, structuredClone(args))); };
   }
 }

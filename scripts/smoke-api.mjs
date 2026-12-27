@@ -13009,10 +13009,9 @@ async function directDispute(title, priceMinor, before = async () => {}) {
   await new Promise((done) => setTimeout(done, 5));
   const order = await (await getRepository()).getOrder(orderId);
   const { openDisputeRecord } = await import(new URL('dispute-routes.js', fns));
-  const dispute = await openDisputeRecord(await getRepository(), order, {
+  const { dispute } = await openDisputeRecord(await getRepository(), order, {
     raisedBy: buyer.id, side: 'buyer', topic: 'general', reasonCode: 'damaged', reason: 'The left arm is chipped.',
-  });
-  await (await getRepository()).updateOrder(order);
+  }, () => {});
   // Heard by the manager this suite signs in as, whoever was free.
   Object.assign(dispute.rounds[0], { managerId: meeraId });
   dispute.managerIds = [meeraId];

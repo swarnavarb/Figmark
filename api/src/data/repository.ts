@@ -298,10 +298,13 @@ export interface Repository {
   listWantsBy(buyerId: string): Promise<Want[]>;
   getWant(id: string, buyerId: string): Promise<Want | null>;
   saveWant(want: Want): Promise<Want>;
+  /** Like `mutatePost`, for a hunt: null when there is no such hunt. */
+  mutateWant(id: string, buyerId: string, change: (want: Want) => Want | null): Promise<Want | null>;
   listWantOffers(wantId: string): Promise<WantOffer[]>;
   /** Everybody who put their name to a hunt: to count them, and to tell them. */
   listWantSeekers(wantId: string): Promise<WantSeeker[]>;
-  saveWantSeeker(seeker: WantSeeker): Promise<WantSeeker>;
+  /** Null when they are on it already. */
+  createWantSeeker(seeker: WantSeeker): Promise<WantSeeker | null>;
   /**
    * Every hunt this person has put their name to.
    *
@@ -310,7 +313,8 @@ export interface Repository {
    * fifty times too many.
    */
   listWantIdsSeekingBy(userId: string): Promise<string[]>;
-  deleteWantSeeker(id: string, wantId: string): Promise<void>;
+  /** False when it was gone already. */
+  deleteWantSeeker(id: string, wantId: string): Promise<boolean>;
   /**
    * Hunts whose time ran out before `beforeIso`, open or closed, oldest first:
    * for the clock that deletes them with everything hanging off them.
@@ -434,6 +438,8 @@ export interface Repository {
   /** Every account's reported devices, for the operators' install figures. */
   listClientDevices(): Promise<Array<{ id: string; clientDevices: ClientDevice[] }>>;
   saveWantOffer(offer: WantOffer): Promise<WantOffer>;
+  /** Null when this answer is there already. */
+  createWantOffer(offer: WantOffer): Promise<WantOffer | null>;
   listStoreReviews(subjectId: string): Promise<StoreReview[]>;
   saveStoreReview(review: StoreReview): Promise<StoreReview>;
   /** Both sides' reviews of one order — at most two, and usually fewer. */
@@ -446,10 +452,14 @@ export interface Repository {
   createReview(review: Review): Promise<Review | null>;
   updateReview(review: Review): Promise<Review>;
 
-  createDispute(dispute: Dispute): Promise<Dispute>;
+  /** Null when there is one by this id already: the id is what makes a dispute one of a kind (`stableId`). */
+  createDispute(dispute: Dispute): Promise<Dispute | null>;
+  /** Takes back a dispute nobody was told of or charged for, because its order would not have it. */
+  deleteDispute(orderId: string, id: string): Promise<void>;
   getDispute(orderId: string, id: string): Promise<Dispute | null>;
   /** By id alone, for a link into one: the order it belongs to is on the row. */
   getDisputeById(id: string): Promise<Dispute | null>;
+  /** Writes whatever is there, unchecked. For fixtures: anything two people can touch goes through `saveDisputeIfVersion`. */
   updateDispute(dispute: Dispute): Promise<Dispute>;
   /**
    * Saves only if the stored copy is still at `expectedVersion`; null when
@@ -518,7 +528,8 @@ export interface Repository {
 
   listComments(listingId: string): Promise<ListingComment[]>;
   addComment(comment: ListingComment): Promise<ListingComment>;
-  updateComment(comment: ListingComment): Promise<ListingComment>;
+  /** Like `mutatePost`, for a post on a listing. */
+  mutateComment(listingId: string, id: string, change: (comment: ListingComment) => ListingComment | null): Promise<ListingComment | null>;
 
   /** Toggles a bookmark. Returns the resulting state. */
   toggleLike(userId: string, listingId: string): Promise<boolean>;
@@ -604,8 +615,8 @@ export interface Repository {
   /** Every message touching any of these handles, for the inbox. */
   listMessagesForHandles(handles: readonly string[], limit?: number, before?: string): Promise<Message[]>;
   sendMessage(message: Message): Promise<Message>;
-  /** Writes a message back, for reactions. */
-  updateMessage(message: Message): Promise<Message>;
+  /** Like `mutatePost`, for a message: two reactions at once are both kept. */
+  mutateMessage(threadId: string, id: string, change: (message: Message) => Message | null): Promise<Message | null>;
   /** Removes one message from its thread. */
   deleteMessage(threadId: string, id: string): Promise<void>;
   /** Marks everything addressed to `handle` in this thread as read. */
@@ -692,8 +703,8 @@ export interface Repository {
   listForums(): Promise<Forum[]>;
   getForum(id: string): Promise<Forum | null>;
   createForum(forum: Forum): Promise<Forum>;
-  /** Writes a forum back, for joining and leaving. */
-  saveForum(forum: Forum): Promise<Forum>;
+  /** Like `mutatePost`, for a forum: somebody joining cannot undo a ban made at the same moment. */
+  mutateForum(id: string, change: (forum: Forum) => Forum | null): Promise<Forum | null>;
 }
 
 /** How long a seller must wait between bumps on the same listing. */

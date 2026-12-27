@@ -1740,13 +1740,14 @@ async function reactToComment(request: HttpRequest, _context: InvocationContext)
   }
 
   const repository = await getRepository();
-  const comment = (await repository.listComments(id)).find((c) => c.id === commentId);
+  const kind = body.kind;
+  let had = false;
+  const comment = await repository.mutateComment(id, commentId, (now) => {
+    const others = (now.reactions ?? []).filter((entry) => entry.userId !== user.id);
+    had = (now.reactions ?? []).some((entry) => entry.userId === user.id);
+    return { ...now, reactions: kind ? [...others, { userId: user.id, kind }] : others, updatedAt: new Date().toISOString() };
+  });
   if (!comment) return error(404, 'not_found', 'That post is gone.');
-  const others = (comment.reactions ?? []).filter((entry) => entry.userId !== user.id);
-  const had = (comment.reactions ?? []).some((entry) => entry.userId === user.id);
-  comment.reactions = body.kind ? [...others, { userId: user.id, kind: body.kind }] : others;
-  comment.updatedAt = new Date().toISOString();
-  const saved = await repository.updateComment(comment);
   if (body.kind && !had) {
     const who = actorName(user.displayName);
     const emoji = REACTION_META[body.kind as ReactionKind].emoji;
@@ -1764,7 +1765,7 @@ async function reactToComment(request: HttpRequest, _context: InvocationContext)
       },
     }, { except: user.id });
   }
-  const { reactionCounts, myReaction } = publicComment(saved, user.id);
+  const { reactionCounts, myReaction } = publicComment(comment, user.id);
   return json(200, { reactionCounts, myReaction });
 }
 

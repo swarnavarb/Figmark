@@ -5,7 +5,7 @@ import {
 } from '../../shared/behaviour.js';
 import { inDays } from '../../shared/disputes.js';
 import type { Order, User } from '../../shared/models.js';
-import { availableManagers, chargeFee, managerName, notifyOperators, pickManager } from './community.js';
+import { availableManagers, feeGst, managerName, notifyOperators, pickManager, quoteFee, recordFee } from './community.js';
 import { marketSettings } from './settings.js';
 import { orderMoney } from '../../shared/payments.js';
 import type { getRepository } from './data/index.js';
@@ -553,15 +553,18 @@ export async function appealBehaviour(
   if (!manager) return { refused: 'No community manager is free to hear an appeal right now. Try again in a little while.', code: 'no_manager' };
   const settings = await marketSettings(repository);
   const reference = `apl_${userId}_${appeals}`;
-  const payment = await chargeFee(repository, {
-    kind: 'appeal', payerId: userId, amountMinor: settings.disputeFeeMinor, currency: 'INR', reference, managerId: manager.id,
-  }, settings);
+  const fee = {
+    kind: 'appeal' as const, payerId: userId, amountMinor: settings.disputeFeeMinor, currency: 'INR', reference, managerId: manager.id,
+  };
+  const payment = quoteFee(fee, settings, await feeGst(repository, fee.kind));
   const appeal: BehaviourAppeal = {
     text, at, attachments,
     managerId: manager.id, managerName: managerName(manager), decideBy: inDays(settings.appealDays, now),
     feeMinor: payment.amountMinor, gatewayRef: payment.gatewayRef,
   };
+  // On the account first, then charged: a second tap loses here, before it costs anything.
   await repository.updateUser({ ...user, behaviour: { ...base, appeals, appeal }, updatedAt: at });
+  await recordFee(repository, fee, payment);
   // The operators keep an eye on it from their queue, in case the manager is slow.
   await markReview(repository, userId, user.displayName, true, at);
   await notify(repository, [manager.id], {
