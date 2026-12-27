@@ -346,23 +346,6 @@ const offers: Film = {
 
 /* ── Importing and delivering ───────────────────────────────────────────── */
 
-const track: Film = {
-  steps: 5,
-  draw: (s) => {
-    const at = Math.min(s, 4);
-    return (
-      <>
-        <text x="24" y="38" className="sfilm-head sfilm-white">{['Packed', 'Flying', 'In customs', 'On its way to you', 'Delivered'][at]}</text>
-        <path d="M34 92h252" stroke="#FFFFFF" strokeWidth="5" strokeLinecap="round" opacity="0.28" />
-        <path d="M34 92h252" stroke={GOLD} strokeWidth="5" strokeLinecap="round" className="sfilm-bar" style={{ transform: `scaleX(${at / 4})` }} />
-        {list(5).map((n) => <circle key={n} cx={34 + n * 63} cy="92" r="7" fill={n <= at ? GOLD : '#FFFFFF'} opacity={n <= at ? 1 : 0.55} />)}
-        <Move x={34 + at * 63} y={92}><g transform="translate(-17 -17)"><Thing kind="box" size={34} /></g></Move>
-        <Card x={54} y={128} w={212} face={1} title="Meera follows it live" sub="No more “any update?”" on={s >= 5} />
-      </>
-    );
-  },
-};
-
 const forwarder: Film = {
   steps: 4,
   draw: (s) => (
@@ -582,21 +565,6 @@ const loyalty: Film = {
   ),
 };
 
-const insights: Film = {
-  steps: 4,
-  draw: (s) => (
-    <>
-      <Sheet x={16} y={18} w={170} h={154}>
-        <Words x={14} y={24}>Profit this month</Words><Words x={14} y={47} head>{['₹0', '₹6,200', '₹14,900', '₹18,400', '₹18,400'][s]}</Words>
-        {[0.35, 0.5, 0.42, 0.7, 0.62, 1].map((part, n) => <rect key={n} x={14 + n * 24.5} y="62" width="18" height="78" rx="5" fill={n === 5 ? GREEN : '#B9A5F5'} className="sfilm-col" style={{ transform: `scaleY(${s >= 1 ? part : 0.05})`, transitionDelay: `${n * 60}ms` }} />)}
-      </Sheet>
-      <Card x={198} y={18} w={108} title="Best time" sub="Sunday, 8 pm" on={s >= 2} />
-      <Card x={198} y={72} w={108} title="Trending" sub="Mecha figures" on={s >= 3} />
-      <Card x={198} y={126} w={108} title="Buy next" sub="Model kits" on={s >= 4} />
-    </>
-  ),
-};
-
 const calculator: Film = {
   steps: 5,
   draw: (s) => (
@@ -608,23 +576,6 @@ const calculator: Film = {
       <In x={14} y={102} on={s >= 4}><Words x={0} y={17} big>Real cost</Words><Words x={220} y={17} big end>₹2,250</Words></In>
       <In x={8} y={126} on={s >= 5}><rect width="232" height="29" rx="10" fill="#DDF5E9" /><Words x={10} y={19} big>Sell at ₹2,900</Words><Words x={222} y={19} big end fill={GREEN}>You make ₹650</Words></In>
     </Sheet>
-  ),
-};
-
-const signals: Film = {
-  steps: 4,
-  draw: (s) => (
-    <>
-      <Card x={18} y={14} w={284} art={<Thing kind="shoe" />} title="Sneakers, back in stock" sub={s >= 1 ? '3 people saved these' : 'Who wants them?'} />
-      {list(3).map((n) => (
-        <g key={n}>
-          <In x={66 + n * 94} y={94} on={s >= 1} delay={n * 120}><circle r="25" fill="#FFFFFF" /><Face x={0} y={0} r={21} n={n + 4} /></In>
-          <In x={86 + n * 94} y={76} on={s >= 3} delay={n * 120}><Tick x={0} y={0} r={10} /></In>
-        </g>
-      ))}
-      <Button x={18} y={136} w={160} text={s >= 3 ? 'Sent to all 3' : 'Message them'} down={s === 2} fill={s >= 3 ? GREEN : '#150F2E'} />
-      <Pill x={192} y={137} w={110} text="“I’ll take it!”" fill={GOLD} ink={INK} on={s >= 4} />
-    </>
   ),
 };
 
@@ -673,22 +624,54 @@ const journey: Film = {
   },
 };
 
-const drop: Film = {
-  steps: 6,
+/** Setting a drop up: two prices and how long the first one lasts. */
+const prices: Film = {
+  steps: 4,
+  draw: (s) => (
+    <>
+      <Sheet x={50} y={12} w={220} h={122}>
+        <Words x={14} y={24} head>Robot figure</Words>
+        {([['Drop price', '₹2,900'], ['Price after', '₹3,400'], ['Lasts for', '10 minutes']] as const).map(([label, value], n) => (
+          <g key={label} transform={`translate(14 ${36 + n * 27})`}>
+            <rect width="192" height="23" rx="7" fill={PALE} /><text x="9" y="16" className="sfilm-t2">{label}</text>
+            <In x={138} y={16} on={s >= n + 1}><text textAnchor="middle" className="sfilm-t1">{value}</text></In>
+          </g>
+        ))}
+      </Sheet>
+      <Button x={80} y={146} w={160} text={s >= 4 ? 'Drop is set' : 'Set the drop'} down={s === 3} fill={s >= 4 ? GREEN : '#150F2E'} />
+    </>
+  ),
+};
+
+/** The drop opening: followers are told, and it is in the channel but not the Shop. */
+const notify: Film = {
+  steps: 4,
+  draw: (s) => (
+    <>
+      <Pill x={16} y={12} w={140} text="In your channel" fill={GOLD} ink={INK} />
+      <Card x={16} y={48} w={140} art={<Thing kind="robot" />} title="₹2,900" sub="Drop is open" on={s >= 1} />
+      <Pill x={16} y={104} w={140} text="Not in the Shop yet" on={s >= 4} />
+      {([[5, 'Tara'], [6, 'Neel'], [4, 'Isha']] as const).map(([face, name], n) => (
+        <Card key={name} x={172} y={12 + n * 50} w={132} face={face} title={name} sub="Told it’s open" on={s >= 2} delay={n * 160} />
+      ))}
+      <Card x={172} y={12} w={132} face={5} title="Tara" sub="Got it, ₹2,900" on={s >= 3} />
+    </>
+  ),
+};
+
+/** Time running out, and the price going up by itself. */
+const raise: Film = {
+  steps: 4,
   draw: (s) => {
-    const over = s >= 5;
+    const over = s >= 3;
     return (
       <>
-        <Sheet x={16} y={14} w={150} h={158}>
-          <rect x="10" y="10" width="130" height="70" rx="10" fill="#FFD9E2" /><g transform="translate(50 20)"><Thing kind="robot" size={50} /></g>
-          <Words x={12} y={104} head fill={over ? '#C2266E' : INK}>{s === 0 ? '₹ ???' : over ? '₹3,400' : '₹2,900'}</Words>
-          <Words x={12} y={121}>{over ? 'Now in the shop' : s === 0 ? 'Drops at 9:00 pm' : 'Followers’ price'}</Words>
-          <Bar x={12} y={134} w={126} h={9} part={over ? 0 : [1, 1, 0.7, 0.4, 0.1][s]!} fill="#EF5027" />
-        </Sheet>
-        <Pill x={180} y={14} w={124} text={over ? 'Time’s up' : s === 0 ? 'Starting soon' : 'LIVE, 10 min'} fill={over ? '#150F2E' : s === 0 ? '#FFFFFF' : '#E11D48'} ink={s === 0 ? INK : '#FFFFFF'} />
-        <Card x={180} y={50} w={124} face={5} title="Tara" sub="Got it, ₹2,900" on={s >= 2} />
-        <Card x={180} y={98} w={124} face={6} title="Neel" sub="Got it, ₹2,900" on={s >= 3} />
-        <Pill x={180} y={146} w={124} text="Listed for you" fill={GOLD} ink={INK} on={s >= 6} />
+        <text x="160" y="76" textAnchor="middle" className="sfilm-clock">{['2:00', '1:00', '0:10', '0:00', '0:00'][s]}</text>
+        <Bar x={60} y={88} w={200} h={8} part={[1, 0.5, 0.1, 0, 0][s]!} fill={GOLD} />
+        <Sheet x={36} y={110} w={112} h={46}><Words x={12} y={18}>Drop price</Words><Words x={12} y={37} head fill={over ? '#8B83A6' : INK}>₹2,900</Words></Sheet>
+        <path d="m154 127 8 6-8 6" fill="none" stroke="#FFFFFF" strokeWidth="3" strokeLinecap="round" strokeLinejoin="round" />
+        <In x={226} y={133} on={over}><g transform="translate(-56 -23)"><Sheet x={0} y={0} w={112} h={46}><Words x={12} y={18}>Now in the Shop</Words><Words x={12} y={37} head fill={GREEN}>₹3,400</Words></Sheet></g></In>
+        <Pill x={60} y={12} w={200} text={s >= 4 ? 'It went up by itself' : 'Time left at the drop price'} />
       </>
     );
   },
@@ -798,13 +781,13 @@ const bump: Film = {
 };
 
 export const FILMS = {
-  protect, journey, drop, queue, talk, market, costs, contest, bump,
+  protect, journey, prices, queue, notify, raise, talk, market, costs, contest, bump,
   direct, proof, advance, remind, free, refund,
   scan, quick, bulk, preorder, offers,
-  track, forwarder,
+  forwarder,
   channel, share, wanted, affiliate, spread, poll,
   tick, reviews, dispute,
   coach, crew, pause,
-  loyalty, insights, calculator, signals,
+  loyalty, calculator, 
 } satisfies Record<string, Film>;
 export type FilmId = keyof typeof FILMS;

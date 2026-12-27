@@ -57,6 +57,12 @@ test('a guest who opens Sell sees what selling here is like, and signs up from t
   await lots.getByRole('button', { name: 'Tick “Reached India”' }).click();
   await expect(lots.getByRole('listitem').filter({ hasText: 'In India, posting soon' })).toHaveCount(3);
 
+  // A question put to Insights shows its answer.
+  const dig = page.locator('#sell-insights');
+  await dig.getByRole('button', { name: 'Shipments' }).click();
+  await dig.getByRole('button', { name: 'What do I need to pack?' }).click();
+  await expect(dig.getByText('14 boxes')).toBeVisible();
+
   // The list can be narrowed to one kind of feature.
   await page.getByRole('group', { name: 'Show features about' }).getByRole('button', { name: 'Trust' }).click();
   await expect(page.locator('.sellb__item')).toHaveCount(3);
