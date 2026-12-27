@@ -18,7 +18,7 @@ export const loaders = {
   track: () => import('./pages/TrackPage'),
   listing: () => import('./pages/ListingPage'),
   sell: () => import('./pages/SellPage'),
-  // The Sell tab for somebody signed out.
+  // The Sell tab for somebody signed out, and Learn's tour of selling.
   sellBenefits: () => import('./pages/SellBenefits'),
   shop: () => import('./pages/ShopPage'),
   // The shop console's own lazy parts (ShopPage.tsx imports the same modules).
@@ -51,6 +51,8 @@ export const loaders = {
   disputes: () => import('./pages/MyDisputesPage'),
   quests: () => import('./pages/QuestsPage'),
   learn: () => import('./pages/LearnPage'),
+  buyTour: () => import('./pages/BuyTour'),
+  socialTour: () => import('./pages/SocialTour'),
   tag: () => import('./pages/TagPage'),
   dna: () => import('./pages/DnaPage'),
   photoDna: () => import('./pages/PhotoDnaPage'),
@@ -102,6 +104,9 @@ const BY_PATH: [(path: string) => boolean, LoaderName][] = [
   [(path) => path.startsWith('/purchases') || path.startsWith('/cart'), 'purchases'],
   [(path) => path.startsWith('/wallet') || path.startsWith('/refunds') || path.startsWith('/buyer-settings'), 'refunds'],
   [(path) => path.startsWith('/quests'), 'quests'],
+  [(path) => path === '/learn/selling', 'sellBenefits'],
+  [(path) => path === '/learn/buying', 'buyTour'],
+  [(path) => path === '/learn/discover-social', 'socialTour'],
   [(path) => path.startsWith('/learn'), 'learn'],
   [(path) => path.startsWith('/legal'), 'legal'],
   [(path) => path.startsWith('/tags/'), 'tag'],
