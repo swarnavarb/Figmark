@@ -238,8 +238,14 @@ export interface CoachSignals {
   fees?: { owedMinor: number; overdueMinor: number; nextDueAt: string | null; locked: boolean } | null;
   /** The coach's own Prime window: days left and the next follower milestone. */
   prime?: { via: string | null; daysLeft: number; followers: number; next: number | null } | null;
-  /** Items many people saved and nobody bought: a price drop tells every one of them. */
+  /** Items several people saved and nobody bought: a price drop tells every one of them. */
   saved?: CoachItem[];
+  /** Sold-out items buyers asked to be told about, and how many are waiting. */
+  askedBack?: { item: CoachItem; people: number }[];
+  /** Buyers whose last order was a while ago, latest first. Null without the order book. */
+  quietBuyers?: { name: string; handle: string | null; item: string; lastAt: string }[] | null;
+  /** Live items whose title is too short to be found in search. */
+  shortTitles?: CoachItem[];
 }
 
 export interface CoachQuestion {
@@ -307,10 +313,41 @@ export interface CoachLateLot {
 export interface CoachQuick {
   /** Expired items that can go back on sale as they were. */
   expired: { id: string; title: string; priceMinor: number }[];
-  /** Slow items (looked at and not bought, or not opened in two weeks) a price cut may move. */
-  slow: { id: string; title: string; priceMinor: number }[];
+  /**
+   * Items a price cut may move: saved and not bought, looked at and not
+   * bought, or not opened in two weeks. Never one whose price just came down.
+   */
+  slow: CoachCut[];
   /** Unpaid orders whose buyer can be reminded. */
   unpaid: { orderId: string; buyerName: string; item: string }[];
+}
+
+export interface CoachCut {
+  id: string;
+  title: string;
+  priceMinor: number;
+  /** People who saved it, and so are told when it gets cheaper. */
+  saves?: number;
+  /** What it costs the shop by its cost sheet. Only for those who may see the money. */
+  costMinor?: number;
+}
+
+/** How much a price can come down in one tap; the middle one is what the coach suggests. */
+export const CUT_PERCENTS = [5, 10, 15, 20] as const;
+const SUGGESTED_CUT = 10;
+
+/** A price this much lower, to a whole rupee, never under ₹1. */
+export function cutPrice(priceMinor: number, percent: number): number {
+  return Math.max(100, Math.round((priceMinor * (100 - percent)) / 100 / 100) * 100);
+}
+
+/** The cut to suggest: 10%, or 5% where 10% would sell below cost; null when even that would. */
+export function suggestedCut(priceMinor: number, costMinor?: number | null): number | null {
+  for (const percent of [SUGGESTED_CUT, CUT_PERCENTS[0]]) {
+    const next = cutPrice(priceMinor, percent);
+    if (next < priceMinor && next >= (costMinor ?? 0)) return percent;
+  }
+  return null;
 }
 
 export interface CoachWeek {
@@ -336,7 +373,7 @@ export interface CoachPrefsView {
 export type CoachFixKind = 'relist' | 'reprice' | 'remind';
 
 /** A message the coach writes for the seller to send, edit or copy. */
-export type ReplyKind = 'ask_review' | 'low_review' | 'dispute' | 'late_lot' | 'loyalty_near' | 'want_offer' | 'late_order' | 'thank_repeat';
+export type ReplyKind = 'ask_review' | 'low_review' | 'dispute' | 'late_lot' | 'loyalty_near' | 'want_offer' | 'late_order' | 'thank_repeat' | 'win_back';
 
 export type CoachArea = 'urgent' | 'listing' | 'marketing' | 'sales' | 'shop';
 
@@ -528,7 +565,9 @@ export function coachTips(signals: CoachSignals): CoachTip[] {
       title: `"${item.title}" ends soon`,
       why: 'It closes in less than two days. Share it once more in your groups now, or give it more time.' });
   }
-  const fullest = listings.browsedNotBought[0];
+  // An item people saved gets the stronger tip further down: a price drop reaches each of them.
+  const savedIds = new Set((signals.saved ?? []).slice(0, SAVED_TIPS).map((item) => item.id));
+  const fullest = listings.browsedNotBought.find((item) => !savedIds.has(item.id));
   if (fullest) {
     add({ id: `browsed:${fullest.id}`, area: 'sales', priority: 72, tool: 'offers', item: fullest, label: 'Add an offer',
       title: `${fullest.views30} looks at "${fullest.title}", no sale`,
@@ -548,12 +587,15 @@ export function coachTips(signals: CoachSignals): CoachTip[] {
       title: `"${item.title}" is nearly out`,
       why: `Only ${count(item.quantityAvailable, 'unit')} left. Add more stock, or take pre-orders for the next batch.` });
   }
-  const unseen = listings.unseen[0];
+  const unseen = listings.unseen.find((item) => !savedIds.has(item.id));
   if (unseen) {
+    const cut = cutFor(signals, unseen);
     add({ id: `unseen:${unseen.id}`, area: 'marketing', priority: 58, tool: 'share_item', item: unseen,
       title: `Nobody has opened "${unseen.title}" in two weeks`,
-      why: 'Nobody has looked at it for 14 days. Drop the price by 10%, or bump it to the top. Words buyers search for in the title help too.',
-      fix: 'reprice', label: 'Drop price 10%' });
+      ...(cut
+        ? { why: `Nobody has looked at it for 14 days. Drop the price by ${cut}%, or bump it to the top. Words buyers search for in the title help too.`,
+          fix: 'reprice' as const, label: `Drop price ${cut}%` }
+        : { why: 'Nobody has looked at it for 14 days. Share it in your groups, or bump it to the top. Words buyers search for in the title help too.' }) });
   }
   if (listings.drafts > 0 && listings.onSale > 0) {
     add({ id: 'drafts', area: 'listing', priority: 56, tool: 'drafts',
@@ -644,6 +686,20 @@ export function coachTips(signals: CoachSignals): CoachTip[] {
 }
 
 type AddTip = (tip: Omit<CoachTip, 'label'> & { label?: string }) => void;
+
+/** Saved items the coach speaks about at once: the most wanted, and the next. */
+const SAVED_TIPS = 2;
+
+/** The one-tap cut to offer on an item, or null when its price should not or cannot come down in one tap. */
+function cutFor(signals: CoachSignals, item: CoachItem): number | null {
+  // No quick fixes read: nothing is known against it.
+  if (!signals.quick) return suggestedCut(item.priceMinor);
+  const row = signals.quick.slow.find((entry) => entry.id === item.id);
+  return row ? suggestedCut(row.priceMinor, row.costMinor) : null;
+}
+
+/** More people waiting for a lower price, higher up. */
+const savedPriority = (saves: number) => (saves >= 10 ? 71 : saves >= 5 ? 67 : saves >= 3 ? 63 : 59);
 
 /** Tips from the feeds that came later: reviews, disputes, wants, shipments and the rest. */
 function feedTips(signals: CoachSignals, add: AddTip, now: number): void {
@@ -769,8 +825,16 @@ function feedTips(signals: CoachSignals, add: AddTip, now: number): void {
       why: `Similar items sell for ${rupees(entry.lowMinor)}–${rupees(entry.highMinor)}. Yours is ${rupees(entry.item.priceMinor)}. Lower it, or say in the description why it is worth more.` });
   }
 
+  /* Sold out, with buyers waiting to hear it is back. */
+  const asked = signals.askedBack?.[0];
+  if (asked) {
+    add({ id: `askedback:${asked.item.id}`, area: 'listing', priority: 74, tool: 'edit_item', item: asked.item, label: 'Restock',
+      title: `${asked.people === 1 ? '1 person wants' : `${asked.people} people want`} "${asked.item.title}" back`,
+      why: 'They asked to be told when it is in stock. Add stock, and each of them gets a notification.' });
+  }
+
   /* Restock what sold fast. */
-  for (const item of signals.restock?.slice(0, 1) ?? []) {
+  for (const item of signals.restock?.filter((entry) => entry.id !== asked?.item.id).slice(0, 1) ?? []) {
     add({ id: `restock:${item.id}`, area: 'listing', priority: 59, tool: 'edit_item', item, label: 'Restock',
       title: `"${item.title}" sold out fast`,
       why: `It sold ${count(item.sold30, 'time')} this month. Order more in your next shipment, or take pre-orders now.` });
@@ -815,6 +879,9 @@ function feedTips(signals: CoachSignals, add: AddTip, now: number): void {
     }
   }
 }
+
+/** Units sold in 30 days from which an item may be priced too low. */
+const SELLING_FAST = 5;
 
 /** The last group of feeds: repeat buyers to the Prime window. */
 function moreFeedTips(signals: CoachSignals, add: AddTip, now: number): void {
@@ -881,12 +948,51 @@ function moreFeedTips(signals: CoachSignals, add: AddTip, now: number): void {
       why: 'Share it in your groups and channel now. A full pre-order goes ahead.' });
   }
 
-  /* Many saves, no sales: a price drop tells every saver. */
-  const saved = signals.saved?.[0];
-  if (saved) {
-    add({ id: `saved:${saved.id}`, area: 'sales', priority: 67, tool: 'edit_item', item: saved, fix: 'reprice', label: 'Drop price 10%',
-      title: `${saved.saves} people saved "${saved.title}"`,
-      why: 'Nobody has bought it yet. Drop the price, and everyone who saved it gets a notification.' });
+  /* Several saves, no sales: a price drop tells every saver. */
+  (signals.saved ?? []).slice(0, SAVED_TIPS).forEach((item, index) => {
+    const row = signals.quick?.slow.find((entry) => entry.id === item.id);
+    const cut = cutFor(signals, item);
+    const tip = { id: `saved:${item.id}`, area: 'sales' as const, priority: savedPriority(item.saves) - index * 4, item,
+      title: `${item.saves} people saved "${item.title}"` };
+    if (cut) {
+      add({ ...tip, tool: 'edit_item', fix: 'reprice', label: `Drop price ${cut}%`,
+        why: `Nobody has bought it lately. Drop it to ${rupees(cutPrice(item.priceMinor, cut))}, and everyone who saved it gets a notification.` });
+    } else if (row) {
+      // Room to cut was looked for and not found: it would sell below cost.
+      const why = 'Nobody has bought it lately, and a lower price would go below your cost.';
+      add(signals.shop.pro
+        ? { ...tip, tool: 'customers', label: 'See who saved it', why: `${why} Send them a reminder instead, or let them pay in parts.` }
+        : { ...tip, tool: 'edit_item', label: 'Edit item', why: `${why} Let them pay part now and the rest later instead.` });
+    } else {
+      // Sold piece by piece: each piece has its own price.
+      add({ ...tip, tool: 'edit_item', label: 'Lower a price',
+        why: 'Nobody has bought it lately. Lower the price of the cheapest one, and everyone who saved it gets a notification.' });
+    }
+  });
+
+  /* A title too short to be found. */
+  const short = signals.shortTitles?.[0];
+  if (short) {
+    add({ id: `shorttitle:${short.id}`, area: 'listing', priority: 51, tool: 'edit_item', item: short, label: 'Improve title',
+      title: `"${short.title}" is hard to find in search`,
+      why: 'The title is very short. Add the brand, series, character and size. Those are the words buyers type.' });
+  }
+
+  /* Selling fast: the price may be too low. */
+  const best = signals.listings.best;
+  if (best && best.sold30 >= SELLING_FAST && best.quantityAvailable > 0 && best.fill === null
+    && !signals.market?.some((entry) => entry.item.id === best.id)) {
+    add({ id: `raise:${best.id}`, area: 'sales', priority: 41, tool: 'edit_item', item: best, label: 'Edit price',
+      title: `"${best.title}" is selling fast`,
+      why: `You sold ${best.sold30} this month. Try about ${rupees(Math.round((best.priceMinor * 1.05) / 100) * 100)} for the next few. If sales slow down, bring the price back.` });
+  }
+
+  /* Buyers who have not been back. */
+  const quiet = signals.quietBuyers ?? [];
+  if (quiet.length > 0) {
+    add({ id: 'winback', area: 'sales', priority: 48, tool: 'customers', reply: 'win_back', label: 'Open customers',
+      title: quiet.length === 1 ? `${quiet[0]!.name} has not bought in a while` : `${quiet.length} past buyers have not bought in a while`,
+      why: 'They already trust you. Tell them what is new, or add a repeat-buyer perk in Offers.' });
   }
 
   /* Searches about what the shop sells that found nothing. */
@@ -1022,6 +1128,8 @@ export function replyText(kind: ReplyKind, context: ReplyContext): string {
       return `${hi} I am sorry ${item} is taking longer than I promised. It is on its way, and I will send you the tracking as soon as it moves. Thank you for waiting!`;
     case 'thank_repeat':
       return `${hi} thank you for shopping with ${context.shop} again! It means a lot. Here is something small for coming back: `;
+    case 'win_back':
+      return `${hi} it has been a while! I hope you are enjoying ${item}. I have new things in at ${context.shop} that you may like. Have a look when you have a minute.`;
     case 'want_offer':
       return `${hi} I saw you are looking for ${context.item ? `"${context.item}"` : 'this'}. I have it at ${context.shop}. Would you like me to send you an offer?`;
   }
@@ -1161,7 +1269,79 @@ export const DID_YOU_KNOW: readonly DidYouKnow[] = [
   { text: 'Get 20 followers to open the shop coach for 15 days. Reach 100, and it stays open forever.', tool: 'quests' },
   { text: 'Try the Start quests. They walk you through Engage, Offers and Spread the word.', tool: 'quests' },
   { text: 'Finish quests to raise your shop level. It shows on every picture you share.', tool: 'quests' },
+  { text: 'Drop a price, and everyone who saved the item gets a notification. You do not have to message anyone.', tool: 'items' },
+  { text: 'Buyers can ask to hear when a sold-out item is back. The coach tells you how many are waiting.', tool: 'items' },
+  { text: 'Add a repeat-buyer perk in Offers. People who bought from you before get money off automatically.', tool: 'offers' },
 ];
+
+/* ── Seller hacks ───────────────────────────────────────────────────────── */
+
+export interface SellerHack {
+  id: string;
+  title: string;
+  text: string;
+  tool: CoachTool;
+  /** Whether it suits the shop as it is now; left out, it suits any shop with something on sale. */
+  fits?: (signals: CoachSignals) => boolean;
+}
+
+const hasSlowItems = ({ listings }: CoachSignals) => listings.unseen.length + listings.browsedNotBought.length > 0;
+
+/**
+ * Small tricks that sell more, under the tips in Today. A tip says what is
+ * wrong and needs doing; a hack is an idea to try, so it is never logged,
+ * never urgent, and only offered where it could work.
+ */
+export const SELLER_HACKS: readonly SellerHack[] = [
+  { id: 'onedrop', title: 'Make one clear price drop', tool: 'items',
+    text: 'Everyone who saved an item hears about each drop. One cut of 10% gets noticed. Many tiny cuts get ignored.' },
+  { id: 'freeship', title: 'Free shipping on two items', tool: 'offers', fits: ({ listings }) => listings.onSale >= 4 && listings.noOffer > 0,
+    text: 'Buyers add a second item to save on shipping. You pack one parcel and sell two things.' },
+  { id: 'justunder', title: 'Price just under a round number', tool: 'items',
+    text: '₹2,499 looks cheaper than ₹2,500, and it costs you one rupee.' },
+  { id: 'pair', title: 'Pair a slow item with a fast one', tool: 'list', fits: (signals) => Boolean(signals.listings.best) && hasSlowItems(signals),
+    text: 'Sell your slowest item in a set with your best seller. The set moves both.' },
+  { id: 'lastone', title: 'Tell savers when one is left', tool: 'customers', fits: ({ shop, listings }) => shop.pro && listings.lowStock.some((item) => item.saves > 0),
+    text: 'Customers shows who saved an item. Remind them when it is nearly gone. Say so only when it is true.' },
+  { id: 'enddate', title: 'Give every offer a last day', tool: 'offers',
+    text: 'An early-bird price with an end date is a reason to buy now. Share it again on the last morning.' },
+  { id: 'partpay', title: 'Let buyers pay part now', tool: 'items',
+    text: 'A big price is easier to say yes to with an advance. Set it on your costly items. The balance comes later.' },
+  { id: 'answeronce', title: 'Turn questions into descriptions', tool: 'items',
+    text: 'Answer the buyer, then add the answer to the description. The next buyer will not have to ask.' },
+  { id: 'firstorder', title: 'Welcome new followers with an offer', tool: 'offers', fits: ({ shop }) => shop.followers >= 10,
+    text: 'Add a first-order offer. It gives someone who only follows you a reason to try you.' },
+  { id: 'flaws', title: 'Photograph the flaws too', tool: 'items',
+    text: 'A close-up of a scratch or a dented box builds trust. It can also save you a dispute.' },
+  { id: 'sneakpeek', title: 'Show it before you list it', tool: 'post', fits: ({ shop }) => shop.followers > 0,
+    text: 'Post a photo in your channel the day before. Followers are then ready to buy when it goes up.' },
+  { id: 'busyhour', title: 'Publish at your busy hour', tool: 'drafts',
+    text: 'Write your listings as drafts during the day. Publish them when your buyers are online, so they are seen first.' },
+  { id: 'slowpay', title: 'Pay sharers more on slow items', tool: 'affiliate', fits: hasSlowItems,
+    text: 'Set a higher commission on items that sit too long. People who share pick what pays them best.' },
+  { id: 'pickimport', title: 'Let followers pick your next import', tool: 'engage', fits: ({ shop }) => shop.followers >= 15,
+    text: 'Run a poll with three items. Import the winner, and open a pre-order for the people who voted.' },
+  { id: 'onevideo', title: 'Film once, post three times', tool: 'post',
+    text: 'Make one short unboxing video. Use it in your channel, on your story and as a reel, with your shop link.' },
+  { id: 'photoreview', title: 'Ask for a photo in the review', tool: 'customers', fits: ({ orders }) => (orders?.delivered30 ?? 0) > 0,
+    text: 'Buyers can add photos to a review. New buyers trust a real photo from another buyer.' },
+  { id: 'parcelcard', title: 'Put a thank-you card in every parcel', tool: 'share_shop', fits: ({ orders }) => (orders?.delivered30 ?? 0) + (orders?.inTransit ?? 0) > 0,
+    text: 'Write your shop name on it, and ask them to follow you on Figmark. Followers see every new item.' },
+  { id: 'floor', title: 'Know your lowest price before you bargain', tool: 'calculator',
+    text: 'Save a cost sheet on each item. Then you know how far you can go without losing money.' },
+];
+
+/** Hacks on screen at a time. */
+export const HACKS_SHOWN = 3;
+
+/** The hacks that suit this shop, starting somewhere new each day. */
+export function hacksFor(signals: CoachSignals): SellerHack[] {
+  if (signals.listings.onSale === 0) return [];
+  const fitting = SELLER_HACKS.filter((hack) => hack.fits?.(signals) ?? true);
+  const day = Math.floor((Date.parse(signals.now) + IST_MS) / DAY_MS);
+  const start = (day * HACKS_SHOWN) % fitting.length;
+  return [...fitting.slice(start), ...fitting.slice(0, start)];
+}
 
 /** From simple to complex: the order Figgy lists its topics in. */
 export const GUIDE_LEVELS = ['basics', 'everyday', 'growing', 'advanced'] as const;
@@ -1383,6 +1563,10 @@ export const GUIDES: readonly Guide[] = [
   { id: 'signals', level: 'growing', ask: 'How do I see who wants my items?', title: 'Seeing who wants your items', tools: ['customers'],
     words: ['who wants', 'who saved', 'saved my', 'customer signals', 'interested buyers', 'warm buyers', 'message buyers who', 'who is interested'],
     steps: '- Customers shows who saved an item, joined a pre-order or asked for it.\n- When it arrives or the price drops, message just those people. They are your most likely buyers.\n- It also shows who bought before and may buy again.\n- Send few, useful messages. Too many messages make people mute you.' },
+
+  { id: 'pricedrop', level: 'growing', ask: 'Should I drop my price?', title: 'Dropping a price', tools: ['items', 'offers', 'customers'],
+    words: ['drop my price', 'drop the price', 'drop price', 'price drop', 'lower my price', 'lower the price', 'reduce the price', 'reduce my price', 'cut the price', 'people saved it'],
+    steps: '- Drop the price when several people saved an item and nobody bought it. Each of them gets a notification.\n- Make one clear cut, about 10%. Many small cuts get ignored.\n- Check your cost first, so you do not sell at a loss.\n- Then wait two weeks before you cut again.\n- Only a few looks and no saves? Fix the photos and title first. The price is not the problem yet.' },
 
   /* ── More answers, in plain words ───────────────────────────────────── */
 
@@ -1778,7 +1962,9 @@ function feedFacts(signals: CoachSignals, rupees: (minor: number) => string): st
   if (signals.waitlist?.length) out.push(`Waitlist requests to answer: ${signals.waitlist.map((entry) => `"${quoted(entry.item.title)}" has ${entry.waiting} waiting${entry.decideBy ? ` (decide by ${entry.decideBy.slice(0, 10)})` : ''}`).join('; ')}.`);
   if (signals.filling?.length) out.push(`Pre-orders close to filling: ${signals.filling.map((entry) => `"${quoted(entry.item.title)}" needs ${entry.left}`).join('; ')}.`);
   if (signals.fees && signals.fees.owedMinor > 0) out.push(`Platform fees owed: ${rupees(signals.fees.owedMinor)}${signals.fees.overdueMinor > 0 ? `, ${rupees(signals.fees.overdueMinor)} overdue` : ''}.`);
-  if (signals.saved?.length) out.push(`Saved by many, not bought: ${signals.saved.slice(0, 3).map((item) => `"${quoted(item.title)}" (${item.saves} saves)`).join(', ')}.`);
+  if (signals.saved?.length) out.push(`Saved by several people, not bought (a price drop notifies each of them): ${signals.saved.slice(0, 3).map((item) => `"${quoted(item.title)}" (${item.saves} saves)`).join(', ')}.`);
+  if (signals.askedBack?.length) out.push(`Sold out, buyers asked to be told when it is back: ${signals.askedBack.slice(0, 3).map((entry) => `"${quoted(entry.item.title)}" (${entry.people})`).join(', ')}.`);
+  if (signals.quietBuyers?.length) out.push(`Past buyers who have not bought in 45 days or more: ${signals.quietBuyers.length}.`);
   return out;
 }
 

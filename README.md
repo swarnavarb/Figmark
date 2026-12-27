@@ -137,9 +137,11 @@ it already has, and asks for people and shops only when there can be some.
 Shop coach: a card at the top of every shop console names the one thing to do
 next, with a button straight into the tool for it - the sell form, the share
 sheet, the channel, Offers, Shipments, Storefront. Behind it, the full list of
-tips (orders waiting, items viewed but not bought, items nobody has opened,
-items ending or running out, thin listings, a sales slump, a quiet week of
-marketing), the best time to post worked out from the hours the shop's own
+tips (orders waiting, items several people saved and nobody bought, items
+viewed but not bought, items nobody has opened, sold-out items buyers asked to
+hear about, past buyers who have gone quiet, titles too short to find, items
+ending or running out, thin listings, a sales slump, a quiet week of
+marketing), a few seller hacks that suit the shop, the best time to post worked out from the hours the shop's own
 buyers order in (the usual Indian evening until there are enough orders), a
 week's marketing plan built around the busiest day, and a chat. The tips, the
 timing, the plan and the chat's how-to answers are rules in `shared/coach.ts`,
@@ -148,6 +150,13 @@ in the panel answers in the seller's own words through Puter.js, on the
 seller's own free Puter account (as "Scan with AI" does): no key here and no
 bill for the site, and only the shop's counts are sent - never a buyer's name,
 message or address.
+
+Two or more saves on an item with no sale in 30 days brings the price-drop tip
+(`cutPrice` and `suggestedCut`). Its button opens that one item with the new
+price, 5-20% off, and everyone who saved it gets a notification. The coach
+suggests 10%, or 5% where 10% would go below the item's cost sheet, and never a
+price below cost. An item whose price came down in the last 14 days is left
+alone.
 
 The coach also keeps score (`shared/coach-log.ts`). Each tip a shop sees is
 given a week: whether somebody pressed it, whether it stopped showing, and the
