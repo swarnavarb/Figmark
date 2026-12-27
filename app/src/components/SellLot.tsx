@@ -52,7 +52,7 @@ export function SellLot() {
       <div className="selllot__side">
         <p className="selllot__who"><Icon name="box" size={18} />You tick a stop</p>
         <div className="selllot__lot">
-          <p className="selllot__name"><b>Tokyo lot</b><span>30 orders</span></p>
+          <p className="selllot__name"><b>Tokyo lot</b><span>Import shipment</span></p>
           <ol className="selllot__steps">
             {STOPS.map(({ step }, n) => (
               <li key={step} data-state={n < done ? 'done' : n === done ? 'next' : 'later'}>
@@ -83,7 +83,7 @@ export function SellLot() {
           ))}
         </ul>
         <p className="selllot__rest" aria-live={touched ? 'polite' : 'off'}>
-          {done ? `And 27 more. All 30 told: ${STOPS[done - 1]!.told}.` : 'And 27 more, waiting for news.'}
+          {done ? `And everyone else in the lot: ${STOPS[done - 1]!.told}.` : 'And everyone else in the lot.'}
         </p>
       </div>
     </div>

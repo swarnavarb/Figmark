@@ -52,8 +52,8 @@ const SPOTLIGHTS: Spotlight[] = [
     id: 'stock', short: 'In hand and import', sky: '#8F4A0B', title: 'Sell what you have, or what is on its way',
     text: 'You don’t need the item on your shelf to sell it. Say where it is when you list it, and Figmark handles each kind the right way.',
     points: [
-      { film: 'inhand', name: 'In hand', text: 'It is with you and ready to send. When it sells, book a courier and add the tracking number. It doesn’t need a lot.' },
-      { film: 'importing', name: 'Import', text: 'It is coming from abroad. Sell it while it travels, put it in a lot, and buyers follow it from your supplier to their door.' },
+      { film: 'inhand', name: 'In hand', text: 'It is with you and ready to send. When it sells, book a courier and add the tracking number. It doesn’t need a shipment lot.' },
+      { film: 'importing', name: 'Import', text: 'It is coming from abroad. Sell it while it travels, put it in a shipment lot, and buyers follow it from your supplier to their door.' },
       { film: 'preorder', name: 'Pre-order', text: 'You haven’t bought it yet. Buyers book first, and you order from your supplier once enough of them have. You choose how many you need and when booking closes.' },
       { film: 'labels', name: 'Buyers know before they pay', text: 'Every item says which kind it is and how many days it should take, so nobody expects an import to arrive tomorrow.' },
     ],
@@ -132,7 +132,7 @@ const CHAPTERS: Chapter[] = [
   {
     id: 'deliver', short: 'Shipping and costs', title: 'Bring it in and know your costs', sky: '#3F1D8F',
     features: [
-      { film: 'costs', title: 'What each item really cost', text: 'Enter the freight, customs and packing for a lot. Figmark splits them across the items in it, so you can see the true cost and profit of each one.' },
+      { film: 'costs', title: 'What each item really cost', text: 'Enter the freight, customs and packing for a shipment lot. Figmark splits them across the items in it, so you can see the true cost and profit of each one.' },
       { film: 'forwarder', title: 'Freight forwarders', text: 'Compare forwarders by rating, days and price per kg, and book space with them here. Their updates stay with your shipment.' },
       { pro: true, film: 'calculator', title: 'Profit calculator', text: 'Type what you paid. Shipping, customs and packing are added using your own rates, and you see a good selling price and what you would make.' },
     ],
@@ -327,21 +327,21 @@ function Spot({ id, title, text, sky, pro, points }: Spotlight) {
 /** Lots and routes: the idea in three steps, then the thing itself to try. */
 const LOT_STEPS = [
   { name: 'Make your route', text: 'List the stops your parcels pass through. Start from a ready-made route if you like, and use it again next time.' },
-  { name: 'Put the orders in a lot', text: 'A lot is one shipment. Add every order that is travelling in it.' },
-  { name: 'Tick each stop', text: 'When the shipment gets there, tick it once, with a photo if you like. Every order in the lot moves together.' },
+  { name: 'Fill a shipment lot', text: 'Name the lot and add every import order travelling in it. There is no limit.' },
+  { name: 'Tick each stop', text: 'When the shipment gets there, tick it once, with a photo if you like. Every order in the shipment lot moves together.' },
 ];
 function Lots() {
   return (
     <section id="sell-lots" tabIndex={-1} className="sellb__lots" style={tint('#3F1D8F')} aria-labelledby="sell-lots-title">
       <div className="sellb__spottext">
-        <h2 id="sell-lots-title">30 orders in one shipment. One tap updates them all.</h2>
-        <p className="sellb__lede">No more answering “where is my order?” thirty times. Tick a stop once and every buyer knows.</p>
+        <h2 id="sell-lots-title">Put your imports in a shipment lot. One tap updates every buyer.</h2>
+        <p className="sellb__lede">A shipment lot holds all the import orders that travel together, as many as you like. Tick a stop once and every buyer knows, so nobody has to ask “where is my order?”</p>
       </div>
       <ol className="sellb__steps">
         {LOT_STEPS.map(({ name, text }) => <li key={name}><b>{name}</b><span>{text}</span></li>)}
       </ol>
       <SellLot />
-      <p className="sellb__after">Each buyer sees only their own order. When the lot arrives, send each parcel with its courier and tracking number, and they follow it to their door. They can share the tracking page with someone at home too.</p>
+      <p className="sellb__after">Each buyer sees only their own order. When the shipment lot arrives, send each parcel with its courier and tracking number, and they follow it to their door. They can share the tracking page with someone at home too.</p>
     </section>
   );
 }
@@ -379,7 +379,7 @@ function useReading(ids: string[]) {
   return reading;
 }
 
-const PARTS = [...SPOTLIGHTS.flatMap(({ id, short }) => (id === 'drops' ? [{ id: 'lots', short: 'Lots and routes' }, { id, short }] : [{ id, short }])), { id: 'insights', short: 'Insights' }, { id: 'all', short: 'More features' }];
+const PARTS = [...SPOTLIGHTS.flatMap(({ id, short }) => (id === 'drops' ? [{ id: 'lots', short: 'Shipment lots' }, { id, short }] : [{ id, short }])), { id: 'insights', short: 'Insights' }, { id: 'all', short: 'More features' }];
 const PART_IDS = PARTS.map(({ id }) => id);
 
 export function SellBenefits() {
