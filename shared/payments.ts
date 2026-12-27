@@ -134,13 +134,27 @@ export interface OrderMoney {
   totalMinor: number;
   /** Sum of every payment allocated to this item. */
   paidMinor: number;
+  /** What the buyer is still asked for: nothing once the seller closed it unpaid. */
   outstandingMinor: number;
+  /** What was never paid, closed or not. */
+  shortMinor: number;
   /** Paid over the balance and not yet handed back. */
   creditMinor: number;
   refundedMinor: number;
 }
 
 type MoneyShape = Pick<Order, 'unitPriceMinor' | 'quantity' | 'paymentStatus' | 'payments' | 'credits'> & Partial<Pick<Order, 'addOns' | 'closure' | 'shippingMinor' | 'shippingLater' | 'shippingDueAt' | 'offerDiscountMinor' | 'loyaltyOffMinor'>>;
+
+/**
+ * What has already gone back to the buyer because the price went down after
+ * they paid, or is on its way: chosen, so no longer theirs to claim. The shop
+ * no longer has it, so if the price goes up again it is owed once more.
+ */
+export function priceDropSettledMinor(order: { credits?: readonly Pick<CreditRecord, 'origin' | 'status' | 'amountMinor'>[] | null }): number {
+  return (order.credits ?? [])
+    .filter((credit) => credit.origin === 'offer' && credit.status !== 'choosing')
+    .reduce((sum, credit) => sum + credit.amountMinor, 0);
+}
 
 /**
  * What an order is worth, what has come in and what is left.
@@ -161,10 +175,12 @@ export function orderMoney(order: MoneyShape): OrderMoney {
   const credits = order.credits ?? [];
   const creditMinor = credits.reduce((sum, c) => sum + creditLeft(c), 0);
   const refundedMinor = credits.reduce((sum, c) => sum + c.refundedMinor, 0);
+  const shortMinor = Math.max(0, totalMinor - (paidMinor - priceDropSettledMinor(order)));
   return {
     totalMinor,
     paidMinor,
-    outstandingMinor: order.closure ? 0 : Math.max(0, totalMinor - paidMinor),
+    outstandingMinor: order.closure ? 0 : shortMinor,
+    shortMinor,
     creditMinor,
     refundedMinor,
   };
@@ -235,7 +251,7 @@ export const REFUND_ORIGIN_LABELS = {
   overpaid: 'Extra payment',
   cancelled: 'Cancelled order',
   manual: 'Refund started by seller',
-  offer: 'Offer lowered the price',
+  offer: 'Price went down after payment',
 } as const;
 
 /** The most store credit a shop can offer instead of an offer's money back: five times it. */

@@ -19,7 +19,7 @@ import { sameDoor } from '../../../shared/shipping.js';
 import { cleanAudience, removePhotos, showToBuyer, storeOrderPhoto, type AfterSave } from './step-photos.js';
 import { withdrawNotices } from './undo.js';
 import { RECEIVED_AS_MAX, ladderBeforeLot, withButtons, withReceivedAs } from '../../../shared/buttons.js';
-import { buyerSettled, daysFrom, isCancelledLike, isStopped, itemsIn } from '../../../shared/orders.js';
+import { buyerSettled, daysFrom, isCancelledLike, isStopped, itemsIn, statusBeforeSent } from '../../../shared/orders.js';
 import {
   AWAITING_LOT_ID, LOT_CLOSED_MESSAGE, asBuyerSees, awaitingLot, furthestStage, inLot, isPendingUndo, lotPhase, settledHistory, stagesFor,
 } from '../../../shared/fulfilment.js';
@@ -1630,7 +1630,7 @@ async function setCheckpoint(request: HttpRequest, _context: InvocationContext) 
     if (on) {
       order.status = 'shipped';
     } else if (order.status === 'shipped') {
-      order.status = inLot(order) ? 'in_fulfilment' : 'confirmed';
+      order.status = statusBeforeSent(order, inLot(order));
     }
     if (order.hold.state === 'held') {
       order.hold = { ...order.hold, autoReleaseAt: on ? daysFrom(releaseDays) : null };

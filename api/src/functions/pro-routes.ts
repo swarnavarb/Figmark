@@ -1,3 +1,4 @@
+import { indiaMonth } from '../../../shared/india-time.js';
 import { lotNo } from '../../../shared/routes.js';
 import { app, type HttpRequest, type InvocationContext } from '@azure/functions';
 import type { BookFigures, Listing, Order, User } from '../../../shared/models.js';
@@ -370,7 +371,7 @@ async function saveCostSheet(request: HttpRequest, _context: InvocationContext) 
 
 /* ── Deeper Pro figures ──────────────────────────────────────────────────── */
 
-const monthOf = (iso: string) => iso.slice(0, 7);
+const monthOf = (iso: string) => indiaMonth(iso);
 const addMonths = (month: string, count: number) => {
   const [year, mon] = month.split('-').map(Number) as [number, number];
   const date = new Date(Date.UTC(year, mon - 1 + count, 1));
@@ -401,7 +402,7 @@ async function deep(request: HttpRequest, _context: InvocationContext) {
   const kept = orders.filter((order) => !GONE.has(order.status))
     .sort((a, b) => placedAt(a).localeCompare(placedAt(b)));
   const now = Date.now();
-  const thisMonth = new Date(now).toISOString().slice(0, 7);
+  const thisMonth = indiaMonth(now);
 
   const byBuyer = new Map<string, Order[]>();
   for (const order of kept) byBuyer.set(order.buyerId, [...(byBuyer.get(order.buyerId) ?? []), order]);

@@ -1,3 +1,4 @@
+import { indiaDate } from './india-time.js';
 import { shippingFor } from './shipping-bands.js';
 /**
  * Seller offers: what a shop promises on an item, and how the price follows.
@@ -148,7 +149,7 @@ export function offerSummary(offer: ListingOffer): string {
     case 'early_bird': {
       const parts = [
         offer.limit ? `the first ${offer.limit} orders` : null,
-        offer.until ? `orders placed by ${new Date(offer.until).toLocaleDateString('en-IN', { day: 'numeric', month: 'short' })}` : null,
+        offer.until ? `orders placed by ${indiaDate(offer.until)}` : null,
       ].filter(Boolean);
       return `${moneyOff(offer.discount)} for ${parts.join(' and ') || 'early buyers'}.`;
     }
@@ -430,6 +431,12 @@ export interface OfferLine {
    * parcel, so they count together whether or not a lot holds them yet.
    */
   items?: number;
+  /**
+   * What each item costs, when the line holds different ones: the pieces picked
+   * from one photo. Together they come to `unitPriceMinor`, and an offer "off
+   * each item" is worked out on every one of them.
+   */
+  piecePrices?: readonly number[] | null;
   unitPriceMinor: number;
   /** What the shop charges to ship one of it, before any offer. */
   shippingPerItemMinor: number;
@@ -444,6 +451,10 @@ export interface OfferLine {
   groupBooked?: number;
   /** The buyer is paying the full amount rather than an advance. */
   paidInFull?: boolean;
+  /** When it was ordered; empty for a checkout still open. */
+  placedAt?: string | null;
+  /** When it reached the buyer; empty while it is on its way. */
+  finishedAt?: string | null;
   /** Called off or cancelled lines are left out of every count. */
   active: boolean;
 }
@@ -495,18 +506,53 @@ export interface LinePricing {
 
 const percentOf = (amount: number, percent: number): number => Math.round(amount * percent / 100);
 
-function valueOff(value: OfferValue, unitMinor: number, quantity: number): number {
-  const perUnit = value.type === 'percent' ? percentOf(unitMinor, value.value) : value.value;
-  // Never takes an item below ₹1.
-  const off = Math.min(perUnit, Math.max(0, unitMinor - 100)) * quantity;
+/** The items on a line that cost the same: how many, and what one costs. Pieces picked from one photo each have their own price. */
+type PricedItems = readonly { unitMinor: number; count: number }[];
+
+function pricedItems(line: OfferLine): PricedItems {
+  return line.piecePrices?.length
+    ? line.piecePrices.map((unitMinor) => ({ unitMinor, count: line.quantity }))
+    : [{ unitMinor: line.unitPriceMinor, count: line.quantity }];
+}
+
+/** What `per` takes off every item, never taking one below ₹1. */
+const offEach = (items: PricedItems, per: (unitMinor: number) => number): number =>
+  items.reduce((sum, { unitMinor, count }) => sum + Math.min(Math.max(0, per(unitMinor)), Math.max(0, unitMinor - 100)) * count, 0);
+
+/** What the `howMany` cheapest items cost: the ones that come free, or make up a set. */
+function cheapest(items: PricedItems, howMany: number): number {
+  let left = howMany;
+  let sum = 0;
+  for (const { unitMinor, count } of [...items].sort((a, b) => a.unitMinor - b.unitMinor)) {
+    const take = Math.min(left, count);
+    sum += take * unitMinor;
+    left -= take;
+  }
+  return sum;
+}
+
+function valueOff(value: OfferValue, items: PricedItems): number {
+  const off = offEach(items, (unitMinor) => (value.type === 'percent' ? percentOf(unitMinor, value.value) : value.value));
   // A capped percentage stops at the cap, for the whole line.
   return value.type === 'percent' && value.capMinor ? Math.min(off, value.capMinor) : off;
 }
 
 /** Items counted toward a line's group offer, by the scope the shop chose. */
+/**
+ * Whether two orders were ever open at the same time. One that had already
+ * reached the buyer before the other was placed is a finished purchase, not
+ * part of the same one: it neither earns the new order an offer nor gets one
+ * from it.
+ */
+function boughtTogether(a: OfferLine, b: OfferLine): boolean {
+  const doneBefore = (one: OfferLine, other: OfferLine) =>
+    Boolean(one.finishedAt && (!other.placedAt || one.finishedAt <= other.placedAt));
+  return a.id === b.id || (!doneBefore(a, b) && !doneBefore(b, a));
+}
+
 function groupCount(line: OfferLine, lines: readonly OfferLine[], scope: OfferScope | undefined): number {
   const inGroup = scope === 'shop'
-    ? lines.filter((other) => other.active)
+    ? lines.filter((other) => other.active && boughtTogether(line, other))
     : line.lotId
       ? lines.filter((other) => other.active && other.lotId === line.lotId)
       : [line];
@@ -531,10 +577,11 @@ export function priceBasket(
   who: OfferWho,
 ): Map<string, LinePricing> {
   const result = new Map<string, LinePricing>();
-  const subtotal = lines.filter((line) => line.active).reduce((sum, line) => sum + line.unitPriceMinor * line.quantity, 0);
 
   for (const line of lines) {
     const base = line.unitPriceMinor * line.quantity;
+    const items = pricedItems(line);
+    const count = items.reduce((sum, item) => sum + item.count, 0);
     if (!line.active) {
       result.set(line.id, { shippingMinor: 0, discountMinor: 0, applied: [] });
       continue;
@@ -551,46 +598,47 @@ export function priceBasket(
           break;
         case 'discount':
           if (offer.discount && groupCount(line, lines, offer.scope) >= (offer.minItems ?? 2)) {
-            moneyOffers.push({ offer, off: valueOff(offer.discount, line.unitPriceMinor, line.quantity) });
+            moneyOffers.push({ offer, off: valueOff(offer.discount, items) });
           }
           break;
         case 'bundle': {
           const size = offer.minItems ?? 2;
-          const sets = Math.floor(line.quantity / size);
-          const per = line.unitPriceMinor * size - (offer.bundlePriceMinor ?? 0);
-          if (sets > 0 && per > 0) moneyOffers.push({ offer, off: sets * per });
+          const sets = Math.floor(count / size);
+          const off = cheapest(items, sets * size) - sets * (offer.bundlePriceMinor ?? 0);
+          if (sets > 0 && off > 0) moneyOffers.push({ offer, off });
           break;
         }
         case 'fill_tiers':
         case 'wholesale': {
-          const count = offer.kind === 'fill_tiers' ? line.groupBooked ?? 0 : line.quantity;
-          const tier = [...(offer.tiers ?? [])].filter((t) => count >= t.minQty).sort((a, b) => b.minQty - a.minQty)[0];
+          const reached = offer.kind === 'fill_tiers' ? line.groupBooked ?? 0 : count;
+          const tier = [...(offer.tiers ?? [])].filter((t) => reached >= t.minQty).sort((a, b) => b.minQty - a.minQty)[0];
           if (!tier) break;
-          const off = tier.type === 'percent'
-            ? Math.min(percentOf(line.unitPriceMinor, tier.value), line.unitPriceMinor - 100) * line.quantity
-            : Math.max(0, line.unitPriceMinor - tier.value) * line.quantity;
+          const off = offEach(items, (unitMinor) => (tier.type === 'percent' ? percentOf(unitMinor, tier.value) : unitMinor - tier.value));
           if (off > 0) moneyOffers.push({ offer, off });
           break;
         }
-        case 'spend_free_shipping':
-          if (subtotal >= (offer.minSpendMinor ?? Infinity)) freeShip(offer);
+        case 'spend_free_shipping': {
+          const spent = lines.filter((other) => other.active && boughtTogether(line, other))
+            .reduce((sum, other) => sum + other.unitPriceMinor * other.quantity, 0);
+          if (spent >= (offer.minSpendMinor ?? Infinity)) freeShip(offer);
           break;
+        }
         case 'early_bird':
           // Earned at the moment of ordering (see `earlyBirdOpen`) and kept.
           if (offer.discount && line.lockedOfferIds?.includes(offer.id)) {
-            moneyOffers.push({ offer, off: valueOff(offer.discount, line.unitPriceMinor, line.quantity) });
+            moneyOffers.push({ offer, off: valueOff(offer.discount, items) });
           }
           break;
         case 'group_fill':
           if (line.groupFilled) {
             if (offer.freeShipping) freeShip(offer);
-            else if (offer.discount) moneyOffers.push({ offer, off: valueOff(offer.discount, line.unitPriceMinor, line.quantity) });
+            else if (offer.discount) moneyOffers.push({ offer, off: valueOff(offer.discount, items) });
           }
           break;
         case 'buy_x_get_y': {
           const set = (offer.minItems ?? 1) + (offer.freeQty ?? 1);
-          const free = Math.floor(line.quantity / set) * (offer.freeQty ?? 1);
-          if (free > 0) moneyOffers.push({ offer, off: free * line.unitPriceMinor });
+          const free = Math.floor(count / set) * (offer.freeQty ?? 1);
+          if (free > 0) moneyOffers.push({ offer, off: cheapest(items, free) });
           break;
         }
         case 'repeat_buyer':
@@ -600,11 +648,11 @@ export function priceBasket(
           const qualifies = line.lockedOfferIds
             ? line.lockedOfferIds.includes(offer.id)
             : offer.kind === 'repeat_buyer' ? who.repeatBuyer : !who.repeatBuyer;
-          if (qualifies && offer.discount) moneyOffers.push({ offer, off: valueOff(offer.discount, line.unitPriceMinor, line.quantity) });
+          if (qualifies && offer.discount) moneyOffers.push({ offer, off: valueOff(offer.discount, items) });
           break;
         }
         case 'prepay':
-          if (line.paidInFull && offer.discount) moneyOffers.push({ offer, off: valueOff(offer.discount, line.unitPriceMinor, line.quantity) });
+          if (line.paidInFull && offer.discount) moneyOffers.push({ offer, off: valueOff(offer.discount, items) });
           break;
       }
     }
@@ -618,11 +666,11 @@ export function priceBasket(
       moneyOffers.map((entry) => ({ parts: [entry], off: entry.off }));
     if (wholesale && groupOff?.offer.discount) {
       const unitAfter = Math.round(line.unitPriceMinor - wholesale.off / line.quantity);
-      const extra = valueOff(groupOff.offer.discount, unitAfter, line.quantity);
+      const extra = valueOff(groupOff.offer.discount, [{ unitMinor: unitAfter, count: line.quantity }]);
       if (extra > 0) candidates.push({ parts: [wholesale, { offer: groupOff.offer, off: extra }], off: wholesale.off + extra });
     }
     const best = candidates.sort((a, b) => b.off - a.off)[0];
-    const discountMinor = Math.min(best?.off ?? 0, Math.max(0, base - 100 * line.quantity));
+    const discountMinor = Math.min(best?.off ?? 0, Math.max(0, base - 100 * count));
     const fullShipping = shippingFor(line.shippingPerItemMinor, line.shippingBands, line.quantity);
     const free = shipFree as { offer: ListingOffer } | null;
     const applied: AppliedOffer[] = [];

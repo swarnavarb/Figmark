@@ -231,10 +231,9 @@ export function actionsFor(
   const actions: OrderAction[] = [];
 
   // Only the buyer pays, and only while nothing has been paid. An order the
-  // seller sent out on trust is still owed: its buyer can pay once it is on
-  // its way or has arrived, too.
-  const payableStatus = order.status === 'pending_payment'
-    || (order.placedAt != null && (order.status === 'shipped' || order.status === 'delivered'));
+  // seller went ahead with on trust is still owed: its buyer can pay at any
+  // point until it is called off, sent or not.
+  const payableStatus = order.status === 'pending_payment' || (order.placedAt != null && !isStopped(order.status));
   // A seller who closed it unpaid has stopped asking for the money.
   const closed = Boolean(order.closure);
   if (side === 'buyer' && !closed && order.paymentStatus === 'unpaid' && payableStatus) {
@@ -346,7 +345,8 @@ export function actionsFor(
   // A delivered order that is still owed money is not finished: the seller
   // may close it, saying why, and until one or the other it stays open.
   const open = isOpenUnpaid(order);
-  if (side === 'seller' && open) actions.push('close');
+  // Not while a payment waits on their answer: closing would write off money that may be there.
+  if (side === 'seller' && open && order.paymentStatus !== 'claimed') actions.push('close');
 
   // A review is earned by a completed transaction, never by an opinion - and
   // a transaction is not complete while it is still owed for, nor while the
@@ -493,6 +493,18 @@ export function isStopped(status: OrderStatus): boolean {
     || status === 'payment_reversal_pending'
     || status === 'cancelled_reversed'
     || status === 'dispute_raised';
+}
+
+/**
+ * Where an order goes back to when the seller takes back "dispatched" or
+ * "delivered": on its way with its lot, confirmed, or - sent on trust before
+ * anything was paid - still waiting for the money, as it was.
+ */
+export function statusBeforeSent(
+  order: Pick<Order, 'paymentStatus' | 'payments'> & Partial<Pick<Order, 'accepted'>>, travelling: boolean,
+): OrderStatus {
+  const neverPaid = order.accepted !== true && (order.paymentStatus === 'unpaid' || order.paymentStatus === 'claimed') && onlyCreditPaid(order);
+  return neverPaid ? 'pending_payment' : travelling ? 'in_fulfilment' : 'confirmed';
 }
 
 /**

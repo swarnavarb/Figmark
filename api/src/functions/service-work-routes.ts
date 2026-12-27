@@ -9,7 +9,7 @@ import type { ArtistProfile, BatteryRule, ForwarderProfile, FreightLane, Post, S
 import { FREIGHT_MODE_LABELS, STORE_KINDS, isLive, laneLabel, liveOfferings, livePlans, rightsIn, storeOf, insuranceQuote, type StoreKind } from '../../../shared/service-stores.js';
 import {
   ARRIVAL_MOVES, CHANNEL_MAX_CHARS, REQUEST_MOVES, answerFor, batteryContentOf, batteryFits, batteryRuleOf,
-  billFor, bookingForm, checkAnswers, coverOwedMinor, estimate, followId, formOf, latestExpiry, planIsFree, quoteIsExpired, quoteIsUsable,
+  billFor, bookingForm, canJoinLot, checkAnswers, coverOntoBill, coverOwedMinor, coverToReturnMinor, estimate, followId, formOf, latestExpiry, planIsFree, quoteIsExpired, quoteIsUsable,
   billQuote, quoteIsOpen, quoteNumber, quoteTerms, readWarehouses, requestActions, addressLine, deliveryOf, needsDelivery, withDelivery, shipsHome, pieceState, PIECE_HOLD_HOURS, PIECE_STATE_LABELS, requestDueMinor, requestLeftMinor, smallestPartMinor, requestIsOpen, requestNumber, parcelLotNumber, PARCEL_AUTO_DELIVER_DAYS, PARCEL_REMIND_AFTER_DAYS, parcelClosesAt, lotStageLabel, LOT_STAGES, statusLabel, storeKey, warehousesOf,
   type ChannelMessage, type CustomQuote, type Dimensions, type ItemRow, type LotParcel, type LotStage, type LotTrack, type LotUpdate, type ParcelLot, type ParcelLotView, type RequestAction, type ServiceRequest, type ServiceWorkDoc, type StoreFollow,
 } from '../../../shared/service-work.js';
@@ -407,9 +407,11 @@ async function changeParcelLots(request: HttpRequest, _context: InvocationContex
     if (!parcel) return error(404, 'not_found', 'One of those parcels is gone.');
     if (!requestIsOpen(parcel)) return error(409, 'not_active', `${parcel.customerName}'s parcel is finished, so it cannot go in a lot.`);
     if (parcel.lotId === lot.id) continue;
+    if (!canJoinLot(parcel)) return error(409, 'too_late_for_lot', `${parcel.customerName}'s parcel has already arrived, been billed or been sent out, so it cannot go in a lot.`);
     if (parcel.lotId) return error(409, 'in_a_lot', `${parcel.customerName}'s parcel is already in another lot. Take it out of that lot first.`);
     alter(id, (row) => {
       if (row.lotId && row.lotId !== lot.id) throw new StaleWriteError(`${row.customerName}'s parcel was just put in another lot.`);
+      if (!canJoinLot(row)) throw new StaleWriteError(`${row.customerName}'s parcel just moved on, so it cannot go in a lot.`);
       row.lotId = lot.id;
       line(row, user.displayName, `Added to lot ${lot.name}.`);
     });
@@ -574,6 +576,10 @@ export async function parcelForDispute(repository: Repo, storeId: string, id: st
   };
 }
 
+/** A bill that came to nothing counts as paid, so the parcel can go out. */
+const nothingToPay = (at: string, by: string): NonNullable<ServiceRequest['payment']> =>
+  ({ amountMinor: 0, reference: 'Nothing to pay', screenshotUrl: null, claimedAt: at, confirmedAt: at, confirmedBy: by });
+
 /** GET /api/service-requests/{kind}/{ownerId}/{id} */
 async function getRequest(request: HttpRequest, _context: InvocationContext) {
   const found = await requestFor(request);
@@ -643,7 +649,7 @@ async function actOnRequest(request: HttpRequest, _context: InvocationContext) {
     case 'decline':
       doc.status = 'declined';
       if (doc.work === 'piece') after.push(() => settlePiece(repository, owner.id, doc, 'release'));
-      told = { to: 'customer', title: `${store.companyName} declined ${refOf(doc)}`, body: note || 'They cannot take this one.' };
+      told = { to: 'customer', title: `${store.companyName} declined ${refOf(doc)}`, body: `${note || 'They cannot take this one.'}${coverToReturnMinor(doc) > 0 ? ` They owe you ${rupees(coverToReturnMinor(doc))} back for the cover.` : ''}` };
       break;
     case 'accept':
       if (input.seenMinor !== undefined && Math.round(Number(input.seenMinor)) !== requestDueMinor(doc)) {
@@ -677,6 +683,13 @@ async function actOnRequest(request: HttpRequest, _context: InvocationContext) {
       if (needsDelivery(doc)) return error(400, 'no_address', 'Add where it should be delivered before you pay.');
       // Checked before any credit is touched: a refusal here must cost nothing.
       const left = requestLeftMinor(doc);
+      if (left <= 0 && doc.billing === 'arrival') {
+        // A bill that came to nothing: there is no transfer to check, so it is settled.
+        doc.payment = nothingToPay(now, user.id);
+        doc.status = 'paid';
+        told = { to: 'store', title: `Nothing to pay on ${refOf(doc)}`, body: 'Send it out for delivery next.' };
+        break;
+      }
       if (left <= 0) return error(409, 'nothing_due', 'There is nothing left to pay on this.');
       const amount = Math.min(left, money(input.amountMinor) || left);
       if (amount < smallestPartMinor(doc)) return error(400, 'too_little', `Pay at least ${rupees(smallestPartMinor(doc))} at a time.`);
@@ -721,9 +734,24 @@ async function actOnRequest(request: HttpRequest, _context: InvocationContext) {
       const said = doc.coverPayment!;
       after.push(() => denied('cover'));
       doc.coverPayment = null;
+      // After the bill there is no "before you send it" left to pay it in: it joins the bill.
+      const billed = coverOntoBill(doc);
+      const over = doc.status === 'cancelled' || doc.status === 'declined';
       told = {
         to: 'customer', title: `Cover payment not received · ${refOf(doc)}`,
-        body: `${doc.storeName} has not received your ${rupees(said.amountMinor)} for the cover.${note ? ` "${note}"` : ''} Check the transfer and pay again.`,
+        body: `${doc.storeName} has not received your ${rupees(said.amountMinor)} for the cover.${note ? ` "${note}"` : ''} ${over
+          ? 'If you did send it, show them the transfer in their channel.'
+          : billed ? `It is on your bill now, which comes to ${rupees(doc.bill!.totalMinor)}. Check the transfer, then pay what is left.` : 'Check the transfer and pay again.'}`,
+      };
+      break;
+    }
+    case 'return_cover': {
+      const back = coverToReturnMinor(doc);
+      const reference = text(input.reference, 80) || null;
+      doc.coverPayment = { ...doc.coverPayment!, returnedAt: now, returnedReference: reference };
+      told = {
+        to: 'customer', title: `${rupees(back)} sent back · ${refOf(doc)}`,
+        body: `${store.companyName} returned what you paid for the cover${reference ? ` (ref ${reference})` : ''}. Check your account; if it has not come, ask them in their channel or raise a dispute.`,
       };
       break;
     }
@@ -801,7 +829,19 @@ async function actOnRequest(request: HttpRequest, _context: InvocationContext) {
       } else after.push(() => forgetHabit(repository, owner.id, 'bill_over_estimate', doc.id));
       doc.bill = { weightKg, box, ...priced, overPct, photoUrls, note, at: now, byName, quote: billQuote(doc) };
       doc.chargeableKg = priced.chargeableKg;
+      // Never paid up front, the cover is a line on this bill and is asked for once.
+      if (doc.coverDue === 'upfront' && !doc.coverPayment) doc.coverDue = 'with_bill';
       doc.status = 'billed';
+      if (priced.totalMinor <= 0) {
+        doc.payment = nothingToPay(now, user.id);
+        doc.status = 'paid';
+        const going = deliveryOf(doc);
+        told = {
+          to: 'customer', title: `${capFirst(refOf(doc))} arrived · nothing to pay`,
+          body: `Weighed ${weightKg} kg. ${going ? `It goes out to ${addressLine(going)} next.` : 'Add where it should be delivered so they can send it.'}`,
+        };
+        break;
+      }
       const where = deliveryOf(doc);
       told = {
         to: 'customer', title: `${capFirst(refOf(doc))} arrived · ${rupees(priced.totalMinor)} to pay`,
@@ -825,7 +865,9 @@ async function actOnRequest(request: HttpRequest, _context: InvocationContext) {
     case 'confirm_cover':
       after.push(() => forgetHabit(repository, owner.id, 'store_denied_payments', `${doc.id}:cover`));
       doc.coverPayment = { ...doc.coverPayment!, confirmedAt: now, confirmedBy: user.id };
-      told = { to: 'customer', title: `Cover confirmed · ${refOf(doc)}`, body: 'Your parcel is covered.' };
+      told = coverToReturnMinor(doc) > 0
+        ? { to: 'customer', title: `Cover payment received · ${refOf(doc)}`, body: `This was called off, so ${store.companyName} owes you ${rupees(coverToReturnMinor(doc))} back.` }
+        : { to: 'customer', title: `Cover confirmed · ${refOf(doc)}`, body: 'Your parcel is covered.' };
       break;
     case 'land':
       doc.status = 'arrived';
@@ -848,6 +890,7 @@ async function actOnRequest(request: HttpRequest, _context: InvocationContext) {
     case 'ship': {
       const awb = text(input.awb, 60);
       if (!awb) return error(400, 'no_awb', 'Give the tracking number.');
+      if (doc.billing === 'arrival' && needsDelivery(doc)) return error(409, 'no_address', `${doc.customerName} has not added a delivery address yet. Ask them for it first.`);
       doc.tracking = { courier: text(input.courier, 60), awb, at: now };
       doc.status = 'shipped';
       told = kind === 'forwarder' || doc.work
@@ -897,7 +940,12 @@ async function actOnRequest(request: HttpRequest, _context: InvocationContext) {
         doc.payment = null;
       }
       if (doc.work === 'piece') after.push(() => settlePiece(repository, owner.id, doc, 'release'));
-      told = { to: 'store', title: `${doc.customerName} cancelled ${refOf(doc)}`, body: note || 'Nothing more to do.' };
+      told = {
+        to: 'store', title: `${doc.customerName} cancelled ${refOf(doc)}`,
+        body: coverToReturnMinor(doc) > 0 ? `${note ? `${note} ` : ''}They paid ${rupees(coverToReturnMinor(doc))} for the cover: send it back and mark it returned.`
+          : doc.coverPayment && !doc.coverPayment.confirmedAt ? `${note ? `${note} ` : ''}They say they paid ${rupees(doc.coverPayment.amountMinor)} for the cover: check whether it arrived.`
+          : note || 'Nothing more to do.',
+      };
       break;
     }
     case 'review': {
@@ -937,6 +985,7 @@ async function actOnRequest(request: HttpRequest, _context: InvocationContext) {
     reject_cover: 'Said the cover payment has not arrived',
     send_in: `Sent it to the warehouse${doc.inbound?.awb ? ` · ${[doc.inbound.courier, doc.inbound.awb].filter(Boolean).join(' ')}` : ''}${doc.awbRepeat ? ' · tracking number already used on another request' : ''}`,
     bill: `Weighed ${doc.bill?.weightKg ?? ''} kg · bill ${rupees(doc.bill?.totalMinor ?? 0)}`,
+    return_cover: `Sent back the ${rupees(doc.coverPayment?.amountMinor ?? 0)} paid for the cover${doc.coverPayment?.returnedReference ? ` (ref ${doc.coverPayment.returnedReference})` : ''}`,
     pay_cover: `Paid the cover ${rupees(doc.coverPayment?.amountMinor ?? 0)}${doc.coverPayment?.reference ? ` (ref ${doc.coverPayment.reference})` : ''}`,
     confirm_cover: 'Confirmed the cover payment arrived',
     address: 'Changed the delivery address',

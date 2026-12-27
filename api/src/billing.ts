@@ -1,3 +1,4 @@
+import { indiaDate } from '../../shared/india-time.js';
 import { randomUUID } from 'node:crypto';
 import { storeCreditLeft } from '../../shared/play.js';
 import {
@@ -430,7 +431,7 @@ export async function sweepFees(repository: Repo, now = Date.now()): Promise<num
     if (statement.locked !== wasLocked) changed += 1;
     const stage = feeReminderStage(statement, after.feeLock?.since ?? null, now);
     if (!stage || index[ownerId]?.remindedFor === stage.key) return;
-    const due = statement.nextDueAt ? new Date(statement.nextDueAt).toLocaleDateString('en-IN', { day: 'numeric', month: 'short' }) : '';
+    const due = statement.nextDueAt ? indiaDate(statement.nextDueAt) : '';
     await notify(repository, [ownerId], stage.overdue
       ? {
         kind: 'platform_fees',

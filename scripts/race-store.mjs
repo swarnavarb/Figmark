@@ -65,3 +65,27 @@ export async function behaveLikeCosmos(repository, dist) {
     repository[name] = async (...args) => { await travel(); return structuredClone(await proto[name].apply(inner, structuredClone(args))); };
   }
 }
+
+const ORDER_LISTS = [
+  'listOrdersForLot', 'listOrdersForBuyer', 'listOrdersForListing', 'listOrdersCommissionedFrom',
+  'listCheckoutDrafts', 'listOrdersAwaitingLot', 'listSellerOrdersIn', 'listOrdersForSeller',
+];
+
+/**
+ * Lists of orders as separate copies too, each with its own version. The lot
+ * view keeps hold of these methods from the moment the repository is made, so
+ * this is called before that; it starts once the function it returns is given
+ * the way to read one order.
+ */
+export async function separateOrderLists(dist) {
+  const { MemoryRepository } = await import(new URL('api/src/data/memory-repository.js', dist));
+  let readOne = null;
+  for (const name of ORDER_LISTS) {
+    const own = MemoryRepository.prototype[name];
+    MemoryRepository.prototype[name] = async function list(...args) {
+      const rows = await own.apply(this, args);
+      return readOne ? (await Promise.all(rows.map((row) => readOne(row.id)))).filter(Boolean) : rows;
+    };
+  }
+  return (read) => { readOne = read; };
+}

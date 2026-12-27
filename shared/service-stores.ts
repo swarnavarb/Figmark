@@ -269,7 +269,7 @@ export const ARTIST_JOB_LABELS: Record<ArtistJobStatus, { label: string; tone: '
 export const ARTIST_JOB_FLOW: readonly ArtistJobStatus[] = ['requested', 'quoted', 'accepted', 'paid', 'working', 'ready', 'shipped', 'completed'];
 
 export type ArtistJobAction =
-  | 'quote' | 'decline' | 'confirm_payment' | 'start' | 'ready' | 'ship'
+  | 'quote' | 'decline' | 'confirm_payment' | 'reject_payment' | 'start' | 'ready' | 'ship'
   | 'accept' | 'pay' | 'cancel' | 'complete';
 
 /** Which side of a commission may press which move, and from where. */
@@ -277,6 +277,8 @@ export const ARTIST_JOB_MOVES: Record<ArtistJobAction, { by: 'artist' | 'buyer';
   quote: { by: 'artist', from: ['requested', 'quoted'] },
   decline: { by: 'artist', from: ['requested', 'quoted'] },
   confirm_payment: { by: 'artist', from: ['accepted'] },
+  // The money never came: the claim is taken back, and the buyer pays again or cancels.
+  reject_payment: { by: 'artist', from: ['accepted'] },
   start: { by: 'artist', from: ['paid'] },
   ready: { by: 'artist', from: ['working'] },
   ship: { by: 'artist', from: ['ready'] },
@@ -295,7 +297,9 @@ export function jobActionsFor(job: Pick<ArtistJob, 'status' | 'payments' | 'meth
     // until then the buyer has nothing more to press, and the artist has
     // nothing to confirm without one.
     if (action === 'pay') return !claimed;
-    if (action === 'confirm_payment') return claimed;
+    if (action === 'confirm_payment' || action === 'reject_payment') return claimed;
+    // Not while the artist checks money the buyer says they sent.
+    if (action === 'cancel') return (job.payments ?? []).length === 0;
     return true;
   });
 }

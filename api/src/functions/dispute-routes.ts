@@ -222,8 +222,9 @@ async function moveHeld(
 
   // A refunded purchase is not something the buyer has; a card for it comes
   // off their collection. A seller-kept or split outcome is a finished trade.
+  let count = async () => {};
   if (order.status === 'refunded') await dropFromCollection(repository, order.buyerId, order.id);
-  else await countCompleted(order, repository);
+  else count = countCompleted(order, repository);
 
   dispute.release = {
     toBuyerMinor: toBuyer,
@@ -235,7 +236,9 @@ async function moveHeld(
   // The dispute is claimed first: if somebody else moved this money a moment
   // ago, this stops here with nothing paid twice.
   await commit(repository, dispute);
-  return repository.updateOrder(order);
+  const saved = await repository.updateOrder(order);
+  await count();
+  return saved;
 }
 
 /**
