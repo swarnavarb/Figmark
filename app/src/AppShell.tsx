@@ -20,6 +20,7 @@ import { useSession } from './session';
 import { DriveWelcome, rememberDriveWelcome } from './components/DriveWelcome';
 import { VerifyNudge, VerifyPrompt } from './components/VerifyNudges';
 import { inviteCodeFor } from './components/inviteCode';
+import { onOpenSearch } from './openSearch';
 import { setPhotoQuery } from './photoQuery';
 import { PageLoading } from './components/Feedback';
 import { TopStrip } from './components/TopStrip';
@@ -115,6 +116,8 @@ export function AppShell() {
     document.head.append(meta);
   }, [tone, pathname]);
 
+  // The shop coach sends sellers here to search with a photo.
+  useEffect(() => onOpenSearch(() => setSearching(true)), []);
   const closeSearch = useCallback(() => setSearching(false), []);
   const submitSearch = useCallback((term: string) => {
     setSearching(false);

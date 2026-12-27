@@ -880,6 +880,21 @@ await check('seller hacks: real buttons, only ones that suit the shop, new ones 
   assert.deepEqual(coach.hacksFor(healthy({ listings: { ...healthy().listings, onSale: 0 } })), [], 'an empty shop has one job first');
 });
 
+await check('photo search and Product DNA: explained, one tap away, and never quoted by the AI', () => {
+  const ask = (question) => coach.answerOffline(question, coach.coachPlan(healthy()));
+  for (const question of ['Who is selling this item?', 'can I scan a photo to find an item', 'who else sells this figure']) {
+    assert.equal(ask(question).source, 'photosearch', question);
+  }
+  for (const question of ['What is Product DNA?', 'what is the typical price of my item']) assert.equal(ask(question).source, 'dna', question);
+  assert.deepEqual(ask('Who is selling this item?').tools, ['photo_search', 'dna']);
+  assert.equal(ask('What do other sellers charge?').source, 'private', 'still nothing about another shop from the coach itself');
+  const tools = coach.SELLER_HACKS.map((hack) => hack.tool);
+  assert.ok(tools.includes('photo_search') && tools.includes('dna'));
+  const brief = coach.coachBrief(healthy(), coach.coachPlan(healthy()));
+  assert.match(brief, /photo_search = Search by photo/);
+  assert.match(brief, /never state those prices or shops yourself/);
+});
+
 await check('festivals: a heads-up about four weeks before, never on the day', () => {
   const at = (iso) => Date.parse(iso);
   assert.equal(coach.seasonAhead(at('2026-11-29T06:00:00Z')).name, 'Christmas');
