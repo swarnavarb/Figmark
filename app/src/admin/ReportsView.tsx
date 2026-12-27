@@ -90,8 +90,8 @@ function ReportCard({ row, onDone }: { row: Row; onDone: () => void | Promise<vo
         <b>
           {row.targetType === 'listing' ? '🔍 Photo check' : row.kind === 'validate' ? '✅ Validation request' : '⚠️ Dispute'} · {REPORT_TARGET_LABELS[row.targetType]}
         </b>
-        <span className={`badge badge--${isOpen ? 'warn' : row.status === 'removed' ? 'danger' : 'ok'}`}>
-          {isOpen ? 'Open' : labelFor(row, row.status as ReportDecision)}
+        <span className={`badge badge--${isOpen || row.status === 'disputed' ? 'warn' : row.status === 'removed' ? 'danger' : 'ok'}`}>
+          {isOpen ? 'Open' : row.status === 'disputed' ? 'With a community manager' : labelFor(row, row.status as ReportDecision)}
         </span>
       </div>
       <blockquote className="notice" style={{ margin: 0, whiteSpace: 'pre-wrap' }}>{row.excerpt}</blockquote>
@@ -124,6 +124,8 @@ function ReportCard({ row, onDone }: { row: Row; onDone: () => void | Promise<vo
             ))}
           </div>
         </>
+      ) : row.status === 'disputed' ? (
+        <span className="faint">Still up, marked as under dispute, until the community manager decides.</span>
       ) : (
         <span className="faint">
           Decided {row.resolvedAt ? timeAgo(row.resolvedAt) : ''}{row.resolvedBy ? ` by ${row.resolvedBy}` : ''}

@@ -1220,6 +1220,8 @@ async function publicProfile(request: HttpRequest, _context: InvocationContext) 
   }
 
   const { user, isStore }: { user: User; isStore: boolean } = found;
+  // Suspended: the page is closed until that is lifted.
+  if (user.suspended) return error(404, 'not_found', 'This page is not available right now.');
   const side = isStore ? 'store' : 'person';
   const followId = isStore ? user.id : personFollowId(user.id);
   const auth = await getAuthService();

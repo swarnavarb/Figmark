@@ -1092,6 +1092,8 @@ export interface PageReviews {
   count: number;
   /** This viewer's own rating, if they have left one. */
   yours: number | null;
+  /** They run or work for this shop, so they cannot rate it. */
+  ownShop?: boolean;
 }
 
 /** One side's record, counted from rows rather than stored. */

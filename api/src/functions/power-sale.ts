@@ -4,6 +4,7 @@ import type { getRepository } from '../data/index.js';
 import { actorName } from '../../../shared/notifications.js';
 import { notify } from './notify.js';
 import { refreshIdentity } from '../shop-identity.js';
+import { itemsHeld } from '../suspension.js';
 
 type Repo = Awaited<ReturnType<typeof getRepository>>;
 
@@ -537,6 +538,7 @@ async function dropItem(
   const item = sale.items[index]!;
   const endsAt = showAt + minutes(sale.windowMinutes);
   const listing = listingFor(sale, item, index, showAt, endsAt);
+  if (itemsHeld(shop)) listing.feeHold = true;
   await once(() => repository.createListing(listing));
   await refreshIdentity(repository, sale.sellerId);
 

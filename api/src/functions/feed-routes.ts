@@ -18,7 +18,7 @@ import { rankPlayers } from '../../../shared/play.js';
 import { monthKey } from '../../../shared/quest.js';
 import { error, handler, json } from './http.js';
 import {
-  ACTION_WEIGHT, GUEST, actorFor, decorate, tasteSignalOf, engagedActors, isBroadcast, mayRead, notYours, readJson, topicKeysOf, type PostCard, type Repo,
+  ACTION_WEIGHT, GUEST, actorFor, decorate, tasteSignalOf, engagedActors, fromSuspended, isBroadcast, mayRead, notYours, readJson, topicKeysOf, type PostCard, type Repo,
 } from './social-routes.js';
 
 /**
@@ -103,7 +103,7 @@ async function savedPosts(request: HttpRequest, _context: InvocationContext) {
   const refs = user.feedPrefs?.saved ?? [];
   const found = await Promise.all(refs.slice(0, 100).map((ref) => repository.getPost(ref.channelId, ref.postId)));
   const readable: Post[] = [];
-  for (const post of found) if (post && (await mayRead(post, viewer.id, repository))) readable.push(post);
+  for (const post of found) if (post && !(await fromSuspended(post, repository)) && (await mayRead(post, viewer.id, repository))) readable.push(post);
   const cards = await decorate(readable, repository, actor);
   return json(200, { posts: cards.map((card) => ({ ...card, saved: true })) });
 }
@@ -428,7 +428,7 @@ async function leaderboard(_request: HttpRequest, _context: InvocationContext) {
   const since = new Date(Date.now() - WEEK_MS).toISOString();
   const week = recent.filter((post) => post.createdAt >= since && !post.repostOf && !post.wallOf
     && (post.channel === 'forum' || (post.reach ?? 'feed') === 'feed')
-    && !moderated.isRemoved(post.channel === 'forum' ? 'forum_post' : 'post', post.id));
+    && !moderated.hides(post));
   const reactions = (post: Post) => post.reactions?.length ?? post.likeCount;
   const votes = (post: Post) => post.poll?.options.reduce((sum, option) => sum + option.voterIds.length, 0) ?? 0;
 
@@ -513,7 +513,7 @@ async function topicPosts(request: HttpRequest, _context: InvocationContext) {
   const screen = screenOf(me);
   const posts = recent.filter((post) => !post.repostOf && !post.wallOf
     && (post.channel === 'forum' || (post.reach ?? 'feed') === 'feed')
-    && !moderated.isRemoved(post.channel === 'forum' ? 'forum_post' : 'post', post.id)
+    && !moderated.hides(post)
     && !screens(screen, post)
     && (hashtagsIn(post.body).includes(key) || (post.flex?.hotspots ?? []).some((spot) => tagKey(spot.label) === key)))
     .slice(0, 40);

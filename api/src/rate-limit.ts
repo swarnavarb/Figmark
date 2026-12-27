@@ -19,7 +19,8 @@ export type Action = 'post' | 'seen' | 'feedpref' | 'comment' | 'react' | 'share
   | 'verify_email' | 'verify_code' | 'verify_phone' | 'verify_aadhaar' | 'verify_review'
   | 'upload' | 'login' | 'signup' | 'login_fail' | 'login_fail_account' | 'handle_check'
   | 'reset' | 'reset_account' | 'reset_guess' | 'export' | 'clienterror' | 'billing' | 'voucher' | 'gift'
-  | 'aiscan' | 'aicoach' | 'paylink' | 'rating' | 'rating_news' | 'moderate' | 'moderate_news';
+  | 'aiscan' | 'aicoach' | 'paylink' | 'rating' | 'rating_news' | 'moderate' | 'moderate_news'
+  | 'dispute' | 'waitlist' | 'waitlist_news' | 'price_news';
 
 const MINUTE = 60_000;
 const HOUR = 3_600_000;
@@ -54,6 +55,13 @@ const LIMITS: Record<Action, { max: number; ms: number }[]> = {
   // A forum's moderators at work, and how often one forum may put its news about one person in front of them.
   moderate: [{ max: 30, ms: MINUTE }, { max: 200, ms: HOUR }],
   moderate_news: [{ max: 5, ms: DAY }],
+  // Disputes about words or people: each takes up a community manager and may hide what somebody wrote.
+  dispute: [{ max: 5, ms: HOUR }, { max: 10, ms: DAY }],
+  // Joining a pre-order's waitlist, and how often one person joining the same one is news to its shop.
+  waitlist: [{ max: 10, ms: MINUTE }, { max: 60, ms: DAY }],
+  waitlist_news: [{ max: 1, ms: DAY }],
+  // Telling everybody who saved an item that it got cheaper: twice a day per item.
+  price_news: [{ max: 2, ms: DAY }],
   want: [{ max: 10, ms: HOUR }],
   offer: [{ max: 30, ms: HOUR }],
   // A studio's payment links and a forwarder's quotes: each one lands on somebody's phone.

@@ -357,7 +357,7 @@ function UserDetail({ id, part, onClose }: { id: string; /** The panel to open a
       <div className="card card--pad stack">
         <span className="card__title">Account</span>
         <p className="faint">
-          Suspending stops them signing in and can be undone. Deleting cannot, and takes everything
+          Suspending stops them signing in, hides their shop, items and posts, and can be undone. Deleting cannot, and takes everything
           above with it.
         </p>
         <div className="row" style={{ flexWrap: 'wrap' }}>

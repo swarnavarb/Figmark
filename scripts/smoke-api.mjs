@@ -12797,6 +12797,12 @@ async function contestedComment(title) {
   const listingId = listing.jsonBody.listing.id;
   const writer = await newBuyer(`${title} writer`);
   const said = await addComment(req({ headers: writer.headers, params: { id: listingId }, body: { body: 'This shop is a scam.' } }), ctx);
+  // One person may only have so many open at once; the oldest of the earlier checks' are over by now.
+  const repository = await getRepository();
+  const open = (await repository.listDisputesForParty('usr_demo'))
+    .filter((entry) => entry.raisedBy === 'usr_demo' && entry.subjectRef && !['resolved', 'withdrawn'].includes(entry.status))
+    .sort((a, b) => b.createdAt.localeCompare(a.createdAt));
+  for (const entry of open.slice(4)) await repository.updateDispute({ ...entry, status: 'withdrawn' });
   const raised = await raiseSubjectDispute(req({
     headers: auth,
     body: { subject: { type: 'comment', id: said.jsonBody.comment.id, parentId: listingId }, reason: 'No order between us exists at all.', managerId: 'usr_escrow_meera' },

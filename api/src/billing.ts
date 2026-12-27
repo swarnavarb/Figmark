@@ -15,6 +15,7 @@ import { requestPartsMinor, storeKey, type ServiceRequest } from '../../shared/s
 import { StaleWriteError } from './data/concurrency.js';
 import type { getRepository } from './data/index.js';
 import { mapLimit } from './data/lot-view.js';
+import { holdItems } from './suspension.js';
 import { notify } from './functions/notify.js';
 import { recordLedgerEntry } from './community.js';
 
@@ -264,9 +265,8 @@ export async function syncFeeLock(repository: Repo, owner: User, statement: FeeS
   }
 
   if (shouldLock !== isLocked) {
-    const listings = await repository.listListings({ sellerId: owner.id, includeHidden: true, limit: 10_000 });
-    const change = listings.filter((listing) => Boolean(listing.feeHold) !== shouldLock && (shouldLock ? listing.status !== 'archived' : true));
-    await mapLimit(change, 8, (listing) => repository.updateListing({ ...listing, feeHold: shouldLock }));
+    // Paid up but suspended: the items stay out of sight until that is lifted.
+    await holdItems(repository, account);
     await notify(repository, [owner.id], shouldLock
       ? {
         kind: 'platform_fees',

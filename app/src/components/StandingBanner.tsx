@@ -60,7 +60,7 @@ export function StandingBanner() {
   }
 
   const isFree = quote ? quote.free : free;
-  const fee = quote && !quote.free ? formatMoney(quote.feeMinor, quote.currency) : null;
+  const fee = quote && !quote.free && quote.feeMinor > 0 ? formatMoney(quote.feeMinor, quote.currency) : null;
   const noManager = Boolean(quote && !quote.free && quote.managers === 0);
 
   return (

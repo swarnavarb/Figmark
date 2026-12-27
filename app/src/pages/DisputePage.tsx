@@ -97,6 +97,8 @@ export function DisputePage() {
         {dispute.subjectState && (
           <p className="faint" style={{ margin: 0 }}>
             {dispute.subjectState === 'hidden' && `Hidden from the public while this dispute is open. Once it is sorted it is either taken down or put back up with a new date.`}
+            {dispute.subjectState === 'disputed' && 'Still public, marked as under dispute, until a community manager decides.'}
+            {dispute.subjectState === 'kept' && 'It stayed up once the dispute was sorted.'}
             {dispute.subjectState === 'taken_down' && 'Taken down by the community manager\'s decision.'}
             {dispute.subjectState === 'republished' && 'Put back up with a new date once the dispute was sorted.'}
           </p>
@@ -343,7 +345,7 @@ function Rounds({ rounds, currency, nameOf, parties, closed = false }: {
           </div>
           <span className="faint">
             {round.payment
-              ? `${round.n === 1 ? 'Raised' : 'Escalated'} by ${nameOf(round.payment.payerId)} · ${formatMoney(round.payment.amountMinor, round.payment.currency || currency)} fee recorded`
+              ? `${round.n === 1 ? 'Raised' : 'Escalated'} by ${nameOf(round.payment.payerId)} · ${round.payment.amountMinor > 0 ? `${formatMoney(round.payment.amountMinor, round.payment.currency || currency)} fee recorded` : 'no fee'}`
               : 'Covered by buyer protection'}
           </span>
           {(round.reassigned ?? []).map((entry) => (
@@ -479,8 +481,8 @@ function DisputeActions({ view, onDone }: { view: DisputeView; onDone: () => Pro
     const fee = view.escalation.feeMinor ?? 0;
     const sure = await confirm({
       title: `Escalate to round ${view.escalation.nextRound}?`,
-      body: `Another community manager, picked by availability, decides it again. The escalation fee is ${formatMoney(fee, view.currency)}, paid through the payment gateway and not refunded. If the first two decisions agree, that is the final result.`,
-      action: `Pay ${formatMoney(fee, view.currency)} and escalate`,
+      body: `Another community manager, picked by availability, decides it again. ${fee > 0 ? `The escalation fee is ${formatMoney(fee, view.currency)}, paid through the payment gateway and not refunded.` : 'There is no fee.'} If the first two decisions agree, that is the final result.`,
+      action: fee > 0 ? `Pay ${formatMoney(fee, view.currency)} and escalate` : 'Escalate',
     });
     if (sure) await run('escalate', () => api.disputeEscalate(dispute.id));
   }
@@ -539,7 +541,7 @@ function DisputeActions({ view, onDone }: { view: DisputeView; onDone: () => Pro
             )}
             {actions.includes('escalate') && (
               <button className="btn btn--ghost btn--sm" disabled={busy !== null} onClick={() => void escalate()}>
-                {busy === 'escalate' ? 'Escalating…' : `Escalate · ${formatMoney(view.escalation.feeMinor ?? 0, view.currency)}`}
+                {busy === 'escalate' ? 'Escalating…' : view.escalation.feeMinor ? `Escalate · ${formatMoney(view.escalation.feeMinor, view.currency)}` : 'Escalate'}
               </button>
             )}
             {actions.includes('withdraw') && (

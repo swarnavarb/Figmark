@@ -3112,7 +3112,7 @@ export interface Dispute extends BaseDocument {
    * community manager's decision or put back up with a new date once it is
    * sorted. Absent on disputes about a person, and on older disputes.
    */
-  subjectState?: 'hidden' | 'taken_down' | 'republished' | null;
+  subjectState?: 'hidden' | 'disputed' | 'taken_down' | 'republished' | 'kept' | null;
   /**
    * Up to three rounds, each decided by a different community manager. Round
    * one is the dispute as raised; two and three are paid escalations. Absent
