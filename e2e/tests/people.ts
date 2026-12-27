@@ -12,6 +12,8 @@ export function watch(page: Page, faults: string[]) {
   page.on('pageerror', (error) => {
     // How Safari's engine words a request cut off by leaving the page; the app catches it.
     if (/due to access control checks/.test(error.message)) return;
+    // The same for a look in the browser's cache (readHandoff in Notifications.tsx, which catches it too).
+    if (error.message === 'Context is stopped') return;
     faults.push(`page error on ${page.url()}: ${error.message}`);
   });
   page.on('response', (response) => {
