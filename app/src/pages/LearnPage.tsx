@@ -99,6 +99,9 @@ export function LearnPage() {
         </ul>
       </nav>
 
+      {/* The first guide opens with all the tours; the others end with their own. */}
+      {tab === doc.tabs[0] && <TourBlocks tab={tab.id} first />}
+
       <Guide key={tab.id} tab={tab} first={tab === doc.tabs[0]} read={readIn(read, tab)}
         next={nextStuck(doc, read, tab.id)} updatedAt={doc.updatedAt}
         onRead={(id) => keep({ ...read, [tab.id]: [...readIn(read, tab), id] })} onChoose={choose} onPicture={setPhoto}
@@ -237,7 +240,7 @@ function Guide({ tab, first, read, next, updatedAt, onRead, onChoose, onPicture,
             onFound={() => setOpen((list) => (list.includes(section.id) ? list : [...list, section.id]))}
             onCut={() => cut(section.id)} onPicture={onPicture} />
         ))}
-        <TourBlocks tab={tab.id} first={first} />
+        {!first && <TourBlocks tab={tab.id} first={false} />}
         {(updatedAt || onReset) && (
           <div className="learn__foot">
             {updatedAt && <p className="faint learn__updated">Last updated {new Date(updatedAt).toLocaleDateString('en-IN', { day: 'numeric', month: 'short', year: 'numeric' })}</p>}
