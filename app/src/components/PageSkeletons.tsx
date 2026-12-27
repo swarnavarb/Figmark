@@ -877,6 +877,7 @@ export function shapeFor(pathname: string): PageShape {
     [/^\/quests$/, 'quests'],
     [/^\/pro$/, 'pro'],
     [/^\/fees$/, 'fees'],
+    [/^\/learn\/./, 'generic'],
     [/^\/learn/, 'learn'],
     [/^\/legal/, 'legal'],
     [/^\/tags\//, 'tag'],

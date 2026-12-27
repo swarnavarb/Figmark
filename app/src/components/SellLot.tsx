@@ -2,7 +2,7 @@ import { useEffect, useRef, useState } from 'react';
 import { useReducedMotion } from '../motion';
 import { ExampleFace } from './ExampleFace';
 import { Icon } from './Icon';
-import { Thing } from './SellFilms';
+import { Thing } from './FilmKit';
 
 /**
  * Lots and routes, as something to try: the seller's ticks on one side, and

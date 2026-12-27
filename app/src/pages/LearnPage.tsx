@@ -5,6 +5,7 @@ import type { LearnDoc, LearnTab } from '@shared/learn';
 import { ApiRequestError, api } from '../api';
 import { LearnText } from '../components/LearnText';
 import { Lightbox } from '../components/Lightbox';
+import { TourBlocks } from '../components/TourBlocks';
 import { PageError } from '../components/ui';
 import '../styles/LearnPage.css';
 
@@ -79,6 +80,8 @@ export function LearnPage() {
             {tab.intro && <p className="learn__intro">{tab.intro}</p>}
           </div>
         </header>
+
+        <TourBlocks tab={tab.id} first={tab === doc.tabs[0]} />
 
         {tab.sections.length > 1 && (
           <nav className="learn__toc" aria-label="In this guide">
