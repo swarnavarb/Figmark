@@ -9,7 +9,10 @@ import { FIND_SLACK, analyseThings, countThings, photoOpinion, readStoredPieces,
 import { fixOpen, fixSettledBy } from '../../../shared/listing-fix.js';
 import { WAIT_MS, learnFromOperator, logCase, opinionWithin, type CaseOutcome, type ItemCount, type SellerChoice } from '../photo-check.js';
 import { thingsInPhoto } from '../photo-things.js';
-import { blocksDna, noteScan, photoDnaRecord, savePhotoDna } from '../photo-dna-gate.js';
+import { blocksDna, noteScan, photoDnaRecord, postedAsCard, savePhotoDna } from '../photo-dna-gate.js';
+import { changeUser } from '../change.js';
+import { sellerPhotos } from '../seller-photos.js';
+import { cleanTags } from '../../../shared/shop-tags.js';
 import { isShareCaption } from '../../../shared/share-captions.js';
 import { MAX_THINGS } from '../../../shared/photo-things.js';
 import { listedInShop, shopRefusal, shopStatusOf } from '../../../shared/shop-status.js';
@@ -30,6 +33,7 @@ import { can } from '../../../shared/stores.js';
 import { AWAITING_LOT_ID, DIRECT_LOT_ID, lotIsDone } from '../../../shared/fulfilment.js';
 import { lotNo, lotNumberFrom, normaliseSteps } from '../../../shared/routes.js';
 import type {
+  ForwarderProfile,
   FirstDibs, Listing, ListingComment, Order, PreOrderFullRule, PreOrderShortRule, RegionBox, StageEvent,
 } from '../../../shared/models.js';
 import { personRef } from '../../../shared/parties.js';
@@ -66,10 +70,9 @@ import {
 import { closeDuePreOrdersSoon, reconcilePreOrder, rosterOf, verifiedReferrer, waitlistPayProblem } from './preorder.js';
 import { FULL_RULES, SHORT_RULES, cutoffProblem, monthIso, releaseProblem, thresholdProblem } from '../../../shared/preorder.js';
 import { ALLOWED_TYPES, MAX_PHOTO_BYTES } from './template-routes.js';
-import { thumbNameOf } from '../storage/types.js';
 import { sniffImageType } from '../storage/sanitize.js';
 import {
- coversNamed, cropPixels, overlapOfBoxes, isolatedFingerprints, itemColour, printsOfPixels, readBox, regionFingerprint, storedPrints,
+ coversNamed, cropPixels, overlapOfBoxes, isolatedFingerprints, itemColour, printsOfPixels, readBox, regionFingerprint,
   storedPrintsAt, tiltedFingerprints,
 } from '../image-hash.js';
 import { decodeJpeg, encodeJpeg, type Raw } from '../storage/compress.js';
@@ -900,6 +903,8 @@ async function photoSales(request: HttpRequest, _context: InvocationContext) {
   // cards, posted before cards were marked: known for certain, never doubted.
   await Promise.all(asks.map(async (ask, at) => {
     if (!ask.name || gates[at] || !isShareCaption(ask.about)) return;
+    // Anybody can send these words about anybody's photo: only the post itself says it is a card.
+    if (!(await postedAsCard(repository, ask.name, ask.by).catch(() => false))) return;
     gates[at] = await savePhotoDna(repository, {
       blobName: ask.name, url: ask.url, state: 'card', why: 'Share card', about: ask.about.slice(0, 300), by: ask.by, decidedBy: null,
     }).catch(() => null);
@@ -1434,7 +1439,7 @@ async function createListing(request: HttpRequest, _context: InvocationContext) 
        one is a pointer, because nothing is travelling it yet. */
     preLotRoute: preLot,
     lotRouteId: body.lotRouteId ?? null,
-    tags: body.tags ?? [],
+    tags: cleanTags(body.tags) ?? [],
     likeCount: 0,
     viewCount: 0,
     bumpedAt: null,
@@ -1741,6 +1746,10 @@ async function reactToComment(request: HttpRequest, _context: InvocationContext)
 
   const repository = await getRepository();
   const kind = body.kind;
+  const listing = await repository.getListing(id);
+  if (!listing || !(await canSee(repository, listing, user.id))) return error(404, 'not_found', 'No such listing.');
+  const slow = await tooFast(user.id, 'react');
+  if (slow) return slow;
   let had = false;
   const comment = await repository.mutateComment(id, commentId, (now) => {
     const others = (now.reactions ?? []).filter((entry) => entry.userId !== user.id);
@@ -1786,18 +1795,25 @@ async function toggleFollow(request: HttpRequest, _context: InvocationContext) {
   if (targetId === user.id) return error(400, 'invalid_request', 'You cannot follow yourself.');
 
   const repository = await getRepository();
-  const target = await repository.getUserById(targetId);
+  let target = await repository.getUserById(targetId);
   if (!target || (!person && !target.sellerProfile)) return error(404, 'not_found', 'Nobody to follow there.');
   const following = await repository.toggleFollow(user.id, sellerId);
   // The count is kept here, once, for both kinds, so every store agrees on it.
   const step = following ? 1 : -1;
-  if (person) target.followerCount = Math.max(0, (target.followerCount ?? 0) + step);
-  else target.sellerProfile!.followerCount = Math.max(0, target.sellerProfile!.followerCount + step);
-  // Every 20 followers opens the shop coach's Prime for 15 days; 100 opens it forever.
-  const prime = !person && following ? primeAfter(target.sellerProfile!.prime, target.sellerProfile!.followerCount) : null;
-  if (prime?.changed) target.sellerProfile!.prime = prime.prime;
-  target.updatedAt = new Date().toISOString();
-  await repository.updateUser(target);
+  const shelf: { prime: ReturnType<typeof primeAfter> | null } = { prime: null };
+  // On the account as it is when it is written: two people following at once both count.
+  const counted = await changeUser(repository, targetId, (now) => {
+    const updatedAt = new Date().toISOString();
+    if (person) return { ...now, followerCount: Math.max(0, (now.followerCount ?? 0) + step), updatedAt };
+    if (!now.sellerProfile) return null;
+    const followerCount = Math.max(0, now.sellerProfile.followerCount + step);
+    // Every 20 followers opens the shop coach's Prime for 15 days; 100 opens it forever.
+    const prime = following ? primeAfter(now.sellerProfile.prime, followerCount) : null;
+    shelf.prime = prime;
+    return { ...now, sellerProfile: { ...now.sellerProfile, followerCount, ...(prime?.changed ? { prime: prime.prime } : {}) }, updatedAt };
+  });
+  if (counted) target = counted;
+  const prime = shelf.prime;
   if (prime?.unlocked) {
     const forever = prime.unlocked === 'forever';
     await notify(repository, storeCrew(target, 'listings'), {
@@ -2397,61 +2413,6 @@ async function photosWithNamedItems(listing: Listing): Promise<Listing['photos']
 }
 
 /**
- * The photos a listing may carry: at most six, exactly one primary, and every
- * one of them this shop's.
- *
- * A photo already on the item (or on the item a private deal is made from) is
- * kept as stored. Anything new must be an upload here - never another server's
- * picture, which would see every viewer load it - and one the shop can call
- * its own: uploaded by the seller or the manager saving, or already on another
- * of the shop's items. Another seller's photo is refused. Null when any photo
- * fails, so the caller refuses the whole request.
- */
-async function sellerPhotos(
-  value: unknown,
-  { sellerId, actorId, kept, repository, listingId }: {
-    sellerId: string; actorId: string; kept: Listing['photos'];
-    repository: Awaited<ReturnType<typeof getRepository>>; listingId?: string;
-  },
-): Promise<Listing['photos'] | null> {
-  if (value === undefined || value === null) return [];
-  if (!Array.isArray(value)) return null;
-  const store = await getPhotoStore();
-  const rows: Listing['photos'] = [];
-  for (const entry of value.slice(0, 6) as { blobName?: unknown; url?: unknown; isPrimary?: unknown }[]) {
-    const url = typeof entry?.url === 'string' ? entry.url.trim() : '';
-    const blobName = typeof entry?.blobName === 'string' ? entry.blobName : '';
-    const isPrimary = entry?.isPrimary === true;
-    const already = kept.find((photo) => (url && photo.url === url) || (blobName && photo.blobName === blobName));
-    if (already) {
-      rows.push({ ...already, isPrimary });
-      continue;
-    }
-    if (!url || url.length > 500) return null;
-    const name = await ownPhotoName(url);
-    if (!name || (blobName && blobName !== name)) return null;
-    const info = await store.publicInfo(name);
-    if (!info) return null;
-    const uploader = info.uploadedBy;
-    let ours = uploader === null ? !info.attachedTo : uploader === actorId || uploader === sellerId;
-    if (!ours && info.attachedTo?.startsWith('listing:')) {
-      const other = info.attachedTo.slice('listing:'.length);
-      ours = other === listingId || (await repository.getListing(other))?.sellerId === sellerId;
-    }
-    if (!ours) return null;
-    // Fingerprinted now - the whole photo and each item in it - so photo
-    // search and "seen for sale" never have to read it again.
-    const prints = await storedPrints(name);
-    rows.push({
-      blobName: name, url, imageHash: prints?.hash ?? null, regions: prints?.regions ?? [], isPrimary,
-      ...(info.hasThumb ? { thumbUrl: store.urlFor(thumbNameOf(name)) ?? undefined } : {}),
-    });
-  }
-  const lead = Math.max(0, rows.findIndex((photo) => photo.isPrimary));
-  return rows.map((photo, index) => ({ ...photo, isPrimary: index === lead }));
-}
-
-/**
  * POST /api/listings/{id}/edit - change an item's details, stock or expiry.
  *
  * Also how an expired item is made available again: a new expiry in the future
@@ -2496,9 +2457,7 @@ async function editListing(request: HttpRequest, _context: InvocationContext) {
     if (cleaned.error) return error(400, 'invalid_listing', cleaned.error);
     attributes = cleaned.attributes;
   }
-  const tags = Array.isArray(body.tags)
-    ? [...new Set(body.tags.filter((tag): tag is string => typeof tag === 'string').map((tag) => tag.trim().replace(/^#/, '')).filter(Boolean))].slice(0, 20)
-    : undefined;
+  const tags = cleanTags(body.tags);
   // Bought once, it stays the item that was bought (shared/listing-lock.ts).
   const locked = lockedChange(listing, {
     ...(body.title !== undefined ? { title: body.title.trim() } : {}),
@@ -2777,6 +2736,27 @@ async function deleteListing(request: HttpRequest, _context: InvocationContext) 
 }
 
 /** GET /api/forwarders - the freight forwarder directory. */
+const publicForwarder = (store: ForwarderProfile) => ({
+  companyName: store.companyName,
+  handle: store.handle ?? null,
+  directorySlug: store.directorySlug,
+  description: store.description,
+  tagline: store.tagline ?? '',
+  logoUrl: store.logoUrl ?? null,
+  coverUrl: store.coverUrl ?? null,
+  accent: store.accent ?? 'aqua',
+  city: store.city ?? '',
+  country: store.country ?? '',
+  since: store.since ?? null,
+  links: store.links ?? [],
+  contactEmail: store.contactEmail || null,
+  contactPhone: store.contactPhone || null,
+  trust: store.trust,
+  routes: store.routes,
+  lanes: store.lanes ?? [],
+  claimedMonthlyCapacityKg: store.claimedMonthlyCapacityKg,
+});
+
 async function forwarders(request: HttpRequest, _context: InvocationContext) {
   const repository = await getRepository();
   const all = await repository.listForwarders();
@@ -2784,7 +2764,8 @@ async function forwarders(request: HttpRequest, _context: InvocationContext) {
 
   const entries = all
     .filter((user) => user.forwarderProfile !== null && isLive(user.forwarderProfile) && !user.suspended)
-    .map((user) => ({ id: user.id, ...user.forwarderProfile! }))
+    // What the public store page shows, and nothing else on the profile: not its bank, team, papers or review.
+    .map((user) => ({ id: user.id, ...publicForwarder(user.forwarderProfile!) }))
     .filter((entry) =>
       !route
         ? true

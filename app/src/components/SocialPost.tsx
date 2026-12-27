@@ -664,9 +664,9 @@ function SocialPostCardView({
               </button>
             </>
           )}
-          {(social.mine || canModerate) && (
+          {(social.mine || canModerate || social.runs) && (
             <button type="button" role="menuitem" className="is-danger" onClick={() => void remove()}>
-              <Icon name="trash" size={15} /> {social.mine ? 'Delete post' : 'Remove post (moderator)'}
+              <Icon name="trash" size={15} /> {social.mine ? 'Delete post' : canModerate ? 'Remove post (moderator)' : 'Remove from your channel'}
             </button>
           )}
         </div>

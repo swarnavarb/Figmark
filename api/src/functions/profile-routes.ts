@@ -20,7 +20,7 @@ import { confirmDetailsOn } from './order-routes.js';
 import { reviewSide } from '../../../shared/storefront.js';
 import { GONE_STATUSES } from '../../../shared/customers.js';
 import { sellerTierOf, verifiedChecks } from '../../../shared/verification.js';
-import { ownPhotoName, ownPhotos } from '../storage/index.js';
+import { getPhotoStore, ownPhotoName, ownPhotos } from '../storage/index.js';
 import { claimPhotos } from '../storage/release.js';
 
 /** The page a page-review request is about: `?side=store` or the person's own. */
@@ -514,13 +514,22 @@ async function saveReversalDetails(request: HttpRequest, _context: InvocationCon
     return error(400, 'invalid_details', 'Add how you are paid, the account/UPI/identifier, and the name on it.');
   }
 
+  // The QR is a picture uploaded here, like a shop's: a link would open wherever its writer likes.
+  const qr = typeof body.qrCodeUrl === 'string' ? body.qrCodeUrl.trim() : '';
+  const kept = Boolean(qr) && qr === record.reversalDetails?.qrCodeUrl;
+  const qrName = qr && qr.length <= 500 ? await ownPhotoName(qr) : null;
+  const qrOwner = qrName && !kept ? (await (await getPhotoStore()).publicInfo(qrName))?.uploadedBy : user.id;
+  if (qr && (!qrName || qrOwner !== user.id)) {
+    return error(400, 'invalid_photo', 'Upload the payment QR code here; links to images are not accepted.');
+  }
+
   const now = new Date().toISOString();
   record.reversalDetails = {
     method: method.slice(0, 60),
     identifier: identifier.slice(0, 120),
     accountName: accountName.slice(0, 120),
     notes: body.notes?.trim().slice(0, 300) || null,
-    qrCodeUrl: body.qrCodeUrl?.trim() || null,
+    qrCodeUrl: qr || null,
     updatedAt: now,
   };
   record.updatedAt = now;

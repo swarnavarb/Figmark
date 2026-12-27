@@ -278,6 +278,8 @@ export interface User extends BaseDocument {
    * handles existed do not carry one; the API backfills on read.
    */
   username?: string;
+  /** Where this person's own chats are kept once they have changed username: the first one they had. Server only. */
+  chatAddress?: string;
   /**
    * Accounts this one will not take messages from. By account rather than
    * handle, so a blocked person cannot come back as their shop.
@@ -672,6 +674,8 @@ export interface SellerProfile {
    * the same namespace instead of borrowing one.
    */
   username?: string;
+  /** Where the shop's chats are kept once it has changed username: the first one it had. Server only. */
+  chatAddress?: string;
   storefrontName: string;
   bio: string;
   /** As stored, always 'unverified': read `sellerTierOf` instead. */
@@ -881,6 +885,8 @@ export interface StoreCore {
    * slug (see `storeChatHandle`).
    */
   handle?: string | null;
+  /** Where the store's chats are kept once it has changed username: the first one it had. Server only. */
+  chatAddress?: string;
   /** URL slug for the public store page. */
   directorySlug: string;
   description: string;
@@ -4101,8 +4107,10 @@ export interface Forum extends BaseDocument {
  * always a handle plus the account that actually typed it.
  */
 export interface MessageParty {
-  /** Username, without the `@`. */
+  /** Username, without the `@`. In a stored message, the address the chat is kept under (see `voices.ts`). */
   handle: string;
+  /** Their username now, when it is not the address. Never stored or sent out. */
+  username?: string;
   /** The account this handle resolves to; a store's is its owner. */
   userId: string;
   /** True when the handle is a storefront rather than a person. */

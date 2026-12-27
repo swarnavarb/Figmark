@@ -388,6 +388,8 @@ export interface PostSocial {
    * whose post it is - the one who shortlists, picks winners and judges.
    */
   host?: boolean;
+  /** Whether you look after the shop channel this post is in, so you may take it down. */
+  runs?: boolean;
 }
 
 /** One row in "who reacted". */

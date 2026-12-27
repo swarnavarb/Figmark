@@ -16,6 +16,7 @@ import type {
   Dispute, Follow, Forum, WaitlistEntry, Like, Listing, ListingComment, Lot, Message, Order, Post, Notification, PowerSale, Review, SiteContent, StoreReview, User, Want, WantOffer, WantSeeker,
 } from '../../../shared/models.js';
 import { handleKey } from '../../../shared/handles.js';
+import { namesHeld } from '../voices.js';
 import type { StoreKind } from '../../../shared/service-stores.js';
 import { BUMP_TOP_MS, newestOrder, popularity, searchWords } from '../../../shared/catalog.js';
 import { settleDeal } from '../../../shared/deals.js';
@@ -944,6 +945,16 @@ export class CosmosRepository implements Repository {
     await this.container('messages').item(id, threadId).delete().catch(ignoreMissing);
   }
 
+  async getMessage(threadId: string, id: string): Promise<Message | null> {
+    try {
+      const { resource } = await this.container('messages').item(id, threadId).read<Message>();
+      return resource ?? null;
+    } catch (error) {
+      if (isNotFound(error)) return null;
+      throw error;
+    }
+  }
+
   async mutateMessage(threadId: string, id: string, change: (doc: Message) => Message | null): Promise<Message | null> {
     return this.mutateIn('messages', threadId, id, change);
   }
@@ -1290,6 +1301,10 @@ export class CosmosRepository implements Repository {
     } catch {
       return null;
     }
+  }
+
+  async createWant(want: Want): Promise<Want | null> {
+    return this.createOnce('wants', want);
   }
 
   async saveWant(want: Want): Promise<Want> {
@@ -1790,8 +1805,7 @@ export class CosmosRepository implements Repository {
     for (const identifier of identifiersOf(user)) {
       await this.container('identifiers').item(identifier, identifier).delete().catch(ignoreMissing);
     }
-    for (const handle of [user.username, user.sellerProfile?.username, user.forwarderProfile?.handle, user.artistProfile?.handle]) {
-      if (!handle) continue;
+    for (const handle of namesHeld(user)) {
       const key = handleKey(handle);
       await this.container('identifiers').item(key, key).delete().catch(ignoreMissing);
     }

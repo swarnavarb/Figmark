@@ -532,11 +532,14 @@ async function wantIt(request: HttpRequest, _context: InvocationContext) {
   }
   const now = new Date().toISOString();
   const linked = new Set(dna.links.filter((entry) => entry.kind === 'want').map((entry) => entry.id));
-  const running = (await repository.listWantsBy(user.id))
-    .find((want) => linked.has(want.id) && want.status === 'open' && want.expiresAt > now);
+  const before = (await repository.listWantsBy(user.id)).filter((want) => linked.has(want.id));
+  const running = before.find((want) => want.status === 'open' && want.expiresAt > now);
   if (running) return json(200, { want: { id: running.id, buyerId: running.buyerId, expiresAt: running.expiresAt }, existing: true });
 
+  const last = before.map((want) => want.id).sort().at(-1) ?? '';
   const made = await createWant(repository, user, {
+    // One hunt after the ones before it: both halves of a double tap name the same one.
+    id: stableId('wnt', dna.id, user.id, String(before.length), last),
     title: dna.name.slice(0, 90),
     details: '',
     category: dna.category,
@@ -548,6 +551,7 @@ async function wantIt(request: HttpRequest, _context: InvocationContext) {
   });
   if (typeof made === 'string') return error(400, 'invalid_want', made);
   if ('refusal' in made) return made.refusal;
+  if (made.existing) return json(200, { want: { id: made.want.id, buyerId: made.want.buyerId, expiresAt: made.want.expiresAt }, existing: true });
   await addLink(repository, dna.id, { kind: 'want', id: made.want.id, partition: made.want.buyerId, by: 'owner', at: now });
   return json(201, { want: { id: made.want.id, buyerId: made.want.buyerId, expiresAt: made.want.expiresAt }, existing: false });
 }
@@ -723,8 +727,11 @@ async function shareReview(repository: Repo, review: StoreReview, dna: ProductDn
     })).catch(() => null);
     if (changed) return changed.id;
   }
+  // Named by the review (and the post it had before, if that one was deleted), so two taps post once.
+  const id = stableId('pst', review.id, review.postId ?? '');
+  if (await repository.getPost(review.authorId, id)) return id;
   const post = await repository.createPost({
-    id: `pst_${randomUUID().slice(0, 12)}`,
+    id,
     channelId: review.authorId,
     channel: 'seller',
     kind: 'update',
@@ -748,6 +755,11 @@ async function shareReview(repository: Repo, review: StoreReview, dna: ProductDn
     dnaReview: tag,
     createdAt: review.updatedAt,
     updatedAt: review.updatedAt,
+  }).catch(async (err: unknown) => {
+    // The other tap posted it between the look and the write.
+    const there = await repository.getPost(review.authorId, id);
+    if (there) return there;
+    throw err;
   });
   // The photos are the review's: the post only shows them, so deleting the
   // post leaves them with the review (see storage/release.ts).

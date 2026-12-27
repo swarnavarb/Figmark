@@ -15,6 +15,7 @@ import type {
   Dispute, Follow, Forum, WaitlistEntry, Like, Listing, ListingComment, Lot, Message, Order, Post, Notification, PowerSale, Review, SiteContent, StoreReview, User, Want, WantOffer, WantSeeker,
 } from '../../../shared/models.js';
 import { handleKey } from '../../../shared/handles.js';
+import { namesHeld } from '../voices.js';
 import { STORE_KINDS, storeOf, type StoreKind } from '../../../shared/service-stores.js';
 import { matchesKind, matchesSearch, newestOrder, popularity } from '../../../shared/catalog.js';
 import { settleDeal } from '../../../shared/deals.js';
@@ -759,6 +760,11 @@ export class MemoryRepository implements Repository {
     this.messages.delete(id);
   }
 
+  async getMessage(threadId: string, id: string): Promise<Message | null> {
+    const message = this.messages.get(id);
+    return message?.threadId === threadId ? message : null;
+  }
+
   async mutateMessage(_threadId: string, id: string, change: (doc: Message) => Message | null): Promise<Message | null> {
     return this.mutateIn(this.messages, id, change);
   }
@@ -786,6 +792,12 @@ export class MemoryRepository implements Repository {
 
   async getWant(id: string, _buyerId?: string): Promise<Want | null> {
     return this.wants.get(id) ?? null;
+  }
+
+  async createWant(want: Want): Promise<Want | null> {
+    if (this.wants.has(want.id)) return null;
+    this.wants.set(want.id, want);
+    return want;
   }
 
   async saveWant(want: Want): Promise<Want> {
@@ -1252,8 +1264,7 @@ export class MemoryRepository implements Repository {
     // an identifier left pointing at a deleted row locks that email or handle
     // out of the marketplace forever.
     for (const identifier of identifiersOf(user)) this.identifiers.delete(identifier);
-    if (user.username) this.handles.delete(handleKey(user.username));
-    if (user.sellerProfile?.username) this.handles.delete(handleKey(user.sellerProfile.username));
+    for (const name of namesHeld(user)) this.handles.delete(handleKey(name));
     this.users.delete(id);
     // What only made sense with the account, as the Cosmos store does it.
     const drop = <T>(map: Map<string, T>, gone: (row: T) => boolean) => {

@@ -43,6 +43,7 @@ import { notify, notifyBuyers, orderNames } from './notify.js';
 import { gistOf } from '../../../shared/notifications.js';
 import { messageFromShop } from './message-routes.js';
 import { threadIdFor } from '../../../shared/handles.js';
+import { personVoice, shopVoice } from '../voices.js';
 import { orderMoney, rupees } from '../../../shared/payments.js';
 import { receiveFirst, readyToSend, receivedNotice, shippingDueWords, syncShippingDue } from '../shipping-due.js';
 import { error, handler, json } from './http.js';
@@ -2021,8 +2022,8 @@ async function paymentReminder(request: HttpRequest, _context: InvocationContext
   const DAY = 86_400_000;
   const recent = await repository.listNotifications(first!.buyerId, 50);
   const sentBell = recent.some((row) => (row.kind === 'seller_nudge' || row.kind === 'payment_reminder') && row.title === title && Date.now() - Date.parse(row.createdAt) < DAY);
-  const handles = [shop?.sellerProfile?.username, buyer?.username];
-  const thread = handles.every(Boolean) ? threadIdFor(handles[0]!, handles[1]!) : null;
+  const ends = [shop && shopVoice(shop), buyer && personVoice(buyer)];
+  const thread = ends[0] && ends[1] ? threadIdFor(ends[0].handle, ends[1].handle) : null;
   const sentMessage = thread
     ? (await repository.listMessages(thread, 30)).some((message) => message.from.userId === first!.sellerId
       && Boolean(message.link?.label.endsWith('& pay')) && Date.now() - Date.parse(message.createdAt) < DAY)

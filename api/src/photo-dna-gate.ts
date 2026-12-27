@@ -2,7 +2,7 @@ import type { Post } from '../../shared/models.js';
 import { isShareCaption } from '../../shared/share-captions.js';
 import type { getRepository } from './data/index.js';
 import { forgetPhoto } from './photo-sales.js';
-import { ownPhotoName } from './storage/index.js';
+import { getPhotoStore, ownPhotoName } from './storage/index.js';
 
 /**
  * Which photos carry no Product DNA, and which staff should look at.
@@ -114,6 +114,21 @@ export async function noteScan(
 export async function listPhotoDna(repository: Repository): Promise<PhotoDnaRecord[]> {
   const rows = await repository.listSiteContentRange(PHOTO_DNA_PREFIX, PHOTO_DNA_END);
   return rows.map((row) => row.data as PhotoDnaRecord | null).filter((row): row is PhotoDnaRecord => Boolean(row?.blobName));
+}
+
+/** Whether this person uploaded a photo and posted it under words Figmark wrote for a share card. */
+export async function postedAsCard(repository: Repository, blobName: string, by: string | null): Promise<boolean> {
+  if (!by || !(await uploadedBy(blobName, by))) return false;
+  for (const post of await repository.listPostsByAuthor(by)) {
+    if (!isShareCaption(post.body)) continue;
+    for (const url of [post.photoUrl, ...(post.photoUrls ?? [])]) if (url && (await ownPhotoName(url)) === blobName) return true;
+  }
+  return false;
+}
+
+/** Whether a photo is this person's own upload: putting somebody else's in a post says nothing about it. */
+export async function uploadedBy(blobName: string, userId: string): Promise<boolean> {
+  return (await (await getPhotoStore()).publicInfo(blobName))?.uploadedBy === userId;
 }
 
 /**

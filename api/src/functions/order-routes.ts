@@ -7,6 +7,7 @@ import { createHash, randomUUID } from 'node:crypto';
 import { app, type HttpRequest, type InvocationContext } from '@azure/functions';
 import { REVIEW_DIRECTIONS, type DisputeReason } from '../../../shared/enums.js';
 import { threadIdFor } from '../../../shared/handles.js';
+import { keptVoice, orderVoice } from '../voices.js';
 import {
   REVIEW_PHOTO_MAX,
   type CreditRecord, type Dispute, type DisputeTopic, type Message, type MessageParty, type Order, type PaymentClaim, type PaymentRecord,
@@ -20,7 +21,7 @@ import { applyLoyaltyOff, checkoutLoyalty } from '../loyalty.js';
 import { directRefusal, noteSellerCancel } from '../cancel-watch.js';
 import { creditStoreId, directPaused } from '../../../shared/billing.js';
 import { cancellationImpact, prepaySavingMinor, repriceBasket } from '../offers.js';
-import { CREDIT_OFFER_MAX_TIMES, choiceLink, isOfferChoice, orderMessage } from '../offer-refund.js';
+import { CREDIT_OFFER_MAX_TIMES, choiceLink, choiceMessage, isOfferChoice, orderMessage, settlePriceChange } from '../offer-refund.js';
 import type { StoreCredit } from '../../../shared/play.js';
 
 import { personRef, sellerRef } from '../../../shared/parties.js';
@@ -1166,6 +1167,7 @@ async function settleClaim(request: HttpRequest, _context: InvocationContext) {
   const now = new Date().toISOString();
   const wasCancelled = order.status === 'cancelled';
   const claim = order.paymentClaim;
+  let owedBefore = 0;
   // An "I paid" on an order nothing was ever paid on is what keeps an item
   // reserved. Denied, the seller chooses: give the buyer a second chance, or
   // put the item back on sale. Asked without a choice, it goes back on sale.
@@ -1191,6 +1193,7 @@ async function settleClaim(request: HttpRequest, _context: InvocationContext) {
       order.acceptedAt = order.acceptedAt ?? now;
     }
     order.paymentMethod = 'direct';
+    owedBefore = orderMoney(order).outstandingMinor;
     record(order, {
       kind: claim?.plan === 'additional' ? 'additional' : (claim?.plan ?? 'full'),
       method: 'direct',
@@ -1263,6 +1266,11 @@ async function settleClaim(request: HttpRequest, _context: InvocationContext) {
     owedBack = callOffOrder(order, order.cancelReason, user.id, 'seller');
   }
 
+  // The price came down while the claim waited - a second item joined an offer,
+  // say - so they sent more than it costs now: the rest is theirs back.
+  const opened = body.accept && !isStopped(order.status) && (claim?.amountMinor ?? 0) > owedBefore
+    ? settlePriceChange(order, now) : null;
+
   order.updatedAt = now;
   // The money arrived: now it is a sale, and counts as sold.
   await syncSoldCount(repository, order);
@@ -1296,6 +1304,8 @@ async function settleClaim(request: HttpRequest, _context: InvocationContext) {
     body: body.accept ? order.itemName : reason,
     link: `/order/${order.id}`,
   });
+  const choice = opened === 'opened' || opened === 'changed' ? (order.credits ?? []).find(isOfferChoice) : null;
+  if (choice) await orderMessage(repository, order, 'seller', choiceMessage(order, choice), choiceLink(order));
 
   return json(200, { order });
 }
@@ -2747,9 +2757,7 @@ async function systemMessage(repository: Repo, from: User, to: User, body: strin
   // The order's seller speaks as their storefront, not as the person behind it:
   // the buyer bought from the shop, and the shop's inbox is where the seller
   // (and anyone helping run it) will look for the reply.
-  const party = (user: User): MessageParty => (user.id === sellerId && user.sellerProfile?.username
-    ? { handle: user.sellerProfile.username, userId: user.id, isStore: true, displayName: user.sellerProfile.storefrontName }
-    : { handle: user.username ?? user.id, userId: user.id, isStore: false, displayName: user.displayName });
+  const party = (user: User) => keptVoice(orderVoice(user, sellerId));
   const fromParty = party(from);
   const toParty = party(to);
   const now = new Date().toISOString();

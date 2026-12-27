@@ -82,7 +82,7 @@ function PollFoot({ poll, children }: { poll: PollView; children?: ReactNode }) 
       {poll.reward && (
         <span className="pplay__chip pplay__chip--gold" title="Store credit for whoever picked the winner">
           🎁 {formatMoney(poll.reward.amountMinor, 'INR')} credit for the winning side
-          {poll.reward.paidCount ? ` · paid ${poll.reward.paidCount}` : ` · first ${poll.reward.maxVoters}`}
+          {poll.reward.paidCount ? ` · paid ${poll.reward.paidCount}` : ` · first ${poll.reward.maxVoters} with a verified phone`}
         </span>
       )}
       {poll.stock && <span className="pplay__chip pplay__chip--lime">📦 Helps decide what's stocked</span>}
@@ -294,7 +294,7 @@ export function PollPlay({ card, photos, disabled, vote }: {
       {post.debate?.prize && (
         <p className="pplay__prize">
           🎁 <strong>{formatMoney(post.debate.prize.amountMinor, 'INR')}</strong> store credit from {post.debate.prize.storeName} for the best argument
-          <span className="faint"> · {post.debate.prize.judge === 'store' ? 'the shop picks' : 'most liked wins'}</span>
+          <span className="faint"> · {post.debate.prize.judge === 'store' ? 'the shop picks' : 'most liked wins, with a verified phone'}</span>
           {post.debate.prize.terms && <PrizeTerms terms={post.debate.prize.terms} />}
         </p>
       )}
@@ -674,7 +674,7 @@ export function GuessPlay({ card, disabled, onCard }: { card: PostCard; disabled
         <p className="pplay__prize">
           🎁 <strong>{formatMoney(prize.amountMinor, 'INR')}</strong> store credit from {prize.storeName}
           <span className="faint">
-            {' · '}{prize.judge === 'store' ? 'the shop picks a winner' : prize.winners > 1 ? `the ${prize.winners} closest win` : 'the closest wins'}
+            {' · '}{prize.judge === 'store' ? 'the shop picks a winner' : prize.winners > 1 ? `the ${prize.winners} closest win` : 'the closest wins'}{prize.judge === 'store' ? '' : ', with a verified phone'}
           </span>
           {prize.terms && <PrizeTerms terms={prize.terms} />}
         </p>

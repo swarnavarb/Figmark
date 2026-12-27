@@ -349,3 +349,15 @@ export function earnedTags(orders: readonly {
   // No "100+ orders delivered": how much a shop has sold is never shown to buyers.
   return out;
 }
+
+/** The most tags one item carries, and how long each may be. */
+export const ITEM_TAGS_MAX = 20;
+export const ITEM_TAG_CHARS = 40;
+
+/** An item's tags as saved: short, once each, a handful. Undefined when none were sent. */
+export function cleanTags(value: unknown): string[] | undefined {
+  if (!Array.isArray(value)) return undefined;
+  const words = value.filter((tag): tag is string => typeof tag === 'string')
+    .map((tag) => tag.trim().replace(/^#/, '').slice(0, ITEM_TAG_CHARS).trim()).filter(Boolean);
+  return [...new Set(words)].slice(0, ITEM_TAGS_MAX);
+}

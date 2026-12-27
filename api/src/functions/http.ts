@@ -49,7 +49,7 @@ export function json(status: number, body: unknown, cookies: string[] = []): Htt
  */
 const STORE_FIELDS = new Set([
   '_rid', '_self', '_etag', '_attachments', '_ts', '_parts', 'passwordHash', 'googleSub', 'searchKey', 'mfa', 'challenges', 'viewLog',
-  'restockWatch', 'stockHolds',
+  'restockWatch', 'stockHolds', 'chatAddress',
 ]);
 
 /**
