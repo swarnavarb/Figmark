@@ -38,6 +38,7 @@ import { AddressForm, emptyAddressInput, usePinPlace } from './Shipping';
 import { RaiseDisputeModal } from './DisputeFlows';
 import { PARCEL_CUSTOMER_REASONS, PARCEL_REASON_LABELS, PARCEL_STORE_REASONS, parcelDisputeReason } from '@shared/disputes';
 import { ProofPicker } from './ProofPicker';
+import { RestockChoice } from './RestockChoice';
 
 /**
  * The pieces every screen of a store's direct work is drawn from: the page a
@@ -824,6 +825,8 @@ export function RequestActions({ view, team, onChanged }: {
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const words = actionLabelsFor(request);
+  const [calling, setCalling] = useState(false);
+  const [restock, setRestock] = useState<boolean | null>(null);
 
   // Paying in parts: how much of it this transfer was.
   const [part, setPart] = useState(false);
@@ -1047,6 +1050,21 @@ export function RequestActions({ view, team, onChanged }: {
           <button type="submit" className="btn svk-acts__wide" disabled={busy || !cStars || !reviewWordsOk(cReview)}>{busy ? <Spinner size={14} /> : null} Post rating</button>
         </form>
       )}
+      {/* Once it is agreed, calling it off is the artist's alone, with a reason - and for a piece, what becomes of it. */}
+      {actions.includes('decline') && !actions.includes('quote') && (calling ? (
+        <form className="svk-acts__form" onSubmit={submit('decline', { note, ...(request.work === 'piece' ? { restock } : {}) })}>
+          <label className="field svk-acts__wide"><span>Why is this being cancelled</span>
+            <input value={note} onChange={(e) => setNote(e.target.value)} maxLength={500} placeholder="Damaged, sold at a fair, the customer asked…" />
+            <span className="field__hint">{request.customerName || 'The customer'} is told this.</span></label>
+          {request.work === 'piece' && <div className="svk-acts__wide"><RestockChoice piece quantity={1} value={restock} onChange={setRestock} /></div>}
+          <div className="row svk-acts__wide">
+            <button type="submit" className="btn btn--danger" disabled={busy || note.trim().length < 4 || (request.work === 'piece' && restock === null)}>{busy ? 'Cancelling…' : 'Cancel order'}</button>
+            <button type="button" className="btn btn--quiet" disabled={busy} onClick={() => setCalling(false)}>Back</button>
+          </div>
+        </form>
+      ) : (
+        <button type="button" className="btn btn--quiet btn--sm" disabled={busy} onClick={() => setCalling(true)}>Cancel order</button>
+      ))}
       {actions.includes('cancel') && (
         <button type="button" className="btn btn--quiet btn--sm" disabled={busy} onClick={() => void act('cancel')}>{words.cancel}</button>
       )}

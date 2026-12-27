@@ -133,10 +133,17 @@ await check('a studio can say a payment never arrived, and the buyer pays again 
   await good(act({ action: 'reject_payment', note: 'nothing came' }));
   const { artistJob } = await order(id);
   assert.equal(artistJob.payments.length, 0);
-  assert.deepEqual(jobActionsFor(artistJob, 'buyer').sort(), ['cancel', 'pay']);
+  assert.deepEqual(jobActionsFor(artistJob, 'buyer'), ['pay'], 'agreed, so no longer the buyer\'s to cancel');
+  assert.deepEqual(jobActionsFor(artistJob, 'artist'), ['decline'], 'but still the artist\'s');
+  await refused(call(ST.commissionActRoute, buyer, id, { action: 'cancel' }));
+  await refused(act({ action: 'decline' }), 400);
   await good(pay());
   await good(act({ action: 'confirm_payment' }));
   assert.equal((await order(id)).artistJob.status, 'paid');
+  assert.ok(!jobActionsFor((await order(id)).artistJob, 'artist').includes('decline'), 'not once it is paid for');
+  await changeOrder(id, { artistJob: { ...artistJob, status: 'accepted', payments: [] } });
+  await good(act({ action: 'decline', note: 'fully booked' }));
+  assert.equal((await order(id)).artistJob.status, 'cancelled');
 });
 
 console.log('Transit cover and parcels');

@@ -233,11 +233,40 @@ await check('a cancelled piece goes back on sale however busy the studio\'s acco
     return save.call(repository, user);
   };
   try {
-    const done = await to(W.requestActRoute, buyer, { kind: 'artist', ownerId: owner.id, id: request.id }, { action: 'cancel' });
+    const done = await to(W.requestActRoute, await signIn(owner.email), { kind: 'artist', ownerId: owner.id, id: request.id }, { action: 'decline', note: 'Buyer changed their mind', restock: true });
     assert.equal(done.status, 200, JSON.stringify(done.jsonBody));
   } finally { repository.updateUser = save; }
   const after = (await repository.getUserById(owner.id)).artistProfile.portfolio.find((row) => row.id === piece.id);
   assert.equal(after.heldFor ?? null, null);
+});
+
+console.log('Cancelling with an artist');
+await check('only the artist cancels a piece somebody bought, and says whether it goes back on sale', 1, async () => {
+  const owner = (await repository.listServiceStoreOwners('artist'))[0];
+  const artist = await signIn(owner.email);
+  for (const restock of [true, false]) {
+    const buyer = await newBuyer();
+    const piece = { id: `pc_ask_${restock}`, url: '/api/photos/p.jpg', title: 'Painting', caption: '', availability: 'ready', priceMinor: 500_000, heldFor: null, soldAt: null };
+    const fresh = await repository.getUserById(owner.id);
+    await changeUser(owner.id, { artistProfile: { ...fresh.artistProfile, portfolio: [piece, ...(fresh.artistProfile.portfolio ?? [])] } });
+    const { request, actions } = await good(to(W.buyPieceRoute, buyer, { ownerId: owner.id, pieceId: piece.id }, {}));
+    assert.ok(!actions.includes('cancel'), 'no button for the buyer');
+    const act = (who, body) => to(W.requestActRoute, who, { kind: 'artist', ownerId: owner.id, id: request.id }, body);
+    const now = async () => (await repository.getUserById(owner.id)).artistProfile.portfolio.find((row) => row.id === piece.id);
+    assert.equal((await act(buyer, { action: 'cancel' })).status, 409);
+    assert.equal((await act(buyer, { action: 'decline', note: 'I changed my mind', restock })).status, 409, 'nor by the artist\'s own move');
+    assert.equal((await act(artist, { action: 'decline', restock })).jsonBody.error, 'no_reason');
+    assert.equal((await act(artist, { action: 'decline', note: 'Damaged' })).jsonBody.error, 'choose_stock');
+    assert.equal((await now()).heldFor, request.id, 'still theirs until it is answered');
+    const done = await good(act(artist, { action: 'decline', note: 'It got damaged', restock }));
+    assert.equal(done.request.status, 'cancelled');
+    const after = await now();
+    assert.equal(after.heldFor, null);
+    assert.equal(after.availability, restock ? 'ready' : 'unavailable');
+    const again = await to(W.buyPieceRoute, await newBuyer(), { ownerId: owner.id, pieceId: piece.id }, {});
+    assert.equal(again.status, restock ? 201 : 409);
+    assert.ok((await about(buyer.id, 'service_store')).some((note) => /cancelled/.test(note.title) && /damaged/.test(note.body)));
+  }
 });
 
 console.log('The same news twice');

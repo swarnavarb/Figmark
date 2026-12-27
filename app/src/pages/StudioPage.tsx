@@ -333,6 +333,7 @@ function PieceView({ piece, store, isTeam, signedIn, chatHref, onClose }: {
                 <li><Icon name="lock" size={13} /> Held for you while you pay — nobody else can buy it</li>
                 <li><Icon name="check" size={13} /> Pay the artist direct, with a screenshot as proof</li>
                 <li><Icon name="truck" size={13} /> Dispatched with tracking; closes when you say you have it</li>
+                <li><Icon name="user" size={13} /> Once you buy it, only the artist can cancel</li>
               </ul>
             </div>
           )}

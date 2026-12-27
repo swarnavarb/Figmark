@@ -1332,6 +1332,8 @@ function JobCard({ ownerId, row, onChanged }: { ownerId: string; row: ArtistJobR
   const [error, setError] = useState<string | null>(null);
   const label = ARTIST_JOB_LABELS[job.status];
 
+  const [calling, setCalling] = useState(false);
+
   async function act(event: FormEvent | null, action: ArtistJobRow['actions'][number]) {
     event?.preventDefault();
     setBusy(true);
@@ -1392,6 +1394,19 @@ function JobCard({ ownerId, row, onChanged }: { ownerId: string; row: ArtistJobR
               </div>
             </form>
           )}
+          {row.actions.includes('decline') && !row.actions.includes('quote') && (calling ? (
+            <form className="sc-job__form" onSubmit={(event) => void act(event, 'decline')}>
+              <label className="field sc-job__wide"><span>Why is this being cancelled</span>
+                <input value={note} onChange={(e) => setNote(e.target.value)} maxLength={500} placeholder="Fully booked, the buyer asked…" />
+                <span className="field__hint">{row.buyer.name} is told this.</span></label>
+              <div className="row sc-job__wide">
+                <button type="submit" className="btn btn--danger" disabled={busy || note.trim().length < 4}>Cancel commission</button>
+                <button type="button" className="btn btn--quiet" disabled={busy} onClick={() => setCalling(false)}>Back</button>
+              </div>
+            </form>
+          ) : (
+            <button type="button" className="btn btn--quiet btn--sm" disabled={busy} onClick={() => setCalling(true)}>Cancel commission</button>
+          ))}
           {row.actions.includes('confirm_payment') && (
             <button type="button" className="btn" disabled={busy} onClick={() => void act(null, 'confirm_payment')}>
               <Icon name="check" size={14} /> The money arrived

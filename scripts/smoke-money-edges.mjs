@@ -431,19 +431,21 @@ await check('cancelled before the studio confirmed it: store credit spent on it 
   await good(act(meera, id, { action: 'pay', address }));
   const spent = async () => (await repository.getUserById(meera.id)).storeCredits[0].spentMinor;
   assert.equal(await spent(), 40_000);
-  await good(act(meera, id, { action: 'cancel' }));
+  assert.equal((await act(meera, id, { action: 'cancel' })).status, 409, 'only the artist cancels what was agreed');
+  await good(act(seller, id, { action: 'decline', note: 'No time this month' }));
   assert.equal(await spent(), 0);
 });
 
-await check('money said to be sent has to be answered before the customer can cancel', async () => {
+await check('money said to be sent has to be answered before the artist can cancel', async () => {
   const { request: { id } } = await good(W.buyPieceRoute(req({ headers: meera.headers, params: { ownerId: seller.id, pieceId: 'p1' }, body: {} }), ctx));
   const { url } = await photos.upload(new Uint8Array(Buffer.from('PNG')), 'image/png', meera.id);
   await good(act(meera, id, { action: 'pay', address, useCredit: false, screenshotUrl: url }));
-  assert.equal((await act(meera, id, { action: 'cancel' })).status, 409);
+  assert.equal((await act(seller, id, { action: 'decline', note: 'Sold at a fair', restock: false })).status, 409);
   const [held] = (await repository.getUserById(seller.id)).artistProfile.portfolio;
   assert.equal(held.heldFor, id, 'the piece stays theirs');
   await good(act(seller, id, { action: 'reject_payment' }));
-  await good(act(meera, id, { action: 'cancel' }));
+  assert.equal((await act(meera, id, { action: 'cancel' })).status, 409);
+  await good(act(seller, id, { action: 'decline', note: 'Not paid for', restock: true }));
 });
 
 /* ── Figmark's fee ─────────────────────────────────────────────────────── */
