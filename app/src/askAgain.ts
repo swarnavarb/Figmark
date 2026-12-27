@@ -10,8 +10,11 @@
  * item's page, which counts a view.
  */
 const OPENING_READS = /^\/api\/(bootstrap$|feed\?|social\/discover\?(stream|lists|finds)=1)/;
-/** Slower than a running copy ever answers, far quicker than a new one starts. */
-const LATE_MS = 2000;
+/**
+ * Longer than a busy copy takes, so a server that is only slow is not sent twice
+ * the requests; far quicker than a request stuck behind a new copy is answered.
+ */
+const LATE_MS = 4000;
 
 export function fetchOpening(url: string, init: RequestInit = {}): Promise<Response> {
   if (!OPENING_READS.test(url)) return fetch(url, init);
