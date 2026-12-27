@@ -624,6 +624,64 @@ const journey: Film = {
   },
 };
 
+/** An item on the shelf: sold, handed to a courier, delivered in days. */
+const inhand: Film = {
+  steps: 4,
+  draw: (s) => (
+    <>
+      <Pill x={16} y={12} w={110} text="In hand" fill={GOLD} ink={INK} />
+      <Card x={16} y={48} w={140} art={<Thing kind="shoe" />} title="Sneakers" sub="On your shelf" />
+      <Card x={172} y={48} w={132} face={1} title="Meera" sub="Bought it" on={s >= 1} />
+      <path d="M46 128h228" stroke="#FFFFFF" strokeWidth="4" strokeLinecap="round" opacity="0.45" />
+      <circle cx="46" cy="128" r="7" fill="#FFFFFF" /><circle cx="274" cy="128" r="7" fill="#FFFFFF" />
+      <text x="46" y="156" textAnchor="middle" className="sfilm-t1 sfilm-white">You</text>
+      <text x="274" y="156" textAnchor="middle" className="sfilm-t1 sfilm-white">Meera</text>
+      <Move x={s >= 3 ? 274 : 46} y={128} on={s >= 2}><g transform="translate(-15 -15)"><Thing kind="box" size={30} /></g></Move>
+      <Pill x={85} y={142} w={150} text={s >= 4 ? 'There in 4 days' : 'With the courier'} on={s >= 2} fill={s >= 4 ? GREEN : '#150F2E'} />
+    </>
+  ),
+};
+
+/** An item still abroad: sold while it travels, then sent on from India. */
+const importing: Film = {
+  steps: 5,
+  draw: (s) => {
+    const at = s >= 5 ? 2 : s >= 3 ? 1 : 0;
+    return (
+      <>
+        <Pill x={16} y={12} w={110} text="Import" fill={GOLD} ink={INK} />
+        <Card x={16} y={48} w={140} art={<Thing kind="robot" />} title="Robot" sub={at === 2 ? 'Arrived' : at === 1 ? 'On its way' : 'Still in Japan'} />
+        <Card x={172} y={48} w={132} face={2} title="Dev" sub="Bought it" on={s >= 1} />
+        <path d="M46 124h228" stroke="#FFFFFF" strokeWidth="4" strokeLinecap="round" opacity="0.45" />
+        {['Japan', 'You', 'Dev'].map((name, n) => (
+          <g key={name} transform={`translate(${46 + n * 114} 124)`}><circle r="7" fill="#FFFFFF" /><text y="28" textAnchor="middle" className="sfilm-t1 sfilm-white">{name}</text></g>
+        ))}
+        <Move x={46 + at * 114} y={124} on={s >= 2}><g transform="translate(-15 -15)"><Thing kind="box" size={30} /></g></Move>
+        <Pill x={138} y={12} w={166} text={s >= 5 ? 'Delivered' : 'Dev follows each step'} on={s >= 4} fill={s >= 5 ? GREEN : '#150F2E'} />
+      </>
+    );
+  },
+};
+
+/** What a buyer reads on each item before paying. */
+const labels: Film = {
+  steps: 3,
+  draw: (s) => (
+    <>
+      {([['shoe', 'Sneakers', 'In hand', '3 to 5 days'], ['robot', 'Robot', 'Import', '41 to 48 days'], ['box', 'Kit', 'Pre-order', '60 to 70 days']] as const).map(([kind, name, state, days], n) => (
+        <g key={name} transform={`translate(${12 + n * 100} 18)`}>
+          <Sheet x={0} y={0} w={94} h={138}>
+            <g transform="translate(25 12)"><Thing kind={kind} size={44} /></g>
+            <text x="47" y="76" textAnchor="middle" className="sfilm-t1">{name}</text>
+            <Pill x={8} y={84} w={78} text={state} fill={GOLD} ink={INK} on={s >= n + 1} />
+            <In x={47} y={125} on={s >= n + 1}><text textAnchor="middle" className="sfilm-t2">{days}</text></In>
+          </Sheet>
+        </g>
+      ))}
+    </>
+  ),
+};
+
 /** Setting a drop up: two prices and how long the first one lasts. */
 const prices: Film = {
   steps: 4,
@@ -781,7 +839,7 @@ const bump: Film = {
 };
 
 export const FILMS = {
-  protect, journey, prices, queue, notify, raise, talk, market, costs, contest, bump,
+  protect, journey, inhand, importing, labels, prices, queue, notify, raise, talk, market, costs, contest, bump,
   direct, proof, advance, remind, free, refund,
   scan, quick, bulk, preorder, offers,
   forwarder,

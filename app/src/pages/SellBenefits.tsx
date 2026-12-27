@@ -49,6 +49,16 @@ const SPOTLIGHTS: Spotlight[] = [
     ],
   },
   {
+    id: 'stock', short: 'In hand and import', sky: '#8F4A0B', title: 'Sell what you have, or what is on its way',
+    text: 'You don’t need the item on your shelf to sell it. Say where it is when you list it, and Figmark handles each kind the right way.',
+    points: [
+      { film: 'inhand', name: 'In hand', text: 'It is with you and ready to send. When it sells, book a courier and add the tracking number. It doesn’t need a lot.' },
+      { film: 'importing', name: 'Import', text: 'It is coming from abroad. Sell it while it travels, put it in a lot, and buyers follow it from your supplier to their door.' },
+      { film: 'preorder', name: 'Pre-order', text: 'You haven’t bought it yet. Buyers book first, and you order from your supplier once enough of them have. You choose how many you need and when booking closes.' },
+      { film: 'labels', name: 'Buyers know before they pay', text: 'Every item says which kind it is and how many days it should take, so nobody expects an import to arrive tomorrow.' },
+    ],
+  },
+  {
     id: 'drops', short: 'Live drops', sky: '#8A1C4E', title: 'Launch it at one price, list it at a higher one', pro: true,
     text: 'Drop anything you sell to your followers at a special price for a set time. When the time is up, Figmark lists it in the Shop at the higher price for you.',
     points: [
@@ -96,7 +106,6 @@ const CHAPTERS: Chapter[] = [
       { film: 'scan', title: 'One photo, many items', text: 'Photograph the whole shelf. Figmark picks out each item, and you give each its own name and price. Sold ones are crossed off the photo.' },
       { film: 'quick', title: 'Quick fills', text: 'Save the details you type every time, like category, shipping and delivery days. Next time, one tap fills the form and you only add what is different.' },
       { film: 'bulk', title: 'Bulk listing', text: 'Got a spreadsheet? Paste it or upload the file, and each row becomes a draft. Add photos and publish when you are ready.' },
-      { film: 'preorder', title: 'Pre-orders', text: 'Let buyers book first, and order from your supplier once enough of them have. You choose how many you need and when booking closes, so you never guess.' },
       { film: 'offers', title: 'Twelve kinds of offer', text: 'Bundles, wholesale prices, early-bird prices, buy two get one, free shipping and more. The discount is worked out for the buyer at checkout.' },
     ],
   },
@@ -242,7 +251,7 @@ function Why({ join, login }: { join: () => void; login: () => void }) {
       <div className="sellb__pitch">
         <h1>{['Why', 'sell', 'on', 'Figmark?'].map((word, n) => <span key={word} style={{ animationDelay: `${n * 70}ms` }}>{word} </span>)}</h1>
         <p>
-          Because it does the work around the selling. Figmark is <b>a tool</b> that keeps your business organised, from stock and orders to shipments and payments.
+          Because it does the work around the selling, whether your items are in hand or on their way from abroad. Figmark is <b>a tool</b> that keeps your business organised, from stock and orders to shipments and payments.
           It is <b>a social marketplace</b> where collectors find you, follow you and buy. It is <b>a marketing tool</b> that helps you bring more people in, and <b>an assistant</b> that
           tells you what to do next. And buyers can <b>pay you directly</b>, to your own UPI or bank account.
         </p>
