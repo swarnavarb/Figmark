@@ -12,6 +12,7 @@ import { addWant, emptyQuestState, wantTallyFrom } from '../../../shared/quest.j
 import { dnasLinked, removeLink } from '../dna.js';
 import { tooFast } from '../rate-limit.js';
 import { getRepository } from '../data/index.js';
+import { stableId } from '../stable-id.js';
 import { error, handler, json } from './http.js';
 import { notify } from './notify.js';
 import { matchesSearch } from '../../../shared/catalog.js';
@@ -489,7 +490,7 @@ async function offer(request: HttpRequest, _context: InvocationContext) {
   const now = new Date().toISOString();
 
   const answer: WantOffer = {
-    id: existing?.id ?? `wof_${randomUUID().slice(0, 12)}`,
+    id: existing?.id ?? stableId('wof', want.id, answerer, voice),
     wantId: want.id,
     sellerId: answerer,
     sellerName: who.name,
@@ -501,14 +502,17 @@ async function offer(request: HttpRequest, _context: InvocationContext) {
     createdAt: existing?.createdAt ?? now,
     updatedAt: now,
   };
-  const saved = await repository.saveWantOffer(answer);
+  // One answer per voice, however many times it is sent at once: only the one
+  // that got there first is news, and any other is an edit of it.
+  const made = existing ? null : await repository.createWantOffer(answer);
+  const saved = made ?? await repository.saveWantOffer(answer);
 
   // Counted on the hunt so the board can say how much interest there is
   // without reading every answer to every row.
-  if (!existing) {
-    want.offerCount += 1;
-    want.updatedAt = now;
-    await repository.saveWant(want);
+  let offerCount = want.offerCount;
+  if (made) {
+    const counted = await repository.mutateWant(want.id, want.buyerId, (fresh) => ({ ...fresh, offerCount: fresh.offerCount + 1, updatedAt: now }));
+    offerCount = counted?.offerCount ?? offerCount;
   }
 
   // Everybody who put their name to this hears about it: the person who asked,
@@ -517,14 +521,14 @@ async function offer(request: HttpRequest, _context: InvocationContext) {
   //
   // Only on a new answer. Somebody editing their own wording is not news, and
   // a notification for it would teach people to ignore the rest.
-  if (!existing) {
+  if (made) {
     await notifySeekers(repository, want, who.name);
   }
 
   // A shop answering with an item it sells says so on its feed too, and the
   // post is shown first to everybody hunting for it - the people most likely
   // to buy it - before it has to earn a wider audience like any new post.
-  if (!existing && voice === 'shop' && listingId) {
+  if (made && voice === 'shop' && listingId) {
     const seekers = await repository.listWantSeekers(want.id);
     await repository.createPost({
       id: `pst_${randomUUID().slice(0, 12)}`,
@@ -554,7 +558,7 @@ async function offer(request: HttpRequest, _context: InvocationContext) {
     });
   }
 
-  return json(existing ? 200 : 201, { offer: saved, offerCount: want.offerCount });
+  return json(made ? 201 : 200, { offer: saved, offerCount });
 }
 
 /**
@@ -656,23 +660,26 @@ async function alsoMe(request: HttpRequest, _context: InvocationContext) {
   const existing = seekers.find((seeker) => seeker.userId === user.id);
   const now = new Date().toISOString();
 
+  // Counted only when this tap is the one that changed it: a second one at
+  // the same moment finds it done.
+  let moved = 0;
   if (existing) {
-    await repository.deleteWantSeeker(existing.id, want.id);
-    want.seekerCount = Math.max(0, (want.seekerCount ?? seekers.length) - 1);
+    if (await repository.deleteWantSeeker(existing.id, want.id)) moved = -1;
   } else {
-    await repository.saveWantSeeker({
-      id: `wsk_${randomUUID().slice(0, 12)}`,
+    const made = await repository.createWantSeeker({
+      id: stableId('wsk', want.id, user.id),
       wantId: want.id,
       userId: user.id,
       createdAt: now,
       updatedAt: now,
     });
-    want.seekerCount = (want.seekerCount ?? seekers.length) + 1;
+    if (made) moved = 1;
   }
 
-  want.updatedAt = now;
-  await repository.saveWant(want);
-  return json(200, { joined: !existing, seekerCount: want.seekerCount });
+  const saved = await repository.mutateWant(want.id, want.buyerId, (fresh) => (moved === 0 ? null : {
+    ...fresh, seekerCount: Math.max(0, (fresh.seekerCount ?? seekers.length) + moved), updatedAt: now,
+  }));
+  return json(200, { joined: !existing, seekerCount: saved?.seekerCount ?? 0 });
 }
 
 /**
@@ -695,11 +702,9 @@ async function close(request: HttpRequest, _context: InvocationContext) {
   }
 
   const now = new Date().toISOString();
-  want.status = 'closed';
-  want.closedAt = now;
-  want.updatedAt = now;
-
-  return json(200, { want: card(await repository.saveWant(want)) });
+  const saved = await repository.mutateWant(want.id, want.buyerId, (fresh) => ({ ...fresh, status: 'closed', closedAt: now, updatedAt: now }));
+  if (!saved) return error(404, 'not_found', 'That hunt is gone.');
+  return json(200, { want: card(saved) });
 }
 
 export const wantsBoardRoute = handler(board);

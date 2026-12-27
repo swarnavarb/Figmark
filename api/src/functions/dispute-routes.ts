@@ -16,11 +16,14 @@ import { personRef, sellerRef } from '../../../shared/parties.js';
 import { roundFeeMinor } from '../../../shared/settings.js';
 import { getAuthService } from '../auth/index.js';
 import { staffMfaMissing } from '../auth/mock-provider.js';
+import { changeOrder } from '../change.js';
+import { StaleWriteError } from '../data/concurrency.js';
 import { getRepository } from '../data/index.js';
+import { stableId } from '../stable-id.js';
 import { countCompleted, dropFromCollection } from '../delivery.js';
 import {
-  Refusal, activeAlert, activeNotices, availableManagers, bringReleaseUpToDate, bringUpToDate, chargeFee, favouredName, finalizeDecided,
-  commit, holdSubject, isManager, loadLedger, settleSubject, takeDownSubject, managerName, newRound, openCaseCount, orderOf, payoutRef, personName, sideName, pickManager,
+  Busy, Refusal, activeAlert, activeNotices, availableManagers, bringReleaseUpToDate, bringUpToDate, favouredName, feeGst, finalizeDecided,
+  commit, holdSubject, isManager, loadLedger, settleSubject, takeDownSubject, managerName, newRound, openCaseCount, orderOf, payoutRef, personName, quoteFee, recordFee, sideName, pickManager,
   pickManagerFor, recordSettled, releaseOrderFromDispute,
 } from '../community.js';
 import { rupees } from '../../../shared/payments.js';
@@ -267,7 +270,12 @@ function protectionActive(order: Order): boolean {
  * round: on a protected payment, an available manager, free; otherwise the manager
  * the raiser picked (or, if they left it, the system's choice), paid through
  * the gateway. Indexes it on the order so it is never raised twice, and tells
- * the other side and the manager. The caller saves the order.
+ * the other side and the manager.
+ *
+ * The record is claimed first, then the order, and only then is the fee
+ * taken: of two opened at the same moment, one is refused before it costs
+ * anything. `mark` puts whatever else the dispute changes on the order, as the
+ * order is when it is saved; false means it can no longer have this dispute.
  */
 export async function openDisputeRecord(
   repository: Repo,
@@ -283,20 +291,22 @@ export async function openDisputeRecord(
     amountMinor?: number | null;
     managerId?: string | null;
   },
-): Promise<Dispute> {
+  mark: (fresh: Order, record: Dispute) => void | false,
+): Promise<{ dispute: Dispute; order: Order }> {
   // One matter, one dispute: nobody - either side - opens a second one on an
   // order while one is still being worked.
-  const open = (await repository.listDisputesForOrder(order.id)).filter((entry) => !isClosed(entry));
-  if (open.length > 0) {
-    throw new Refusal(409, 'already_disputed', 'This order already has a dispute open. Add to that one instead.');
-  }
+  const taken = () => new Refusal(409, 'already_disputed', 'This order already has a dispute open. Add to that one instead.');
+  const before = await repository.listDisputesForOrder(order.id);
+  if (before.some((entry) => !isClosed(entry))) throw taken();
 
   const settings = await marketSettings(repository);
   const parties = [order.buyerId, order.sellerId];
   const now = new Date().toISOString();
-  const id = `dsp_${randomUUID().slice(0, 12)}`;
+  // The order's next dispute, whoever opens it: two at once are the same one.
+  const id = stableId('dsp', order.id, String(before.length));
 
   let round;
+  let charge: (() => Promise<void>) | null = null;
   if (protectionActive(order)) {
     // Bought with the protection: the manager assigned to the purchase hears
     // it, and the fee for that was paid at checkout. If they are no longer a
@@ -311,10 +321,12 @@ export async function openDisputeRecord(
     // judge at all. The system assigns whoever is available.
     const manager = await pickManager(repository, parties);
     if (!manager) throw new Refusal(409, 'no_manager', 'No community manager is available to take this right now.');
-    const payment = await chargeFee(repository, {
-      kind: 'dispute', payerId: input.raisedBy, amountMinor: settings.disputeFeeMinor, currency: order.currency,
+    const fee = {
+      kind: 'dispute' as const, payerId: input.raisedBy, amountMinor: settings.disputeFeeMinor, currency: order.currency,
       reference: id, managerId: manager.id,
-    }, settings);
+    };
+    const payment = quoteFee(fee, settings, await feeGst(repository, fee.kind));
+    charge = () => recordFee(repository, fee, payment);
     round = newRound(1, manager, 'system', settings, payment, null);
   }
   // Round one cannot be decided until the other side has had its days, so
@@ -348,12 +360,27 @@ export async function openDisputeRecord(
     createdAt: now,
     updatedAt: now,
   };
-  await repository.createDispute(record);
+  if (!await repository.createDispute(record)) throw taken();
 
-  order.disputeLinks = [...(order.disputeLinks ?? []), {
-    id, topic: input.topic, subject: record.subject!, raisedBy: input.raisedBy, raisedSide: input.side, raisedAt: now,
-  }];
-  order.updatedAt = now;
+  const saved = await changeOrder(repository, order.id, (fresh) => {
+    if (mark(fresh, record) === false) return null;
+    fresh.disputeLinks = [...(fresh.disputeLinks ?? []), {
+      id, topic: input.topic, subject: record.subject!, raisedBy: input.raisedBy, raisedSide: input.side, raisedAt: now,
+    }];
+    fresh.updatedAt = now;
+    return fresh;
+  }).catch((err: unknown) => {
+    // Refused, so it is taken back below. On any other failure the order may
+    // have been saved, and a held payment must not be frozen by a dispute that is gone.
+    if (err instanceof StaleWriteError) return null;
+    throw err;
+  });
+  if (!saved) {
+    // The order would not have it: nobody was told, and nothing was charged.
+    await repository.deleteDispute(order.id, id);
+    throw new Refusal(409, 'changed_meanwhile', 'This order just changed. Reload it and try again.');
+  }
+  if (charge) await charge();
 
   // The other end of the trade, and the manager deciding it: a dispute nobody
   // was told about is one that runs down its clock unanswered.
@@ -377,7 +404,7 @@ export async function openDisputeRecord(
     link: `/dispute/${id}`,
   });
 
-  return record;
+  return { dispute: record, order: saved };
 }
 
 /* ── Raising ─────────────────────────────────────────────────────────────── */
@@ -435,17 +462,18 @@ async function open(request: HttpRequest, _context: InvocationContext) {
   const evidence = evidenceFrom(body.evidence, user.id);
   if (evidence === null) return error(400, 'invalid_evidence', 'Evidence must be http(s) links or uploaded screenshots.');
 
-  const record = await openDisputeRecord(repository, order, {
+  const { dispute } = await openDisputeRecord(repository, order, {
     raisedBy: user.id, side, topic: 'held_payment', reasonCode, reason, evidence, amountMinor: order.hold.amountMinor,
+  }, (fresh, record) => {
+    // Released or taken up by another dispute since it was read: nothing left to freeze.
+    if (fresh.hold.disputeId || !actionsFor(fresh, user.id).includes('dispute')) return false;
+    // The hold freezes: no auto-release can run while this is open, whichever
+    // side opened it.
+    fresh.hold = { ...fresh.hold, state: 'disputed', disputeId: record.id, autoReleaseAt: null };
+    note(fresh, `${side === 'buyer' ? 'Buyer' : 'Seller'} opened a dispute.`, user.id);
   });
 
-  // The hold freezes: no auto-release can run while this is open, whichever
-  // side opened it.
-  order.hold = { ...order.hold, state: 'disputed', disputeId: record.id, autoReleaseAt: null };
-  note(order, `${side === 'buyer' ? 'Buyer' : 'Seller'} opened a dispute.`, user.id);
-  await repository.updateOrder(order);
-
-  return json(201, { dispute: record });
+  return json(201, { dispute });
 }
 
 /**
@@ -537,20 +565,21 @@ async function raise(request: HttpRequest, _context: InvocationContext) {
   }
 
   const partition = subjectPartition(type, targetId);
-  const already = (await repository.listDisputesForOrder(partition)).filter((entry) => !isClosed(entry));
-  if (already.length > 0) {
-    return error(409, 'already_disputed', 'This is already under dispute. Only one can be open at a time.');
-  }
+  const before = await repository.listDisputesForOrder(partition);
+  const taken = () => error(409, 'already_disputed', 'This is already under dispute. Only one can be open at a time.');
+  if (before.some((entry) => !isClosed(entry))) return taken();
 
   const settings = await marketSettings(repository);
   // Assigned by the system, never picked by the raiser.
   const manager = await pickManager(repository, [user.id, ownerId]);
   if (!manager) return error(409, 'no_manager', 'No community manager is available to take this right now. Try again soon.');
   const now = new Date().toISOString();
-  const id = `dsp_${randomUUID().slice(0, 12)}`;
-  const payment = await chargeFee(repository, {
-    kind: 'dispute', payerId: user.id, amountMinor: settings.disputeFeeMinor, currency: 'INR', reference: id, managerId: manager.id,
-  }, settings);
+  // Its next dispute, whoever raises it: two at once are the same one.
+  const id = stableId('dsp', partition, String(before.length));
+  const fee = {
+    kind: 'dispute' as const, payerId: user.id, amountMinor: settings.disputeFeeMinor, currency: 'INR', reference: id, managerId: manager.id,
+  };
+  const payment = quoteFee(fee, settings, await feeGst(repository, fee.kind));
   const round = newRound(1, manager, 'system', settings, payment, null);
   round.decideBy = inDays(settings.responseDays + settings.decisionDays);
 
@@ -578,6 +607,7 @@ async function raise(request: HttpRequest, _context: InvocationContext) {
     resolutionNote: null,
     resolvedAt: null,
     subjectRef,
+    ...(subjectIsContent(type) ? { subjectState: 'hidden' as const } : {}),
     rounds: [round],
     managerIds: [manager.id],
     escalateBy: null,
@@ -586,9 +616,11 @@ async function raise(request: HttpRequest, _context: InvocationContext) {
     createdAt: now,
     updatedAt: now,
   };
+  // Claimed before the fee is taken or anything is hidden.
+  if (!await repository.createDispute(record)) return taken();
+  await recordFee(repository, fee, payment);
   // Hidden from the public from now until it is sorted.
   await holdSubject(repository, record, user.id, user.displayName ?? 'Someone');
-  await repository.createDispute(record);
 
   const what = DISPUTE_SUBJECT_LABELS[type].toLowerCase();
   await notify(repository, [ownerId], {
@@ -679,34 +711,48 @@ async function reply(request: HttpRequest, _context: InvocationContext) {
   const user = await auth.requireAuth(request);
   const repository = await getRepository();
 
-  const found = await loadDispute(request, repository, user.id);
+  let found = await loadDispute(request, repository, user.id);
   if ('refusal' in found) return found.refusal;
-  const { dispute, order } = found;
 
   const body = await bodyOf<{ body?: string; evidence?: unknown }>(request);
   if (!body) return error(400, 'invalid_body', 'Request body must be JSON.');
-
-  if (!communityActionsFor(dispute, user.id).includes('reply')) {
-    return error(409, 'closed', isClosed(dispute) ? 'This dispute is settled.'
-      : dispute.status === 'decided' ? 'The chat closed when the decision was recorded. It opens again if the dispute is escalated.'
-      : 'Only the two parties and the manager deciding it can write here.');
-  }
-
   const text = body.body?.trim();
-  const evidence = evidenceFrom(body.evidence, user.id);
-  if (evidence === null) return error(400, 'invalid_evidence', 'Evidence must be http(s) links or uploaded screenshots.');
-  if (!text && evidence.length === 0) return error(400, 'invalid_reply', 'Write something, or attach something.');
-  if ((text ?? '').length > 2000) return error(400, 'invalid_reply', 'Keep it under 2000 characters.');
 
-  dispute.messages = [...dispute.messages, message(user.id, voiceOf(dispute, order, user.id), text ?? '', evidence)];
+  // Two people writing at once both get their say, so a reply that finds the
+  // dispute changed is put on the end of what is there now. One that finds it
+  // settled is refused like any other: a word never undoes a decision.
+  let saved: Dispute;
+  for (let attempt = 1; ; attempt += 1) {
+    const { dispute, order } = found;
+    if (!communityActionsFor(dispute, user.id).includes('reply')) {
+      return error(409, 'closed', isClosed(dispute) ? 'This dispute is settled.'
+        : dispute.status === 'decided' ? 'The chat closed when the decision was recorded. It opens again if the dispute is escalated.'
+        : 'Only the two parties and the manager deciding it can write here.');
+    }
 
-  // Answering is what turns a demand into a conversation.
-  if (dispute.status === 'awaiting_response' && user.id === dispute.againstUserId) {
-    dispute.status = 'in_discussion';
-    dispute.respondByAt = null;
+    const evidence = evidenceFrom(body.evidence, user.id);
+    if (evidence === null) return error(400, 'invalid_evidence', 'Evidence must be http(s) links or uploaded screenshots.');
+    if (!text && evidence.length === 0) return error(400, 'invalid_reply', 'Write something, or attach something.');
+    if ((text ?? '').length > 2000) return error(400, 'invalid_reply', 'Keep it under 2000 characters.');
+
+    dispute.messages = [...dispute.messages, message(user.id, voiceOf(dispute, order, user.id), text ?? '', evidence)];
+
+    // Answering is what turns a demand into a conversation.
+    if (dispute.status === 'awaiting_response' && user.id === dispute.againstUserId) {
+      dispute.status = 'in_discussion';
+      dispute.respondByAt = null;
+    }
+    dispute.updatedAt = new Date().toISOString();
+    try {
+      saved = await commit(repository, dispute);
+      break;
+    } catch (err) {
+      if (!(err instanceof Busy) || attempt >= 5) throw err;
+    }
+    found = await loadDispute(request, repository, user.id);
+    if ('refusal' in found) return found.refusal;
   }
-  dispute.updatedAt = new Date().toISOString();
-  const saved = await repository.updateDispute(dispute);
+  const { dispute, order } = found;
 
   const audience = [dispute.raisedBy, dispute.againstUserId, currentRound(dispute)?.managerId];
   await notify(repository, audience, {
@@ -1155,19 +1201,20 @@ async function escalate(request: HttpRequest, _context: InvocationContext) {
   dispute.messages = [...dispute.messages,
     message(user.id, voiceOf(dispute, order, user.id), `Escalated to round ${n}. ${round.managerName} will decide it.`, [])];
   dispute.updatedAt = now;
-  // The round is claimed before the fee is taken, so two presses at once
-  // charge once and open one round.
-  await commit(repository, dispute);
-  const payment = await chargeFee(repository, {
-    kind: 'escalation', payerId: user.id, amountMinor: roundFeeMinor(settings, n),
-    currency: order?.currency ?? 'INR', reference: dispute.id, managerId: manager.id,
-  }, settings);
-  round.payment = payment;
   // A post taken down on the last decision is under review again: still hidden.
   if (dispute.subjectState === 'taken_down') {
     dispute.subjectState = 'hidden';
   }
+  const fee = {
+    kind: 'escalation' as const, payerId: user.id, amountMinor: roundFeeMinor(settings, n),
+    currency: order?.currency ?? 'INR', reference: dispute.id, managerId: manager.id,
+  };
+  const payment = quoteFee(fee, settings, await feeGst(repository, fee.kind));
+  round.payment = payment;
+  // The round is claimed, in one save, before the fee is taken: two presses at
+  // once charge once and open one round, and a reply cannot land halfway.
   const saved = await commit(repository, dispute);
+  await recordFee(repository, fee, payment);
 
   // The decision it was closed on is being heard again: the order is open again.
   if (order?.managerClosure?.disputeId === dispute.id) {
