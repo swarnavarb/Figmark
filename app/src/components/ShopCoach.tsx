@@ -8,6 +8,7 @@ import {
 import type { StoreAccess } from '@shared/stores';
 import type { OwnResults } from '@shared/coach-log';
 import { api, type AppNotification } from '../api';
+import { openPhotoSearch } from '../openSearch';
 import { askCoachAi, warmCoachAi, type ChatTurn } from '../coachAi';
 import { formatMoney } from '../format';
 import { Icon, type IconName } from './Icon';
@@ -163,6 +164,8 @@ function useCoachTools(store: StoreAccess, signals: CoachSignals | null, onLeave
       case 'reviews': return tab('customers');
       case 'disputes': return go('/disputes');
       case 'wants': return go('/social?view=wanted');
+      case 'photo_search': { onLeave(); return openPhotoSearch(); }
+      case 'dna': return go('/discover?lens=products');
       case 'goal': case 'whatif': return undefined;
     }
   };
