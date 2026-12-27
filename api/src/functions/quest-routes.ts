@@ -9,6 +9,7 @@ import {
 import { currentBoards } from '../../../shared/boards.js';
 import { getAuthService } from '../auth/index.js';
 import { getRepository } from '../data/index.js';
+import { StaleWriteError } from '../data/concurrency.js';
 import { invitedSellerCount } from '../share.js';
 import { error, handler, json } from './http.js';
 
@@ -154,15 +155,25 @@ async function viewFor(repository: Repo, user: User, given: QuestState = user.qu
  * can say so.
  */
 async function viewAndCollect(repository: Repo, user: User, given: QuestState = user.quest ?? emptyQuestState(), now = Date.now()) {
-  const facts = await factsFor(repository, user);
-  const { state, collected } = autoCollect(facts, given, now);
-  const view = questView(user.id, facts, state, now);
-  if (collected.length || state.xpCache !== view.xp || state.levelCache !== view.level) {
+  for (let attempt = 1; ; attempt += 1) {
+    const facts = await factsFor(repository, user);
+    const { state, collected } = autoCollect(facts, given, now);
+    const view = questView(user.id, facts, state, now);
+    if (!collected.length && state.xpCache === view.xp && state.levelCache === view.level) return { view, collected };
     user.quest = tidyQuestState({ ...state, xpCache: view.xp, levelCache: view.level, computedAt: new Date(now).toISOString() });
     user.updatedAt = new Date(now).toISOString();
-    await saveQuest(repository, user);
+    try {
+      await saveQuest(repository, user);
+      return { view, collected };
+    } catch (err) {
+      // The same page open twice: the other one saved first. Worked out again from what it left.
+      const fresh = err instanceof StaleWriteError && attempt < 5 ? await repository.getUserById(user.id) : null;
+      if (!fresh) throw err;
+      for (const key of Object.keys(user)) if (!(key in fresh)) delete (user as unknown as Record<string, unknown>)[key];
+      Object.assign(user, fresh);
+      given = fresh.quest ?? emptyQuestState();
+    }
   }
-  return { view, collected };
 }
 
 /** Somebody's level as of now, the cache brought up to date on the way. */
@@ -342,7 +353,8 @@ async function collector(request: HttpRequest, _context: InvocationContext) {
   const state = user.quest ?? emptyQuestState();
   if (state.xpCache !== view.xp || state.levelCache !== view.level) {
     user.quest = tidyQuestState({ ...state, xpCache: view.xp, levelCache: view.level, computedAt: new Date().toISOString() });
-    await saveQuest(repository, user);
+    // Only a remembered number: two people opening the page at once is no reason to refuse one of them.
+    await saveQuest(repository, user).catch((err: unknown) => { if (!(err instanceof StaleWriteError)) throw err; });
   }
 
   const visible = reviews.filter((review) => reviewRevealed(review, false));

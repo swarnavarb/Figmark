@@ -15,6 +15,7 @@ import { readSearches } from './search-log.js';
 import { verifiedChecks, fullyVerified } from '../../shared/verification.js';
 import type { Repository } from './data/repository.js';
 import { loadCards } from './loyalty.js';
+import { involves, shopVoice } from './voices.js';
 import { shopWaitlist } from './functions/preorder.js';
 import { wholeRupees as rupees } from '../../shared/money.js';
 
@@ -599,9 +600,10 @@ const CHATS_SHOWN = 10;
  */
 async function waitingChats(input: FeedInput): Promise<CoachSignals['messages']> {
   const { repository, owner, storeId, now } = input;
-  const handle = owner.sellerProfile?.username?.toLowerCase();
-  if (!handle) return { waiting: [], total: 0, replyHours: null };
-  const messages = await safely(() => repository.listMessagesForHandles([handle], 500));
+  const voice = shopVoice(owner);
+  const handle = voice?.handle;
+  if (!voice || !handle) return { waiting: [], total: 0, replyHours: null };
+  const messages = await safely(async () => (await repository.listMessagesForHandles([handle], 500)).filter((message) => involves(message, [voice])));
   if (!messages) return undefined;
   const team = new Set([storeId, ...(owner.sellerProfile?.managers ?? []).map((entry) => entry.userId)]);
   const blocked = new Set(owner.messageBlocks ?? []);

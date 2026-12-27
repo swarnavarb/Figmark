@@ -5,6 +5,7 @@ import { isProActive } from '../../../shared/billing.js';
 import { reviewTextProblem, cleanReviewText } from '../../../shared/review-text.js';
 import { randomUUID } from 'node:crypto';
 import { checkUsername, USERNAME_PROBLEMS } from '../../../shared/handles.js';
+import { keepAddress, savingRename } from '../voices.js';
 import { app, type HttpRequest, type InvocationContext } from '@azure/functions';
 import type {
   ArtistJob, ArtistOffering, ArtistProfile, ForwarderProfile, FreightLane, InsurancePlan, Lot, Order, OrderAddOn,
@@ -314,6 +315,7 @@ function mergeStore(kind: StoreKind, account: User, input: StoreBody): Forwarder
   const core: StoreCore = {
     companyName: name,
     handle: existing?.handle ?? null,
+    ...(existing?.chatAddress ? { chatAddress: existing.chatAddress } : {}),
     directorySlug: existing?.directorySlug ?? storeSlug(name, account.id),
     description: input.description === undefined ? (existing?.description ?? '') : text(input.description, 2000),
     contactEmail: input.contactEmail === undefined ? (existing?.contactEmail ?? account.email ?? '') : text(input.contactEmail, 120),
@@ -416,7 +418,9 @@ async function claimStoreHandle(repository: Repo, account: User, kind: StoreKind
   if (!(await repository.reserveHandle(wanted, account.id, true, kind))) {
     return error(409, 'username_taken', `@${wanted} is already taken.`);
   }
-  if (store.handle) await repository.releaseHandle(store.handle);
+  // Its chats stay where they are: under the username it had, or its slug when it was open before usernames.
+  // The old name is let go only once the store is saved under the new one.
+  keepAddress(store, store.handle ?? (isLive(store) ? storeChatHandle(kind, store) : null));
   store.handle = wanted;
   return null;
 }
@@ -464,10 +468,11 @@ async function apply(request: HttpRequest, _context: InvocationContext) {
     ],
   };
   const before = account.artistProfile?.portfolio ?? [];
+  const was = storeOf(account, kind)?.handle;
   setStore(account, kind, store);
   account.updatedAt = now;
   if (kind === 'artist') await askAboutCopies(repository, account, before);
-  const saved = await repository.updateUser(account);
+  const saved = await savingRename(repository, store, was, store.handle, () => repository.updateUser(account));
 
   // Into the console's alert bell, pointing at this one application. One open
   // alert per application: a re-send closes the earlier one before raising its own.
@@ -557,12 +562,13 @@ async function saveStore(request: HttpRequest, _context: InvocationContext) {
   }
   const naming = await claimStoreHandle(repository, owner, kind, store, input.username, false);
   if (naming) return naming;
-  if (store.handle !== storeOf(owner, kind)?.handle) forgetPageStats(kind, owner.id);
+  const was = storeOf(owner, kind)?.handle;
+  if (store.handle !== was) forgetPageStats(kind, owner.id);
   const before = owner.artistProfile?.portfolio ?? [];
   setStore(owner, kind, store);
   owner.updatedAt = new Date().toISOString();
   if (kind === 'artist') await askAboutCopies(repository, owner, before);
-  const saved = await repository.updateUser(owner);
+  const saved = await savingRename(repository, store, was, store.handle, () => repository.updateUser(owner));
   return json(200, consoleView(saved, kind, user.id));
 }
 

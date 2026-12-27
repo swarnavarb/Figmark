@@ -10,6 +10,7 @@ import type { PowerSale, PowerSaleItem } from '../../../shared/models.js';
 import { can } from '../../../shared/stores.js';
 import { getAuthService } from '../auth/index.js';
 import { getRepository } from '../data/index.js';
+import { sellerPhotos } from '../seller-photos.js';
 import { error, handler, json } from './http.js';
 import {
   MAX_SALE_ITEMS,
@@ -215,18 +216,6 @@ function readItem(raw: unknown): { item: PowerSaleItem } | { why: string } {
  * them, so an item from a sale is listed exactly as one listed by hand.
  */
 function listingOptions(entry: Record<string, unknown>): Partial<PowerSaleItem> {
-  const photos = (Array.isArray(entry.photos) ? entry.photos : [])
-    .slice(0, 6)
-    .map((raw) => (raw ?? {}) as Record<string, unknown>)
-    .map((photo) => ({
-      blobName: typeof photo.blobName === 'string' ? photo.blobName : '',
-      url: typeof photo.url === 'string' ? photo.url : '',
-      imageHash: null,
-      isPrimary: photo.isPrimary === true,
-    }))
-    .filter((photo) => photo.blobName || photo.url);
-  if (photos.length > 0 && !photos.some((photo) => photo.isPrimary)) photos[0]!.isPrimary = true;
-
   const tags = (Array.isArray(entry.tags) ? entry.tags : [])
     .filter((tag): tag is string => typeof tag === 'string')
     .map((tag) => tag.trim().slice(0, 30))
@@ -237,7 +226,6 @@ function listingOptions(entry: Record<string, unknown>): Partial<PowerSaleItem> 
   const advance = Math.round(Number(entry.advancePercent) || 0);
   const flat = Math.round(Number(entry.advanceFlatMinor) || 0);
   return {
-    photos,
     tags,
     sourcing: entry.sourcing === 'import' ? 'import' : 'in_hand',
     quantityMode: entry.quantityMode === 'multiple' ? 'multiple' : 'fixed',
@@ -288,7 +276,11 @@ async function create(request: HttpRequest, _context: InvocationContext) {
     if (read.item.lotId && !(await repository.getLot(shop.sellerId, read.item.lotId))) {
       return error(404, 'not_found', `${read.item.title}: no such lot of yours.`);
     }
-    items.push(read.item);
+    const photos = await sellerPhotos((raw as { photos?: unknown })?.photos, {
+      sellerId: shop.sellerId, actorId: user.id, kept: [], repository, unread: true,
+    });
+    if (!photos) return error(400, 'invalid_photo', `${read.item.title}: add photos you uploaded here. Links to other pictures are not accepted.`);
+    items.push({ ...read.item, photos });
   }
 
   const now = new Date();

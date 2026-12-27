@@ -19,7 +19,7 @@ export type Action = 'post' | 'seen' | 'feedpref' | 'comment' | 'react' | 'share
   | 'verify_email' | 'verify_code' | 'verify_phone' | 'verify_aadhaar' | 'verify_review'
   | 'upload' | 'login' | 'signup' | 'login_fail' | 'login_fail_account' | 'handle_check'
   | 'reset' | 'reset_account' | 'reset_guess' | 'export' | 'clienterror' | 'billing' | 'voucher' | 'gift'
-  | 'aiscan' | 'aicoach' | 'paylink' | 'rating' | 'rating_news';
+  | 'aiscan' | 'aicoach' | 'paylink' | 'rating' | 'rating_news' | 'moderate' | 'moderate_news';
 
 const MINUTE = 60_000;
 const HOUR = 3_600_000;
@@ -51,6 +51,9 @@ const LIMITS: Record<Action, { max: number; ms: number }[]> = {
   rating: [{ max: 10, ms: MINUTE }, { max: 60, ms: DAY }],
   // Telling a page's owner that one rating was changed: once a day each.
   rating_news: [{ max: 1, ms: DAY }],
+  // A forum's moderators at work, and how often one forum may put its news about one person in front of them.
+  moderate: [{ max: 30, ms: MINUTE }, { max: 200, ms: HOUR }],
+  moderate_news: [{ max: 5, ms: DAY }],
   want: [{ max: 10, ms: HOUR }],
   offer: [{ max: 30, ms: HOUR }],
   // A studio's payment links and a forwarder's quotes: each one lands on somebody's phone.

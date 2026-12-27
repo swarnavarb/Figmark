@@ -1,7 +1,9 @@
 import { app, type HttpRequest, type InvocationContext } from '@azure/functions';
+import { reviewRevealed } from '../../../shared/orders.js';
 import { getAuthService } from '../auth/index.js';
 import { getRepository } from '../data/index.js';
 import { clientIp, tooFast } from '../rate-limit.js';
+import { involves, voicesOf } from '../voices.js';
 import { error, handler, json } from './http.js';
 
 /*
@@ -25,19 +27,21 @@ async function exportMine(request: HttpRequest, _context: InvocationContext) {
   const account = await repository.getUserById(user.id);
   if (!account) return error(404, 'not_found', 'Your account could not be found.');
 
-  const handles = [account.username, account.sellerProfile?.username].filter((handle): handle is string => Boolean(handle));
+  const voices = voicesOf(account).filter((voice) => !voice.service);
   const [listings, lots, purchases, sales, posts, reviewsAboutYou, disputes, wants, likes, follows, messages] = await Promise.all([
     repository.listListings({ sellerId: user.id, includeHidden: true }),
     repository.listLots({ sellerId: user.id }),
     repository.listOrdersForBuyer(user.id),
     repository.listOrdersForSeller(user.id),
     repository.listPostsByAuthor(user.id),
-    repository.listReviewsAbout(user.id),
+    // A review a dispute holds back is held back here too, until it is sorted.
+    repository.listReviewsAbout(user.id).then((rows) => rows.filter((row) => reviewRevealed(row))),
     repository.listDisputesForParty(user.id),
     repository.listWantsBy(user.id),
     repository.listLikesBy(user.id),
     repository.listFollowsBy(user.id),
-    handles.length > 0 ? repository.listMessagesForHandles(handles, 5000) : Promise.resolve([]),
+    // Only this account's own: a name can have had an earlier owner.
+    repository.listMessagesForHandles(voices.map((voice) => voice.handle), 5000).then((rows) => rows.filter((row) => involves(row, voices))),
   ]);
 
   const body = {

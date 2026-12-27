@@ -22,7 +22,8 @@ import { Refusal } from '../community.js';
 import { getRepository } from '../data/index.js';
 import { ownPhotos } from '../storage/index.js';
 import { claimPhotos, releasePostPhotos } from '../storage/release.js';
-import { tooFast } from '../rate-limit.js';
+import { limited, tooFast } from '../rate-limit.js';
+import { changeUser } from '../change.js';
 import { moderation } from '../moderation.js';
 import { error, handler, json } from './http.js';
 import { notify, storeCrew } from './notify.js';
@@ -58,7 +59,7 @@ import {
 } from '../../../shared/referral.js';
 import { finishesAt, firstDropAt } from './power-sale.js';
 import { ownPhotoName } from '../storage/index.js';
-import { photoDnaRecord, savePhotoDna } from '../photo-dna-gate.js';
+import { photoDnaRecord, savePhotoDna, uploadedBy } from '../photo-dna-gate.js';
 import { likeness } from '../image-hash.js';
 import { fingerprintOfUrl, postedBySomebodyElse } from '../copied-photo.js';
 import { noteHabit } from '../habits.js';
@@ -276,6 +277,12 @@ function partyOf(userId: string, asStore: string | null | undefined, people: Map
   return serviceRef(asStore, people, fallback) ?? sellerRef(people.get(asStore), fallback);
 }
 
+/** Whether this reader speaks for the shop whose channel a post is in. */
+function runsChannel(post: Post, userId: string, people: Map<string, User>): boolean {
+  const owner = post.channel === 'seller' ? people.get(post.channelId) : undefined;
+  return Boolean(owner?.sellerProfile && can(owner, userId, 'posts'));
+}
+
 function commentView(comment: StoredComment, post: Post, viewer: Actor, people: Map<string, User>): CommentView {
   return {
     id: comment.id,
@@ -286,7 +293,7 @@ function commentView(comment: StoredComment, post: Post, viewer: Actor, people: 
     replyToName: comment.replyToName ?? null,
     likeCount: comment.likedBy.length,
     likedByMe: comment.likedBy.includes(viewer.key),
-    canDelete: comment.authorId === viewer.userId || post.authorId === viewer.userId,
+    canDelete: comment.authorId === viewer.userId || post.authorId === viewer.userId || runsChannel(post, viewer.userId, people),
     createdAt: comment.createdAt,
     ...(comment.side ? { side: comment.side } : {}),
     ...(post.question?.acceptedId === comment.id ? { accepted: true } : {}),
@@ -504,6 +511,8 @@ export async function decorate(
         shareCount: post.shareCount ?? 0,
         poll: pollView(post.poll, viewer.userId),
         mine: post.authorId === viewer.userId,
+        // Whoever speaks for the shop looks after its channel: what visitors and staff wrote there too.
+        ...(runsChannel(post, viewer.userId, people) ? { runs: true } : {}),
         ...(post.guess ? { guess: guessView(post.guess, viewer.userId) } : {}),
         ...(post.referral ? { referral: referralView(post.referral, viewer.userId) } : {}),
         ...((post.contest || post.debate?.prize || post.poll?.stock || post.referral) && (post.authorId === viewer.userId
@@ -3006,7 +3015,10 @@ async function cardFor(post: Post, repository: Repo, viewer: Actor): Promise<Pos
 
 /** The whole conversation, with every commenter's address resolved. */
 async function commentsFor(post: Post, repository: Repo, viewer: Actor): Promise<CommentThread[]> {
-  const ids = [...new Set((post.comments ?? []).map((comment) => (comment.asStore ? voiceAccount(comment.asStore) : comment.authorId)))];
+  const ids = [...new Set([
+    ...(post.channel === 'seller' ? [post.channelId] : []),
+    ...(post.comments ?? []).map((comment) => (comment.asStore ? voiceAccount(comment.asStore) : comment.authorId)),
+  ])];
   const people = new Map((await repository.listUsersByIds(ids)).map((user) => [user.id, user]));
   // Comments an operator took down after a dispute are gone for everybody;
   // the rest carry what the report button under them needs to say.
@@ -3080,6 +3092,8 @@ async function react(request: HttpRequest, _context: InvocationContext) {
   if (!(await mayRead(post, user.id, repository))) return followFirst();
   if (post.channel === 'forum' && actor.storeId) return shopsStayOut();
   if (shopInSomebodyElsesRoom(post, actor)) return shopsStayHome();
+  const out = await forumBan(repository, post, user.id);
+  if (out) return out;
   const body = await readJson<{ kind?: unknown }>(request);
   if (!body) return error(400, 'invalid_body', 'Request body must be JSON.');
   if (body.kind !== null && !isReaction(body.kind)) {
@@ -3162,6 +3176,8 @@ async function addPostComment(request: HttpRequest, _context: InvocationContext)
   if (!(await mayRead(post, user.id, repository))) return followFirst();
   if (post.channel === 'forum' && actor.storeId) return shopsStayOut();
   if (shopInSomebodyElsesRoom(post, actor)) return shopsStayHome();
+  const out = await forumBan(repository, post, user.id);
+  if (out) return out;
   const body = await readJson<{ body?: unknown; parentId?: unknown }>(request);
   if (!body) return error(400, 'invalid_body', 'Request body must be JSON.');
 
@@ -3261,6 +3277,8 @@ async function likeComment(request: HttpRequest, _context: InvocationContext) {
   if (!(await mayRead(post, user.id, repository))) return followFirst();
   if (post.channel === 'forum' && actor.storeId) return shopsStayOut();
   if (shopInSomebodyElsesRoom(post, actor)) return shopsStayHome();
+  const out = await forumBan(repository, post, user.id);
+  if (out) return out;
   const commentId = request.params.comment;
   if (!post.comments?.some((comment) => comment.id === commentId)) {
     return error(404, 'not_found', 'That comment is not there any more.');
@@ -3319,13 +3337,18 @@ async function deletePostComment(request: HttpRequest, _context: InvocationConte
   const commentId = request.params.comment;
   const comment = post.comments?.find((entry) => entry.id === commentId);
   if (!comment) return error(404, 'not_found', 'That comment is not there any more.');
-  if (comment.authorId !== user.id && post.authorId !== user.id && !(await runsForum(repository, post, user.id))) {
-    return error(403, 'forbidden', 'Only whoever wrote it, the post\'s author or a moderator can remove that.');
+  if (comment.authorId !== user.id && post.authorId !== user.id && !(await runsRoom(repository, post, user.id))) {
+    return error(403, 'forbidden', 'Only whoever wrote it, the post\'s author or whoever runs the room can remove that.');
   }
 
   const saved = await repository.mutatePost(post.channelId, post.id, (current) => {
     const next = (current.comments ?? []).filter((entry) => entry.id !== commentId && entry.parentId !== commentId);
-    return { ...current, comments: next, replyCount: next.length };
+    // The answer that was marked is gone: the question is open again.
+    const answered = current.question?.acceptedId && !next.some((entry) => entry.id === current.question!.acceptedId);
+    return {
+      ...current, comments: next, replyCount: next.length,
+      ...(answered ? { question: { ...current.question!, acceptedId: null, acceptedAt: null } } : {}),
+    };
   });
   if (!saved) return noPost();
   return json(200, {
@@ -3437,6 +3460,8 @@ async function vote(request: HttpRequest, _context: InvocationContext) {
   if (!actor) return notYours();
   if (!post) return noPost();
   if (!(await mayRead(post, user.id, repository))) return followFirst();
+  const out = await forumBan(repository, post, user.id);
+  if (out) return out;
   if (!post.poll) return error(400, 'invalid_vote', 'That post has nothing to vote on.');
   const body = await readJson<{ optionId?: unknown }>(request);
   if (!body) return error(400, 'invalid_body', 'Request body must be JSON.');
@@ -3593,7 +3618,7 @@ async function acceptAnswer(request: HttpRequest, _context: InvocationContext) {
 
   const credit = comment && !(post.question.credited ?? []).includes(comment.authorId) ? comment.authorId : null;
   const now = new Date().toISOString();
-  const saved = await repository.mutatePost(post.channelId, post.id, (current) => ({
+  const saved = await repository.mutatePost(post.channelId, post.id, (current) => (commentId && !current.comments?.some((entry) => entry.id === commentId) ? null : {
     ...current,
     question: {
       acceptedId: commentId,
@@ -3610,10 +3635,9 @@ async function acceptAnswer(request: HttpRequest, _context: InvocationContext) {
       body: gist(comment.body),
       link: linkTo(post),
     }, { except: user.id });
-    const writer = await repository.getUserById(comment.authorId);
+    const writer = await changeUser(repository, comment.authorId, (now) => ({ ...now, helpfulAnswers: (now.helpfulAnswers ?? 0) + 1 }));
     if (writer) {
-      const count = (writer.helpfulAnswers ?? 0) + 1;
-      await repository.updateUser({ ...writer, helpfulAnswers: count });
+      const count = writer.helpfulAnswers ?? 0;
       for (const step of HELPFUL_MILESTONES.filter((entry) => entry.count === count)) {
         // The news opens their page with the badge up close; the badge itself still points at the answer.
         await milestone(repository, writer.id, step, linkTo(post), { open: badgePagePath(writer.username, badgeIdOf(step.kind)) ?? undefined });
@@ -3631,8 +3655,8 @@ async function removePost(request: HttpRequest, _context: InvocationContext) {
   const { user, repository, post, actor } = await target(request);
   if (!actor) return notYours();
   if (!post) return noPost();
-  if (post.authorId !== user.id && !(await runsForum(repository, post, user.id))) {
-    return error(403, 'forbidden', 'Only whoever posted it, or the forum\'s moderators, can take it down.');
+  if (post.authorId !== user.id && !(await runsRoom(repository, post, user.id))) {
+    return error(403, 'forbidden', 'Only whoever posted it, or whoever runs the forum or shop, can take it down.');
   }
   // Both ends, read before they go: whichever one holds the photos is released.
   const ends = [post];
@@ -3890,6 +3914,27 @@ async function runsForum(repository: Repo, post: Post, userId: string): Promise<
   return role === 'admin' || role === 'moderator';
 }
 
+/** The refusal for somebody a forum's moderators put out, on anything said or done under its posts. */
+async function forumBan(repository: Repo, post: Post, userId: string) {
+  if (post.channel !== 'forum') return null;
+  const forum = await repository.getForum(post.channelId);
+  return forum?.bannedIds?.includes(userId)
+    ? error(403, 'forum_banned', `The moderators of ${forum.name} removed you from it.`) : null;
+}
+
+/** Whether this person looks after the room a post is in: a forum's moderators, or whoever speaks for the shop whose channel it is. */
+async function runsRoom(repository: Repo, post: Post, userId: string): Promise<boolean> {
+  if (post.channel === 'forum') return runsForum(repository, post, userId);
+  const owner = await repository.getUserById(post.channelId);
+  return Boolean(owner?.sellerProfile && can(owner, userId, 'posts'));
+}
+
+/** Whether somebody has written in a forum lately, as a member or passing by. */
+async function wroteIn(repository: Repo, forumId: string, userId: string): Promise<boolean> {
+  return (await repository.listPosts(forumId, 100)).some((post) => post.authorId === userId
+    || (post.comments ?? []).some((comment) => comment.authorId === userId));
+}
+
 /** A person as a forum's member list shows them. */
 function memberRow(person: User, forum: Forum) {
   return {
@@ -3975,6 +4020,14 @@ async function moderateForum(request: HttpRequest, _context: InvocationContext) 
   if (them.id === forum.createdBy) return error(403, 'forbidden', 'Nobody can act against the forum\'s admin.');
   if (them.id === user.id) return error(400, 'invalid_user', 'Not on yourself.');
   const note = typeof body.note === 'string' ? body.note.trim().slice(0, 300) : '';
+  const slow = await tooFast(user.id, 'moderate');
+  if (slow) return slow;
+  if (action === 'warn' && !(forum.memberIds ?? []).includes(them.id) && !(await wroteIn(repository, forum.id, them.id))) {
+    return error(409, 'not_a_member', 'Only somebody who is in the forum, or has written in it, can be warned.');
+  }
+  // One forum may tell one person so much a day; past that a ban still works, quietly, and a warning waits.
+  const quiet = await limited(`${forum.id}:${them.id}`, 'moderate_news') !== null;
+  if (quiet && action === 'warn') return error(429, 'slow_down', 'They have heard from this forum enough for today. Try again tomorrow.');
   let notice: string | null = null;
 
   // Checked and changed on the room as it is when it is written: a ban, a new
@@ -4043,7 +4096,7 @@ async function moderateForum(request: HttpRequest, _context: InvocationContext) 
     };
   });
   if (!saved) return error(404, 'not_found', 'No such forum.');
-  if (notice) {
+  if (notice && !quiet) {
     await notify(repository, [them.id], {
       kind: 'forum_moderation',
       title: notice,
@@ -4124,7 +4177,7 @@ async function markCards(repository: Awaited<ReturnType<typeof getRepository>>, 
     const blobName = await ownPhotoName(url);
     if (!blobName) return;
     const current = await photoDnaRecord(repository, blobName);
-    if (current?.decidedBy) return;
+    if (current?.decidedBy || !(await uploadedBy(blobName, by))) return;
     await savePhotoDna(repository, { blobName, url, state: 'card', why: 'Share card', about: about.slice(0, 300), by, decidedBy: null });
   })).catch(() => undefined);
 }
@@ -4159,6 +4212,12 @@ async function runsGame(post: Post, userId: string, repository: Repo): Promise<b
   if (!shopId) return false;
   const owner = await repository.getUserById(shopId);
   return Boolean(owner?.sellerProfile && can(owner, userId, 'posts'));
+}
+
+/** Whether somebody speaks for a shop: its prizes are its own credit, never theirs to win. */
+async function crewOf(repository: Repo, storeId: string, userId: string): Promise<boolean> {
+  const owner = await repository.getUserById(storeId);
+  return Boolean(owner && can(owner, userId, 'posts'));
 }
 
 /**
@@ -4396,6 +4455,7 @@ async function judge(request: HttpRequest, _context: InvocationContext) {
     if (!post.poll?.closesAt || post.poll.closesAt > nowIso) return error(409, 'not_now', 'Pick the best argument once the debate closes.');
     const comment = post.comments?.find((entry) => entry.id === body.commentId && entry.parentId === null);
     if (!comment || comment.authorId === post.authorId || comment.asStore) return error(400, 'invalid_best', 'Pick somebody\'s argument.');
+    if (await crewOf(repository, debate.prize.storeId, comment.authorId)) return error(400, 'invalid_best', 'The shop\'s own people cannot win its prize.');
     const saved = await repository.mutatePost(post.channelId, post.id, (current) =>
       (!current.debate || current.debate.best ? null
         : { ...current, debate: { ...current.debate, best: { userId: comment.authorId, name: comment.authorName, commentId: comment.id, side: comment.side ?? null } } }));
@@ -4411,6 +4471,7 @@ async function judge(request: HttpRequest, _context: InvocationContext) {
     if (guess.paidAt) return error(409, 'already_picked', 'The prize has already gone out.');
     const pick = guess.guesses.find((entry) => entry.userId === body.userId);
     if (!pick) return error(400, 'invalid_winner', 'Pick one of the guesses.');
+    if (await crewOf(repository, guess.prize.storeId, pick.userId)) return error(400, 'invalid_winner', 'The shop\'s own people cannot win its prize.');
     const winner = { userId: pick.userId, name: pick.name, amountMinor: pick.amountMinor };
     const saved = await repository.mutatePost(post.channelId, post.id, (current) =>
       (!current.guess?.prize || current.guess.paidAt ? null : { ...current, guess: { ...current.guess, winners: [winner], paidAt: nowIso } }));

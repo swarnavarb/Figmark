@@ -13,6 +13,7 @@ import { payoutsOf } from '../../../shared/payouts.js';
 import { dayKey as indiaDay, lastDays, viewsBetween } from '../../../shared/seller-data.js';
 import { orderLines } from '../../../shared/pieces.js';
 import { USERNAME_PROBLEMS, checkUsername, suggestUsername } from '../../../shared/handles.js';
+import { keepAddress, savingRename } from '../voices.js';
 import { personRef } from '../../../shared/parties.js';
 import { hasArrived, readyGated, supplierIdOf } from '../../../shared/services.js';
 import { getAuthService } from '../auth/index.js';
@@ -208,15 +209,15 @@ async function updateStorefront(request: HttpRequest, _context: InvocationContex
   const wanted = (body.username ?? existing.username ?? suggestUsername(body.storefrontName ?? existing.storefrontName))
     .trim()
     .toLowerCase();
-  if (wanted !== existing.username) {
+  const was = existing.username;
+  if (wanted !== was) {
     const problem = checkUsername(wanted);
     if (problem) return error(400, 'invalid_storefront', USERNAME_PROBLEMS[problem]);
     if (!(await repository.reserveHandle(wanted, record.id, true))) {
       return error(409, 'username_taken', `@${wanted} is already taken.`);
     }
-    // Only after the new one is safely held: a rename that frees the old handle
-    // first can lose both if the new one turns out to be taken.
-    if (existing.username) await repository.releaseHandle(existing.username);
+    // The old one is let go only once the shop is saved under the new one.
+    keepAddress(existing, was);
     existing.username = wanted;
   }
 
@@ -290,7 +291,7 @@ async function updateStorefront(request: HttpRequest, _context: InvocationContex
   existing.identity = await identityFor(repository, record, existing.tags ?? [], existing.alsoSells ?? []);
   record.sellerProfile = existing;
   record.updatedAt = new Date().toISOString();
-  const saved = await repository.updateUser(record);
+  const saved = await savingRename(repository, existing, was, wanted, () => repository.updateUser(record));
   forgetIndex();
   return json(200, { storefront: saved.sellerProfile && { ...saved.sellerProfile, tier: sellerTierOf(saved) } });
 }

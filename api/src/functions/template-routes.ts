@@ -8,6 +8,7 @@ import type { Order, StageEvent } from '../../../shared/models.js';
 import { coarseStage, currentStepOf, itemStepOn, laneFlags, lotRefOf, lotTag, normaliseSteps, routeOf, ticksOf } from '../../../shared/routes.js';
 import type { PostTemplate, TemplateTerms } from '../../../shared/templates.js';
 import { cleanOffers } from '../../../shared/offers.js';
+import { cleanTags } from '../../../shared/shop-tags.js';
 import { canonicalCategory, conditionTagFor, pruneAttributes } from '../../../shared/catalog.js';
 import { getAuthService } from '../auth/index.js';
 import { AuthError } from '../auth/errors.js';
@@ -174,7 +175,7 @@ async function saveTemplate(request: HttpRequest, _context: InvocationContext) {
     name,
     category,
     attributes,
-    tags: (body.tags ?? existing?.tags ?? []).map((tag) => tag.trim()).filter(Boolean),
+    tags: cleanTags(body.tags ?? existing?.tags) ?? [],
     condition,
     sourcing: body.sourcing === 'import' ? 'import' : 'in_hand',
     description: body.description?.trim() ?? existing?.description ?? '',
@@ -308,6 +309,9 @@ async function readPhotoBytes(bytes: Buffer, contentType: string): Promise<Photo
   if (!clean.ok) return { refusal: error(400, 'invalid_photo', clean.problem) };
 
   const photo = await compressPhotoAsync(clean.bytes, clean.contentType);
+  if (photo.tooManyPixels) {
+    return { refusal: error(413, 'photo_too_large', 'That photo has more pixels than Figmark takes. Make it smaller, or send a screenshot of it.') };
+  }
   if (photo.undecodable) {
     return { refusal: error(400, 'invalid_photo', 'That picture looks damaged. Try saving it again, or use a different one.') };
   }

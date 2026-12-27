@@ -17,6 +17,7 @@ import { cancelReport } from '../cancel-watch.js';
 import { emailUsage } from '../verification/email-providers.js';
 import { audited, loadAudit, recordAudit } from '../audit.js';
 import { dailyOpsStat, loadOpsInbox, loadWarningsSent, markOpsRead, resolveOpsAlerts, type OpsAlert } from '../ops-inbox.js';
+import { involves, voicesOf } from '../voices.js';
 import { error, handler, json } from './http.js';
 
 /**
@@ -541,10 +542,8 @@ async function history(request: HttpRequest, _context: InvocationContext) {
   });
 }
 
-/** The handles a person writes as: their own and their shop's. */
-function handlesOf(user: User): string[] {
-  return [user.username, user.sellerProfile?.username].filter((h): h is string => Boolean(h)).map((h) => h.toLowerCase());
-}
+/** Who a person writes as: themselves and their shop. */
+const chatVoices = (user: User) => voicesOf(user).filter((voice) => !voice.service);
 
 /** GET /api/ops/users/{id}/chats - this person's conversations, latest first. */
 async function chats(request: HttpRequest, _context: InvocationContext) {
@@ -552,9 +551,10 @@ async function chats(request: HttpRequest, _context: InvocationContext) {
   const repository = await getRepository();
   const user = await repository.getUserById(request.params.id ?? '');
   if (!user) return error(404, 'not_found', 'No such account.');
-  const mine = handlesOf(user);
+  const voices = chatVoices(user);
+  const mine = voices.map((voice) => voice.handle);
   if (mine.length === 0) return json(200, { threads: [] });
-  const messages = await repository.listMessagesForHandles(mine, 500);
+  const messages = (await repository.listMessagesForHandles(mine, 500)).filter((message) => involves(message, voices));
   const threads = new Map<string, { threadId: string; with: string; withHandle: string; asShop: boolean; count: number; last: string; lastAt: string }>();
   for (const message of messages) {
     const fromMe = mine.includes(message.from.handle.toLowerCase());
@@ -583,9 +583,10 @@ async function chat(request: HttpRequest, _context: InvocationContext) {
   const user = await repository.getUserById(request.params.id ?? '');
   if (!user) return error(404, 'not_found', 'No such account.');
   const threadId = decodeURIComponent(request.params.thread ?? '').toLowerCase();
-  const mine = handlesOf(user);
+  const voices = chatVoices(user);
+  const mine = voices.map((voice) => voice.handle);
   if (!threadId.split('|').some((handle) => mine.includes(handle))) return error(404, 'not_found', 'This person is not in that chat.');
-  const messages = await repository.listMessages(threadId, 300);
+  const messages = (await repository.listMessages(threadId, 300)).filter((message) => involves(message, voices));
   // Always on the audit trail, even with the trail switched off: a private chat was read.
   await recordAudit({
     actorId: me.id, actorEmail: me.email ?? null, action: 'user.chat.read',

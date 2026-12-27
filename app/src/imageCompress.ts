@@ -74,10 +74,12 @@ async function bestFit(canvas: HTMLCanvasElement, limit: number): Promise<{ blob
  */
 export async function compressImage(file: Blob, limit = PHOTO_MAX_BYTES): Promise<string> {
   let compressed: Blob | null = null;
+  let oversized = false;
   try {
     const image = await decode(file);
     try {
       const base = Math.min(1, MAX_EDGE / Math.max(image.width, image.height));
+      oversized = base < 1;
       for (const step of SCALES) {
         const canvas = document.createElement('canvas');
         canvas.width = Math.max(1, Math.round(image.width * base * step));
@@ -99,6 +101,6 @@ export async function compressImage(file: Blob, limit = PHOTO_MAX_BYTES): Promis
   } catch {
     return read(file);
   }
-  // Store whichever is smaller: what was chosen, or the compressed picture.
-  return read(compressed && compressed.size < file.size ? compressed : file);
+  // Whichever is smaller - but never one with more pixels than are shown, which the API may refuse however few bytes it is.
+  return read(compressed && (oversized || compressed.size < file.size) ? compressed : file);
 }

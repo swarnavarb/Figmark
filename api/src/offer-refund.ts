@@ -1,6 +1,7 @@
 import { randomUUID } from 'node:crypto';
 import type { CreditRecord, Message, MessageLink, MessageParty, Order, User } from '../../shared/models.js';
 import { threadIdFor } from '../../shared/handles.js';
+import { keptVoice, orderVoice } from './voices.js';
 import { orderMoney, priceDropSettledMinor, rupees } from '../../shared/payments.js';
 import type { getRepository } from './data/index.js';
 
@@ -84,9 +85,7 @@ export async function orderMessage(
 ): Promise<void> {
   const [seller, buyer] = await Promise.all([repository.getUserById(order.sellerId), repository.getUserById(order.buyerId)]);
   if (!seller || !buyer) return;
-  const party = (user: User): MessageParty => (user.id === order.sellerId && user.sellerProfile?.username
-    ? { handle: user.sellerProfile.username, userId: user.id, isStore: true, displayName: user.sellerProfile.storefrontName }
-    : { handle: user.username ?? user.id, userId: user.id, isStore: false, displayName: user.displayName });
+  const party = (user: User) => keptVoice(orderVoice(user, order.sellerId));
   const [a, b] = from === 'seller' ? [party(seller), party(buyer)] : [party(buyer), party(seller)];
   const now = new Date().toISOString();
   const message: Message = {
