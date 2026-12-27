@@ -1745,7 +1745,8 @@ async function wantsFor(userId: string | null, me: User | null, savedRead: Promi
     userId && me?.sellerProfile ? repository.listListings({ sellerId: userId, limit: 50 }) : Promise.resolve([] as Listing[]),
     savedRead,
   ]);
-  const open = wants.filter((want) => want.buyerId !== userId);
+  const moderated = await moderation(repository);
+  const open = wants.filter((want) => want.buyerId !== userId && !moderated.isSuspended(want.buyerId));
   if (open.length === 0) return [];
   const sells = new Set(stock.map((listing) => listing.category));
   const collects = new Set(saved.map((listing) => listing.category));

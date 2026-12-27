@@ -16,6 +16,7 @@
  */
 import { lineCount, orderLines } from '../../../shared/pieces.js';
 import { proRefusal } from '../billing.js';
+import { messagesBlocked } from './message-routes.js';
 import { randomUUID } from 'node:crypto';
 import { app, type HttpRequest, type InvocationContext } from '@azure/functions';
 import type { Listing, Order, Post, User } from '../../../shared/models.js';
@@ -554,7 +555,8 @@ async function messageGroup(request: HttpRequest, _context: InvocationContext) {
   let optedOut = 0;
   let recent = 0;
   for (const person of people) {
-    if (person.notificationPrefs?.shopMessagesOff) { optedOut += 1; continue; }
+    // Blocking the shop, or being kept out of its messages by it, stops these like any other message.
+    if (person.notificationPrefs?.shopMessagesOff || await messagesBlocked(shopId, person.id, repository)) { optedOut += 1; continue; }
     const notices = await repository.listNotifications(person.id, 30);
     if (notices.some((row) => row.kind === 'shop_message' && row.title.startsWith(shopName) && now() - Date.parse(row.createdAt) < DAY)) {
       recent += 1;

@@ -165,8 +165,9 @@ await check('with no way to pay, a dispute costs nothing and nothing is written 
 console.log('Ratings');
 await check('nobody rates the shop or studio they work for', 1, async () => {
   const staff = await newBuyer();
-  const id = await delivered(staff);
+  // On the team first: a customer hired afterwards keeps their say (smoke-loose-ends).
   await crew(staff);
+  const id = await delivered(staff);
   assert.equal((await to(P.writePageReviewRoute, staff, { id: seller.id }, { rating: 5, body: TEXT, side: 'store' })).jsonBody.error, 'own_store');
   assert.equal((await to(O.reviewRoute, staff, { id }, { rating: 5, body: TEXT })).jsonBody.error, 'own_store');
   assert.equal((await good(to(P.pageReviewsRoute, staff, { id: seller.id }, undefined, { side: 'store' }))).ownShop, true);

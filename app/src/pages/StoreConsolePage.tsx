@@ -9,7 +9,7 @@ import { FeeHint, FeeLockBanner, JobFee } from '../components/Billing';
 import { ProBadge } from '../components/ProBadge';
 import { isProActive } from '@shared/billing';
 import { Suspense, lazy, useCallback, useEffect, useRef, useState, type FormEvent, type ReactNode, type CSSProperties } from 'react';
-import { Link, useParams, useSearchParams } from 'react-router-dom';
+import { Link, useNavigate, useParams, useSearchParams } from 'react-router-dom';
 import type { StoreMember, StoreRight } from '@shared/models';
 import {
   ARTIST_JOB_FLOW, ARTIST_JOB_LABELS, STORE_KINDS, STORE_KIND_LABELS, STORE_RIGHTS, STORE_RIGHT_LABELS,
@@ -29,7 +29,8 @@ import {
 } from '../components/ServiceWorkKit';
 import { useSession } from '../session';
 import { BackLink } from '../components/ScrollManager';
-import { WorkSwitcher } from '../components/WorkSwitcher';
+import { WorkSwitcher, forgetWork } from '../components/WorkSwitcher';
+import { confirmAsk } from '../components/Ask';
 import { EmptyState, ErrorNotice, Icon, type IconName } from '../components/ui';
 import { SegPill } from '../components/SegPill';
 import { Spinner } from '../components/Spinner';
@@ -1558,6 +1559,24 @@ function TeamPanel({ kind, console, onSaved }: { kind: StoreKind; console: Store
   const [error, setError] = useState<string | null>(null);
   const manages = console.rights.includes('team');
   const team = console.store.team ?? [];
+  const { user } = useSession();
+  const navigate = useNavigate();
+
+  async function leave() {
+    if (!user || !await confirmAsk({
+      title: `Leave ${console.store.companyName}?`, body: 'You will no longer be able to open this store. Its owner can add you again.', action: 'Leave', danger: true,
+    })) return;
+    setBusy(true);
+    setError(null);
+    try {
+      await api.storeTeam(kind, console.ownerId, { remove: user.id });
+      forgetWork(`/services/store/${kind}/${encodeURIComponent(console.ownerId)}`);
+      navigate('/services/mine', { replace: true });
+    } catch (err) {
+      setError(err instanceof ApiRequestError ? err.message : 'Could not leave the store. Try again.');
+      setBusy(false);
+    }
+  }
 
   async function run(body: Parameters<typeof api.storeTeam>[2]) {
     setBusy(true);
@@ -1596,7 +1615,9 @@ function TeamPanel({ kind, console, onSaved }: { kind: StoreKind; console: Store
               {manages && <MemberEditor key={`${member.userId}-${member.tag ?? ''}-${member.rights.join()}`} member={member} busy={busy}
                 onSave={(patch) => void run({ member: member.userId, ...patch })} />}
             </span>
-            {manages && (
+            {member.userId === user?.id ? (
+              <button type="button" className="btn btn--quiet btn--sm" disabled={busy} onClick={() => void leave()}>Leave</button>
+            ) : manages && (
               <button type="button" className="btn btn--quiet btn--sm" disabled={busy} onClick={() => void run({ remove: member.userId })}>Remove</button>
             )}
           </div>
@@ -1628,7 +1649,10 @@ function TeamPanel({ kind, console, onSaved }: { kind: StoreKind; console: Store
           <button type="submit" className="btn" disabled={busy || !identifier.trim() || rights.length === 0}>Add to the team</button>
         </form>
       ) : (
-        <p className="faint">Only someone who can manage people adds or removes members.</p>
+        <>
+          {error && <ErrorNotice message={error} />}
+          <p className="faint">Only someone who can manage people adds or removes members.</p>
+        </>
       )}
     </div>
   );

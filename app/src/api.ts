@@ -3711,8 +3711,11 @@ export const api = {
   /** The address that downloads everything this account holds, as one JSON file. */
   exportUrl: '/api/me/export',
 
-  /** Deletes this account and what it made, once they confirm it is them. Refused while money or a dispute is open. */
-  deleteAccount: (proof: OwnerProof) =>
+  /**
+   * Deletes this account and what it made, once they confirm it is them. Refused while it owes anybody or a dispute is
+   * open; `giveUp` goes ahead although something is still owed to it.
+   */
+  deleteAccount: (proof: OwnerProof & { giveUp?: boolean }) =>
     post<{ deleted: { user: string; listings: number; lots: number; posts: number } }>('/me/delete', proof),
 
   feed: (params: Record<string, string | undefined>) => request<FeedResponse>(feedPath(params)),

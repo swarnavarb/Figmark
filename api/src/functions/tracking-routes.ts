@@ -8,7 +8,7 @@ import { acceptedPlace, preOrderBlock, repriceCheckout, unavailableReason } from
 import {
   BUILT_IN_ROUTE, coarseStage, currentStepOf, learnedStepDays, lotNo, lotNumberFrom, lotRefOf, lotTag, itemStepOn, lotEndIndex, lotOffset, normaliseSteps, renderStepText, routeJoinsLot, routeOf, sameSteps, stepForStage, stepId, type LotRoute, type StageIcon, type StepAssignee, type StepSide, type StepTrigger, type TrackingRoute, ticksOf
 } from '../../../shared/routes.js';
-import { actionsFor, isCancelledLike, isStopped, shippingOwedMinor, shippingToComeMinor, travellingStatus } from '../../../shared/orders.js';
+import { actionsFor, canJoinLot, filedStatus, isCancelledLike, isStopped, shippingOwedMinor, shippingToComeMinor, travellingStatus } from '../../../shared/orders.js';
 import { isMultiple, methodOf, orderMoney } from '../../../shared/payments.js';
 import { lineCount, orderLines } from '../../../shared/pieces.js';
 import { AuthError, getAuthService } from '../auth/index.js';
@@ -261,7 +261,7 @@ async function lotCandidates(request: HttpRequest, _context: InvocationContext) 
   const { lot } = await ownedLot(request, id);
 
   const repository = await getRepository();
-  const waiting = await repository.listOrdersAwaitingLot(lot.sellerId);
+  const waiting = (await repository.listOrdersAwaitingLot(lot.sellerId)).filter(canJoinLot);
 
   const query = request.query.get('q')?.trim().toLowerCase();
   const buyers = await namesFor(repository, waiting);
@@ -309,7 +309,7 @@ async function addItems(request: HttpRequest, _context: InvocationContext) {
      riding in a lot is simply not in it: all three are refusals, and none is
      worth failing the whole request over when the other nine are fine. */
   const want = new Set(wanted);
-  const waiting = (await repository.listOrdersAwaitingLot(lot.sellerId)).filter((order) => want.has(order.id));
+  const waiting = (await repository.listOrdersAwaitingLot(lot.sellerId)).filter((order) => want.has(order.id) && canJoinLot(order));
   const moves = await mapLimit(waiting, 6, (order) => {
     /* Filed where the item is, not where the lot is. A parcel already counted
        into the warehouse joined its lot there, and recording the lot's own
@@ -332,7 +332,7 @@ async function addItems(request: HttpRequest, _context: InvocationContext) {
         stage: coarseStage(route, at),
         currentStep: at,
         stageHistory: [...order.stageHistory, event],
-        status: isCancelledLike(order.status) ? order.status : 'in_fulfilment',
+        status: filedStatus(order.status),
         updatedAt: now,
       },
       AWAITING_LOT_ID,

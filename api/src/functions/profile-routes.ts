@@ -15,7 +15,7 @@ import { notify } from './notify.js';
 import { getAuthService } from '../auth/index.js';
 import { getRepository } from '../data/index.js';
 import { moderation } from '../moderation.js';
-import { worksFor } from '../crew.js';
+import { joinedAt, worksFor } from '../crew.js';
 import { stableId } from '../stable-id.js';
 import { error, handler, json } from './http.js';
 import { confirmDetailsOn } from './order-routes.js';
@@ -193,8 +193,24 @@ async function pageReviews(request: HttpRequest, _context: InvocationContext) {
     /** Whether this viewer has already written one, so the form knows its job. */
     yours: viewer ? (reviews.find((entry) => entry.authorId === viewer.id)?.rating ?? null) : null,
     /** They run or work for this shop, so there is no form to show them. */
-    ownShop: Boolean(viewer && subject && side === 'store' && worksFor(subject, viewer.id, 'shop')),
+    ownShop: Boolean(viewer && subject && side === 'store' && await onlyStaff(repository, subject, viewer.id)),
   });
+}
+
+type Repo = Awaited<ReturnType<typeof getRepository>>;
+
+/**
+ * Works for this shop and was never its customer first. Somebody who had
+ * bought here, or rated it, before joining keeps their say: a shop cannot
+ * take a review away by hiring whoever would write it.
+ */
+async function onlyStaff(repository: Repo, shop: User, userId: string): Promise<boolean> {
+  if (!worksFor(shop, userId, 'shop')) return false;
+  const joined = joinedAt(shop, userId, 'shop');
+  if (!joined) return true;
+  const [bought, rated] = await Promise.all([repository.listOrdersForBuyer(userId), repository.listStoreReviews(shop.id)]);
+  return !rated.some((entry) => entry.authorId === userId && entry.createdAt < joined)
+    && !bought.some((order) => order.sellerId === shop.id && order.completedAt && (order.placedAt ?? order.createdAt) < joined);
 }
 
 /**
@@ -239,7 +255,7 @@ async function writePageReview(request: HttpRequest, _context: InvocationContext
   const author = await repository.getUserById(user.id);
   // One per person per page: the shop and the person behind it are rated apart.
   const side = body.side === 'store' && subject.sellerProfile ? 'store' : 'person';
-  if (side === 'store' && worksFor(subject, user.id, 'shop')) {
+  if (side === 'store' && await onlyStaff(repository, subject, user.id)) {
     return error(400, 'own_store', 'You work for this shop, so you cannot review it.');
   }
   const existing = (await repository.listStoreReviews(id))

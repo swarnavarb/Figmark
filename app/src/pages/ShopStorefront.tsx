@@ -393,7 +393,7 @@ export function StorefrontEditor({ onSaved, wizard = false }: { onSaved?: () => 
       <div className="field-row">
         <label className="field">
           <span>Dispatch region</span>
-          <input value={draft.dispatchRegion ?? ''}
+          <input value={draft.dispatchRegion ?? ''} maxLength={80}
             onChange={(e) => set('dispatchRegion', e.target.value)}
             placeholder="Mumbai, MH" />
         </label>

@@ -496,6 +496,21 @@ export function isStopped(status: OrderStatus): boolean {
 }
 
 /**
+ * Whether an order may be put in a lot, or moved to another one. Not a basket
+ * nobody has paid for or booked, not one that has arrived, and not one called
+ * off: filing any of those would set a finished order going again and take
+ * away the buttons that get somebody their money back.
+ */
+export function canJoinLot(order: Pick<Order, 'status' | 'placedAt'>): boolean {
+  return isPlaced(order) && order.status !== 'delivered' && !isStopped(order.status);
+}
+
+/** The status it takes there: being worked, unless it is already on its way, which it stays. */
+export function filedStatus(status: OrderStatus): OrderStatus {
+  return status === 'shipped' ? status : 'in_fulfilment';
+}
+
+/**
  * Where an order goes back to when the seller takes back "dispatched" or
  * "delivered": on its way with its lot, confirmed, or - sent on trust before
  * anything was paid - still waiting for the money, as it was.

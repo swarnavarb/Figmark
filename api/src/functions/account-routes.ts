@@ -1,5 +1,9 @@
 import { app, type HttpRequest, type InvocationContext } from '@azure/functions';
-import { reviewRevealed } from '../../../shared/orders.js';
+import { asBuyerSees, settledHistory } from '../../../shared/fulfilment.js';
+import type { Order } from '../../../shared/models.js';
+import { isPlaced, reviewRevealed } from '../../../shared/orders.js';
+import { STORE_KINDS, storeOf } from '../../../shared/service-stores.js';
+import { storeKey, type CustomQuote, type ServiceRequest } from '../../../shared/service-work.js';
 import { getAuthService } from '../auth/index.js';
 import { getRepository } from '../data/index.js';
 import { clientIp, tooFast } from '../rate-limit.js';
@@ -16,8 +20,17 @@ import { error, handler, json } from './http.js';
  * GET /api/me/export - every record this account made or is party to, as JSON.
  *
  * What only the server keeps for itself - password hash, two-factor key,
- * pending codes - is left out by the response itself (see STORE_FIELDS).
+ * pending codes - is left out by the response itself (see STORE_FIELDS). An
+ * order somebody bought is given as its buyer sees it.
  */
+const boughtCopy = (stored: Order) => {
+  const {
+    lotView: _view, lotSeenSeq: _seen, positionSeq: _at, feeTerms: _fees, feeUnits: _units, buyClicks: _clicks,
+    trustCountedAt: _trust, soldCounted: _sold, payKey: _key, ...order
+  } = asBuyerSees(stored);
+  return { ...order, stageHistory: settledHistory(order.stageHistory).map(({ undoBefore: _undo, undoUntil: _until, ...event }) => event) };
+};
+
 async function exportMine(request: HttpRequest, _context: InvocationContext) {
   const auth = await getAuthService();
   const user = await auth.requireAuth(request);
@@ -28,11 +41,16 @@ async function exportMine(request: HttpRequest, _context: InvocationContext) {
   if (!account) return error(404, 'not_found', 'Your account could not be found.');
 
   const voices = voicesOf(account).filter((voice) => !voice.service);
-  const [listings, lots, purchases, sales, posts, reviewsAboutYou, disputes, wants, likes, follows, messages] = await Promise.all([
+  const kinds = STORE_KINDS.filter((kind) => storeOf(account, kind));
+  const [
+    listings, lots, purchases, sales, posts, reviewsAboutYou, disputes, wants, likes, follows, messages,
+    reviewsYouWrote, pageReviewsYouWrote, serviceRequests, serviceQuotes, commissioned, storeRequests, storeQuotes,
+  ] = await Promise.all([
     repository.listListings({ sellerId: user.id, includeHidden: true }),
     repository.listLots({ sellerId: user.id }),
-    repository.listOrdersForBuyer(user.id),
-    repository.listOrdersForSeller(user.id),
+    repository.listOrdersForBuyer(user.id).then((rows) => rows.map(boughtCopy)),
+    // Somebody's basket is not the shop's order yet.
+    repository.listOrdersForSeller(user.id).then((rows) => rows.filter(isPlaced)),
     repository.listPostsByAuthor(user.id),
     // A review a dispute holds back is held back here too, until it is sorted.
     repository.listReviewsAbout(user.id).then((rows) => rows.filter((row) => reviewRevealed(row))),
@@ -42,12 +60,22 @@ async function exportMine(request: HttpRequest, _context: InvocationContext) {
     repository.listFollowsBy(user.id),
     // Only this account's own: a name can have had an earlier owner.
     repository.listMessagesForHandles(voices.map((voice) => voice.handle), 5000).then((rows) => rows.filter((row) => involves(row, voices))),
+    repository.listReviewsByAuthor(user.id),
+    repository.listStoreReviewsByAuthor(user.id),
+    repository.listServiceRequestsBy(user.id),
+    repository.listServiceQuotesFor(user.id),
+    // The job is the artist's; the rest of that order is between its buyer and the shop.
+    repository.listOrdersCommissionedFrom(user.id).then((rows) => rows.map((order) => ({ orderId: order.id, itemName: order.itemName, job: order.artistJob }))),
+    Promise.all(kinds.map((kind) => repository.listServiceWork<ServiceRequest>(storeKey(kind, user.id), 'request', 10_000))).then((rows) => rows.flat()),
+    Promise.all(kinds.map((kind) => repository.listServiceWork<CustomQuote>(storeKey(kind, user.id), 'quote', 10_000))).then((rows) => rows.flat()),
   ]);
 
   const body = {
     exportedAt: new Date().toISOString(),
-    note: 'Everything Figmark holds about this account. Passwords, two-factor keys and pending codes are never included.',
+    note: 'What this account holds, made and took part in. Passwords, two-factor keys and pending codes are never included. '
+      + 'Comments left on other people\'s posts are kept with those posts and are not in this file.',
     account, listings, lots, purchases, sales, posts, reviewsAboutYou, disputes, wants, likes, follows, messages,
+    reviewsYouWrote, pageReviewsYouWrote, serviceRequests, serviceQuotes, commissioned, storeRequests, storeQuotes,
   };
   const response = json(200, body);
   const day = new Date().toISOString().slice(0, 10);

@@ -26,6 +26,8 @@ import { error, handler, json } from './http.js';
 import { shopWaitlist } from './preorder.js';
 import { getPhotoStore, ownPhotoName } from '../storage/index.js';
 import { tooFast } from '../rate-limit.js';
+import { messagesBlocked } from './message-routes.js';
+import { notify } from './notify.js';
 import { readPhoto } from './template-routes.js';
 import { clientIp } from '../rate-limit.js';
 import { guessRegion, placeIp } from '../region.js';
@@ -234,7 +236,7 @@ async function updateStorefront(request: HttpRequest, _context: InvocationContex
     existing.storefrontSlug = slugify(name);
   }
   if (body.bio !== undefined) existing.bio = (body.bio ?? '').trim().slice(0, 600);
-  if (body.dispatchRegion !== undefined) existing.dispatchRegion = (body.dispatchRegion ?? '').trim();
+  if (body.dispatchRegion !== undefined) existing.dispatchRegion = String(body.dispatchRegion ?? '').trim().slice(0, 80);
   if (body.photoUrl !== undefined) {
     const photo = await storefrontPhoto(body.photoUrl, existing.photoUrl ?? null, record.id);
     if (photo === undefined) return error(400, 'invalid_storefront', 'Upload the shop photo here; links to photos are not accepted.');
@@ -919,15 +921,27 @@ async function updateManagers(request: HttpRequest, _context: InvocationContext)
   const repository = await getRepository();
   const owner = await repository.getUserById(body.storeId ?? user.id);
   if (!owner?.sellerProfile) return error(404, 'not_found', 'No such store.');
+  const existing = owner.sellerProfile.managers ?? [];
+  // Anybody may take themselves off a team, whatever they were given to do on it.
+  if (body.remove && body.identifier === user.id && user.id !== owner.id) {
+    owner.sellerProfile.managers = existing.filter((entry) => entry.userId !== user.id);
+    owner.updatedAt = new Date().toISOString();
+    await repository.updateUser(owner);
+    return json(200, { managers: [], left: true });
+  }
   if (!can(owner, user.id, 'admin')) {
     return error(403, 'forbidden', 'Only a store admin can change who manages it.');
   }
 
-  const identifier = body.identifier?.trim();
+  const identifier = typeof body.identifier === 'string' ? body.identifier.trim() : '';
   if (!identifier) return error(400, 'invalid_manager', 'Name the person by @username, email or phone.');
 
   // An @username names a person by their own handle; a shop's handle is not
   // somebody who can be handed rights.
+  if (!body.remove) {
+    const slow = await tooFast(user.id, 'staff_add');
+    if (slow) return slow;
+  }
   let member: Awaited<ReturnType<typeof repository.getUserById>>;
   if (identifier.startsWith('@')) {
     const found = await repository.getByHandle(identifier.slice(1).toLowerCase());
@@ -942,7 +956,7 @@ async function updateManagers(request: HttpRequest, _context: InvocationContext)
     return error(400, 'invalid_manager', 'The owner already administers this store.');
   }
 
-  const existing = owner.sellerProfile.managers ?? [];
+  const already = existing.find((entry) => entry.userId === member.id);
   if (body.remove) {
     owner.sellerProfile.managers = existing.filter((entry) => entry.userId !== member.id);
   } else {
@@ -950,14 +964,26 @@ async function updateManagers(request: HttpRequest, _context: InvocationContext)
     if (permissions.length === 0) {
       return error(400, 'invalid_manager', 'Give them at least one thing they may do.');
     }
+    if (!already && await messagesBlocked(owner.id, member.id, repository)) {
+      return error(403, 'blocked', 'They are not taking messages from your shop, so you cannot add them.');
+    }
     owner.sellerProfile.managers = [
       ...existing.filter((entry) => entry.userId !== member.id),
-      managerEntry(member.id, member.displayName, permissions, user.id),
+      // Changing what they may do is not joining again: they keep the day they joined.
+      { ...managerEntry(member.id, member.displayName, permissions, user.id), ...(already ? { addedAt: already.addedAt, addedBy: already.addedBy } : {}) },
     ];
   }
 
   owner.updatedAt = new Date().toISOString();
   const saved = await repository.updateUser(owner);
+  if (!body.remove && !already) {
+    await notify(repository, [member.id], {
+      kind: 'service_store',
+      title: `You were added to ${owner.sellerProfile.storefrontName}`,
+      body: 'You can help run this shop from the Sell tab. Not you? Open it and tap Leave this shop.',
+      link: `/services/manage/${encodeURIComponent(owner.id)}`,
+    }, { except: user.id });
+  }
   return json(200, { managers: saved.sellerProfile?.managers ?? [] });
 }
 
