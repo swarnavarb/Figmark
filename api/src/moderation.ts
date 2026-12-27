@@ -1,4 +1,5 @@
 import { moderationIndex, type ContentReport } from '../../shared/moderation.js';
+import type { Post } from '../../shared/models.js';
 import type { getRepository } from './data/index.js';
 import { DOC_BUDGET_BYTES, sizeOf } from './site-log.js';
 
@@ -87,13 +88,48 @@ function trimmed(reports: ContentReport[]): ContentReport[] {
  * `changeReports`); one made on another shows here within this long.
  */
 const INDEX_TTL_MS = 10_000;
-const indexCache = new WeakMap<object, { at: number; index: Promise<ReturnType<typeof moderationIndex>> }>();
+type Index = ReturnType<typeof moderationIndex> & {
+  /** The account is suspended, so its shop and what it posted are out of sight. */
+  isSuspended: (userId: string) => boolean;
+  /** Nobody may be shown this post: it was taken down, or whoever it speaks for is suspended. */
+  hides: (post: Pick<Post, 'id' | 'channel' | 'channelId' | 'authorId'>) => boolean;
+};
+const indexCache = new WeakMap<object, { at: number; index: Promise<Index> }>();
+
+const SUSPENDED_ID = 'suspended-accounts';
+
+/** Every suspended account, so a feed can leave them out without reading each author. */
+export async function loadSuspendedIds(repository: Repo): Promise<string[]> {
+  const data = (await repository.getSiteContent(SUSPENDED_ID))?.data as { ids?: string[] } | undefined;
+  return Array.isArray(data?.ids) ? data.ids : [];
+}
+
+export async function saveSuspended(repository: Repo, by: string, change: (ids: string[]) => string[]): Promise<void> {
+  await repository.mutateSiteContent(SUSPENDED_ID, (current) => {
+    const ids = (current?.data as { ids?: string[] } | undefined)?.ids ?? [];
+    const now = new Date().toISOString();
+    return { id: SUSPENDED_ID, data: { ids: [...new Set(change(ids))] }, updatedBy: by, createdAt: current?.createdAt ?? now, updatedAt: now };
+  });
+  indexCache.delete(repository);
+}
+
+async function readIndex(repository: Repo): Promise<Index> {
+  const [reports, ids] = await Promise.all([loadReports(repository), loadSuspendedIds(repository)]);
+  const index = moderationIndex(reports);
+  const suspended = new Set(ids);
+  return {
+    ...index,
+    isSuspended: (userId) => suspended.has(userId),
+    hides: (post) => suspended.has(post.channelId) || suspended.has(post.authorId)
+      || index.isRemoved(post.channel === 'forum' ? 'forum_post' : 'post', post.id),
+  };
+}
 
 /** The index the review and comment readers use to hide and mark content. */
 export async function moderation(repository: Repo) {
   const cached = indexCache.get(repository);
   if (cached && Date.now() - cached.at < INDEX_TTL_MS) return cached.index;
-  const index = loadReports(repository).then(moderationIndex);
+  const index = readIndex(repository);
   indexCache.set(repository, { at: Date.now(), index });
   // A failed read is not kept: the next caller tries again.
   index.catch(() => indexCache.delete(repository));

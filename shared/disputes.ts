@@ -338,6 +338,9 @@ export type CommunityAction =
   | 'reply' | 'propose_settlement' | 'accept_settlement' | 'withdraw' | 'escalate' | 'decide' | 'agree' | 'release'
   | 'close_order' | 'take_down';
 
+/** A disputed review stays public, marked, until it is decided. Posts and comments are hidden meanwhile. */
+export const subjectStaysUp = (type: string): boolean => type === 'review' || type === 'store_review';
+
 /**
  * Whether this manager may take the disputed review, comment or post down
  * now: the manager who made the latest decision, when it went against whoever

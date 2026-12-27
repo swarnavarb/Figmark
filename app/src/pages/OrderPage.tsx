@@ -1213,15 +1213,15 @@ function OrderActions({ state, onDone, onDealMoved, preOrder = null, cancelAsk =
             {actions.includes('raise_dispute') && disputeFee && (
               <div className="claimcard__ask">
                 <p style={{ margin: 0 }}>
-                  A community manager Figmark assigns hears it with both of you. The dispute fee is{' '}
-                  <b>{formatMoney(disputeFee.feeMinor, disputeFee.currency)}</b>; while no payment provider is connected it is
-                  recorded against you, not charged.
+                  A community manager Figmark assigns hears it with both of you.{' '}
+                  {disputeFee.feeMinor > 0 ? <>The dispute fee is <b>{formatMoney(disputeFee.feeMinor, disputeFee.currency)}</b>; while
+                  no payment provider is connected it is recorded against you, not charged.</> : 'There is nothing to pay.'}
                 </p>
                 <DirectDealNote />
                 <span className="row" style={{ flexWrap: 'wrap' }}>
                   <button className="btn btn--danger" disabled={busy !== null}
                     onClick={() => void run('dispute-reversal', () => api.raiseDispute(order.id))}>
-                    {busy === 'dispute-reversal' ? 'Raising…' : `Raise dispute · ${formatMoney(disputeFee.feeMinor, disputeFee.currency)} fee recorded`}
+                    {busy === 'dispute-reversal' ? 'Raising…' : disputeFee.feeMinor > 0 ? `Raise dispute · ${formatMoney(disputeFee.feeMinor, disputeFee.currency)} fee recorded` : 'Raise dispute'}
                   </button>
                   <button className="btn btn--quiet" disabled={busy !== null} onClick={() => setDisputeFee(null)}>Back</button>
                 </span>

@@ -2,7 +2,7 @@ import { indiaDate } from '../../../shared/india-time.js';
 import { tipReviewer } from '../habits.js';
 import { releasePieces } from '../../../shared/pieces.js';
 import { reviewTextProblem, cleanReviewText } from '../../../shared/review-text.js';
-import { shopRefusal } from '../../../shared/shop-status.js';
+import { sellerRefusal } from '../../../shared/shop-status.js';
 import { createHash, randomUUID } from 'node:crypto';
 import { app, type HttpRequest, type InvocationContext } from '@azure/functions';
 import { REVIEW_DIRECTIONS, type DisputeReason } from '../../../shared/enums.js';
@@ -72,6 +72,7 @@ import { stableId } from '../stable-id.js';
 import { changeOrder, changeUser } from '../change.js';
 import { claimPhotos } from '../storage/release.js';
 import { tooFast } from '../rate-limit.js';
+import { worksFor } from '../crew.js';
 import { badgeIdOf, badgePagePath, milestone } from '../play.js';
 import { tellRestocked } from './stock-alert-routes.js';
 import { parcelClosesAt, requestActions, type ServiceRequest } from '../../../shared/service-work.js';
@@ -367,7 +368,7 @@ async function checkout(request: HttpRequest, _context: InvocationContext) {
     acceptedPayBy = place?.payBy ?? null;
     acceptedPayFrom = place ? payFromOf(place) : null;
     unavailable = unavailableReason(listing, order, { accepted: Boolean(place) })
-      ?? shopRefusal((await repository.getUserById(order.sellerId))?.sellerProfile?.orderStatus)
+      ?? sellerRefusal(await repository.getUserById(order.sellerId))
       ?? (listing ? await preOrderBlock(repository, listing, order) : null);
     if (listing) await repriceCheckout(repository, order, listing);
     // Whether they pay in full is decided when they pay, not before: a checkout
@@ -564,6 +565,12 @@ async function announceReview(order: Order, written: Review, repository: Awaited
   }, { except: written.authorId });
 }
 
+/** Bought by somebody who works for the shop: a real order, but not a rating anybody else should be shown. */
+async function boughtFromOwnShop(repository: Repo, order: Order): Promise<boolean> {
+  const shop = await repository.getUserById(order.sellerId);
+  return Boolean(shop && worksFor(shop, order.buyerId, 'shop'));
+}
+
 async function review(request: HttpRequest, _context: InvocationContext) {
   const auth = await getAuthService();
   const user = await auth.requireAuth(request);
@@ -601,6 +608,9 @@ async function review(request: HttpRequest, _context: InvocationContext) {
   }
 
   const side = sideOf(order, user.id)!;
+  if (side === 'buyer' && await boughtFromOwnShop(repository, order)) {
+    return error(403, 'own_store', 'You work for this shop, so you cannot review it.');
+  }
   const existing = await repository.listReviewsForOrder(order.id);
   if (existing.some((entry) => entry.authorId === user.id)) {
     return error(409, 'already_reviewed', 'You have already reviewed this order.');
@@ -859,7 +869,8 @@ async function orderState(request: HttpRequest, _context: InvocationContext) {
     // Which page their name opens is which side of the trade they are on: a
     // seller's name goes to the shop, a buyer's to the person.
     counterparty: side === 'buyer' ? sellerRef(other) : personRef(other, 'the buyer'),
-    actions: actionsFor(order, user.id, mine !== null),
+    actions: actionsFor(order, user.id, mine !== null)
+      .filter((action) => action !== 'review' || !(side === 'buyer' && other && worksFor(other, user.id, 'shop'))),
     /** Rejections of a payment this viewer made, that they could dispute. */
     disputable: disputeSubjects(order, user.id),
     simulatedPayment: true,
@@ -2444,8 +2455,14 @@ async function pendingReviews(request: HttpRequest, _context: InvocationContext)
   const awaiting = await Promise.all(recent.map(async (order) => ({
     order, reviews: await repository.listReviewsForOrder(order.id),
   })));
-  const owed = awaiting.filter(({ order, reviews }) => !isOpenUnpaid(order) && !awaitingBuyerConfirm(order)
+  const unrated = awaiting.filter(({ order, reviews }) => !isOpenUnpaid(order) && !awaitingBuyerConfirm(order)
     && !reviews.some((entry) => entry.authorId === user.id));
+  // Nobody is asked to rate a shop they work for: it would be refused.
+  const shops = new Map((await repository.listUsersByIds([...new Set(unrated.map(({ order }) => order.sellerId))])).map((shop) => [shop.id, shop]));
+  const owed = unrated.filter(({ order }) => {
+    const shop = shops.get(order.sellerId);
+    return order.buyerId !== user.id || !shop || !worksFor(shop, user.id, 'shop');
+  });
 
   // Delivered, but the buyer has not said it arrived: nothing can be reviewed
   // until they do. The app asks about each one again and again - received,

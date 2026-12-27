@@ -1,4 +1,5 @@
-import { shopRefusal } from '../../../shared/shop-status.js';
+import { limited, tooFast } from '../rate-limit.js';
+import { sellerRefusal } from '../../../shared/shop-status.js';
 import { BANNED_FROM_BUYING, isBanned } from '../../../shared/shop-bans.js';
 import { app, type HttpRequest, type InvocationContext } from '@azure/functions';
 import type { Listing, WaitlistEntry } from '../../../shared/models.js';
@@ -73,7 +74,7 @@ async function waitlist(request: HttpRequest, _context: InvocationContext) {
   const preOrder = current.preOrder!;
   if (preOrder.closedAt) return error(409, 'preorder_closed', 'That pre-order is over.');
   const shopOwner = await repository.getUserById(current.sellerId);
-  const shopClosed = shopRefusal(shopOwner?.sellerProfile?.orderStatus);
+  const shopClosed = sellerRefusal(shopOwner);
   if (shopClosed) return error(409, 'shop_closed', shopClosed);
   if (isBanned(shopOwner, user.id, 'buy')) return error(403, 'banned', BANNED_FROM_BUYING);
   if (preOrder.decisionDueAt) {
@@ -111,6 +112,9 @@ async function waitlist(request: HttpRequest, _context: InvocationContext) {
     if (asked > 1 && !allowsMultiple(preOrder)) return error(409, 'one_each', 'This pre-order is one spot per buyer.');
     const units = Math.min(MAX_WAIT_UNITS, Math.max(1, asked));
 
+    const slow = await tooFast(user.id, 'waitlist');
+    if (slow) return slow;
+
     const now = new Date().toISOString();
     const row: WaitlistEntry = {
       // One per person per pre-order: joining again after a rejection reuses it, at the back of the line.
@@ -129,9 +133,10 @@ async function waitlist(request: HttpRequest, _context: InvocationContext) {
     };
     await repository.saveWaitlistEntry(row);
 
-    // The shop has a decision to make, so it hears about it.
+    // The shop has a decision to make, so it hears about it - once a day for
+    // one person, however often they leave and join again.
     const seller = await repository.getUserById(listing.sellerId);
-    await notify(repository, seller?.sellerProfile ? storeCrew(seller, 'listings') : [listing.sellerId], {
+    if (!await limited(`${listing.id}:${user.id}`, 'waitlist_news')) await notify(repository, seller?.sellerProfile ? storeCrew(seller, 'listings') : [listing.sellerId], {
       kind: 'preorder_waitlist',
       title: `${user.displayName ?? 'Someone'} joined the waitlist for ${gistOf(listing.title, 'your pre-order', 40)}`,
       body: 'Accept them and they are asked to pay right away, or reject them. See it under Orders.',

@@ -136,7 +136,7 @@ async function buildView(repository: Repo, dna: ProductDna, viewerId: string | n
     return bought ? [{ ...order, unitPriceMinor: bought.priceMinor, quantity: 1 }] : [];
   }));
   const posts = postsRead.filter((post): post is Post => Boolean(post && !post.dnaReview
-    && (!post.visibleAt || post.visibleAt <= now) && !moderated.isRemoved('post', post.id)));
+    && (!post.visibleAt || post.visibleAt <= now) && !moderated.hides(post)));
   const wants = wantsRead.filter((want): want is Want => Boolean(want));
   const openWants = wants.filter((want) => want.status === 'open');
 

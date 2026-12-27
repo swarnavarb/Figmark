@@ -5,7 +5,7 @@ import { addOpsAlert, type OpsAlertKind } from './ops-inbox.js';
 import { randomUUID } from 'node:crypto';
 import {
   XP_PENALTY, inDays, autoReassignDue, currentRound, decisionOverdue, finalDue, holdsMoney, isClosed,
-  releaseOverdue, releaseReassignDue, roundsOf, standingDecision, subjectIsContent, subjectTakenDown, tightenedDecideBy,
+  releaseOverdue, releaseReassignDue, roundsOf, standingDecision, subjectIsContent, subjectStaysUp, subjectTakenDown, tightenedDecideBy,
 } from '../../shared/disputes.js';
 import type { ContentReport, ReportTarget } from '../../shared/moderation.js';
 import type {
@@ -16,6 +16,8 @@ import { gstFor, gstSplit, type GstTerms } from '../../shared/billing.js';
 import { loadPricing } from './billing.js';
 import type { getRepository } from './data/index.js';
 import { loadReports, changeReports } from './moderation.js';
+import { worksFor } from './crew.js';
+import { simulatedMoneyAllowed } from './simulated-money.js';
 import { marketSettings } from './settings.js';
 import { appendToLog, readLog, withinBudget } from './site-log.js';
 import { notify } from './functions/notify.js';
@@ -47,6 +49,13 @@ type Repo = Awaited<ReturnType<typeof getRepository>>;
 
 /** How many open cases a manager carries before the system stops assigning them more. */
 export const MAX_OPEN_CASES = 25;
+
+/**
+ * Of those, how many are kept for purchases and parcels. A dispute about a post
+ * or a person costs nothing to raise, so those alone must never use up every
+ * manager and leave somebody who paid for something with nobody to turn to.
+ */
+export const KEPT_FOR_PURCHASES = 10;
 
 /** A manager is shown by their profile name; there is no separate listing name. */
 export function managerName(user: Pick<User, 'displayName'>): string {
@@ -103,6 +112,13 @@ export async function commit(repository: Repo, dispute: Dispute): Promise<Disput
 
 /* ── The gateway ─────────────────────────────────────────────────────────── */
 
+/**
+ * What a dispute, escalation or appeal costs here and now. With no gateway to
+ * take it, a real site charges nothing: writing down money nobody paid would
+ * put it on the payer's record and in the manager's earnings.
+ */
+export const feeNow = (amountMinor: number): number => (simulatedMoneyAllowed() ? amountMinor : 0);
+
 export type FeeInput = { kind: FeePayment['kind']; payerId: string; amountMinor: number; currency: string; reference: string; managerId: string | null };
 
 /**
@@ -126,7 +142,7 @@ export function quoteFee(input: FeeInput, settings: MarketSettings, gst: GstTerm
     currency: input.currency,
     commissionMinor,
     managerShareMinor,
-    gatewayRef: `gw_${randomUUID().replace(/-/g, '').slice(0, 16)}`,
+    gatewayRef: taxed.totalMinor > 0 ? `gw_${randomUUID().replace(/-/g, '').slice(0, 16)}` : '',
     paidAt: new Date().toISOString(),
   };
 }
@@ -146,6 +162,8 @@ export async function feeGst(repository: Repo, kind: FeePayment['kind']): Promis
  * Swapping in a real one changes this function and nothing that calls it.
  */
 export async function recordFee(repository: Repo, input: FeeInput, payment: FeePayment): Promise<void> {
+  // Nothing was paid, so there is nothing for the ledger to remember.
+  if (payment.amountMinor === 0) return;
   await recordLedger(repository, { ...payment, reference: input.reference, managerId: input.managerId });
 }
 
@@ -266,18 +284,39 @@ export async function openCaseCount(repository: Repo, managerId: string): Promis
 }
 
 /**
+ * Whether a manager and one of the parties work together: the manager is on
+ * the crew of a party's shop or store, or the party is on the manager's. They
+ * would be judging their own side, so they never hear it.
+ */
+export async function worksWithParty(repository: Repo, manager: User, parties: readonly string[]): Promise<boolean> {
+  return tiedTo(await repository.listUsersByIds([...new Set(parties)].filter(Boolean)))(manager);
+}
+
+const tiedTo = (parties: readonly User[]) => (manager: User) =>
+  parties.some((party) => worksFor(party, manager.id) || worksFor(manager, party.id));
+
+/** `parties` when `exclude` holds more than the parties; `limit` for a case that may not fill a manager up. */
+type PickOptions = { parties?: readonly string[]; limit?: number };
+
+/**
  * Managers who could take a new case: appointed, not suspended, switched on,
- * under their case limit, and neither party nor anybody in `exclude`.
+ * under their case limit, not anybody in `exclude`, and neither a party nor
+ * somebody who works with one.
  */
 export async function availableManagers(
   repository: Repo,
   exclude: readonly string[],
+  { parties = exclude, limit = MAX_OPEN_CASES }: PickOptions = {},
 ): Promise<{ user: User; open: number }[]> {
-  const all = (await repository.listManagers()).filter(
-    (user) => isManager(user) && user.managerRights!.available !== false && !exclude.includes(user.id),
+  const [managers, sides] = await Promise.all([
+    repository.listManagers(), repository.listUsersByIds([...new Set(parties)].filter(Boolean)),
+  ]);
+  const tied = tiedTo(sides);
+  const all = managers.filter(
+    (user) => isManager(user) && user.managerRights!.available !== false && !exclude.includes(user.id) && !tied(user),
   );
   const counted = await Promise.all(all.map(async (user) => ({ user, open: await openCaseCount(repository, user.id) })));
-  return counted.filter((entry) => entry.open < MAX_OPEN_CASES);
+  return counted.filter((entry) => entry.open < limit);
 }
 
 /**
@@ -285,8 +324,8 @@ export async function availableManagers(
  * open cases, the longest-serving first on a tie. Never anybody who has
  * already held a round of this dispute, and never a party.
  */
-export async function pickManager(repository: Repo, exclude: readonly string[]): Promise<User | null> {
-  const candidates = await availableManagers(repository, exclude);
+export async function pickManager(repository: Repo, exclude: readonly string[], options: PickOptions = {}): Promise<User | null> {
+  const candidates = await availableManagers(repository, exclude, options);
   candidates.sort((a, b) => a.open - b.open
     || a.user.managerRights!.grantedAt.localeCompare(b.user.managerRights!.grantedAt)
     || a.user.id.localeCompare(b.user.id));
@@ -306,10 +345,11 @@ export function excludedFrom(dispute: Pick<Dispute, 'raisedBy' | 'againstUserId'
  * Never a party, never the one holding the round now, never one who decided.
  */
 export async function pickManagerFor(repository: Repo, dispute: Dispute): Promise<User | null> {
-  const strict = await pickManager(repository, excludedFrom(dispute));
+  const parties = [dispute.raisedBy, dispute.againstUserId];
+  const strict = await pickManager(repository, excludedFrom(dispute), { parties });
   if (strict) return strict;
   const decided = roundsOf(dispute).filter((round) => round.decision).map((round) => round.managerId);
-  return pickManager(repository, [dispute.raisedBy, dispute.againstUserId, ...decided, currentRound(dispute)?.managerId ?? '']);
+  return pickManager(repository, [...parties, ...decided, currentRound(dispute)?.managerId ?? ''], { parties });
 }
 
 export function newRound(
@@ -340,8 +380,8 @@ export async function reassignRound(
   dispute: Dispute,
   to: User,
   by: 'admin' | 'system',
-  /** Why the system moved it: the manager ran out of time, or stopped being a manager. */
-  why: 'late' | 'gone' = 'late',
+  /** Why the system moved it: the manager ran out of time, stopped being a manager, or works with one of the sides. */
+  why: 'late' | 'gone' | 'tied' = 'late',
 ): Promise<Dispute> {
   const settings = await marketSettings(repository);
   const round = currentRound(dispute)!;
@@ -360,6 +400,7 @@ export async function reassignRound(
     authorRole: 'company',
     body: `Round ${round.n} was reassigned to ${round.managerName}${by === 'admin' ? ' by Figmark'
       : why === 'gone' ? ' automatically, as the previous manager is no longer taking cases'
+      : why === 'tied' ? ' automatically, as the previous manager works with one of the two sides'
       : ' automatically, as the previous manager did not decide in time'}.`,
     evidence: [],
     createdAt: now,
@@ -439,11 +480,14 @@ export async function bringUpToDate(repository: Repo, dispute: Dispute, now = ne
   }
   // A manager whose appointment was taken away, or who was suspended, does not
   // keep the round until the grace days run out: it moves now.
-  const gone = round && !round.decision && !isManager(await repository.getUserById(round.managerId));
-  if (round && (gone || autoReassignDue(round, settings.reassignGraceDays, now))) {
+  const holder = round && !round.decision ? await repository.getUserById(round.managerId) : null;
+  const gone = round && !round.decision && !isManager(holder);
+  // Nor does one who has since joined a side's crew.
+  const tied = Boolean(holder && !gone && await worksWithParty(repository, holder, [dispute.raisedBy, dispute.againstUserId]));
+  if (round && (gone || tied || autoReassignDue(round, settings.reassignGraceDays, now))) {
     const next = await pickManagerFor(repository, dispute);
     if (next) {
-      await reassignRound(repository, dispute, next, 'system', gone ? 'gone' : 'late');
+      await reassignRound(repository, dispute, next, 'system', gone ? 'gone' : tied ? 'tied' : 'late');
       changed = true;
     }
   }
@@ -706,7 +750,7 @@ export async function bringReleaseUpToDate(repository: Repo, dispute: Dispute, n
     }
     const gone = !isManager(await repository.getUserById(duty.managerId));
     if (gone || releaseReassignDue(duty, settings.reassignGraceDays, now)) {
-      const next = await pickManager(repository, [...parties, duty.managerId]);
+      const next = await pickManager(repository, [...parties, duty.managerId], { parties });
       if (next) {
         await assignRelease(repository, dispute, next, 'system', now);
         changed = true;
@@ -766,20 +810,31 @@ export async function recordSettled(repository: Repo, dispute: Dispute, order: O
 
 /* ── The disputed review, comment or post ───────────────────────────────── */
 
+/** Reviews stay up while they are disputed, marked as such; everything else is hidden. */
+const staysUp = (target: ReportTarget): boolean => subjectStaysUp(target);
+
+/** This dispute's standing entry in the moderation index: hidden, or marked as under dispute. */
+const heldBy = (dispute: Dispute) => (report: ContentReport): boolean =>
+  report.disputeId === dispute.id && (report.status === 'removed' || report.status === 'disputed');
+
 /**
- * Hides what a dispute is about from the public the moment it is raised.
+ * Hides what a dispute is about from the public the moment it is raised - or,
+ * for a review, leaves it up marked as under dispute, unless `hide` says a
+ * manager has decided against it. A shop could otherwise make a bad review
+ * vanish for days just by disputing it.
  *
  * Recorded as a removal in the moderation index, which every reader of
  * reviews, comments and posts already honours, tagged with the dispute so it
  * can be lifted again. A trade review is hidden on the review itself too,
  * because its readers go by whether it is revealed.
  */
-export async function holdSubject(repository: Repo, dispute: Dispute, byId: string, byName: string): Promise<void> {
+export async function holdSubject(repository: Repo, dispute: Dispute, byId: string, byName: string, hide = false): Promise<void> {
   const subject = dispute.subjectRef;
   const target = subject ? reportTargetOf(subject.type) : null;
   if (!subject || !target) return;
   const now = new Date().toISOString();
-  if (target === 'review') {
+  const up = staysUp(target) && !hide;
+  if (target === 'review' && !up) {
     const review = (await repository.listReviewsAbout(subject.parentId)).find((entry) => entry.id === subject.id);
     if (review) await repository.updateReview({ ...review, heldFor: dispute.id, updatedAt: now });
   }
@@ -793,16 +848,17 @@ export async function holdSubject(repository: Repo, dispute: Dispute, byId: stri
     excerpt: subject.excerpt,
     reporterId: byId,
     reporterName: byName,
-    reason: `Hidden while dispute ${dispute.id} is open.`,
-    status: 'removed',
+    reason: `${up ? 'Marked' : 'Hidden'} while dispute ${dispute.id} is open.`,
+    status: up ? 'disputed' : 'removed',
     createdAt: now,
     resolvedAt: null,
     resolvedBy: null,
     resolutionNote: null,
     disputeId: dispute.id,
   };
-  await changeReports(repository, byId, (reports) => [...reports, hold]);
-  dispute.subjectState = 'hidden';
+  // One entry per dispute: hiding a review replaces the mark it carried.
+  await changeReports(repository, byId, (reports) => [...reports.filter((report) => !heldBy(dispute)(report)), hold]);
+  dispute.subjectState = up ? 'disputed' : 'hidden';
 }
 
 /**
@@ -821,7 +877,7 @@ export async function releaseSubject(repository: Repo, dispute: Dispute, byId: s
   // Taken down by the manager after deciding, or ticked in the decision itself.
   const takeDown = standing !== null && (dispute.subjectState === 'taken_down' || subjectTakenDown(standing.decision));
   const reports = await loadReports(repository);
-  const hold = reports.find((report) => report.disputeId === dispute.id && report.status === 'removed');
+  const hold = reports.find(heldBy(dispute));
   const now = new Date().toISOString();
 
   if (takeDown) {
@@ -830,6 +886,14 @@ export async function releaseSubject(repository: Repo, dispute: Dispute, byId: s
   }
 
   if (!hold) return;
+  // It never went away, so it keeps its date and its author has nothing to be told.
+  if (hold.status === 'disputed') {
+    await changeReports(repository, byId, (current) => current.map((report) => (report.id === hold.id ? {
+      ...report, status: 'kept' as const, resolvedAt: now, resolvedBy: byName, resolutionNote: 'Stayed up once the dispute was sorted.',
+    } : report)));
+    dispute.subjectState = 'kept';
+    return;
+  }
   await changeReports(repository, byId, (current) => current.map((report) => (report.id === hold.id ? {
     ...report, status: 'kept' as const, resolvedAt: now, resolvedBy: byName,
     resolutionNote: 'Put back up once the dispute was sorted.',
@@ -848,11 +912,11 @@ export async function releaseSubject(repository: Repo, dispute: Dispute, byId: s
 async function removeForGood(repository: Repo, dispute: Dispute, byId: string, byName: string): Promise<void> {
   const subject = dispute.subjectRef!;
   const reports = await loadReports(repository);
-  const hold = reports.find((report) => report.disputeId === dispute.id && report.status === 'removed');
+  const hold = reports.find(heldBy(dispute));
   const now = new Date().toISOString();
   if (hold) {
     await changeReports(repository, byId, (current) => current.map((report) => (report.id === hold.id ? {
-      ...report, resolvedAt: now, resolvedBy: byName,
+      ...report, status: 'removed' as const, resolvedAt: now, resolvedBy: byName,
       resolutionNote: 'Taken down by the community manager\'s decision.',
     } : report)));
   }
@@ -882,7 +946,7 @@ export async function takeDownSubject(repository: Repo, dispute: Dispute, byId: 
   // Still open to escalation: make sure it is hidden, and mark it taken down.
   const reports = await loadReports(repository);
   if (!reports.some((report) => report.disputeId === dispute.id && report.status === 'removed')) {
-    await holdSubject(repository, dispute, byId, byName);
+    await holdSubject(repository, dispute, byId, byName, true);
   }
   dispute.subjectState = 'taken_down';
   return dispute;

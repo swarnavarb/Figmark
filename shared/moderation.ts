@@ -52,7 +52,12 @@ export type ReportKind = 'dispute' | 'validate';
  *   it does not (and stays up either way - declining is not removing).
  */
 export type ReportDecision = 'kept' | 'removed' | 'validated' | 'declined';
-export type ReportStatus = 'open' | ReportDecision;
+/**
+ * `disputed` is a review a dispute is open about: it stays up, marked, until a
+ * community manager decides. Hiding it at once would let a shop make its own
+ * bad reviews vanish by disputing them.
+ */
+export type ReportStatus = 'open' | 'disputed' | ReportDecision;
 
 export const DECISIONS_FOR: Record<ReportKind, ReportDecision[]> = {
   dispute: ['kept', 'removed'],
@@ -96,7 +101,8 @@ export interface ContentReport {
    */
   photoCheck?: { scanFound: number; opinion: { items: number; source: 'memory' | 'ai' } | null };
   /**
-   * The dispute that hid it. Stays `removed` while the dispute is open, and
+   * The dispute that hid it, or marked it: `disputed` for a review, which stays
+   * up, and `removed` for anything else while the dispute is open. `removed` too
    * when the community manager takes it down; turns `kept` when it is put
    * back up.
    */
@@ -130,6 +136,8 @@ export interface ModerationMark {
   validated: boolean;
   /** There is an open dispute or validation request on it. */
   underReview: boolean;
+  /** A community manager is deciding a dispute about it. It stays readable meanwhile. */
+  underDispute: boolean;
   /** This viewer already has an open report on it, so the button says so. */
   reportedByMe: boolean;
 }
@@ -141,11 +149,13 @@ export const REASON_MAX = 500;
 export function moderationIndex(reports: readonly ContentReport[]) {
   const removed = new Set<string>();
   const validated = new Set<string>();
+  const disputed = new Set<string>();
   const open = new Map<string, Set<string>>();
   for (const report of reports) {
     const key = `${report.targetType}:${report.targetId}`;
     if (report.status === 'removed') removed.add(key);
     if (report.status === 'validated') validated.add(key);
+    if (report.status === 'disputed') disputed.add(key);
     if (report.status === 'open') {
       const by = open.get(key) ?? new Set<string>();
       by.add(report.reporterId);
@@ -160,6 +170,7 @@ export function moderationIndex(reports: readonly ContentReport[]) {
       return {
         validated: validated.has(key),
         underReview: Boolean(by?.size),
+        underDispute: disputed.has(key),
         reportedByMe: Boolean(viewerId && by?.has(viewerId)),
       };
     },

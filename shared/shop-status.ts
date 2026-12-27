@@ -83,3 +83,10 @@ export function shopRefusal(status: ShopOrderStatus | null | undefined, now = Da
   const current = shopStatusOf(status, now);
   return current.state === 'open' ? null : shopStatusMessage(current, now);
 }
+
+/** The same, asked of the shop's account: a suspended owner's shop takes no orders at all. */
+export function sellerRefusal(
+  owner: { suspended?: boolean; sellerProfile: { orderStatus?: ShopOrderStatus | null } | null } | null | undefined, now = Date.now(),
+): string | null {
+  return owner?.suspended ? 'This shop is not taking orders right now.' : shopRefusal(owner?.sellerProfile?.orderStatus, now);
+}

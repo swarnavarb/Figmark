@@ -541,7 +541,7 @@ export function ReviewsTab({ profile, canWrite, onWritten }: {
 
       <section className="stack">
         <h3 className="revhead">On this page</h3>
-        {canWrite && (
+        {canWrite && !page.ownShop && (
           <PageReviewForm subjectId={profile.sellerId} side={side} existing={page.yours}
             onWritten={() => { load(); onWritten?.(); }} />
         )}

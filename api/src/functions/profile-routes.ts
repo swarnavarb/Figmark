@@ -14,6 +14,7 @@ import { notify } from './notify.js';
 import { getAuthService } from '../auth/index.js';
 import { getRepository } from '../data/index.js';
 import { moderation } from '../moderation.js';
+import { worksFor } from '../crew.js';
 import { stableId } from '../stable-id.js';
 import { error, handler, json } from './http.js';
 import { confirmDetailsOn } from './order-routes.js';
@@ -190,6 +191,8 @@ async function pageReviews(request: HttpRequest, _context: InvocationContext) {
     count: reviews.length,
     /** Whether this viewer has already written one, so the form knows its job. */
     yours: viewer ? (reviews.find((entry) => entry.authorId === viewer.id)?.rating ?? null) : null,
+    /** They run or work for this shop, so there is no form to show them. */
+    ownShop: Boolean(viewer && subject && side === 'store' && worksFor(subject, viewer.id, 'shop')),
   });
 }
 
@@ -235,6 +238,9 @@ async function writePageReview(request: HttpRequest, _context: InvocationContext
   const author = await repository.getUserById(user.id);
   // One per person per page: the shop and the person behind it are rated apart.
   const side = body.side === 'store' && subject.sellerProfile ? 'store' : 'person';
+  if (side === 'store' && worksFor(subject, user.id, 'shop')) {
+    return error(400, 'own_store', 'You work for this shop, so you cannot review it.');
+  }
   const existing = (await repository.listStoreReviews(id))
     .find((entry) => entry.authorId === user.id && reviewSide(entry, Boolean(subject.sellerProfile)) === side);
   const now = new Date().toISOString();

@@ -5,7 +5,7 @@ import {
 } from '../../shared/behaviour.js';
 import { inDays } from '../../shared/disputes.js';
 import type { Order, User } from '../../shared/models.js';
-import { availableManagers, feeGst, managerName, notifyOperators, pickManager, quoteFee, recordFee } from './community.js';
+import { availableManagers, feeGst, feeNow, managerName, notifyOperators, pickManager, quoteFee, recordFee } from './community.js';
 import { marketSettings } from './settings.js';
 import { orderMoney } from '../../shared/payments.js';
 import type { getRepository } from './data/index.js';
@@ -490,7 +490,7 @@ export async function appealQuote(repository: Repo, userId: string): Promise<{ f
   const settings = await marketSettings(repository);
   return {
     free: appealIsFree(user?.behaviour),
-    feeMinor: settings.disputeFeeMinor,
+    feeMinor: feeNow(settings.disputeFeeMinor),
     currency: 'INR',
     managers: (await availableManagers(repository, [userId])).length,
   };
@@ -554,7 +554,7 @@ export async function appealBehaviour(
   const settings = await marketSettings(repository);
   const reference = `apl_${userId}_${appeals}`;
   const fee = {
-    kind: 'appeal' as const, payerId: userId, amountMinor: settings.disputeFeeMinor, currency: 'INR', reference, managerId: manager.id,
+    kind: 'appeal' as const, payerId: userId, amountMinor: feeNow(settings.disputeFeeMinor), currency: 'INR', reference, managerId: manager.id,
   };
   const payment = quoteFee(fee, settings, await feeGst(repository, fee.kind));
   const appeal: BehaviourAppeal = {

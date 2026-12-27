@@ -134,8 +134,10 @@ await check('an unsent refund is mentioned on day 3 and day 6, then left to the 
   assert.equal((await notes(seller.id, 'refund_due', /ref_three/)).length, 2);
 });
 await check('whoever must answer or decide a dispute is reminded a day before, once', async () => {
+  // Not the manager themself: nobody decides a dispute they are a side of.
+  const other = await member('Other Side');
   const some = (hours, days) => ({
-    id: `dsp_${hours}_${days}`, orderId: null, sellerId: seller.id, lotId: null, reason: 'x', raisedBy: seller.id, raisedSide: 'seller', againstUserId: buyer.id,
+    id: `dsp_${hours}_${days}`, orderId: null, sellerId: seller.id, lotId: null, reason: 'x', raisedBy: seller.id, raisedSide: 'seller', againstUserId: other.id,
     status: 'awaiting_response', createdAt: ago(days), updatedAt: ago(days), respondByAt: new Date(Date.now() + hours * 3_600_000).toISOString(),
     messages: [], managerIds: ['usr_escrow_meera'], rounds: [{ n: 1, managerId: 'usr_escrow_meera', managerName: 'M', assignedAt: ago(days), assignedBy: 'raiser', payment: null, escalatedBy: null, decision: null,
       decideBy: new Date(Date.now() + (hours + 2) * 3_600_000).toISOString() }], agreements: [], offers: [],
@@ -145,10 +147,10 @@ await check('whoever must answer or decide a dispute is reminded a day before, o
   for (const row of [soon, early]) { await repository.createDispute(row); await bringUpToDate(repository, row); await bringUpToDate(repository, row); }
   const about = async (who, row) => (await repository.listNotifications(who, 200)).filter((note) => note.kind === 'dispute_due' && note.link === `/dispute/${row.id}`);
   const manager = 'usr_escrow_meera';
-  const all = [...await about(buyer.id, soon), ...(manager === buyer.id ? [] : await about(manager, soon))];
+  const all = [...await about(other.id, soon), ...await about(manager, soon)];
   assert.equal(all.filter((note) => /^Reply/.test(note.title)).length, 1);
   assert.equal(all.filter((note) => /^Decide/.test(note.title)).length, 1);
-  assert.equal((await about(buyer.id, early)).length + (await about(manager, early)).length, 0);
+  assert.equal((await about(other.id, early)).length + (await about(manager, early)).length, 0);
 });
 
 console.log('freight forwarders');

@@ -51,7 +51,7 @@ function cardOf(owner: User, ref: SavedStoreRef): SavedStoreCard | null {
       line: (shop.bio ?? '').split('\n')[0]?.slice(0, 140) ?? '',
       place: shop.dispatchRegion || null,
       link: handle ? `/${handle}` : '/',
-      gone: Boolean(owner.feeLock),
+      gone: Boolean(owner.feeLock) || owner.suspended,
       savedAt: ref.savedAt,
     };
   }
@@ -64,7 +64,7 @@ function cardOf(owner: User, ref: SavedStoreRef): SavedStoreCard | null {
     line: (store.tagline || store.description || '').split('\n')[0]?.slice(0, 140) ?? '',
     place: [store.city, store.country].filter(Boolean).join(', ') || null,
     link: `/services/${ref.kind}/${store.directorySlug}`,
-    gone: !isLive(store) || store.listedInDirectory === false,
+    gone: !isLive(store) || owner.suspended || store.listedInDirectory === false,
     savedAt: ref.savedAt,
   };
 }

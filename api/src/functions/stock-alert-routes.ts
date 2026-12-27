@@ -5,6 +5,7 @@ import { getAuthService } from '../auth/index.js';
 import { getRepository } from '../data/index.js';
 import { error, handler, json } from './http.js';
 import { notify } from './notify.js';
+import { limited } from '../rate-limit.js';
 import { noteUnpaidHolds } from '../behaviour-watch.js';
 import { blockedByHold, freeUnits, heldPieceIds, otherHolds } from '../../../shared/stock-holds.js';
 import { isPieceSold, piecesLeft } from '../../../shared/pieces.js';
@@ -267,19 +268,30 @@ async function tellLine(repository: Repo, listing: Listing, watchers: string[], 
   });
 }
 
+const PRICE_MEMORY_MS = 30 * 86_400_000;
+
+/** The least it was on sale for in the last month, up to and including its price until now. */
+function lowestLately(listing: Listing, now = Date.now()): number {
+  const history = listing.priceHistory ?? [];
+  // A price held until the next one replaced it; the last holds still.
+  const lately = history.filter((_, at) => at === history.length - 1 || Date.parse(history[at + 1]!.at) >= now - PRICE_MEMORY_MS);
+  return Math.min(listing.priceMinor, ...lately.map((entry) => entry.priceMinor));
+}
+
 /**
  * Tell the people who saved an item that it just got cheaper.
  *
  * A save is the buyer saying "not at this price, not yet"; a lower price is
  * the answer to that, and the one moment worth a notification. Only on a real
- * drop, never on a private deal, and never to the shop itself.
+ * drop - lower than it has been all month, so putting a price up and taking it
+ * down again is not one - never on a private deal, and never to the shop itself.
  */
 export async function tellPriceDropped(repository: Repo, before: Listing, after: Listing): Promise<number> {
-  if (after.privateFor || after.priceMinor >= before.priceMinor) return 0;
+  if (after.privateFor || after.feeHold || after.priceMinor >= lowestLately(before)) return 0;
   try {
     const savers = [...new Set((await repository.listLikesForListings([after.id])).map((like) => like.userId))]
       .filter((id) => id !== after.sellerId);
-    if (savers.length === 0) return 0;
+    if (savers.length === 0 || await limited(after.id, 'price_news')) return 0;
     const shop = await repository.getUserById(after.sellerId);
     const shopName = shop?.sellerProfile?.storefrontName ?? 'The shop';
     const off = Math.round(((before.priceMinor - after.priceMinor) / before.priceMinor) * 100);

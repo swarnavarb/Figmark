@@ -82,7 +82,7 @@ export function forgetIndex() {
 export function shopIndex(repository: Repo): Promise<IndexedShop[]> {
   if (index && Date.now() - index.at < INDEX_MS) return index.shops;
   const shops = (async () => {
-    const owners = await repository.listStoreOwners();
+    const owners = (await repository.listStoreOwners()).filter((owner) => !owner.suspended);
     return Promise.all(owners.map(async (owner) => {
       const profile = owner.sellerProfile!;
       let identity = profile.identity;

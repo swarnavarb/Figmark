@@ -24,6 +24,7 @@ import { sendHeldPushes } from './push.js';
 import { sweepExpiredQuotes, sweepLapsedPieces, sweepShippedParcels } from './functions/service-work-routes.js';
 import { refreshAllSellerStats } from './seller-stats.js';
 import { sweepFees } from './billing.js';
+import { settleSuspensions } from './suspension.js';
 import { refreshBoards } from './functions/board-routes.js';
 import { getPhotoStore } from './storage/index.js';
 import { deleteUnused } from './storage/unused.js';
@@ -113,6 +114,8 @@ app.timer('clock', {
     const at = new Date();
     if (at.getUTCHours() === 20 && at.getUTCMinutes() < 5) {
       await run(context, 'seller-stats-clock', () => refreshAllSellerStats(repository), (n) => `counted ${n} shop(s)`);
+      /* Suspended accounts whose shops are still up, or lifted ones still hidden. */
+      await run(context, 'suspension-clock', () => settleSuspensions(repository), (n) => `settled ${n} suspension(s)`);
     }
     /* Platform fees, once a day just after midnight India time: lock what is overdue, open what was paid, remind what is due soon. */
     if (at.getUTCHours() === 18 && at.getUTCMinutes() >= 35 && at.getUTCMinutes() < 40) {
