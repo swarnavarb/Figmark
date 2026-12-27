@@ -1,6 +1,7 @@
 import { Link } from 'react-router-dom';
 import { BUY_FILMS } from '../components/BuyFilms';
 import { FILMS } from '../components/SellFilms';
+import { SOCIAL_FILMS } from '../components/SocialFilms';
 import { Tour, type Chapter, type Role, type Spotlight } from '../components/Tour';
 import { UPCOMING } from '../components/Trust';
 import { useSession } from '../session';
@@ -8,7 +9,7 @@ import { useSession } from '../session';
 /** Buying, shown: opened from Learn. */
 
 const ROLES: Role[] = [
-  { icon: 'search', film: BUY_FILMS.find, sky: '#1D45D1', name: 'Find what you collect', text: 'Many shops in one place, with items here in India and from abroad.' },
+  { icon: 'search', film: BUY_FILMS.find, sky: '#1D45D1', name: 'Find what you collect', text: 'Search by name or with a photo, across many shops at once.' },
   { icon: 'check', film: BUY_FILMS.trust, sky: '#0B6E63', name: 'Know the seller', text: 'See reviews, a trust score and how often orders come on time.' },
   { icon: 'truck', film: BUY_FILMS.follow, sky: '#3F1D8F', name: 'Follow every step', text: 'You are notified automatically as your order moves.' },
   { icon: 'target', film: BUY_FILMS.hunt, sky: '#B23A12', name: 'Ask for what you can’t find', text: 'Post what you want and let sellers come to you.' },
@@ -24,6 +25,26 @@ const SPOTLIGHTS: Spotlight[] = [
       { film: BUY_FILMS.saved, name: 'Price drop alerts', text: 'Tap the heart to save an item. If the price goes down, you are notified automatically.' },
       { film: BUY_FILMS.restock, name: 'Back in stock alerts', text: 'Sold out? Ask to be told, and you are notified automatically when it comes back.' },
       { film: BUY_FILMS.haggle, name: 'Make an offer', text: 'Suggest a lower price on an item. The seller can say yes or no, and you place the order here at the price you agree.' },
+    ],
+  },
+  {
+    id: 'photo', short: 'Photo search', sky: '#8A1C4E', title: 'Take a photo and see who sells it',
+    text: 'Don’t know the name? You don’t need it. Tap the camera in the search box, and Figmark looks for the item in every shop.',
+    points: [
+      { film: BUY_FILMS.snap, name: 'Search with your photo', text: 'Take a photo or pick one from your phone. You see matching items, their prices and the shops selling them. The photo you search with is not saved.' },
+      { film: BUY_FILMS.pickone, name: 'Many things in one photo', text: 'A photo of a full shelf works too. Figmark automatically finds each item in it, and you tap the one you want.' },
+      { film: SOCIAL_FILMS.spotted, name: 'Any photo on Figmark', text: 'See something good in a post? Tap Product DNA under the photo to see what is in it and where to get it.' },
+      { film: BUY_FILMS.askposter, name: 'Ask whoever posted it', text: 'Send a ready-made question in one tap, like “Where did you get it?” or “Would you sell it?”' },
+    ],
+  },
+  {
+    id: 'dna', short: 'Product DNA', sky: '#5B1A8C', title: 'Product DNA: everything about one item',
+    text: 'Each product gets one page that brings together every shop, post and review about it. Read it before you buy, and you know what a fair price is.',
+    points: [
+      { film: BUY_FILMS.dnashops, name: 'Who has it', text: 'See the shops selling it now, the ones that sold it before and the ones that could probably get it for you.' },
+      { film: BUY_FILMS.dnaprice, name: 'What it really sells for', text: 'Compare the lowest, typical and highest price, and see what people paid week by week.' },
+      { film: BUY_FILMS.dnaowners, name: 'What owners say', text: 'Read reviews of the product itself. People who bought it here are marked as owners. A score shows how many people want it.' },
+      { film: BUY_FILMS.dnafollow, name: 'Follow the product', text: 'You are notified automatically when its lowest price changes, it comes back on sale or a new shop has it. Or tap “I want this” and let shops answer you.' },
     ],
   },
   {
