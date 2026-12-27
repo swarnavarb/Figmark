@@ -19,9 +19,8 @@ import {
   advanceAll,
   advancePowerSale,
   asOf,
-  callOffAhead,
   finishesAt,
-  releaseItems,
+  stopSale,
   windowLeftMinutes,
 } from './power-sale.js';
 
@@ -363,21 +362,13 @@ async function stop(request: HttpRequest, _context: InvocationContext) {
   const id = request.params.id;
   const sale = id ? await repository.getPowerSale(shop.sellerId, id) : null;
   if (!sale) return error(404, 'not_found', 'No such sale.');
-  if (sale.status === 'done' || sale.status === 'cancelled') {
-    return error(409, 'already_over', 'That sale is already over.');
-  }
 
   // What was written ahead and has not shown yet is taken back, held notices
   // included. Whatever it already dropped goes to the catalog rather than
   // being stranded out of it, priced for a window that will never close.
-  await callOffAhead(repository, sale);
-  await releaseItems(repository, sale);
-
-  const now = new Date().toISOString();
-  sale.status = 'cancelled';
-  sale.closedAt = now;
-  sale.updatedAt = now;
-  return json(200, { sale: card(await repository.savePowerSale(sale)) });
+  const stopped = await stopSale(repository, shop.sellerId, sale.id);
+  if (!stopped) return error(409, 'already_over', 'That sale is already over.');
+  return json(200, { sale: card(stopped) });
 }
 
 export const powerSalesRoute = handler(list);

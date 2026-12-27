@@ -19,7 +19,7 @@ export type Action = 'post' | 'seen' | 'feedpref' | 'comment' | 'react' | 'share
   | 'verify_email' | 'verify_code' | 'verify_phone' | 'verify_aadhaar' | 'verify_review'
   | 'upload' | 'login' | 'signup' | 'login_fail' | 'login_fail_account' | 'handle_check'
   | 'reset' | 'reset_account' | 'reset_guess' | 'export' | 'clienterror' | 'billing' | 'voucher' | 'gift'
-  | 'aiscan' | 'aicoach' | 'paylink';
+  | 'aiscan' | 'aicoach' | 'paylink' | 'rating' | 'rating_news';
 
 const MINUTE = 60_000;
 const HOUR = 3_600_000;
@@ -47,6 +47,10 @@ const LIMITS: Record<Action, { max: number; ms: number }[]> = {
   react: [{ max: 60, ms: MINUTE }],
   share: [{ max: 20, ms: MINUTE }],
   message: [{ max: 30, ms: MINUTE }, { max: 300, ms: HOUR }],
+  // Rating a page, a store or a product, first time or changed.
+  rating: [{ max: 10, ms: MINUTE }, { max: 60, ms: DAY }],
+  // Telling a page's owner that one rating was changed: once a day each.
+  rating_news: [{ max: 1, ms: DAY }],
   want: [{ max: 10, ms: HOUR }],
   offer: [{ max: 30, ms: HOUR }],
   // A studio's payment links and a forwarder's quotes: each one lands on somebody's phone.
@@ -232,21 +236,24 @@ export async function forget(subject: string, action: Action): Promise<void> {
  * The address a request came from, as the platform reports it.
  *
  * Every per-address limit (sign-ups, sign-ins) rests on this, so on Azure it
- * believes only what the platform's own proxies wrote: `x-azure-clientip`,
- * else the last `x-forwarded-for` hop - the one the nearest proxy appended.
- * The first hop, and `x-client-ip`, are whatever the caller chose to send,
- * and trusting them let one machine open accounts under a new address per
- * request. Off Azure (the dev server, the tests) there is no proxy to trust,
- * and the first hop is taken as given. A port, if one is attached, is dropped.
+ * believes only what the platform itself wrote. Static Web Apps adds two hops
+ * to the end of `x-forwarded-for`: the connection it was called from, then its
+ * own front end - so the visitor is the second from the end. (Read off the
+ * deployed site, December 2026.) Everything before those two is whatever the
+ * caller chose to send, and so are `x-azure-clientip`, `x-client-ip` and
+ * `client-ip`: the platform neither sets the first two nor strips them, and
+ * trusting them let one machine open accounts under a new address per request.
+ * Nor is the last hop the visitor: it is shared by everybody the same front
+ * end serves. Off Azure (the dev server, the tests) there is no proxy to
+ * trust, and what is sent is taken as given. A port, if attached, is dropped.
  * 'unknown' when nothing says - every such request then shares one bucket,
  * which errs towards limiting.
  */
 export function clientIp(request: HttpRequest): string {
   const forwarded = (request.headers.get('x-forwarded-for') ?? '').split(',').map((hop) => hop.trim()).filter(Boolean);
-  const raw = request.headers.get('x-azure-clientip')
-    ?? (runningInAzure()
-      ? forwarded[forwarded.length - 1]
-      : request.headers.get('x-client-ip') ?? forwarded[0])
+  const raw = (runningInAzure()
+    ? forwarded.at(-2) ?? forwarded.at(-1)
+    : request.headers.get('x-azure-clientip') ?? request.headers.get('x-client-ip') ?? forwarded[0])
     ?? '';
   const value = raw.trim();
   if (!value) return 'unknown';

@@ -22,6 +22,7 @@ process.env.WEB_PUSH_PRIVATE_KEY = keys.privateKey;
 
 const fns = new URL('../api/dist/api/src/functions/', import.meta.url);
 const { signupRoute: signup, loginRoute: login } = await import(new URL('auth-routes.js', fns));
+const { markVerified } = await import('./verified-signup.mjs');
 const { setUsernameRoute: setUsername, sendMessageRoute: send, threadRoute: thread, muteRoute: mute, reactToMessageRoute: reactToMessage } =
   await import(new URL('message-routes.js', fns));
 const { notificationsRoute: list, notificationsReadRoute: markRead, notificationSettingsRoute: settings, notificationSettingsSaveRoute: saveSettings } =
@@ -286,6 +287,7 @@ await check('a customer writing in a store’s channel tells the store; an annou
 });
 
 await check('a page review says which page, with the stars', async () => {
+  await markVerified(sana.id); // a rating takes a confirmed email
   const wrote = await writePageReview(req({ headers: sana.auth, params: { id: arjun.id }, body: { rating: 4, body: 'Packed really well and shipped on time.', side: 'store' } }), ctx);
   assert.ok([200, 201].includes(wrote.status), JSON.stringify(wrote.jsonBody));
   const row = (await bell(arjun)).notifications.find((entry) => entry.kind === 'review_received');

@@ -11,6 +11,7 @@ import type { OrderStatus } from '../../shared/enums.js';
 import { orderMoney, rupees } from '../../shared/payments.js';
 import { STORE_KINDS, storeOf } from '../../shared/service-stores.js';
 import { requestPartsMinor, storeKey, type ServiceRequest } from '../../shared/service-work.js';
+import { StaleWriteError } from './data/concurrency.js';
 import type { getRepository } from './data/index.js';
 import { mapLimit } from './data/lot-view.js';
 import { notify } from './functions/notify.js';
@@ -304,9 +305,14 @@ export async function refreshFees(repository: Repo, owner: User, now = Date.now(
  * The seller pays what they owe through the gateway (simulated until a live
  * one is wired, like every other charge here). Recorded twice: against the
  * account, which clears its months oldest first, and in Figmark's ledger.
+ *
+ * `seen` is the statement the amount was worked out from. Another payment
+ * landing since then means the amount is no longer what is owed, so this one is
+ * refused rather than taken twice.
  */
 export async function settleFees(
-  repository: Repo, owner: User, amountMinor: number, by: string, options: { waived?: boolean; note?: string | null } = {},
+  repository: Repo, owner: User, amountMinor: number, by: string, seen: Pick<FeeStatement, 'settlements'>,
+  options: { waived?: boolean; note?: string | null } = {},
 ): Promise<FeeSettlement> {
   const now = new Date().toISOString();
   const settlement: FeeSettlement = {
@@ -320,6 +326,8 @@ export async function settleFees(
   };
   await repository.mutateSiteContent(`${SETTLEMENTS_PREFIX}${owner.id}`, (current) => {
     const list = (current?.data as { settlements?: FeeSettlement[] } | undefined)?.settlements ?? [];
+    const known = new Set(seen.settlements.map((entry) => entry.id));
+    if (list.some((entry) => !known.has(entry.id))) throw new StaleWriteError('These fees were just paid. Reload to see what is left.');
     return {
       id: `${SETTLEMENTS_PREFIX}${owner.id}`,
       data: { settlements: [...list, settlement] },
