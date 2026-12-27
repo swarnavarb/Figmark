@@ -1,3 +1,4 @@
+import { studioRefundsFor } from '../studio-refunds.js';
 import { indiaDate } from '../../../shared/india-time.js';
 import { tipReviewer } from '../habits.js';
 import { releasePieces } from '../../../shared/pieces.js';
@@ -1957,6 +1958,8 @@ async function myRefunds(request: HttpRequest, _context: InvocationContext) {
   const me = await repository.getUserById(user.id);
   return json(200, {
     refunds,
+    /** Refunds from artists, answered on their own order pages. */
+    studioRefunds: await studioRefundsFor(repository, user.id, everything),
     hasDetails: Boolean(me?.reversalDetails),
     /** Sellers waiting on this buyer to add or confirm their details before they can refund. */
     detailsRequests: asking.map((order) => {

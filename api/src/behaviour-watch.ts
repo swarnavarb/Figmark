@@ -34,13 +34,19 @@ export async function behaviourFor(repository: Repo, userId: string, now = Date.
     repository.listOrdersForSeller(userId),
     repository.listWaitlistListingIds(userId),
   ]);
+  const studioRefunds = user?.artistProfile ? [
+    ...(await repository.listRequestsOwingRefund(userId)).map((row) => row.refund!.startedAt),
+    ...(await repository.listCommissionsOwingRefund(userId)).map((order) => order.artistJob!.refund!.startedAt),
+  ] : [];
   const waitlists = await mapLimit([...new Set(listingIds)], 6, (id) => repository.listWaitlist(id));
   const entries = waitlists.flat().filter((entry) => entry.userId === userId);
   const settings = pricing.behaviour;
   const counts = countBehaviour({
-    purchases: purchases.map(counted), sales: sales.map(counted), entries, holds: user?.unpaidHolds ?? [],
+    purchases: purchases.map(counted), sales: sales.map(counted), entries, holds: user?.unpaidHolds ?? [], studioRefunds,
   }, settings, now);
   return {
+    /** Refunds owed by their studio and none by a shop of theirs: the warning opens the studio. */
+    studioOwes: studioRefunds.length > 0 && !sales.some((order) => order.status === 'payment_reversal_pending'),
     settings,
     counts,
     rows: BEHAVIOUR_KINDS.map((kind) => ({ kind, ...BEHAVIOUR_LABELS[kind], count: counts[kind], limit: behaviourLimit(settings, kind) })),
@@ -168,7 +174,7 @@ export async function checkBehaviour(
   try {
     const user = await repository.getUserById(userId);
     if (!user) return null;
-    const { settings, counts } = await behaviourFor(repository, userId, now);
+    const { settings, counts, studioOwes } = await behaviourFor(repository, userId, now);
     const at = new Date(now).toISOString();
     const was = user.behaviour ?? null;
     const before = (kind: BehaviourKind) => was?.counts?.[kind]
@@ -198,7 +204,8 @@ export async function checkBehaviour(
         if (fresh <= 0) continue;
         const limit = behaviourLimit(settings, kind);
         const days = kind === 'unreturned_refunds' ? settings.refundOverdueDays : settings.windowDays;
-        const notice = warningNotice(kind, fresh, counts[kind], limit, days);
+        const notice = { ...warningNotice(kind, fresh, counts[kind], limit, days),
+          ...(kind === 'unreturned_refunds' && studioOwes ? { link: `/services/store/artist/${userId}?tab=requests` } : {}) };
         await notify(repository, [userId], { kind: 'behaviour_warning', ...notice });
         await noteWarningSent(repository, userId, notice, new Date(now));
         if (counts[kind] >= limit) {
@@ -474,10 +481,13 @@ export async function noteUnpaidHolds(
 /** Once a day: sellers whose refunds have waited too long, and those who have since sent them. */
 export async function sweepOverdueRefunds(repository: Repo, now = Date.now()): Promise<number> {
   const index = await loadFeeIndex(repository);
-  const warned = await mapLimit(Object.keys(index), 6, async (sellerId) => {
+  // Artists may never have been billed a fee, so those who owe a refund are added by name.
+  const studios = [...(await repository.listRequestsOwingRefund()).map((row) => row.ownerId),
+    ...(await repository.listCommissionsOwingRefund()).map((order) => order.artistJob!.artistId)];
+  const warned = await mapLimit([...new Set([...Object.keys(index), ...studios])], 6, async (sellerId) => {
     const before = (await repository.getUserById(sellerId))?.behaviour?.warnings.some((w) => w.kind === 'unreturned_refunds') ?? false;
     const owing = (await repository.listOrdersForSeller(sellerId)).some((order) => order.status === 'payment_reversal_pending');
-    if (!before && !owing) return 0;
+    if (!before && !owing && !studios.includes(sellerId)) return 0;
     const watch = await checkBehaviour(repository, sellerId, now, 'unreturned_refunds');
     return watch?.warnings.some((w) => w.kind === 'unreturned_refunds') && !before ? 1 : 0;
   });

@@ -23,6 +23,13 @@ async function maySee(owner: ProofOwner, userId: string, repository: Repo): Prom
     const seller = await repository.getUserById(order.sellerId);
     return Boolean(seller && can(seller, userId, 'admin')) || judging(order.id);
   }
+  if (owner.startsWith('job:')) {
+    const order = await repository.getOrder(owner.slice('job:'.length));
+    if (!order?.artistJob) return false;
+    if (order.buyerId === userId) return true;
+    const artist = await repository.getUserById(order.artistJob.artistId);
+    return Boolean(artist && rightsIn(artist, 'artist', userId).includes('work')) || judging(order.id);
+  }
   const [storeId = '', id = ''] = owner.slice('request:'.length).split('|');
   const doc = await repository.getServiceWork<ServiceRequest>(storeId, id);
   if (!doc || doc.type !== 'request') return false;

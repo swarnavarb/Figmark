@@ -1,3 +1,4 @@
+import { refundUnsent } from '../../../shared/studio-refund.js';
 import { takePieces } from '../../../shared/pieces.js';
 import { blockedByHold, pruneHolds } from '../../../shared/stock-holds.js';
 import { StaleWriteError } from './concurrency.js';
@@ -900,6 +901,18 @@ export class MemoryRepository implements Repository {
     return doc;
   }
   private serviceWrites = 0;
+
+  async listRequestsOwingRefund(ownerId?: string): Promise<ServiceRequest[]> {
+    return [...this.serviceWork.values()]
+      .filter((doc): doc is ServiceRequest => doc.type === 'request' && doc.status === 'cancelled' && refundUnsent(doc.refund) && (!ownerId || doc.ownerId === ownerId))
+      .map((doc) => structuredClone(doc));
+  }
+
+  async listCommissionsOwingRefund(artistId?: string): Promise<Order[]> {
+    return [...this.orders.values()]
+      .filter((order) => refundUnsent(order.artistJob?.refund) && (!artistId || order.artistJob!.artistId === artistId))
+      .map((order) => structuredClone(order));
+  }
 
   async listStudioWorkInHand(): Promise<ServiceRequest[]> {
     return [...this.serviceWork.values()]

@@ -1,3 +1,4 @@
+import type { StudioRefund } from './studio-refund.js';
 import type { DueTold } from './deadlines.js';
 import type { ShopBan } from './shop-bans.js';
 import type { ServiceGrowthState } from './service-growth.js';
@@ -1146,6 +1147,8 @@ export interface PortfolioPiece {
   heldFor?: string | null;
   /** Set when a ready piece's payment is confirmed: it is gone. */
   soldAt?: string | null;
+  /** The order it sold on, so that order being cancelled can put it back. Never shown publicly. */
+  soldTo?: string | null;
   /** The photo looks like one somebody else put on Figmark: when it was noticed, and when the artist said it is their own. */
   copyCheck?: { at: string; confirmedAt: string | null } | null;
 }
@@ -2720,6 +2723,8 @@ export interface ArtistJob {
   /** Pictures of the finished work. */
   photos: string[];
   shipment: { courier: string; awb: string; at: string } | null;
+  /** What the artist owes back after cancelling it once it was paid for. */
+  refund?: StudioRefund | null;
   /** What was said about the finish date. */
   dueTold?: DueTold | null;
   history: ArtistJobEvent[];

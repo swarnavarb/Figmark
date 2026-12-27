@@ -1,3 +1,7 @@
+import { newStudioRefund, refundPending, refundToSend, refundUnsent } from '../../../shared/studio-refund.js';
+import { askForDetails, sendRefund, studioCrew, studioJobsLink, tellNeedsDetails } from '../studio-refunds.js';
+import { jobProof } from '../storage/proofs.js';
+import { checkBehaviour } from '../behaviour-watch.js';
 import { fullNameOf } from '../../../shared/names.js';
 import { copiedPieces } from '../copied-photo.js';
 import { noteHabit, tipReviewer, watchPageRatings } from '../habits.js';
@@ -13,7 +17,7 @@ import type {
 } from '../../../shared/models.js';
 import {
   ARTIST_JOB_MOVES, FREIGHT_MODES, STORE_KINDS, STORE_RIGHTS, STORE_ACCENTS, applicationGaps, coverIsOpen, goodsMinor,
-  hasRight, insuranceQuote, isLive, jobActionsFor, jobIsLive, laneLabel, liveAddOns, liveLanes, liveOfferings,
+  hasRight, insuranceQuote, isLive, jobActionsFor, jobHoldsTheirPiece, jobNeedsArtist, jobIsLive, laneLabel, liveAddOns, liveLanes, liveOfferings,
   livePlans, memberEntry, partId, rightsIn, statusOf, storeChatHandle, storeOf, storeSlug, transitLabel, type ArtistJobAction, type StoreKind,
 } from '../../../shared/service-stores.js';
 import {
@@ -223,6 +227,7 @@ function readPortfolio(input: unknown, previous: PortfolioPiece[] = []): Portfol
       // Who it is held for and when it sold are the orders' to say, not the form's.
       heldFor: was?.heldFor ?? null,
       soldAt: availability === 'ready' ? (was?.soldAt ?? null) : null,
+      soldTo: availability === 'ready' ? (was?.soldTo ?? null) : null,
       // Asked about once per photo: a new photo is a new question.
       ...(was?.copyCheck && was.url === pieceUrl(raw.url) ? { copyCheck: was.copyCheck } : {}),
     };
@@ -751,6 +756,8 @@ function jobRow(order: Order, people: Map<string, User>) {
     shop: seller ? storeCardOf(seller) : null,
     job: order.artistJob!,
     actions: jobActionsFor(order.artistJob!, 'artist'),
+    /** Where the buyer wants their money, while it is owed. */
+    refundTo: refundToSend(order.artistJob!.refund) ? buyer?.reversalDetails ?? null : null,
   };
 }
 
@@ -790,7 +797,7 @@ async function artistAct(request: HttpRequest, _context: InvocationContext) {
   const found = await storeFor(request, 'work', 'artist');
   if (found.refusal) return found.refusal;
   const { owner, repository, user } = found;
-  const input = await body<{ action?: ArtistJobAction; quoteMinor?: number; days?: number; note?: string; photos?: string[]; courier?: string; awb?: string }>(request);
+  const input = await body<{ action?: ArtistJobAction; quoteMinor?: number; days?: number; note?: string; photos?: string[]; courier?: string; awb?: string; reference?: string; screenshotUrl?: unknown }>(request);
   if (!input?.action || !Object.hasOwn(ARTIST_JOB_MOVES, input.action)) return error(400, 'invalid_action', 'Say what to do.');
 
   const order = await repository.getOrder(request.params.orderId ?? '');
@@ -799,6 +806,9 @@ async function artistAct(request: HttpRequest, _context: InvocationContext) {
   if (!jobActionsFor(job, 'artist').includes(input.action)) return error(409, 'not_now', 'That is not a move this commission can make now.');
 
   const note = text(input.note, 600);
+  const now = new Date().toISOString();
+  // Done once the order is saved, so a move that loses a race leaves nothing behind it.
+  const after: (() => Promise<unknown>)[] = [];
   switch (input.action) {
     case 'quote': {
       const price = money(input.quoteMinor);
@@ -811,10 +821,40 @@ async function artistAct(request: HttpRequest, _context: InvocationContext) {
       break;
     }
     case 'decline': {
-      const agreed = job.status === 'accepted';
+      const agreed = !['requested', 'quoted'].includes(job.status);
       if (agreed && note.length < 4) return error(400, 'no_reason', 'Say why, so the customer knows where they stand.');
+      if (jobHoldsTheirPiece(job)) {
+        const awb = text(input.awb, 80);
+        if (!awb) return error(400, 'no_awb', 'Send their item on to them first, then give its tracking number.');
+        job.shipment = { courier: text(input.courier, 80), awb, at: now };
+      }
       job.status = agreed ? 'cancelled' : 'declined';
-      jobEvent(job, user.id, agreed ? `Cancelled by the artist - ${note}` : note || 'The artist cannot take this one.');
+      const paidMinor = job.payments.filter((payment) => payment.confirmedAt).reduce((sum, payment) => sum + payment.amountMinor, 0);
+      if (paidMinor > 0) {
+        job.refund = newStudioRefund(paidMinor, 0, note, now);
+        if (!(await repository.getUserById(order.buyerId))?.reversalDetails) {
+          job.refund.askedAt = now;
+          after.push(() => tellNeedsDetails(repository, order.buyerId, job.artistName, order.itemName, paidMinor));
+        }
+      }
+      jobEvent(job, user.id, !agreed ? note || 'The artist cannot take this one.'
+        : `Cancelled by the artist - ${note.replace(/[.\s]*$/, '')}.${paidMinor > 0 ? ` They are returning ${rupees(paidMinor)}.` : ''}`);
+      break;
+    }
+    case 'ask_details': {
+      const asked = await askForDetails(repository, job.refund!, order.buyerId, now);
+      if ('refusal' in asked) return error(...asked.refusal);
+      job.refund = asked.refund;
+      jobEvent(job, user.id, 'Asked where to send the refund.');
+      after.push(() => tellNeedsDetails(repository, order.buyerId, job.artistName, order.itemName, asked.refund.amountMinor));
+      break;
+    }
+    case 'send_refund': {
+      const sent = await sendRefund(repository, job.refund!, order.buyerId, jobProof(order), user.id, { reference: text(input.reference, 80), screenshotUrl: input.screenshotUrl }, now);
+      if ('refusal' in sent) return error(...sent.refusal);
+      job.refund = sent.refund;
+      jobEvent(job, user.id, `Sent back ${rupees(sent.refund.amountMinor)}${sent.refund.reference ? ` (ref ${sent.refund.reference})` : ''}. Say whether it arrived.`);
+      after.push(sent.sent, () => checkBehaviour(repository, owner.id));
       break;
     }
     case 'confirm_payment':
@@ -850,6 +890,13 @@ async function artistAct(request: HttpRequest, _context: InvocationContext) {
   order.artistJob = job;
   order.updatedAt = job.updatedAt;
   await repository.updateOrder(order);
+  for (const step of after) {
+    try {
+      await step();
+    } catch (err) {
+      console.error('A step after a commission moved did not finish', order.id, input.action, err);
+    }
+  }
   await notify(repository, [order.buyerId], {
     kind: 'commission',
     title: `${job.artistName}: ${job.history[job.history.length - 1]!.note}`,
@@ -1385,6 +1432,7 @@ async function orderServices(request: HttpRequest, _context: InvocationContext) 
     commission: {
       job,
       actions: job ? jobActionsFor(job, 'buyer') : [],
+      needsRefundDetails: side === 'buyer' && refundToSend(job?.refund) && !(await repository.getUserById(user.id))?.reversalDetails,
       artist: artistOwner?.artistProfile ? publicStore(artistOwner, 'artist') : null,
       artistPayment: side === 'buyer' && job?.status === 'accepted' ? artistOwner?.artistProfile?.payment ?? null : null,
       // Where the piece goes, for whoever ships it - only once it is paid for.
@@ -1473,6 +1521,8 @@ async function commission(request: HttpRequest, _context: InvocationContext) {
   const { order, side, repository, user } = found;
   if (side !== 'buyer') return error(403, 'forbidden', 'Only the buyer commissions work on an item.');
   if (jobIsLive(order.artistJob)) return error(409, 'already', 'This item already has a commission running.');
+  // A new one takes its place on the order, and would take the money owed with it.
+  if (refundPending(order.artistJob?.refund)) return error(409, 'refund_owed', 'Finish the refund on the last commission first.');
   if (['cancelled', 'refunded', 'rejected'].includes(order.status) || isCancelledLike(order.status)) {
     return error(409, 'order_stopped', 'This order was called off.');
   }
@@ -1534,7 +1584,7 @@ async function commissionAct(request: HttpRequest, _context: InvocationContext) 
   if (side !== 'buyer') return error(403, 'forbidden', 'Only the buyer moves their commission.');
   const job = order.artistJob;
   if (!job) return error(404, 'not_found', 'No commission on this item.');
-  const input = await body<{ action?: ArtistJobAction; method?: 'protected' | 'direct'; reference?: string }>(request);
+  const input = await body<{ action?: ArtistJobAction; method?: 'protected' | 'direct'; reference?: string; received?: boolean }>(request);
   const action = input?.action;
   if (!action || !jobActionsFor(job, 'buyer').includes(action)) return error(409, 'not_now', 'That is not a move this commission can make now.');
 
@@ -1582,6 +1632,12 @@ async function commissionAct(request: HttpRequest, _context: InvocationContext) 
       }
       break;
     }
+    case 'refund_answer':
+      if (typeof input?.received !== 'boolean') return error(400, 'invalid_request', 'Say whether the money arrived.');
+      if (!input.received && job.refund!.answer === 'not_received') return error(409, 'not_now', 'You have already said it has not arrived.');
+      job.refund = { ...job.refund!, answer: input.received ? 'received' : 'not_received', answeredAt: now };
+      jobEvent(job, user.id, input.received ? 'The refund arrived.' : 'The refund has not arrived.');
+      break;
     case 'complete':
       job.status = 'completed';
       if (job.method === 'protected' && !job.releasedAt) job.releasedAt = now;
@@ -1730,14 +1786,14 @@ async function myServices(request: HttpRequest, _context: InvocationContext) {
           active = lots.filter(({ lot }) => forwarderTookLot(lot) && lot.status !== 'closed').length;
         } else {
           const jobs = (await repository.listOrdersCommissionedFrom(owner.id)).map((order) => order.artistJob!);
-          waiting = jobs.filter((job) => jobActionsFor(job, 'artist').length > 0).length;
+          waiting = jobs.filter((job) => jobNeedsArtist(jobActionsFor(job, 'artist'))).length;
           active = jobs.filter((job) => jobIsLive(job)).length;
         }
       }
       if (rights.includes('work')) {
         // Direct requests from customers: new ones, and payments waiting to be confirmed.
         const requests = await repository.listServiceWork<ServiceRequest>(storeKey(kind, owner.id), 'request');
-        waiting += requests.filter((row) => row.status === 'submitted' || (row.payment && !row.payment.confirmedAt && row.status === 'accepted')).length;
+        waiting += requests.filter((row) => row.status === 'submitted' || refundToSend(row.refund) || (row.payment && !row.payment.confirmedAt && row.status === 'accepted')).length;
         active += requests.filter((row) => ['accepted', 'paid', 'received', 'in_progress', 'shipped'].includes(row.status)).length;
       }
       return {

@@ -1,3 +1,4 @@
+import { StudioRefundPanel } from './StudioRefund';
 import { useToast } from './Feedback';
 import { useCallback, useEffect, useState } from 'react';
 import { Link } from 'react-router-dom';
@@ -161,7 +162,7 @@ function CommissionCard({ orderId, view, onChanged, onError }: {
   // A commission already under way is followed to the end, here where it
   // started. Asking for a new one is not done from the order for now: the
   // card points at the artists instead, and their studios take it from there.
-  if (job && (jobIsLive(job) || job.status === 'completed')) {
+  if (job && (jobIsLive(job) || job.status === 'completed' || (buyer && job.refund))) {
     return <JobTracker orderId={orderId} view={view} onChanged={onChanged} onError={onError} />;
   }
   if (!buyer || commission.artists.length === 0) return null;
@@ -200,7 +201,7 @@ function JobTracker({ orderId, view, onChanged, onError }: {
   const fee = commission.protectionFeeMinor ?? 0;
   const claimed = job.payments.some((payment) => !payment.confirmedAt);
 
-  async function act(action: ArtistJobAction) {
+  async function act(action: ArtistJobAction, extra: { received?: boolean } = {}) {
     setBusy(true);
     onError(null);
     try {
@@ -208,6 +209,7 @@ function JobTracker({ orderId, view, onChanged, onError }: {
         action,
         method: action === 'pay' ? method : undefined,
         reference: action === 'pay' && method === 'direct' ? reference : undefined,
+        ...extra,
       });
       await onChanged();
     } catch (err) {
@@ -292,10 +294,14 @@ function JobTracker({ orderId, view, onChanged, onError }: {
       {buyer && claimed && job.status === 'accepted' && (
         <p className="notice notice--info">You said you sent {formatMoney(jobDueMinor(job))}. Waiting for the artist to confirm it arrived.</p>
       )}
-      {job.method === 'protected' && job.heldMinor > 0 && !job.releasedAt && (
+      {job.method === 'protected' && job.heldMinor > 0 && !job.releasedAt && job.status !== 'cancelled' && (
         <p className="notice notice--info">🔒 Figmark is holding {formatMoney(job.heldMinor)} until you mark it received{job.managerName ? ` · ${job.managerName} is the community manager on it` : ''}.</p>
       )}
 
+      {buyer && job.refund && (
+        <StudioRefundPanel refund={job.refund} side="customer" studio={job.artistName} customer="" needsDetails={commission.needsRefundDetails} busy={busy}
+          onAnswer={(received) => void act('refund_answer', { received })} />
+      )}
       {buyer && (
         <div className="os-card__acts">
           {commission.actions.includes('accept') && <button type="button" className="btn" disabled={busy} onClick={() => void act('accept')}>Accept the quote</button>}

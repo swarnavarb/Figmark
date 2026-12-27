@@ -1,3 +1,4 @@
+import { refundToSend } from '../../../shared/studio-refund.js';
 import { app, type HttpRequest, type InvocationContext } from '@azure/functions';
 import type { User } from '../../../shared/models.js';
 import { STORE_KINDS, STORE_KIND_LABELS, rightsIn, storeOf, type StoreKind } from '../../../shared/service-stores.js';
@@ -99,6 +100,7 @@ async function queueOf(repository: Repo, record: ServiceRecord, ownerId: string)
   for (const row of record.requests) {
     const open = !['delivered', 'declined', 'cancelled'].includes(row.status);
     if (row.payment && !row.payment.confirmedAt && open) queue.paymentsToConfirm += 1;
+    if (refundToSend(row.refund)) queue.refundsToSend += 1;
     if (row.status === 'submitted') queue.newRequests += 1;
     if (row.kind === 'forwarder' && row.status === 'received' && !row.lotId) queue.toStart += 1;
     if (row.kind === 'artist' && row.status === 'paid' && row.work !== 'piece') queue.toStart += 1;

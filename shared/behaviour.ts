@@ -195,6 +195,8 @@ export function countBehaviour(
     sales: readonly CountedOrder[];
     entries: readonly CountedEntry[];
     holds?: readonly { orderId: string; at: string; boughtAt?: string | null }[];
+    /** When each studio order this artist cancelled, and has not refunded yet, was cancelled. */
+    studioRefunds?: readonly string[];
   },
   settings: BehaviourSettings,
   now = Date.now(),
@@ -211,7 +213,8 @@ export function countBehaviour(
       && !input.purchases.some((order) => order.id === hold.orderId && order.placedAt)).length,
     waitlist_no_shows: input.entries.filter((entry) => entry.rejectedWhy === 'lapsed' && entry.rejectedAt && entry.rejectedAt >= from).length,
     unreturned_refunds: input.sales.filter((order) => order.status === 'payment_reversal_pending'
-      && order.reversal?.initiatedAt && order.reversal.initiatedAt <= overdue).length,
+      && order.reversal?.initiatedAt && order.reversal.initiatedAt <= overdue).length
+      + (input.studioRefunds ?? []).filter((at) => at <= overdue).length,
     // Different buyers, not denials: one buyer claiming twice is one buyer.
     denied_payments: new Set(input.sales
       .filter((order) => order.paidMinor === 0 && (order.claimsDeniedAt ?? []).some((at) => at >= from))

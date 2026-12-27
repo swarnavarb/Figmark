@@ -140,7 +140,9 @@ await check('a studio can say a payment never arrived, and the buyer pays again 
   await good(pay());
   await good(act({ action: 'confirm_payment' }));
   assert.equal((await order(id)).artistJob.status, 'paid');
-  assert.ok(!jobActionsFor((await order(id)).artistJob, 'artist').includes('decline'), 'not once it is paid for');
+  const paidJob = (await order(id)).artistJob;
+  assert.ok(jobActionsFor(paidJob, 'artist').includes('decline'), 'paid direct, the artist may still cancel and owes it back');
+  assert.ok(!jobActionsFor({ ...paidJob, method: 'protected' }, 'artist').includes('decline'), 'held by Figmark, it is not theirs to send back');
   await changeOrder(id, { artistJob: { ...artistJob, status: 'accepted', payments: [] } });
   await good(act({ action: 'decline', note: 'fully booked' }));
   assert.equal((await order(id)).artistJob.status, 'cancelled');

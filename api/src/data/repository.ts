@@ -342,6 +342,10 @@ export interface Repository {
    */
   saveServiceWork<T extends ServiceWorkDoc>(doc: T): Promise<T>;
   /** Artworks reserved for a buyer whose time to pay has run out. */
+  /** Studio orders cancelled after they were paid for whose money has not been sent back yet: one studio's, or everybody's. */
+  listRequestsOwingRefund(ownerId?: string): Promise<ServiceRequest[]>;
+  /** The same for commissions on something bought from a shop. */
+  listCommissionsOwingRefund(artistId?: string): Promise<Order[]>;
   /** Requests a studio has in hand and gave a number of days for. */
   listStudioWorkInHand(): Promise<ServiceRequest[]>;
   listLapsedPieceHolds(nowIso: string, madeBeforeIso: string, limit: number): Promise<ServiceRequest[]>;
