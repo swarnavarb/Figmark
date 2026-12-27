@@ -44,6 +44,10 @@ test('a guest who opens Sell sees what selling here is like, and signs up from t
   const paid = page.getByRole('button', { name: /^A direct way to get paid/ });
   await paid.click();
   await expect(paid).toHaveAttribute('aria-pressed', 'true');
+  const helper = page.getByRole('button', { name: /^An assistant/ });
+  await helper.evaluate((el) => window.scrollBy(0, el.getBoundingClientRect().top - window.innerHeight * 0.6));
+  await expect(helper).toHaveAttribute('aria-pressed', 'true');
+  await expect(film).toBeInViewport({ ratio: 0.9 });
   const drops = page.locator('#sell-drops');
   const line = drops.getByRole('button', { name: /^Line up to 30 items/ });
   await line.evaluate((el) => window.scrollBy(0, el.getBoundingClientRect().top - window.innerHeight * 0.6));

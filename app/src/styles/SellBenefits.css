@@ -7,6 +7,8 @@
 /* Why: one block in the colour of the reason being shown, its demo on the same ground. */
 .sellb__hero { display: grid; gap: var(--s3); padding: 28px var(--s3) var(--s3); border-radius: 28px; color: #FFFFFF; transition: background-color 600ms ease; }
 .sellb__hero .sfilm { border-radius: 0; transition: background-color 600ms ease; }
+/* Rests under the top bar while the reasons go by; its own ground hides them as they pass. */
+.sellb__stage { position: sticky; top: var(--nav-h); z-index: 2; }
 .sellb__pitch { padding: 0 var(--s2); }
 .sellb__pitch h1 { color: #FFFFFF; font-size: clamp(3.1rem, 7.4vw, 6rem); line-height: 0.95; letter-spacing: -0.035em; text-wrap: balance; }
 .sellb__pitch h1 span { display: inline-block; white-space: pre; }
@@ -14,7 +16,7 @@
 .sellb__pitch p b { color: #FFFFFF; font-weight: var(--w-bold); }
 .sellb__roles, .sellb__points { display: grid; gap: var(--s2); margin: 0; padding: 0; list-style: none; }
 .sellb__role {
-  display: grid; grid-template-columns: 44px 1fr; column-gap: var(--s3); align-items: center; width: 100%; height: 100%; padding: var(--s3); border: 0; border-radius: 18px;
+  display: grid; grid-template-columns: 44px 1fr; column-gap: var(--s3); align-content: center; align-items: center; width: 100%; height: 100%; min-height: 104px; padding: var(--s3) var(--s4); border: 0; border-radius: 18px;
   background: rgba(8, 11, 18, 0.42); color: #FFFFFF; font: inherit; text-align: left; cursor: pointer;
   transition: background-color 300ms ease, color 300ms ease, transform 160ms var(--ease-out);
 }
@@ -150,12 +152,16 @@
 }
 @media (min-width: 720px) {
   .sellb { gap: 20px; padding-top: var(--s5); }
-  .sellb__hero { grid-template-columns: minmax(0, 1fr) minmax(0, 1.08fr); align-items: center; gap: 24px 28px; padding: 40px 24px 24px; }
+  .sellb__hero { grid-template-columns: minmax(0, 1fr) minmax(0, 1.08fr); gap: 40px 28px; padding: 40px 24px 24px; }
   .sellb__pitch { padding: 0 0 0 var(--s4); }
   .sellb__acts { margin-top: 26px; }
-  .sellb__roles { grid-column: 1 / -1; grid-template-columns: repeat(5, minmax(0, 1fr)); gap: 10px; }
-  .sellb__role { grid-template-columns: 1fr; grid-template-rows: auto auto 1fr; row-gap: 4px; padding: var(--s4); }
-  .sellb__role svg { grid-row: auto; margin-bottom: 10px; }
+  .sellb__stage { grid-column: 2; grid-row: 1 / 3; align-self: start; top: calc(var(--nav-h) + var(--bar-h)); }
+  /* Each reason gets its own stretch of the scroll. */
+  .sellb__roles { grid-column: 1; gap: var(--s3); }
+  .sellb__role { grid-template-columns: 56px 1fr; column-gap: 18px; min-height: 21vh; padding: 20px 24px; border-radius: var(--r-lg); }
+  .sellb__role svg { width: 56px; height: 56px; padding: 14px; border-radius: 16px; }
+  .sellb__role b { font-size: var(--t-lg); }
+  .sellb__role span { font-size: var(--t-md); }
   .sellb__lots, .sellb__dig { gap: 28px; padding: 32px 28px; }
   .sellb__lots .sellb__spottext, .sellb__dig .sellb__spottext { padding: 0 var(--s2); }
   .sellb__lots h2, .sellb__dig h2 { max-width: 20ch; font-size: clamp(2.1rem, 4.4vw, 3.4rem); line-height: 1.04; }
