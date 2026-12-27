@@ -2,6 +2,7 @@ import { Link } from 'react-router-dom';
 import { ProBadge } from '../components/ProBadge';
 import { SellInsights } from '../components/SellInsights';
 import { SellLot } from '../components/SellLot';
+import { BUY_FILMS } from '../components/BuyFilms';
 import { FILMS } from '../components/SellFilms';
 import { Tour, tint, type Chapter, type Role, type Spotlight } from '../components/Tour';
 import { UPCOMING } from '../components/Trust';
@@ -125,6 +126,8 @@ const CHAPTERS: Chapter[] = [
   {
     id: 'buyers', short: 'Buyers', title: 'Find buyers and keep them', sky: '#B0286A',
     features: [
+      { film: BUY_FILMS.snap, title: 'Found by photo', text: 'Buyers can search with a photo when they don’t know a name. If you sell that item, your listing can show up with its price and your shop’s name.' },
+      { film: BUY_FILMS.dnashops, title: 'Product DNA', text: 'Your listing is automatically matched to its product’s page, where buyers see every shop that has it. You also see what others charge and how many people want it.' },
       { film: FILMS.wanted, title: 'Wanted posts', text: 'See what collectors are looking for and how much they will pay. Others can say “me too”, so you know the demand before you spend on stock.' },
       { pro: true, film: FILMS.loyalty, title: 'Loyalty cards', text: 'Buyers collect stamps as their orders arrive and win rewards you choose, like cashback, a free item or money off. The stamps are added for you.' },
     ],
