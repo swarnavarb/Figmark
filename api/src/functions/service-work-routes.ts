@@ -21,7 +21,7 @@ import { limited, tooFast } from '../rate-limit.js';
 import { ownPhotos } from '../storage/index.js';
 import { StaleWriteError } from '../data/concurrency.js';
 import { changeUser } from '../change.js';
-import { worksFor } from '../crew.js';
+import { joinedBefore, workedForWhen, worksFor } from '../crew.js';
 import { dropPublicCopy, keepUploadedProof, requestProof } from '../storage/proofs.js';
 import { mapLimit } from '../data/lot-view.js';
 import { claimPhotos } from '../storage/release.js';
@@ -80,7 +80,7 @@ async function storeAt(repository: Repo, kindRaw: unknown, ownerId: unknown) {
 }
 
 /** Everyone who should hear about a request: the owner and members who work the jobs. */
-function crewIds(owner: User, kind: StoreKind): string[] {
+export function crewIds(owner: User, kind: StoreKind): string[] {
   const store = storeOf(owner, kind);
   return [owner.id, ...(store?.team ?? []).filter((member) => rightsIn(owner, kind, member.userId).includes('work')).map((m) => m.userId)];
 }
@@ -93,9 +93,9 @@ function teamOf(owner: User, kind: StoreKind) {
   ];
 }
 
-const consoleLink = (request: Pick<ServiceRequest, 'kind' | 'ownerId' | 'id'>) =>
+export const consoleLink = (request: Pick<ServiceRequest, 'kind' | 'ownerId' | 'id'>) =>
   `/services/store/${request.kind}/${request.ownerId}?tab=requests&r=${request.id}`;
-const customerLink = (request: Pick<ServiceRequest, 'kind' | 'ownerId' | 'id'>) =>
+export const customerLink = (request: Pick<ServiceRequest, 'kind' | 'ownerId' | 'id'>) =>
   `/services/requests/${request.kind}/${request.ownerId}/${request.id}`;
 
 /** A request as one side sees it. */
@@ -110,8 +110,8 @@ function requestView(request: ServiceRequest, side: 'store' | 'customer', store:
   return {
     request,
     side,
-    // Somebody who has joined the crew since has nothing impartial to say about it.
-    actions: requestActions(request, side).filter((action) => action !== 'review' || !(store.team ?? []).some((row) => row.userId === request.customerId)),
+    // Bought by one of the crew: not a rating anybody else should be shown. Joining since takes nothing away.
+    actions: requestActions(request, side).filter((action) => action !== 'review' || !joinedBefore(store.team, request.customerId, request.createdAt)),
     due: requestDueMinor(request),
     /** What is still to pay once any confirmed part payments are taken off. */
     left: request.payment?.confirmedAt ? 0 : requestLeftMinor(request),
@@ -321,7 +321,7 @@ export function awbOn(row: Pick<ServiceRequest, 'inbound' | 'fields' | 'answers'
 /** A parcel given a tracking number already on another: counted once for the parcel. */
 const reusedTracking = (repository: Repo, doc: ServiceRequest) => noteHabit(repository, doc.customerId, { kind: 'reused_tracking', ref: doc.id, link: customerLink(doc) });
 
-function refOf(row: ServiceRequest): string {
+export function refOf(row: ServiceRequest): string {
   if (row.kind !== 'forwarder') return row.number;
   const awb = awbOn(row);
   return awb ? `parcel ${awb}` : 'parcel';
@@ -635,7 +635,7 @@ async function actOnRequest(request: HttpRequest, _context: InvocationContext) {
   if (!input?.action || !(Object.hasOwn(REQUEST_MOVES, input.action) || Object.hasOwn(ARRIVAL_MOVES, input.action))) return error(400, 'invalid_action', 'Unknown move.');
   const action = input.action;
   if (!requestActions(doc, side).includes(action)) return error(409, 'not_now', 'That cannot be done on this request right now.');
-  if (action === 'review' && worksFor(owner, user.id, kind)) return error(403, 'own_store', 'You work for this store, so you cannot rate it.');
+  if (action === 'review' && workedForWhen(owner, user.id, kind, doc.createdAt)) return error(403, 'own_store', 'You work for this store, so you cannot rate it.');
   const actor = await repository.getUserById(user.id);
   const byName = actor?.displayName ?? user.displayName;
   const now = new Date().toISOString();
@@ -1224,7 +1224,7 @@ const rupeesOf = (minor: number) => `₹${(minor / 100).toLocaleString('en-IN', 
  * sold once the money is confirmed, back on sale if the order falls through -
  * or, when the artist cancels and says so, off sale and kept in the collection.
  */
-async function settlePiece(repository: Repo, ownerId: string, doc: ServiceRequest, to: 'sold' | 'release' | 'withdraw') {
+export async function settlePiece(repository: Repo, ownerId: string, doc: ServiceRequest, to: 'sold' | 'release' | 'withdraw') {
   if (!doc.piece) return;
   const now = new Date().toISOString();
   // The request is already saved, so this has to land whoever else is saving

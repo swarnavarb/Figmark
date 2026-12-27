@@ -3,7 +3,7 @@ import { app, type HttpRequest, type InvocationContext } from '@azure/functions'
 import { CONDITION_TAGS, type ConditionTag } from '../../../shared/enums.js';
 import { cleanEta } from '../../../shared/delivery-eta.js';
 import { LOT_CLOSED_MESSAGE, inLot, isDirect, lotIsDone } from '../../../shared/fulfilment.js';
-import { isCancelledLike } from '../../../shared/orders.js';
+import { canJoinLot, filedStatus, isPlaced } from '../../../shared/orders.js';
 import type { Order, StageEvent } from '../../../shared/models.js';
 import { coarseStage, currentStepOf, itemStepOn, laneFlags, lotRefOf, lotTag, normaliseSteps, routeOf, ticksOf } from '../../../shared/routes.js';
 import type { PostTemplate, TemplateTerms } from '../../../shared/templates.js';
@@ -401,6 +401,13 @@ async function assignOrderToLot(request: HttpRequest, _context: InvocationContex
   const order = await repository.getOrder(orderId);
   if (!order) return error(404, 'not_found', 'No such order.');
   if (order.sellerId !== user.id) return error(403, 'forbidden', 'That order is not yours.');
+  // A checkout the buyer has not gone ahead with is not the shop's order yet.
+  if (!isPlaced(order)) return error(404, 'not_found', 'No such order.');
+  if (!canJoinLot(order)) {
+    return order.status === 'delivered'
+      ? error(409, 'order_delivered', 'That order has been delivered, so it stays in the lot it came with.')
+      : error(409, 'order_stopped', 'That order was called off, so it cannot go in a lot.');
+  }
   if (isDirect(order)) {
     return error(409, 'already_filed', 'That is a domestic sale. It is not travelling in a lot.');
   }
@@ -465,7 +472,7 @@ async function assignOrderToLot(request: HttpRequest, _context: InvocationContex
       // and a place on the last one means nothing here.
       currentStep: index,
       stageHistory: [...order.stageHistory, event],
-      status: isCancelledLike(order.status) ? order.status : 'in_fulfilment',
+      status: filedStatus(order.status),
       updatedAt: now,
     },
     order.lotId,

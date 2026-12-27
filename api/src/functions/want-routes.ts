@@ -15,6 +15,7 @@ import { moderation } from '../moderation.js';
 import { getRepository } from '../data/index.js';
 import { stableId } from '../stable-id.js';
 import { error, handler, json } from './http.js';
+import { messagesBlocked } from './message-routes.js';
 import { notify } from './notify.js';
 import { matchesSearch } from '../../../shared/catalog.js';
 
@@ -225,7 +226,7 @@ export async function createWant(
   if (category.length > MAX_CATEGORY) return `Keep the category under ${MAX_CATEGORY} characters.`;
 
   const budget = body.budgetMinor;
-  if (budget !== undefined && budget !== null && (!Number.isFinite(budget) || budget <= 0)) {
+  if (budget !== undefined && budget !== null && (!Number.isSafeInteger(budget) || budget <= 0)) {
     return 'A budget is a number above zero, or leave it out.';
   }
 
@@ -471,6 +472,10 @@ async function offer(request: HttpRequest, _context: InvocationContext) {
     who = sellerRef(shop);
   }
   if (answerer === want.buyerId) return error(400, 'own_want', 'You cannot answer your own want.');
+  // Whoever is typing and the shop they speak for: a block on either is a block.
+  for (const voiceId of new Set([user.id, answerer])) {
+    if (await messagesBlocked(voiceId, want.buyerId, repository)) return error(403, 'blocked', 'They are not taking messages from you.');
+  }
 
   // An offered item has to be one this shop actually sells, or the board
   // becomes a place to advertise other people's stock. A person has no stock.
@@ -486,7 +491,7 @@ async function offer(request: HttpRequest, _context: InvocationContext) {
   }
 
   const price = body.priceMinor;
-  if (price !== undefined && price !== null && (!Number.isFinite(price) || price <= 0)) {
+  if (price !== undefined && price !== null && (!Number.isSafeInteger(price) || price <= 0)) {
     return error(400, 'invalid_offer', 'A price is a number above zero, or leave it out.');
   }
 

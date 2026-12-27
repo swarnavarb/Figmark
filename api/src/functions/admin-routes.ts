@@ -338,7 +338,7 @@ async function userDetail(request: HttpRequest, _context: InvocationContext) {
       body: review.body.slice(0, 200), revealed: reviewRevealed(review), createdAt: review.createdAt,
     })),
     // What stands between this account and deletion, if anything.
-    blockers: await deletionBlockers(id, repository),
+    blockers: await everythingOpen(id, repository),
     // Warning signs counted now, against the operators' limits.
     behaviour: [...(await behaviourFor(repository, id)).rows, ...await habitRows(repository, id)],
   });
@@ -378,6 +378,12 @@ async function suspend(request: HttpRequest, _context: InvocationContext) {
   return json(200, { user: row(saved) });
 }
 
+/** An operator may not give up what somebody is owed on their behalf: that is the owner's own choice, from their profile. */
+async function everythingOpen(id: string, repository: Awaited<ReturnType<typeof getRepository>>): Promise<string[]> {
+  const { blockers, givesUp } = await deletionBlockers(id, repository);
+  return [...blockers, ...givesUp];
+}
+
 /** POST /api/ops/users/{id}/delete - permanently, and only when nothing is owed. */
 async function deleteAccount(request: HttpRequest, _context: InvocationContext) {
   const admin = await operator(request);
@@ -390,7 +396,7 @@ async function deleteAccount(request: HttpRequest, _context: InvocationContext) 
   if (!user) return error(404, 'not_found', 'No such account.');
   if (user.id === admin.id) return error(400, 'invalid_target', 'You cannot delete yourself.');
 
-  const blockers = await deletionBlockers(id, repository);
+  const blockers = await everythingOpen(id, repository);
   if (blockers.length > 0) return error(409, 'has_live_money', blockers.join(' '));
 
   return json(200, { deleted: await eraseAccount(id, repository) });

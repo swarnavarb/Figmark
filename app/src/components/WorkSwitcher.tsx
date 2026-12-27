@@ -70,6 +70,16 @@ interface WorkData {
 let cache: { userId: string; at: number; data: Promise<WorkData> } | null = null;
 const FRESH_MS = 30_000;
 
+/** After leaving a team: it goes from the list at once, and the Sell tab stops opening it. */
+export function forgetWork(path: string) {
+  cache = null;
+  try {
+    if (window.localStorage.getItem(LAST_KEY)?.startsWith(path)) window.localStorage.removeItem(LAST_KEY);
+  } catch {
+    /* Private window: nothing was remembered. */
+  }
+}
+
 function load(userId: string): Promise<WorkData> {
   if (cache?.userId === userId && Date.now() - cache.at < FRESH_MS) return cache.data;
   const data = Promise.all([

@@ -1,8 +1,13 @@
 import { currentRound, isClosed } from '../../shared/disputes.js';
+import { storeKey, type CustomQuote, type ServiceRequest } from '../../shared/service-work.js';
+import { STORE_KINDS, storeOf } from '../../shared/service-stores.js';
+import { accountHolds, jobIsOpen, requestIsOpen } from './account-holds.js';
 import { getRepository } from './data/index.js';
 import { eraseHabits } from './habits.js';
 import { eraseWarningsSent } from './ops-inbox.js';
-import { inBatches } from './data/concurrency.js';
+import { StaleWriteError, inBatches } from './data/concurrency.js';
+import { notify } from './functions/notify.js';
+import { consoleLink, crewIds, customerLink, refOf, settlePiece } from './functions/service-work-routes.js';
 import { releaseListingPhotos, releasePostPhotos } from './storage/release.js';
 
 /*
@@ -13,13 +18,17 @@ import { releaseListingPhotos, releasePostPhotos } from './storage/release.js';
 type Repo = Awaited<ReturnType<typeof getRepository>>;
 
 /**
- * Why this account cannot be deleted yet.
+ * What stands between this account and deletion.
+ *
+ * `blockers` is money held, open disputes, and what the account still owes
+ * others: none of it can be left behind. `givesUp` is what others owe the
+ * account, which only its owner may choose to lose.
  *
  * Checked before the button is offered and again before it acts, because the
  * state can change between the two and the second check is the one that
  * matters.
  */
-export async function deletionBlockers(id: string, repository: Repo): Promise<string[]> {
+export async function deletionBlockers(id: string, repository: Repo): Promise<{ blockers: string[]; givesUp: string[] }> {
   const [purchases, sales, asParty, asManager] = await Promise.all([
     repository.listOrdersForBuyer(id),
     repository.listOrdersForSeller(id),
@@ -44,16 +53,79 @@ export async function deletionBlockers(id: string, repository: Repo): Promise<st
       ? 'One dispute this account is part of or deciding is still open. It has to close first.'
       : `${count} disputes this account is part of or deciding are still open. They have to close first.`);
   }
-  return blockers;
+  const { owes, owed } = await accountHolds(repository, id);
+  return { blockers: [...blockers, ...owes], givesUp: owed };
+}
+
+/**
+ * Closes the studio and forwarding work nobody has paid for: what the account
+ * asked for, and what was asked of it. The other side is told, rather than
+ * left waiting on somebody who has gone.
+ */
+async function closeOpenWork(id: string, repository: Repo): Promise<void> {
+  const owner = await repository.getUserById(id);
+  if (!owner) return;
+  const now = new Date().toISOString();
+  const kinds = STORE_KINDS.filter((kind) => storeOf(owner, kind));
+  const [asked, quotes, bought, forMe, ...books] = await Promise.all([
+    repository.listServiceRequestsBy(id),
+    repository.listServiceQuotesFor(id),
+    repository.listOrdersForBuyer(id),
+    repository.listOrdersCommissionedFrom(id),
+    ...kinds.map((kind) => repository.listServiceWork<ServiceRequest>(storeKey(kind, id), 'request', 10_000)),
+  ]);
+  const ofMine = await Promise.all(kinds.map((kind) => repository.listServiceWork<CustomQuote>(storeKey(kind, id), 'quote', 10_000)));
+
+  await inBatches([...asked, ...books.flat()].filter(requestIsOpen), 10, async (request) => {
+    const mine = request.ownerId !== id;
+    const status = mine ? 'cancelled' as const : 'declined' as const;
+    const note = mine ? 'The customer closed their account.' : 'The store closed its account.';
+    try {
+      await repository.saveServiceWork<ServiceRequest>({
+        ...request, status, updatedAt: now,
+        history: [...request.history, { at: now, by: 'system', byName: mine ? request.customerName : request.storeName, note, status }].slice(-80),
+      });
+    } catch (err) {
+      // Somebody moved it at that moment: it is theirs now, as it stands.
+      if (err instanceof StaleWriteError) return;
+      throw err;
+    }
+    if (mine && request.work === 'piece') await settlePiece(repository, request.ownerId, request, 'release');
+    const store = mine ? await repository.getUserById(request.ownerId) : null;
+    const audience = mine ? (store ? crewIds(store, request.kind) : []) : request.customerId ? [request.customerId] : [];
+    await notify(repository, audience, {
+      kind: 'service_store',
+      title: mine ? `${request.customerName} closed their account` : `${request.storeName} closed its account`,
+      body: `${refOf(request)}: nothing was paid, so it is closed.`,
+      link: mine ? consoleLink(request) : customerLink(request),
+    });
+  });
+  await inBatches([...quotes, ...ofMine.flat()], 10, (quote) => repository.deleteServiceWork(quote.storeId, quote.id));
+  await inBatches([...bought, ...forMe].filter((order) => order.artistJob && jobIsOpen(order.artistJob)), 10, async (order) => {
+    const job = order.artistJob!;
+    const mine = order.buyerId === id;
+    const status = mine ? 'cancelled' as const : 'declined' as const;
+    const note = mine ? 'The buyer closed their account.' : 'The artist closed their account.';
+    await repository.updateOrder({
+      ...order, updatedAt: now,
+      artistJob: { ...job, status, updatedAt: now, history: [...job.history, { at: now, by: 'system', status, note }] },
+    }).catch((err: unknown) => { if (!(err instanceof StaleWriteError)) throw err; });
+    const artist = mine ? await repository.getUserById(job.artistId) : null;
+    await notify(repository, mine ? (artist ? crewIds(artist, 'artist') : []) : [order.buyerId], {
+      kind: 'commission', title: `${job.offeringName} is off`, body: `${note} Nothing was paid for it.`,
+      link: mine ? `/services/store/artist/${job.artistId}` : `/order/${encodeURIComponent(order.id)}`,
+    });
+  });
 }
 
 /**
  * Deletes the account and what it made. Orders deliberately stay: they are
  * the counterparty's record too, and erasing one side of a completed
  * transaction takes the other side's history with it. Call only once
- * `deletionBlockers` is empty.
+ * `deletionBlockers` finds none.
  */
 export async function eraseAccount(id: string, repository: Repo): Promise<{ user: string; listings: number; lots: number; posts: number }> {
+  await closeOpenWork(id, repository);
   const [listings, lots, posts] = await Promise.all([
     repository.listListings({ sellerId: id, includeHidden: true }),
     repository.listLots({ sellerId: id }),

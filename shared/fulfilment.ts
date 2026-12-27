@@ -120,11 +120,15 @@ export function isPendingUndo(event: Pick<StageEvent, 'undoUntil'>, now: number 
  * An order as its buyer may see it: a dispatch still inside its undo window
  * has not happened yet for them. The seller was promised "buyers see it in
  * 3:00", so the status, the tick and the courier all wait with the timeline.
+ * Photos the shop took for its supplier or handler are left out.
  */
-export function asBuyerSees<T extends Pick<Order, 'status' | 'checkpoints' | 'shipment' | 'stageHistory'>>(
-  order: T,
+export function asBuyerSees<T extends Pick<Order, 'status' | 'checkpoints' | 'shipment' | 'stageHistory'> & Partial<Pick<Order, 'photos'>>>(
+  stored: T,
   now: number = Date.now(),
 ): T {
+  const order = stored.photos?.some((photo) => !photo.showTo.includes('buyer'))
+    ? { ...stored, photos: stored.photos.filter((photo) => photo.showTo.includes('buyer')) }
+    : stored;
   /* Delivered since: that is not held back, and a dispatch can no longer be
      taken back once it is - rolling the order back to before its dispatch
      would show a parcel that has arrived as one still to be sent. */
