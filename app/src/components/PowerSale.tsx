@@ -794,14 +794,14 @@ function PowerSaleBuilderOpen() {
             <label className="field">
               <span>Wait between each drop</span>
               <span className="psunit">
-                <input type="number" inputMode="decimal" min="1" value={every} onChange={(e) => setEvery(e.target.value)} />
+                <input type="number" inputMode="decimal" min="1" max="1440" value={every} onChange={(e) => setEvery(e.target.value)} />
                 <span>min</span>
               </span>
             </label>
             <label className="field">
               <span>Member price</span>
               <span className="psunit">
-                <input type="number" inputMode="decimal" min="5" value={window_} onChange={(e) => setWindow(e.target.value)} />
+                <input type="number" inputMode="decimal" min="5" max="10080" value={window_} onChange={(e) => setWindow(e.target.value)} />
                 <span>min</span>
               </span>
             </label>

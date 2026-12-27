@@ -47,6 +47,9 @@ export function StudioRefundPanel({ refund, side, studio, customer, to = null, n
     return refund.creditMinor > 0
       ? <p className="srf">{formatMoney(refund.creditMinor)} of store credit went back to {customerSide ? 'you' : customer}.</p> : null;
   }
+  if (refund.givenUpAt) {
+    return <p className="srf">{customerSide ? 'You' : customer} closed the account and gave up the {amount} refund. There is nothing to send.</p>;
+  }
   return (
     <section className="srf" aria-label="Refund">
       <div className="srf__head">

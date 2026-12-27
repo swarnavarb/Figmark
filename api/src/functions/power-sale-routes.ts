@@ -13,7 +13,10 @@ import { getRepository } from '../data/index.js';
 import { sellerPhotos } from '../seller-photos.js';
 import { error, handler, json } from './http.js';
 import {
+  MAX_AHEAD_DAYS,
+  MAX_EVERY_MINUTES,
   MAX_SALE_ITEMS,
+  MAX_WINDOW_MINUTES,
   MIN_EVERY_MINUTES,
   MIN_LEAD_MINUTES,
   MIN_WINDOW_MINUTES,
@@ -157,7 +160,9 @@ function readItem(raw: unknown): { item: PowerSaleItem } | { why: string } {
 
   // The public price is what it moves to when the window shuts. The same
   // number is fine - no discount, it just goes public - but never lower.
-  const listPriceMinor = positive(entry.listPriceMinor, 0) || priceMinor;
+  const asked = positive(entry.listPriceMinor, 0);
+  const listPriceMinor = asked ? listablePrice(asked) : priceMinor;
+  if (listPriceMinor === null) return { why: `${title}: the price after the window has to be between ₹1 and ₹1,00,00,000.` };
   if (listPriceMinor < priceMinor) {
     return { why: `${title}: the price after the window can't be below the members' price.` };
   }
@@ -290,6 +295,13 @@ async function create(request: HttpRequest, _context: InvocationContext) {
     // downstream, and a sale that starts now is a sale whose opening time is
     // now.
     : now.toISOString();
+  if (Date.parse(openingAt) - now.getTime() > MAX_AHEAD_DAYS * 86_400_000) {
+    return error(400, 'invalid_sale', 'A sale can start at most a year from now.');
+  }
+  const everyMinutes = Math.max(MIN_EVERY_MINUTES, positive(body.everyMinutes, 5));
+  if (everyMinutes > MAX_EVERY_MINUTES) return error(400, 'invalid_sale', 'Leave at most a day (1,440 minutes) between items.');
+  const windowMinutes = Math.max(MIN_WINDOW_MINUTES, positive(body.windowMinutes, 60));
+  if (windowMinutes > MAX_WINDOW_MINUTES) return error(400, 'invalid_sale', "The members' price can last at most 7 days (10,080 minutes).");
 
   const sale: PowerSale = {
     id: `pws_${randomUUID().slice(0, 12)}`,
@@ -300,8 +312,8 @@ async function create(request: HttpRequest, _context: InvocationContext) {
     openingAt,
     // Thirty minutes at least, and thirty when not given: see MIN_LEAD_MINUTES.
     leadMinutes: Math.max(MIN_LEAD_MINUTES, Math.min(1440, Math.round(Number(body.leadMinutes) || MIN_LEAD_MINUTES))),
-    everyMinutes: Math.max(MIN_EVERY_MINUTES, positive(body.everyMinutes, 5)),
-    windowMinutes: Math.max(MIN_WINDOW_MINUTES, positive(body.windowMinutes, 60)),
+    everyMinutes,
+    windowMinutes,
     closingBody: trimmed(body.closingBody, 600),
     items,
     openedAt: null,

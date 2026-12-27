@@ -16,6 +16,7 @@ import {
 import { StaleWriteError } from '../data/concurrency.js';
 import type { getRepository } from '../data/index.js';
 import { callOffOrder } from './call-off.js';
+import { giveUpIfBuyerGone } from '../given-up.js';
 import { capital, notify, shopLink, storeCrew } from './notify.js';
 import { checkBehaviour } from '../behaviour-watch.js';
 import { actorName, gistOf } from '../../../shared/notifications.js';
@@ -516,7 +517,8 @@ async function closeCampaign(work: Working, how: 'short' | 'called_off' | 'undec
       const credit = await takeOffStoreCredit(repository, order, work.actorId ?? work.listing.sellerId);
       const by = how === 'called_off' ? 'seller' : 'the pre-order closing';
       const claimOpen = Boolean(order.paymentClaim && !order.paymentClaim.decision);
-      const owed = callOffOrder(order, reason, work.actorId ?? work.listing.sellerId, by);
+      let owed = callOffOrder(order, reason, work.actorId ?? work.listing.sellerId, by);
+      if (owed > 0 && await giveUpIfBuyerGone(repository, order)) owed = 0;
       try {
         work.orders[index] = await repository.updateOrder(order);
       } catch (err) {

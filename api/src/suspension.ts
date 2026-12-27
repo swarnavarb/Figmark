@@ -2,6 +2,7 @@ import type { User } from '../../shared/models.js';
 import { changeUser } from './change.js';
 import type { getRepository } from './data/index.js';
 import { mapLimit } from './data/lot-view.js';
+import { stopLiveSales } from './functions/power-sale.js';
 import { loadSuspendedIds, saveSuspended } from './moderation.js';
 
 /**
@@ -11,7 +12,9 @@ import { loadSuspendedIds, saveSuspended } from './moderation.js';
  * though: its items, page, channel and posts have to go out of sight too, or
  * buyers go on paying somebody who cannot answer them. Items use the same hold
  * an unpaid shop's do; everything else reads the short list kept beside the
- * content reports. Nothing is deleted, so lifting puts it all back.
+ * content reports. Nothing is deleted, so lifting puts it all back - except a
+ * channel sale still to run or running, which is called off for good: the shop
+ * schedules it again once it is back.
  */
 type Repo = Awaited<ReturnType<typeof getRepository>>;
 
@@ -32,6 +35,7 @@ export async function setSuspended(repository: Repo, id: string, suspended: bool
   const saved = await changeUser(repository, id, (user) => ({ ...user, suspended, updatedAt: new Date().toISOString() }));
   if (!saved) return null;
   await saveSuspended(repository, by, (ids) => (suspended ? [...ids, id] : ids.filter((entry) => entry !== id)));
+  if (suspended) await stopLiveSales(repository, id);
   await holdItems(repository, saved);
   return saved;
 }

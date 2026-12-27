@@ -258,8 +258,8 @@ export const REFUND_ORIGIN_LABELS = {
 export const CREDIT_OFFER_MAX_TIMES = 5;
 
 /** What is still the buyer's on one credit: neither returned nor moved onto another order. */
-export function creditLeft(credit: Pick<CreditRecord, 'amountMinor' | 'refundedMinor' | 'appliedMinor'>): number {
-  return Math.max(0, credit.amountMinor - credit.refundedMinor - (credit.appliedMinor ?? 0));
+export function creditLeft(credit: Pick<CreditRecord, 'amountMinor' | 'refundedMinor' | 'appliedMinor' | 'givenUpMinor'>): number {
+  return Math.max(0, credit.amountMinor - credit.refundedMinor - (credit.appliedMinor ?? 0) - (credit.givenUpMinor ?? 0));
 }
 
 /** A cancelled order's money the seller is keeping as credit, rather than reversing. */

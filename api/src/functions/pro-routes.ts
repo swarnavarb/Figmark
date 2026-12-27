@@ -13,6 +13,7 @@ import { getRepository } from '../data/index.js';
 import { inBatches } from '../data/concurrency.js';
 import { error, handler, json } from './http.js';
 import { names, shopFor } from './insight-routes.js';
+import { messagesBlocked } from './message-routes.js';
 import { notify } from './notify.js';
 import { proRefusal } from '../billing.js';
 
@@ -798,6 +799,11 @@ async function nudge(request: HttpRequest, _context: InvocationContext) {
     link = `/listing/${listing.id}`;
   } else {
     return error(400, 'invalid_nudge', 'Say what the reminder is about.');
+  }
+
+  // Money due is said whoever blocked whom; anything else is the shop writing to somebody who asked it not to.
+  if (body.kind !== 'payment' && (await messagesBlocked(shopId, buyerId, repository) || await messagesBlocked(user.id, buyerId, repository))) {
+    return error(403, 'blocked', 'They are not taking messages from your shop, so you cannot remind them.');
   }
 
   /* A balance to pay is a payment notice: filed with payments, and kept

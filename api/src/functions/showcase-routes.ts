@@ -190,6 +190,9 @@ async function liveSales(repository: Awaited<ReturnType<typeof getRepository>>):
   return advanced;
 }
 
+/** Still here and not suspended: a shop that is neither has nothing to show. */
+const trading = (shop: User | null | undefined): boolean => Boolean(shop && !shop.suspended);
+
 /** GET /api/showcase/drops - sales announced in a channel and not yet over. */
 async function drops(request: HttpRequest, _context: InvocationContext) {
   const [repository, auth] = await Promise.all([getRepository(), getAuthService()]);
@@ -200,14 +203,19 @@ async function drops(request: HttpRequest, _context: InvocationContext) {
     .map(({ sale }) => sale)
     // Soonest to start first; live ones (already started) ahead of all.
     .sort((a, b) => firstDropAt(a).localeCompare(firstDropAt(b)));
-  const picked = capPerShop(shown);
-  const [shopRows, drives] = await Promise.all([
-    repository.listUsersByIds([...new Set(picked.map((sale) => sale.sellerId))]),
-    picked.length > 0 ? drivesFor(repository) : Promise.resolve(new Map<string, DriveTag>()),
-  ]);
+  const shopRows = await repository.listUsersByIds([...new Set(shown.map((sale) => sale.sellerId))]);
   const shops = new Map(shopRows.map((user) => [user.id, user]));
+  const picked = capPerShop(shown.filter((sale) => trading(shops.get(sale.sellerId))));
+  const drives = picked.length > 0 ? await drivesFor(repository) : new Map<string, DriveTag>();
   return json(200, {
-    drops: picked.map((sale) => dropView(sale, shops.get(sale.sellerId), viewer?.id ?? null, drives.get(`${sale.sellerId}/${sale.id}`) ?? null)),
+    drops: picked.flatMap((sale) => {
+      try {
+        return [dropView(sale, shops.get(sale.sellerId), viewer?.id ?? null, drives.get(`${sale.sellerId}/${sale.id}`) ?? null)];
+      } catch {
+        // One sale that cannot be drawn is left out, not the whole shelf.
+        return [];
+      }
+    }),
   });
 }
 
@@ -220,6 +228,7 @@ async function drop(request: HttpRequest, _context: InvocationContext) {
   const sale = await repository.getPowerSale(sellerId, id);
   if (!sale || !asOf(sale).openedAt) return error(404, 'not_found', 'No such drop.');
   const [shop, drives] = await Promise.all([repository.getUserById(sellerId), drivesFor(repository)]);
+  if (!trading(shop)) return error(404, 'not_found', 'No such drop.');
   return json(200, { drop: dropView(sale, shop ?? undefined, viewer?.id ?? null, drives.get(`${sellerId}/${id}`) ?? null) });
 }
 
@@ -241,7 +250,9 @@ async function remind(request: HttpRequest, _context: InvocationContext) {
   const repository = await getRepository();
   const sale = await repository.getPowerSale(sellerId, id);
   const seen = sale ? asOf(sale) : null;
-  if (!sale || !seen?.openedAt || seen.status !== 'running') return error(404, 'not_found', 'That drop is not on.');
+  if (!sale || !seen?.openedAt || seen.status !== 'running' || !trading(await repository.getUserById(sellerId))) {
+    return error(404, 'not_found', 'That drop is not on.');
+  }
   if (seen.items.some((item) => item.postedAt)) {
     return error(409, 'already_live', 'It has already started - head to the channel.');
   }
