@@ -73,7 +73,7 @@ import { stableId } from '../stable-id.js';
 import { changeOrder, changeUser } from '../change.js';
 import { claimPhotos } from '../storage/release.js';
 import { tooFast } from '../rate-limit.js';
-import { worksFor } from '../crew.js';
+import { workedForWhen } from '../crew.js';
 import { badgeIdOf, badgePagePath, milestone } from '../play.js';
 import { tellRestocked } from './stock-alert-routes.js';
 import { parcelClosesAt, requestActions, type ServiceRequest } from '../../../shared/service-work.js';
@@ -245,7 +245,7 @@ async function pay(request: HttpRequest, _context: InvocationContext) {
   // fields, so the second is refused rather than merged.
   const payKey = idempotencyKey(request.headers.get('idempotency-key') ?? body.idempotencyKey);
   if (payKey && order.payKey === payKey && order.buyerId === user.id) {
-    return json(200, { order, simulatedPayment: true, replayed: true });
+    return json(200, { order: seenBy(order, user.id), simulatedPayment: true, replayed: true });
   }
 
   if (!actionsFor(order, user.id).includes('pay')) {
@@ -482,7 +482,7 @@ async function confirm(request: HttpRequest, _context: InvocationContext) {
     return error(409, 'not_confirmable', 'This order is not waiting on delivery.');
   }
 
-  return json(200, { order: await confirmReceived(order, user.id, repository) });
+  return json(200, { order: seenBy(await confirmReceived(order, user.id, repository), user.id) });
 }
 
 /**
@@ -537,7 +537,7 @@ async function notReceived(request: HttpRequest, _context: InvocationContext) {
     link: `/order/${encodeURIComponent(saved.id)}`,
   }, { except: user.id });
 
-  return json(200, { order: saved, closesAt: closes });
+  return json(200, { order: seenBy(saved, user.id), closesAt: closes });
 }
 
 /**
@@ -566,10 +566,13 @@ async function announceReview(order: Order, written: Review, repository: Awaited
   }, { except: written.authorId });
 }
 
-/** Bought by somebody who works for the shop: a real order, but not a rating anybody else should be shown. */
+/** An order as this side of it may read it back: the buyer's never carries what the shop kept to itself. */
+const seenBy = (order: Order, viewerId: string): Order => (order.buyerId === viewerId ? asBuyerSees(order) : order);
+
+/** Bought by somebody who worked for the shop then: a real order, but not a rating anybody else should be shown. */
 async function boughtFromOwnShop(repository: Repo, order: Order): Promise<boolean> {
   const shop = await repository.getUserById(order.sellerId);
-  return Boolean(shop && worksFor(shop, order.buyerId, 'shop'));
+  return Boolean(shop && workedForWhen(shop, order.buyerId, 'shop', order.placedAt ?? order.createdAt));
 }
 
 async function review(request: HttpRequest, _context: InvocationContext) {
@@ -871,7 +874,7 @@ async function orderState(request: HttpRequest, _context: InvocationContext) {
     // seller's name goes to the shop, a buyer's to the person.
     counterparty: side === 'buyer' ? sellerRef(other) : personRef(other, 'the buyer'),
     actions: actionsFor(order, user.id, mine !== null)
-      .filter((action) => action !== 'review' || !(side === 'buyer' && other && worksFor(other, user.id, 'shop'))),
+      .filter((action) => action !== 'review' || !(side === 'buyer' && other && workedForWhen(other, user.id, 'shop', order.placedAt ?? order.createdAt))),
     /** Rejections of a payment this viewer made, that they could dispute. */
     disputable: disputeSubjects(order, user.id),
     simulatedPayment: true,
@@ -1080,7 +1083,7 @@ async function claimPayment(request: HttpRequest, _context: InvocationContext) {
       body: order.itemName,
       link: `/order/${order.id}`,
     });
-    return json(200, { order: saved });
+    return json(200, { order: seenBy(saved, user.id) });
   }
   order.paymentStatus = 'claimed';
   order.updatedAt = now;
@@ -1111,7 +1114,7 @@ async function claimPayment(request: HttpRequest, _context: InvocationContext) {
     link: `/order/${order.id}`,
   });
 
-  return json(200, { order, awaiting: 'seller' });
+  return json(200, { order: seenBy(order, user.id), awaiting: 'seller' });
 }
 
 /** How many replaced payment claims an order keeps, screenshots and all. */
@@ -1266,7 +1269,7 @@ async function settleClaim(request: HttpRequest, _context: InvocationContext) {
       body: `${reason} The order is closed and the item is back on sale. If you did send the money, message the shop with proof.`,
       link: `/order/${order.id}`,
     });
-    return json(200, { order, released: true });
+    return json(200, { order: seenBy(order, user.id), released: true });
   }
 
   // Called off while the claim waited: the money has arrived for an order that
@@ -1304,7 +1307,7 @@ async function settleClaim(request: HttpRequest, _context: InvocationContext) {
       body: `Your payment arrived after the order was called off: ${order.cancelReason}`,
       link: `/order/${order.id}`,
     });
-    return json(200, { order });
+    return json(200, { order: seenBy(order, user.id) });
   }
 
   // The buyer has sent money somewhere and is waiting to hear. A denial is the
@@ -1319,7 +1322,7 @@ async function settleClaim(request: HttpRequest, _context: InvocationContext) {
   const choice = opened === 'opened' || opened === 'changed' ? (order.credits ?? []).find(isOfferChoice) : null;
   if (choice) await orderMessage(repository, order, 'seller', choiceMessage(order, choice), choiceLink(order));
 
-  return json(200, { order });
+  return json(200, { order: seenBy(order, user.id) });
 }
 
 
@@ -1593,7 +1596,7 @@ async function refundCredit(request: HttpRequest, _context: InvocationContext) {
   await dropPublicCopy(screenshotUrl, user.id);
 
   await tellBuyerRefunded(repository, order, total, reference, body.message);
-  return json(200, { order: saved, sentMinor: total });
+  return json(200, { order: seenBy(saved, user.id), sentMinor: total });
 }
 
 /** Swaps a refund's uploaded screenshot for a private copy, wherever the order's credits name it. */
@@ -1752,7 +1755,7 @@ async function startRefund(request: HttpRequest, _context: InvocationContext) {
   await dropPublicCopy(proof.screenshotUrl, user.id);
 
   await tellBuyerRefunded(repository, order, amountMinor, reference, body.message);
-  return json(201, { order: saved, credit: saved.credits?.find((entry) => entry.id === credit.id) ?? credit });
+  return json(201, { order: seenBy(saved, user.id), credit: saved.credits?.find((entry) => entry.id === credit.id) ?? credit });
 }
 
 /**
@@ -1798,7 +1801,7 @@ async function offerMoreCredit(request: HttpRequest, _context: InvocationContext
   await orderMessage(repository, order, 'seller',
     `I can offer ${rupees(amountMinor)} store credit instead of the ${rupees(credit.amountMinor)} refund on "${order.itemName}". Or keep the refund - your choice.`,
     choiceLink(order));
-  return json(200, { order: saved, credit });
+  return json(200, { order: seenBy(saved, user.id), credit });
 }
 
 /**
@@ -1911,7 +1914,7 @@ async function chooseOfferRefund(request: HttpRequest, _context: InvocationConte
     ? `I'd like the ${rupees(credit.amountMinor)} back as a refund for "${order.itemName}", please.`
     : `I'll take the ${rupees(offer)} store credit for "${order.itemName}". Thank you!`,
   refund ? { href: '/shop?tab=refunds', label: 'Send the refund' } : undefined);
-  return json(200, { order: saved, credit });
+  return json(200, { order: seenBy(saved, user.id), credit });
 }
 
 /**
@@ -2074,7 +2077,7 @@ async function ackCreditRefund(request: HttpRequest, _context: InvocationContext
     }
   }
 
-  return json(200, { order: saved, answeredMinor: total, received: body.received });
+  return json(200, { order: seenBy(saved, user.id), answeredMinor: total, received: body.received });
 }
 
 /**
@@ -2243,7 +2246,7 @@ async function holdCredit(request: HttpRequest, _context: InvocationContext) {
     link: `/order/${order.id}`,
   });
 
-  return json(200, { order: saved, heldMinor: total });
+  return json(200, { order: seenBy(saved, user.id), heldMinor: total });
 }
 
 
@@ -2337,7 +2340,7 @@ async function flagDispute(request: HttpRequest, _context: InvocationContext) {
     managerId: body.managerId ?? null,
   }, (fresh) => note(fresh, `⚖️ Dispute raised by the ${side} — ${DISPUTE_TOPIC_LABELS[topic]}${typed ? `: ${typed}` : ''}`, user.id));
 
-  return json(201, { order: saved, dispute });
+  return json(201, { order: seenBy(saved, user.id), dispute });
 }
 
 /**
@@ -2464,7 +2467,7 @@ async function pendingReviews(request: HttpRequest, _context: InvocationContext)
   const shops = new Map((await repository.listUsersByIds([...new Set(unrated.map(({ order }) => order.sellerId))])).map((shop) => [shop.id, shop]));
   const owed = unrated.filter(({ order }) => {
     const shop = shops.get(order.sellerId);
-    return order.buyerId !== user.id || !shop || !worksFor(shop, user.id, 'shop');
+    return order.buyerId !== user.id || !shop || !workedForWhen(shop, user.id, 'shop', order.placedAt ?? order.createdAt);
   });
 
   // Delivered, but the buyer has not said it arrived: nothing can be reviewed
@@ -2698,7 +2701,7 @@ async function rejectOrder(request: HttpRequest, _context: InvocationContext) {
     link: `/order/${order.id}`,
   });
 
-  return json(200, { order });
+  return json(200, { order: seenBy(order, user.id) });
 }
 
 /**
@@ -2748,7 +2751,7 @@ async function closeOrder(request: HttpRequest, _context: InvocationContext) {
     link: `/order/${order.id}`,
   });
 
-  return json(200, { order });
+  return json(200, { order: seenBy(order, user.id) });
 }
 
 export const closeOrderRoute = handler(closeOrder);
@@ -2900,7 +2903,7 @@ async function cancelOrder(request: HttpRequest, _context: InvocationContext) {
         || `Your order for ${order.itemName} has been cancelled: ${reason}`;
       await systemMessage(repository, seller, buyer, text, order.sellerId);
     }
-    return json(200, { order, offered });
+    return json(200, { order: seenBy(order, user.id), offered });
   }
 
   const named = await orderNames(repository, order);
@@ -2928,7 +2931,7 @@ async function cancelOrder(request: HttpRequest, _context: InvocationContext) {
     await systemMessage(repository, seller, buyer, text, order.sellerId);
   }
 
-  return json(200, { order, offered });
+  return json(200, { order: seenBy(order, user.id), offered });
 }
 
 /**
@@ -3050,7 +3053,7 @@ async function confirmReversalDetails(request: HttpRequest, _context: Invocation
   }
 
   const saved = await confirmDetailsOn(repository, order, buyer, new Date().toISOString());
-  return json(200, { order: saved });
+  return json(200, { order: seenBy(saved, user.id) });
 }
 
 /**
@@ -3184,7 +3187,7 @@ async function submitReversal(request: HttpRequest, _context: InvocationContext)
       'Your payment has been reversed. Please confirm whether you have received the payment.', order.sellerId);
   }
 
-  return json(200, { order });
+  return json(200, { order: seenBy(order, user.id) });
 }
 
 /**
@@ -3240,7 +3243,7 @@ async function ackReversal(request: HttpRequest, _context: InvocationContext) {
     link: `/order/${order.id}`,
   });
 
-  return json(200, { order });
+  return json(200, { order: seenBy(order, user.id) });
 }
 
 /**
@@ -3288,7 +3291,7 @@ async function raiseDispute(request: HttpRequest, _context: InvocationContext) {
     link: `/dispute/${dispute.id}`,
   });
 
-  return json(200, { order: saved, dispute });
+  return json(200, { order: seenBy(saved, user.id), dispute });
 }
 
 
@@ -3348,7 +3351,7 @@ async function slipRefund(request: HttpRequest, _context: InvocationContext) {
       link: `/order/${order.id}`,
     });
   }
-  return json(200, { order });
+  return json(200, { order: seenBy(order, user.id) });
 }
 export const slipRefundRoute = handler(slipRefund);
 export const cancelOrderRoute = handler(cancelOrder);

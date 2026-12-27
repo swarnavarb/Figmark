@@ -105,11 +105,11 @@ export const LEGAL_DOCS: LegalDoc[] = [
     title: 'Refunds and Cancellations',
     summary: 'When an order can be cancelled, and how money comes back.',
     sections: [
-      { heading: 'Before the seller accepts', body: [
-        'You can cancel an order the seller has not accepted from the order page. A payment made is refunded in full.',
+      { heading: 'Before you place an order', body: [
+        'Nothing is ordered until you pay for it or book it. Until then you can take an item out of your cart at any time.',
       ] },
-      { heading: 'After the seller accepts', body: [
-        'Cancellation is up to the seller and the listing\'s terms; pre-orders and lot orders may not be cancellable once the seller has paid their supplier. The order page shows what applies.',
+      { heading: 'After you place an order', body: [
+        'Only the seller, or the artist or forwarder you hired, can cancel. If you change your mind, message them and ask. If they cancel or reject it after you have paid, what you paid is owed back to you in full. The order page shows any other refund the seller offers, such as one for a late pre-order.',
       ] },
       { heading: 'If something goes wrong', body: [
         'Item not received, not as described, or damaged: raise a dispute from the order before Buyer Protection releases the payment. A community manager decides; a refund decided in your favour is paid back to your original payment method or as Figmark credit, as you choose.',

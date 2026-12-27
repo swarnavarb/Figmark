@@ -264,8 +264,9 @@ async function resetConfirm(request: HttpRequest, _context: InvocationContext) {
  *
  * Who it is is asked again: a session left open on a shared computer must
  * not be enough to erase somebody. Refused, with the reason, while money is
- * held on one of its orders or a dispute it is in is open - the same rule the
- * operations console follows.
+ * held on one of its orders, a dispute it is in is open, or somebody is still
+ * waiting on it for an order or a refund. What others owe this account is its
+ * owner's to lose, so that is said once and goes through with `giveUp: true`.
  */
 async function deleteMe(request: HttpRequest, _context: InvocationContext) {
   const auth = await getAuthService();
@@ -273,7 +274,7 @@ async function deleteMe(request: HttpRequest, _context: InvocationContext) {
     return error(501, 'not_implemented', 'Accounts are managed by the identity provider. Delete it there.');
   }
   const user = await auth.requireAuth(request);
-  let body: OwnerProof;
+  let body: OwnerProof & { giveUp?: unknown };
   try {
     body = (await request.json()) as typeof body;
   } catch {
@@ -283,8 +284,9 @@ async function deleteMe(request: HttpRequest, _context: InvocationContext) {
   if (slow) return slow;
   await auth.confirmOwner(user.id, body);
   const repository = await getRepository();
-  const blockers = await deletionBlockers(user.id, repository);
+  const { blockers, givesUp } = await deletionBlockers(user.id, repository);
   if (blockers.length > 0) return error(409, 'has_live_money', blockers.join(' '));
+  if (givesUp.length > 0 && body.giveUp !== true) return error(409, 'would_give_up', `${givesUp.join(' ')} Deleting your account now gives this up for good.`);
   await auth.logout(request);
   const deleted = await eraseAccount(user.id, repository);
   return json(200, { deleted }, auth.logoutCookies());

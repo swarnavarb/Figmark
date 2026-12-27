@@ -924,8 +924,8 @@ function RestrictedList() {
 
 /**
  * Deleting the account, by its owner. Who it is is asked again, and the
- * server refuses - saying why - while money is held on an order or a dispute
- * is open. Orders stay with the other side of each trade; listings, lots and
+ * server refuses - saying why - while the account owes anybody, or a dispute
+ * is open. What is still owed to them they may give up, once told. Orders stay with the other side of each trade; listings, lots and
  * posts go.
  */
 function DeleteAccount() {
@@ -935,26 +935,48 @@ function DeleteAccount() {
   const [password, setPassword] = useState('');
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  /** What they would lose by going now, and whether they said that is fine. */
+  const [losing, setLosing] = useState<string | null>(null);
+  const [giveUp, setGiveUp] = useState(false);
 
   async function submit(proof: OwnerProof) {
     setBusy(true);
     setError(null);
     try {
-      await api.deleteAccount(proof);
+      await api.deleteAccount(giveUp ? { ...proof, giveUp } : proof);
       await signOut().catch(() => undefined);
       navigate('/', { replace: true });
     } catch (err) {
-      setError(err instanceof ApiRequestError ? err.message : 'Could not delete the account. Try again.');
+      if (err instanceof ApiRequestError && err.code === 'would_give_up') setLosing(err.message);
+      else setError(err instanceof ApiRequestError ? err.message : 'Could not delete the account. Try again.');
       setBusy(false);
     }
   }
+
+  function close() {
+    setOpen(false);
+    setPassword('');
+    setError(null);
+    setLosing(null);
+    setGiveUp(false);
+  }
+
+  const loss = losing && (
+    <div className="notice" role="alert">
+      <p style={{ margin: 0 }}>{losing}</p>
+      <label className="tick" style={{ marginTop: 8 }}>
+        <input type="checkbox" checked={giveUp} onChange={(e) => setGiveUp(e.target.checked)} />
+        <span>I understand, and I give this up</span>
+      </label>
+    </div>
+  );
 
   return (
     <>
     <section className="card card--pad stack" style={{ marginTop: 18 }}>
       <span className="card__title">Your data</span>
       <p className="faint" style={{ margin: 0 }}>
-        Everything Figmark holds about your account - profile, listings, orders, messages, posts - as one file.
+        What your account holds and took part in - profile, listings, orders, studio work, messages, posts, reviews - as one file.
       </p>
       <a className="btn btn--ghost" style={{ justifySelf: 'start' }} href={api.exportUrl} download>Download my data</a>
     </section>
@@ -971,9 +993,10 @@ function DeleteAccount() {
         </button>
       ) : googleClientId ? (
         <div className="stack">
+          {loss}
           {error && <ErrorNotice message={error} />}
-          <ConfirmGoogle clientId={googleClientId} label={busy ? 'Deleting…' : 'Delete it for good'} danger disabled={busy} onCredential={(credential) => void submit({ credential })} />
-          <button type="button" className="btn btn--quiet" style={{ justifySelf: 'start' }} onClick={() => { setOpen(false); setError(null); }}>
+          <ConfirmGoogle clientId={googleClientId} label={busy ? 'Deleting…' : 'Delete it for good'} danger disabled={busy || Boolean(losing && !giveUp)} onCredential={(credential) => void submit({ credential })} />
+          <button type="button" className="btn btn--quiet" style={{ justifySelf: 'start' }} onClick={close}>
             Keep my account
           </button>
         </div>
@@ -984,12 +1007,13 @@ function DeleteAccount() {
             <input type="password" value={password} onChange={(e) => setPassword(e.target.value)}
               autoComplete="current-password" required />
           </label>
+          {loss}
           {error && <ErrorNotice message={error} />}
           <div className="row" style={{ flexWrap: 'wrap' }}>
-            <button type="submit" className="btn btn--danger" disabled={busy || !password}>
+            <button type="submit" className="btn btn--danger" disabled={busy || !password || Boolean(losing && !giveUp)}>
               {busy ? 'Deleting…' : 'Delete it for good'}
             </button>
-            <button type="button" className="btn btn--quiet" onClick={() => { setOpen(false); setPassword(''); setError(null); }}>
+            <button type="button" className="btn btn--quiet" onClick={close}>
               Keep my account
             </button>
           </div>

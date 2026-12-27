@@ -20,7 +20,7 @@ export type Action = 'post' | 'seen' | 'feedpref' | 'comment' | 'react' | 'share
   | 'upload' | 'login' | 'signup' | 'login_fail' | 'login_fail_account' | 'handle_check'
   | 'reset' | 'reset_account' | 'reset_guess' | 'export' | 'clienterror' | 'billing' | 'voucher' | 'gift'
   | 'aiscan' | 'aicoach' | 'paylink' | 'rating' | 'rating_news' | 'moderate' | 'moderate_news'
-  | 'dispute' | 'waitlist' | 'waitlist_news' | 'price_news';
+  | 'staff_add' | 'dispute' | 'waitlist' | 'waitlist_news' | 'price_news';
 
 const MINUTE = 60_000;
 const HOUR = 3_600_000;
@@ -62,6 +62,8 @@ const LIMITS: Record<Action, { max: number; ms: number }[]> = {
   waitlist_news: [{ max: 1, ms: DAY }],
   // Telling everybody who saved an item that it got cheaper: twice a day per item.
   price_news: [{ max: 2, ms: DAY }],
+  // Naming somebody to join a shop's or store's team: each try says whether that email or phone has an account.
+  staff_add: [{ max: 10, ms: 10 * MINUTE }, { max: 30, ms: DAY }],
   want: [{ max: 10, ms: HOUR }],
   offer: [{ max: 30, ms: HOUR }],
   // A studio's payment links and a forwarder's quotes: each one lands on somebody's phone.

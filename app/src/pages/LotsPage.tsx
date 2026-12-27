@@ -917,7 +917,7 @@ function LotItemRow({ item, lotId, lotStep, vars, steps, others, busy, box, onTi
           {/* A piece that missed the cut-off rides the next run. It goes on the
               item rather than on the lot because that is the decision: this
               one, not this crate. */}
-          {others.length > 0 && (
+          {others.length > 0 && item.status !== 'delivered' && (
             <label className="field field--inline">
               <span>Move to another lot</span>
               <Select value="" disabled={busy}
@@ -2145,7 +2145,7 @@ function LotSettings({ lot, routeName, routeSummary, stepCount, status, done, li
 
   /* What has to leave before the lot can go: every live item. Delivered ones
      cannot leave, and keep the lot as their record. */
-  const live = orders.filter((order) => !isCancelledLike(order.status));
+  const live = orders.filter((order) => !isStopped(order.status));
   const delivered = live.filter((order) => order.status === 'delivered').length;
   const inside = live.filter((order) => order.status !== 'delivered');
   const lane = laneFlags(lot);

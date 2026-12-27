@@ -40,7 +40,10 @@ import { getRepository } from '../data/index.js';
 import { withOwners } from '../data/lot-owners.js';
 import { forwarderTookLot } from '../service-access.js';
 import { ownedLot } from './fulfilment-routes.js';
-import { isPendingUndo } from '../../../shared/fulfilment.js';
+import { asBuyerSees, isPendingUndo } from '../../../shared/fulfilment.js';
+import { tooFast } from '../rate-limit.js';
+import { messagesBlocked } from './message-routes.js';
+import { joinedAt } from '../crew.js';
 import { gistOf } from '../../../shared/notifications.js';
 import { notify, orderNames } from './notify.js';
 import { COVER_REMOVED, choiceLink, choiceMessage, isOfferChoice, orderMessage, settlePriceChange } from '../offer-refund.js';
@@ -623,13 +626,21 @@ export const confirmPieceRoute = handler(confirmPiece);
 
 /** POST /api/service-stores/{kind}/{ownerId}/team - add, change or remove a member. */
 async function storeTeam(request: HttpRequest, _context: InvocationContext) {
-  const found = await storeFor(request, 'team');
+  const found = await storeFor(request, null);
   if (found.refusal) return found.refusal;
   const input = await body<{ identifier?: string; rights?: StoreRight[]; remove?: string; member?: string; tag?: string }>(request);
   if (!input) return error(400, 'invalid_body', 'Request body must be JSON.');
   const { owner, kind, repository, user } = found;
   const store = storeOf(owner, kind)!;
   const team = store.team ?? [];
+  // Anybody may take themselves off a team, whatever they were given to do on it.
+  if (input.remove && input.remove === user.id && user.id !== owner.id) {
+    store.team = team.filter((member) => member.userId !== user.id);
+    owner.updatedAt = new Date().toISOString();
+    await repository.updateUser(owner);
+    return json(200, { left: true });
+  }
+  if (!found.rights.includes('team')) return error(403, 'forbidden', 'That needs the "team" right in this store.');
 
   if (input.remove) {
     store.team = team.filter((member) => member.userId !== input.remove);
@@ -645,6 +656,8 @@ async function storeTeam(request: HttpRequest, _context: InvocationContext) {
   } else {
     const identifier = text(input.identifier, 120).replace(/^@/, '');
     if (!identifier) return error(400, 'invalid_member', 'Name the person by @handle, email or phone.');
+    const slow = await tooFast(user.id, 'staff_add');
+    if (slow) return slow;
     const byHandle = await repository.getByHandle(identifier.toLowerCase());
     if (!(await repository.getUserByIdentifier(identifier)) && byHandle?.isStore) {
       return error(400, 'is_store', `@${identifier} is a store. Add the person behind it by their own username.`);
@@ -656,6 +669,9 @@ async function storeTeam(request: HttpRequest, _context: InvocationContext) {
     if (rights.length === 0) return error(400, 'no_rights', 'Pick at least one thing they may do.');
     const entry = { ...memberEntry(member.id, member.displayName, rights, user.id), ...(text(input.tag, 24) ? { tag: text(input.tag, 24) } : {}) };
     const existing = team.find((row) => row.userId === member.id);
+    if (!existing && await messagesBlocked(owner.id, member.id, repository)) {
+      return error(403, 'blocked', 'They are not taking messages from you, so you cannot add them.');
+    }
     store.team = existing
       ? team.map((row) => (row.userId === member.id ? { ...entry, addedAt: row.addedAt, addedBy: row.addedBy } : row))
       : [...team, entry];
@@ -663,7 +679,7 @@ async function storeTeam(request: HttpRequest, _context: InvocationContext) {
       await notify(repository, [member.id], {
         kind: 'service_store',
         title: `You were added to ${store.companyName}`,
-        body: 'Switch to it from the dropdown at the top of the Sell tab.',
+        body: 'Switch to it from the dropdown at the top of the Sell tab. Not you? Open Team there and tap Leave.',
         link: `/services/store/${kind}/${owner.id}`,
       });
     }
@@ -1107,6 +1123,15 @@ async function storePage(request: HttpRequest, _context: InvocationContext) {
   });
 }
 
+/** On the team now, but a finished customer, or one who had rated it, before they joined: hiring them does not take that away. */
+async function wasCustomerFirst(repository: Repo, owner: User, kind: StoreKind, userId: string): Promise<boolean> {
+  const joined = joinedAt(owner, userId, kind);
+  if (!joined) return false;
+  const [asked, rated] = await Promise.all([repository.listServiceRequestsBy(userId), repository.listStoreReviews(pageReviewSubject(kind, owner.id))]);
+  return rated.some((entry) => entry.authorId === userId && entry.createdAt < joined)
+    || asked.some((row) => row.ownerId === owner.id && row.kind === kind && row.status === 'delivered' && row.createdAt < joined);
+}
+
 /**
  * POST /api/service-store/{kind}/{ownerId}/reviews - rate the page itself.
  *
@@ -1123,7 +1148,9 @@ async function rateStore(request: HttpRequest, _context: InvocationContext) {
   const owner = await repository.getUserById(request.params.ownerId ?? '');
   const store = owner ? storeOf(owner, kind) : null;
   if (!owner || !store || !isLive(store) || owner.suspended) return error(404, 'not_found', 'No such store.');
-  if (rightsIn(owner, kind, user.id).length > 0) return error(400, 'own_store', 'You cannot rate your own store.');
+  if (rightsIn(owner, kind, user.id).length > 0 && !await wasCustomerFirst(repository, owner, kind, user.id)) {
+    return error(400, 'own_store', 'You cannot rate your own store.');
+  }
   const refused = await ratingRefusal(user);
   if (refused) return refused;
 
@@ -1511,7 +1538,7 @@ async function setInsurance(request: HttpRequest, _context: InvocationContext) {
       link: '/shop?tab=refunds',
     }, { except: user.id });
   }
-  return json(200, { order: saved });
+  return json(200, { order: asBuyerSees(saved) });
 }
 
 /** POST /api/orders/{id}/commission - ask an artist to work on this item. */
@@ -1573,7 +1600,7 @@ async function commission(request: HttpRequest, _context: InvocationContext) {
     body: order.itemName,
     link: `/services/store/artist/${artist.id}`,
   });
-  return json(200, { order: saved });
+  return json(200, { order: asBuyerSees(saved) });
 }
 
 /** POST /api/orders/{id}/commission/act - the buyer's side of a commission. */
@@ -1661,7 +1688,7 @@ async function commissionAct(request: HttpRequest, _context: InvocationContext) 
       link: `/services/store/artist/${artist.id}`,
     });
   }
-  return json(200, { order: saved });
+  return json(200, { order: asBuyerSees(saved) });
 }
 
 /* ── The crew: whoever a lot names ───────────────────────────────────── */

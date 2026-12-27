@@ -9,13 +9,14 @@ import { jumpToShopTabs } from '../shopJump';
 import { warmShopScreensWhenIdle } from '../pageLoaders';
 import { SetupChecklist } from '../components/VerifyNudges';
 import { OpenBusinessChooser, OpenBusinessHead } from '../components/OpenBusiness';
-import { WorkSwitcher } from '../components/WorkSwitcher';
+import { WorkSwitcher, forgetWork } from '../components/WorkSwitcher';
+import { confirmAsk } from '../components/Ask';
 import { HeldOpen } from '../components/HeldOpen';
 import { EXPIRY_WARNING_HOURS } from '@shared/payments';
 import { isOpen, waitingOnShop } from '../engage';
 import type { StoreAccess } from '@shared/stores';
 import { ApiRequestError, api, type PostCard, type SellDashboard as SellDashboardData } from '../api';
-import { EmptyState, Icon, type IconName, PageError } from '../components/ui';
+import { EmptyState, ErrorNotice, Icon, type IconName, PageError } from '../components/ui';
 import { PageLoading } from '../components/Feedback';
 import { SkelInline, SkelShopTop } from '../components/PageSkeletons';
 import { formatCount, formatMoney } from '../format';
@@ -585,9 +586,44 @@ function ShopConsole({ store, onChanged, justOpened = false }: { store: StoreAcc
           {active === 'loyalty' && <ProGate feature="loyalty" ownerId={store.ownerId}><Later><LoyaltyManager ownerId={store.ownerId} /></Later></ProGate>}
         </div>
       )}
+      {!store.isOwner && <LeaveShop store={store} />}
     </main>
     </ProOwnerProvider>
     </ShopBase.Provider>
+  );
+}
+
+/** The way off somebody else's team, for whoever is on it: nobody has to ask the owner to be let go. */
+function LeaveShop({ store }: { store: StoreAccess }) {
+  const { user } = useSession();
+  const navigate = useNavigate();
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+  if (!user) return null;
+
+  async function leave() {
+    if (!user || !await confirmAsk({
+      title: `Leave ${store.name}?`, body: 'You will no longer be able to open this shop. Its owner can add you again.', action: 'Leave', danger: true,
+    })) return;
+    setBusy(true);
+    setError(null);
+    try {
+      await api.updateManager({ storeId: store.ownerId, identifier: user.id, remove: true });
+      forgetWork(`/services/manage/${encodeURIComponent(store.ownerId)}`);
+      navigate('/services/mine', { replace: true });
+    } catch (err) {
+      setError(err instanceof ApiRequestError ? err.message : 'Could not leave the shop. Try again.');
+      setBusy(false);
+    }
+  }
+
+  return (
+    <div className="stack" style={{ marginTop: 24, justifyItems: 'start' }}>
+      {error && <ErrorNotice message={error} />}
+      <button type="button" className="btn btn--quiet btn--sm" disabled={busy} onClick={() => void leave()}>
+        {busy ? 'Leaving…' : 'Leave this shop'}
+      </button>
+    </div>
   );
 }
 

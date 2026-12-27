@@ -19,7 +19,7 @@ import { sameDoor } from '../../../shared/shipping.js';
 import { cleanAudience, removePhotos, showToBuyer, storeOrderPhoto, type AfterSave } from './step-photos.js';
 import { withdrawNotices } from './undo.js';
 import { RECEIVED_AS_MAX, ladderBeforeLot, withButtons, withReceivedAs } from '../../../shared/buttons.js';
-import { buyerSettled, daysFrom, isCancelledLike, isStopped, itemsIn, statusBeforeSent } from '../../../shared/orders.js';
+import { buyerSettled, canJoinLot, daysFrom, isCancelledLike, isStopped, itemsIn, statusBeforeSent } from '../../../shared/orders.js';
 import {
   AWAITING_LOT_ID, LOT_CLOSED_MESSAGE, asBuyerSees, awaitingLot, furthestStage, inLot, isPendingUndo, lotPhase, settledHistory, stagesFor,
 } from '../../../shared/fulfilment.js';
@@ -123,6 +123,16 @@ interface LotDetailsBody {
   costs?: unknown;
 }
 
+const BAD_DISPATCH_DATE = 'Pick the date it should leave from the calendar.';
+
+/** When a lot should leave, as a real date; null for none, undefined for something that is not one. */
+function dispatchDate(value: unknown): string | null | undefined {
+  if (value === null || value === undefined || value === '') return null;
+  const at = typeof value === 'string' && value.length <= 40 ? Date.parse(value) : NaN;
+  const year = new Date(at).getUTCFullYear();
+  return year >= 2000 && year <= 2100 ? new Date(at).toISOString() : undefined;
+}
+
 /** Null unless a supplier was actually named; a contact alone is not one. */
 function supplierFrom(body: LotDetailsBody, supplierUserId?: string | null): LotSupplier | null {
   const name = body.supplierName?.trim();
@@ -206,7 +216,11 @@ async function updateLotDetails(request: HttpRequest, _context: InvocationContex
     if (value && !COUNTRIES.includes(value)) return error(400, 'invalid_lot', 'Pick a country from the list.');
     lot.destinationCountry = value || undefined;
   }
-  if (body.estimatedDispatchAt !== undefined) lot.estimatedDispatchAt = body.estimatedDispatchAt;
+  if (body.estimatedDispatchAt !== undefined) {
+    const when = dispatchDate(body.estimatedDispatchAt);
+    if (when === undefined) return error(400, 'invalid_lot', BAD_DISPATCH_DATE);
+    lot.estimatedDispatchAt = when;
+  }
   // The supplier moves as a unit: naming one sets it, clearing the name drops it.
   if (body.supplierName !== undefined || body.supplierHandle !== undefined) {
     const tagged = await userForHandle(body.supplierHandle, repository);
@@ -292,7 +306,7 @@ async function myLots(request: HttpRequest, _context: InvocationContext) {
   /* Sold, bound for a lot, and in none - the orders actually waiting on the
      seller, which is what the Lots screen asks them to act on. */
   const awaitingOrders = allOrders.filter((order) =>
-    order.lotId === AWAITING_LOT_ID && !isCancelledLike(order.status)).length;
+    order.lotId === AWAITING_LOT_ID && canJoinLot(order)).length;
   return json(200, { lots: withContents, unassigned, awaitingOrders });
 }
 
@@ -465,6 +479,9 @@ export async function buildLot(
     }
   }
 
+  const leaves = dispatchDate(body.estimatedDispatchAt);
+  if (leaves === undefined) return refuse(400, 'invalid_lot', BAD_DISPATCH_DATE);
+
   const lot: Lot = {
     id,
     sellerId: userId,
@@ -491,7 +508,7 @@ export async function buildLot(
         recordedBy: userId,
       },
     ],
-    estimatedDispatchAt: body.estimatedDispatchAt ?? null,
+    estimatedDispatchAt: leaves,
     // Either picked from the directory or typed in; both are the same shape.
     // A store named here is booked the way the store says; see `bookingFor`.
     forwarder: body.forwarderName
@@ -692,7 +709,8 @@ async function deleteLot(request: HttpRequest, _context: InvocationContext) {
   if (!id) return error(400, 'invalid_request', 'A lot id is required.');
   const { lot, userId } = await ownedLot(request, id);
   const repository = await getRepository();
-  const orders = (await repository.listOrdersForLot(id)).filter((order) => !isCancelledLike(order.status));
+  // One called off goes nowhere, so it does not keep the lot.
+  const orders = (await repository.listOrdersForLot(id)).filter((order) => !isStopped(order.status));
   const delivered = orders.filter((order) => order.status === 'delivered').length;
   if (delivered > 0) {
     return error(409, 'lot_delivered', delivered === 1
