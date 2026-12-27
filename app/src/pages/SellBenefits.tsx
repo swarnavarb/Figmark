@@ -88,6 +88,26 @@ const SPOTLIGHTS: Spotlight[] = [
       { film: 'bump', name: 'Back to the top', text: 'Complete shop quests, like posting and earning good reviews, to collect bump points. Each one puts an item back at the top of the feed.' },
     ],
   },
+  {
+    id: 'safety', short: 'Safety', sky: '#A11D2B', title: 'People who misuse Figmark get stopped',
+    text: 'Figmark watches for fake payment claims, unpaid orders and spam. It warns people by itself, and our team acts on those who carry on.',
+    points: [
+      { film: 'warned', name: 'Automatic warnings', text: 'If someone keeps saying they paid when they didn’t, holding items without paying, or sending spam, Figmark warns them. You don’t have to report it.' },
+      { film: 'paused', name: 'Our team takes action', text: 'If it goes on, our team checks the account. They can send a final warning, or pause that person’s buying, selling or both.' },
+      { film: 'ban', name: 'Your own ban list', text: 'Keep someone out of your shop yourself. Stop them from buying, messaging you or commenting, or all three.' },
+      { film: 'appeal', name: 'Fair to honest people', text: 'Mistakes happen, so anyone who is warned or paused can appeal and send screenshots. The first appeal is free. Sellers are held to the same rules as buyers.' },
+    ],
+  },
+  {
+    id: 'disputes', short: 'Disputes', sky: '#0A5F73', title: 'Disputes are settled by someone neutral',
+    text: 'If an order goes wrong, a community manager hears both sides. They are a trusted member who is neither the buyer nor the seller. There can be a fee to raise a dispute, and you see it before you send.',
+    points: [
+      { film: 'settle', name: 'Settle it yourselves', text: 'Make an offer, like giving part of the money back. If the other side accepts, the dispute closes, and nobody wins or loses.' },
+      { film: 'manager', name: 'A community manager decides', text: 'If you can’t agree, Figmark assigns a community manager. They read the messages and proof from both of you, then decide.' },
+      { film: 'rounds', name: 'Ask for another look', text: 'If a decision goes against you, you can escalate it to another manager. There are up to three rounds, and two decisions that agree are final.' },
+      { film: 'takedown', name: 'False reviews and comments', text: 'You can dispute a review, comment or post too. If the manager agrees that it is false or abusive, it comes down.' },
+    ],
+  },
 ];
 
 const CHAPTERS: Chapter[] = [
@@ -129,7 +149,6 @@ const CHAPTERS: Chapter[] = [
     features: [
       { film: 'tick', title: 'A blue tick', text: 'Verify your email, WhatsApp and Aadhaar once, and the tick shows beside your name. New buyers can see that you are a real person.' },
       { film: 'reviews', title: 'Reviews from real orders', text: 'Reviews from finished orders carry a Verified mark, so buyers know they are real. Your on-time record is there for them to see too.' },
-      { film: 'dispute', title: 'A fair hearing', text: 'If something goes wrong, answer with your own photos and proof. If you and the buyer can’t agree, Figmark looks at both sides and decides.' },
     ],
   },
   {

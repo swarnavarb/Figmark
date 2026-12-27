@@ -489,17 +489,6 @@ const reviews: Film = {
   ),
 };
 
-const dispute: Film = {
-  steps: 4,
-  draw: (s) => (
-    <>
-      <Card x={18} y={14} w={196} face={5} title="“The box is torn”" sub="Buyer adds a photo" on={s >= 1} />
-      <In x={92} y={66} on={s >= 2}><rect width="210" height="46" rx="14" fill={GOLD} /><g transform="translate(10 10)"><Thing kind="box" /></g><Words x={45} y={20} big>Your packing photo</Words><Words x={45} y={35} fill="#5A4410">It was sealed when sent</Words></In>
-      <In x={18} y={122} on={s >= 3}><rect width="284" height="48" rx="14" fill="#150F2E" /><path d="M27 13v22M17 17h20M17 17l-5 10h10zM37 17l-5 10h10zM20 36h14" fill="none" stroke="#FFFFFF" strokeWidth="1.8" strokeLinejoin="round" strokeLinecap="round" /><text x="54" y="21" className="sfilm-t1 sfilm-white">Figmark looks at both sides</text><text x="54" y="37" className="sfilm-t2 sfilm-white">{s >= 4 ? 'Decided on the proof' : 'Checking the proof…'}</text></In>
-    </>
-  ),
-};
-
 /* ── Running the shop ───────────────────────────────────────────────────── */
 
 const coach: Film = {
@@ -768,6 +757,119 @@ const talk: Film = {
   ),
 };
 
+/** Somebody keeps saying they paid when they did not, and is warned without anybody asking. */
+const warned: Film = {
+  steps: 4,
+  draw: (s) => (
+    <>
+      {['Order 1', 'Order 2', 'Order 3'].map((name, n) => (
+        <Card key={name} x={16} y={12 + n * 50} w={138} face={6} title="“I paid”" sub={`${name}, no money`} on={s >= n + 1} />
+      ))}
+      <In x={234} y={82} on={s >= 4}>
+        <g transform="translate(-66 -56)">
+          <Sheet x={0} y={0} w={132} h={112}>
+            <path d="M66 14 88 52H44Z" fill={GOLD} stroke={GOLD} strokeWidth="6" strokeLinejoin="round" /><path d="M66 26v13M66 45.5v.5" stroke={INK} strokeWidth="4" strokeLinecap="round" />
+            <text x="66" y="80" textAnchor="middle" className="sfilm-t1">Warning sent</text><text x="66" y="97" textAnchor="middle" className="sfilm-t2">By itself</text>
+          </Sheet>
+        </g>
+      </In>
+    </>
+  ),
+};
+
+/** The team looks at an account that carried on, and pauses it. */
+const paused: Film = {
+  steps: 4,
+  draw: (s) => (
+    <>
+      <Pill x={16} y={12} w={288} text="Figmark’s team" fill={GOLD} ink={INK} />
+      <Card x={16} y={50} w={288} face={6} title="This person kept going" sub={s >= 2 ? 'Checked by our team' : 'Waiting to be checked'} on={s >= 1} end={s >= 2 ? <Tick x={0} y={0} r={9} /> : undefined} />
+      <Pill x={16} y={108} w={138} text="Buying paused" on={s >= 3} fill="#E11D48" />
+      <Pill x={166} y={108} w={138} text="Selling paused" on={s >= 4} fill="#E11D48" />
+    </>
+  ),
+};
+
+/** A shop keeping one person out. */
+const ban: Film = {
+  steps: 4,
+  draw: (s) => (
+    <>
+      <Card x={50} y={10} w={220} face={6} title="Keep out of your shop" sub="You choose from what" />
+      {['Buying', 'Messaging', 'Comments'].map((name, n) => (
+        <g key={name} transform={`translate(50 ${62 + n * 28})`}>
+          <rect width="220" height="24" rx="8" fill="#FFFFFF" /><text x="12" y="16.5" className="sfilm-t1">{name}</text>
+          <In x={204} y={12} on={s >= n + 1}><Tick x={0} y={0} r={8} fill="#E11D48" /></In>
+        </g>
+      ))}
+      <Pill x={80} y={146} w={160} text="They’re out" on={s >= 4} />
+    </>
+  ),
+};
+
+/** Somebody paused by mistake, heard and handed back. */
+const appeal: Film = {
+  steps: 3,
+  draw: (s) => (
+    <>
+      <Card x={16} y={14} w={190} face={2} title="“This was a mistake”" sub="Dev sends screenshots" on={s >= 1} />
+      <Card x={114} y={68} w={190} face={3} title="We looked into it" sub="Figmark’s team" on={s >= 2} />
+      <Pill x={60} y={126} w={200} text="Dev can trade again" fill={GREEN} on={s >= 3} />
+    </>
+  ),
+};
+
+/** Two sides ending it between themselves. */
+const settle: Film = {
+  steps: 3,
+  draw: (s) => (
+    <>
+      <Card x={16} y={14} w={190} face={1} title="The box is torn" sub="Meera adds a photo" on={s >= 1} />
+      <Card x={114} y={68} w={190} face={3} title="₹500 back?" sub="Your offer" on={s >= 2} />
+      <Pill x={60} y={126} w={200} text="Accepted, all settled" fill={GREEN} on={s >= 3} />
+    </>
+  ),
+};
+
+/** Somebody from neither side reading both, then deciding. */
+const manager: Film = {
+  steps: 4,
+  draw: (s) => (
+    <>
+      <Card x={14} y={14} w={136} face={1} title="Meera" sub="Her photos" on={s >= 1} />
+      <Card x={170} y={14} w={136} face={3} title="You" sub="Packing photo" on={s >= 2} />
+      <path d="M82 66 142 88M238 66 178 88" stroke="#FFFFFF" strokeWidth="2.5" strokeDasharray="1 7" strokeLinecap="round" opacity="0.7" />
+      <circle cx="160" cy="98" r="23" fill={GOLD} /><Face x={160} y={98} r={20} n={4} />
+      <Pill x={55} y={130} w={210} text={s >= 4 ? 'Decided on the proof' : 'Community manager'} fill={s >= 4 ? GREEN : '#150F2E'} on={s >= 3} />
+    </>
+  ),
+};
+
+/** Another manager each time, and two that agree stand. */
+const rounds: Film = {
+  steps: 4,
+  draw: (s) => (
+    <>
+      {([[4, 'Round 1', 'For the buyer'], [2, 'Round 2', 'For you'], [5, 'Round 3', 'For you']] as const).map(([face, title, sub], n) => (
+        <Card key={title} x={50} y={8 + n * 46} w={220} face={face} title={title} sub={sub} on={s >= n + 1} end={n > 0 && s >= 4 ? <Tick x={0} y={0} r={9} /> : undefined} />
+      ))}
+      <Pill x={50} y={147} w={220} text="Two agree, so that stands" fill={GOLD} ink={INK} on={s >= 4} />
+    </>
+  ),
+};
+
+/** A false review disputed and taken down. */
+const takedown: Film = {
+  steps: 3,
+  draw: (s) => (
+    <>
+      <Card x={40} y={14} w={240} face={6} title="“Never sent it!”" sub={s >= 3 ? 'Taken down' : 'A review of your shop'} on={s < 3} />
+      <Card x={40} y={68} w={240} face={3} title="Here is the delivery proof" sub="You dispute it" on={s >= 1} />
+      <Pill x={60} y={126} w={200} text={s >= 3 ? 'Review taken down' : 'Manager is checking'} fill={s >= 3 ? GREEN : '#150F2E'} on={s >= 2} />
+    </>
+  ),
+};
+
 const market: Film = {
   steps: 5,
   draw: (s) => (
@@ -839,12 +941,12 @@ const bump: Film = {
 };
 
 export const FILMS = {
-  protect, journey, inhand, importing, labels, prices, queue, notify, raise, talk, market, costs, contest, bump,
+  protect, journey, inhand, importing, labels, prices, queue, notify, raise, warned, paused, ban, appeal, settle, manager, rounds, takedown, talk, market, costs, contest, bump,
   direct, proof, advance, remind, free, refund,
   scan, quick, bulk, preorder, offers,
   forwarder,
   channel, share, wanted, affiliate, spread, poll,
-  tick, reviews, dispute,
+  tick, reviews,
   coach, crew, pause,
   loyalty, calculator, 
 } satisfies Record<string, Film>;
