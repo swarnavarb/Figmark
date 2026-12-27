@@ -44,12 +44,12 @@
   background: var(--surface); color: var(--text); font: inherit; font-size: var(--t-sm); font-weight: var(--w-semi); cursor: pointer;
   transition: background-color 200ms ease, color 200ms ease;
 }
-.sellb__jump button[aria-current], .sellb__filter button[aria-pressed='true'] { background: var(--text); border-color: var(--text); color: var(--bg); }
+.sellb__jump button[aria-current] { background: var(--text); border-color: var(--text); color: var(--bg); }
 .sellb__read { display: none; }
 
 /* A main feature: its screen rests in place while its points go by. */
 .sellb__spot { display: grid; gap: var(--s3); padding: var(--s3); background: color-mix(in srgb, var(--sky) 30%, var(--surface)); }
-.sellb__spot, .sellb__lots, .sellb__dig, .sellb__all { scroll-margin-top: calc(var(--nav-h) + var(--bar-h) + var(--s3)); outline: none; }
+.sellb__spot, .sellb__lots, .sellb__dig, .sellb__all, .sellb__chapter { scroll-margin-top: calc(var(--nav-h) + var(--bar-h) + var(--s3)); outline: none; }
 .sellb__side { display: contents; }
 .sellb__spottext { padding: var(--s3) var(--s2) var(--s1); }
 .sellb__spot h2, .sellb__lots h2, .sellb__dig h2, .sellb__more, .sellb__end h2 { font-size: var(--t-2xl); text-wrap: balance; }
@@ -189,7 +189,7 @@
   .sellb__grid[data-over='1'] .sellb__item:nth-last-child(-n + 4) { grid-column: span 3; }
 }
 @media (hover: hover) and (pointer: fine) {
-  .sellb__jump button:not([aria-current]):hover, .sellb__filter button[aria-pressed='false']:hover { background: var(--surface-hover); }
+  .sellb__jump button:not([aria-current]):hover, .sellb__filter button:hover { background: var(--surface-hover); }
   .sellb__pick[aria-pressed='false']:hover { background: color-mix(in srgb, var(--sky) 34%, var(--bg)); }
   .sellb__role[aria-pressed='false']:hover { background: rgba(8, 11, 18, 0.62); }
   .sellins__ask[aria-pressed='false']:hover, .sellins__groups button[aria-pressed='false']:hover { background: rgba(255, 255, 255, 0.2); }
