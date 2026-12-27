@@ -206,15 +206,36 @@ function FeatureFilm({ film: id, title, sky, part, onEnd }: {
 /** A block's own colour, which the stylesheet mixes into its ground. */
 const tint = (sky: string) => ({ '--sky': sky }) as CSSProperties;
 
+/** Watches a list go by, and says which item is being read. */
+function useReadLine(read: (at: number) => void) {
+  const list = useRef<HTMLUListElement>(null);
+  useEffect(() => {
+    if (!list.current || typeof IntersectionObserver === 'undefined') return;
+    const items = Array.from(list.current.children);
+    // A line across the screen: on a phone it has to be below the resting film.
+    const line = window.matchMedia('(min-width: 720px)').matches ? 42 : 64;
+    const watch = new IntersectionObserver((entries) => {
+      const on = entries.find((entry) => entry.isIntersecting);
+      if (on) read(items.indexOf(on.target));
+    }, { rootMargin: `-${line}% 0px -${100 - line}%` });
+    items.forEach((item) => watch.observe(item));
+    return () => watch.disconnect();
+  }, [read]);
+  return list;
+}
+
 /**
  * Why sell here. The whole block takes the colour of the reason being shown,
  * so its demo sits straight on the ground. Reasons play one after another
- * until somebody picks one.
+ * until somebody picks one or scrolls down to them; then the demo stays put
+ * and shows the one being read.
  */
 function Why({ join, login }: { join: () => void; login: () => void }) {
   const [at, setAt] = useState(0);
   const [picked, setPicked] = useState(false);
   const next = useCallback(() => setAt((now) => (now + 1) % ROLES.length), []);
+  const pick = useCallback((n: number) => { setAt(n); setPicked(true); }, []);
+  const list = useReadLine(pick);
   const role = ROLES[at]!;
   return (
     <section className="sellb__hero" style={{ backgroundColor: role.sky }}>
@@ -230,11 +251,11 @@ function Why({ join, login }: { join: () => void; login: () => void }) {
           <button type="button" className="btn btn--lg btn--ghost" onClick={login}>Log in</button>
         </div>
       </div>
-      <FeatureFilm film={role.film} title={role.name} sky={role.sky} onEnd={picked ? undefined : next} />
-      <ul className="sellb__roles">
+      <div className="sellb__stage"><FeatureFilm film={role.film} title={role.name} sky={role.sky} onEnd={picked ? undefined : next} /></div>
+      <ul className="sellb__roles" ref={list}>
         {ROLES.map(({ icon, name, text }, n) => (
           <li key={name}>
-            <button type="button" className="sellb__role" aria-pressed={n === at} onClick={() => { setAt(n); setPicked(true); }}>
+            <button type="button" className="sellb__role" aria-pressed={n === at} onClick={() => pick(n)}>
               <Icon name={icon} size={24} /><b>{name}</b><span>{text}</span>
             </button>
           </li>
@@ -250,20 +271,7 @@ function Why({ join, login }: { join: () => void; login: () => void }) {
  */
 function Spot({ id, title, text, sky, pro, points }: Spotlight) {
   const [at, setAt] = useState(0);
-  const list = useRef<HTMLUListElement>(null);
-  useEffect(() => {
-    if (!list.current || typeof IntersectionObserver === 'undefined') return;
-    const items = Array.from(list.current.children);
-    // A line across the screen: on a phone it has to be below the resting film.
-    const line = window.matchMedia('(min-width: 720px)').matches ? 42 : 64;
-    const watch = new IntersectionObserver((entries) => {
-      const on = entries.find((entry) => entry.isIntersecting);
-      if (on) setAt(items.indexOf(on.target));
-    }, { rootMargin: `-${line}% 0px -${100 - line}%` });
-    items.forEach((item) => watch.observe(item));
-    return () => watch.disconnect();
-  }, []);
-
+  const list = useReadLine(setAt);
   const point = points[at]!;
   return (
     <section id={`sell-${id}`} tabIndex={-1} className="sellb__spot" style={tint(sky)} aria-labelledby={`sell-${id}-title`}>
