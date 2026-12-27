@@ -50,7 +50,7 @@ export function SellLot() {
   return (
     <div ref={box} className="selllot" data-done={done}>
       <div className="selllot__side">
-        <p className="selllot__who"><Icon name="box" size={18} />You tick a stop</p>
+        <p className="selllot__who"><Icon name="box" size={18} />You tick a step</p>
         <div className="selllot__lot">
           <p className="selllot__name"><b>Tokyo lot</b><span>Import shipment</span></p>
           <ol className="selllot__steps">
@@ -69,7 +69,7 @@ export function SellLot() {
       <span className="selllot__to" aria-hidden="true"><Icon name="right" size={24} /></span>
 
       <div className="selllot__side">
-        <p className="selllot__who"><Icon name="users" size={18} />Every buyer sees it</p>
+        <p className="selllot__who"><Icon name="users" size={18} />Buyers are notified automatically</p>
         <ul className="selllot__buyers">
           {BUYERS.map(({ name, face, item, kind }, n) => (
             <li key={name}>

@@ -60,12 +60,12 @@ const SPOTLIGHTS: Spotlight[] = [
   },
   {
     id: 'drops', short: 'Live drops', sky: '#8A1C4E', title: 'Launch it at one price, list it at a higher one', pro: true,
-    text: 'Drop anything you sell to your followers at a special price for a set time. When the time is up, Figmark lists it in the Shop at the higher price for you.',
+    text: 'Drop anything you sell to your followers at a special price for a set time. When the time is up, Figmark automatically lists it in the Shop at the higher price.',
     points: [
       { film: 'prices', name: 'You set both prices', text: 'Choose the drop price, the price after it, and how many minutes the drop price lasts.' },
-      { film: 'queue', name: 'Line up to 30 items', text: 'They go live one after another, on your timing. Schedule the sale once and get on with your day.' },
-      { film: 'notify', name: 'Followers get there first', text: 'Every follower is told when the drop opens. While the drop price lasts, the item shows only in your channel and not in the Shop, which is a real reason to follow you.' },
-      { film: 'raise', name: 'The price goes up by itself', text: 'Whatever is left becomes a normal public listing at the higher price. You don’t have to relist or edit anything.' },
+      { film: 'queue', name: 'Line up to 30 items', text: 'They go live automatically, one after another, on your timing. Schedule the sale once and get on with your day.' },
+      { film: 'notify', name: 'Followers get there first', text: 'Every follower is notified automatically when the drop opens. While the drop price lasts, the item shows only in your channel and not in the Shop, which is a real reason to follow you.' },
+      { film: 'raise', name: 'The price goes up automatically', text: 'Whatever is left automatically becomes a normal public listing at the higher price. You don’t have to relist or edit anything.' },
     ],
   },
   {
@@ -90,9 +90,9 @@ const SPOTLIGHTS: Spotlight[] = [
   },
   {
     id: 'safety', short: 'Safety', sky: '#A11D2B', title: 'People who misuse Figmark get stopped',
-    text: 'Figmark watches for fake payment claims, unpaid orders and spam. It warns people by itself, and our team acts on those who carry on.',
+    text: 'Figmark watches for fake payment claims, unpaid orders and spam. Warnings are sent automatically, and our team acts on those who carry on.',
     points: [
-      { film: 'warned', name: 'Automatic warnings', text: 'If someone keeps saying they paid when they didn’t, holding items without paying, or sending spam, Figmark warns them. You don’t have to report it.' },
+      { film: 'warned', name: 'Automatic warnings', text: 'If someone keeps saying they paid when they didn’t, holding items without paying, or sending spam, a warning is sent to them automatically. You don’t have to report it.' },
       { film: 'paused', name: 'Our team takes action', text: 'If it goes on, our team checks the account. They can send a final warning, or pause that person’s buying, selling or both.' },
       { film: 'ban', name: 'Your own ban list', text: 'Keep someone out of your shop yourself. Stop them from buying, messaging you or commenting, or all three.' },
       { film: 'appeal', name: 'Fair to honest people', text: 'Mistakes happen, so anyone who is warned or paused can appeal and send screenshots. The first appeal is free. Sellers are held to the same rules as buyers.' },
@@ -126,13 +126,13 @@ const CHAPTERS: Chapter[] = [
       { film: 'scan', title: 'One photo, many items', text: 'Photograph the whole shelf. Figmark picks out each item, and you give each its own name and price. Sold ones are crossed off the photo.' },
       { film: 'quick', title: 'Quick fills', text: 'Save the details you type every time, like category, shipping and delivery days. Next time, one tap fills the form and you only add what is different.' },
       { film: 'bulk', title: 'Bulk listing', text: 'Got a spreadsheet? Paste it or upload the file, and each row becomes a draft. Add photos and publish when you are ready.' },
-      { film: 'offers', title: 'Twelve kinds of offer', text: 'Bundles, wholesale prices, early-bird prices, buy two get one, free shipping and more. The discount is worked out for the buyer at checkout.' },
+      { film: 'offers', title: 'Twelve kinds of offer', text: 'Bundles, wholesale prices, early-bird prices, buy two get one, free shipping and more. The discount is worked out automatically at checkout.' },
     ],
   },
   {
     id: 'deliver', short: 'Shipping and costs', title: 'Bring it in and know your costs', sky: '#3F1D8F',
     features: [
-      { film: 'costs', title: 'What each item really cost', text: 'Enter the freight, customs and packing for a shipment lot. Figmark splits them across the items in it, so you can see the true cost and profit of each one.' },
+      { film: 'costs', title: 'What each item really cost', text: 'Enter the freight, customs and packing for a shipment lot. Figmark automatically splits them across the items in it, so you can see the true cost and profit of each one.' },
       { film: 'forwarder', title: 'Freight forwarders', text: 'Compare forwarders by rating, days and price per kg, and book space with them here. Their updates stay with your shipment.' },
       { pro: true, film: 'calculator', title: 'Profit calculator', text: 'Type what you paid. Shipping, customs and packing are added using your own rates, and you see a good selling price and what you would make.' },
     ],
@@ -156,7 +156,7 @@ const CHAPTERS: Chapter[] = [
     features: [
       { film: 'coach', title: 'A shop coach', text: 'It looks at your shop and tells you what to do next to sell more. Every 20 followers opens it for 15 days, and 100 opens it for good.' },
       { film: 'crew', title: 'Bring your crew', text: 'Add people to help with listings, shipments or posts, and choose exactly what each of them can see and do.' },
-      { film: 'pause', title: 'Take a break', text: 'Pause for up to 3 days and your shop reopens by itself, or close it until you are back. Nobody can order while you are away.' },
+      { film: 'pause', title: 'Take a break', text: 'Pause for up to 3 days and your shop reopens automatically, or close it until you are back. Nobody can order while you are away.' },
     ],
   },
 ];
@@ -326,16 +326,16 @@ function Spot({ id, title, text, sky, pro, points }: Spotlight) {
 
 /** Lots and routes: the idea in three steps, then the thing itself to try. */
 const LOT_STEPS = [
-  { name: 'Make your route', text: 'List the stops your parcels pass through. Start from a ready-made route if you like, and use it again next time.' },
-  { name: 'Fill a shipment lot', text: 'Name the lot and add every import order travelling in it. There is no limit.' },
-  { name: 'Tick each stop', text: 'When the shipment gets there, tick it once, with a photo if you like. Every order in the shipment lot moves together.' },
+  { name: 'Create a route', text: 'Add each step your shipment lot travels through, like warehouse, flight and customs.' },
+  { name: 'Add the route to a shipment lot', text: 'Then put your import orders in the lot.' },
+  { name: 'Tick a step when it’s done', text: 'Every buyer in the lot is notified automatically.' },
 ];
 function Lots() {
   return (
     <section id="sell-lots" tabIndex={-1} className="sellb__lots" style={tint('#3F1D8F')} aria-labelledby="sell-lots-title">
       <div className="sellb__spottext">
-        <h2 id="sell-lots-title">Put your imports in a shipment lot. One tap updates every buyer.</h2>
-        <p className="sellb__lede">A shipment lot holds all the import orders that travel together, as many as you like. Tick a stop once and every buyer knows, so nobody has to ask “where is my order?”</p>
+        <h2 id="sell-lots-title">Your import moves. Every buyer is notified automatically.</h2>
+        <p className="sellb__lede">Put all the import orders that travel together in one shipment lot, as many as you like. Nobody has to ask “where is my order?”</p>
       </div>
       <ol className="sellb__steps">
         {LOT_STEPS.map(({ name, text }) => <li key={name}><b>{name}</b><span>{text}</span></li>)}
@@ -429,7 +429,7 @@ export function SellBenefits() {
 
       <section id="sell-all" tabIndex={-1} className="sellb__all" aria-labelledby="sell-all-title">
         <h2 id="sell-all-title" className="sellb__more">More features</h2>
-        <p className="sellb__note">Anything marked <ProBadge title="Pro" />{' '} comes with Pro, an optional plan for bigger shops. You pay once for 3, 6 or 12 months, and it does not renew by itself.</p>
+        <p className="sellb__note">Anything marked <ProBadge title="Pro" />{' '} comes with Pro, an optional plan for bigger shops. You pay once for 3, 6 or 12 months, and it does not renew automatically.</p>
         <nav className="sellb__filter" aria-label="More features">
           {CHAPTERS.map(({ id, short }) => <button key={id} type="button" onClick={() => jump(id)}>{short}</button>)}
         </nav>
