@@ -1,14 +1,16 @@
+import { newStudioRefund, refundToSend } from '../../../shared/studio-refund.js';
+import { askForDetails, sendRefund, tellNeedsDetails } from '../studio-refunds.js';
 import { overEstimatePct } from '../../../shared/habits.js';
-import { noteUnpaidHolds, pieceHoldId, settlePieceHolds } from '../behaviour-watch.js';
+import { checkBehaviour, noteUnpaidHolds, pieceHoldId, settlePieceHolds } from '../behaviour-watch.js';
 import { loadPricing } from '../billing.js';
 import { forgetHabit, noteHabit, tipReviewer } from '../habits.js';
 import { randomUUID } from 'node:crypto';
 import { reviewTextProblem, cleanReviewText } from '../../../shared/review-text.js';
 import { app, type HttpRequest, type InvocationContext } from '@azure/functions';
-import type { ArtistProfile, BatteryRule, ForwarderProfile, FreightLane, Post, StoreCore, StoreWarehouse, User } from '../../../shared/models.js';
+import type { ArtistProfile, BatteryRule, ForwarderProfile, FreightLane, PortfolioPiece, Post, StoreCore, StoreWarehouse, User } from '../../../shared/models.js';
 import { FREIGHT_MODE_LABELS, STORE_KINDS, isLive, laneLabel, liveOfferings, livePlans, rightsIn, storeOf, insuranceQuote, type StoreKind } from '../../../shared/service-stores.js';
 import {
-  ARRIVAL_MOVES, CHANNEL_MAX_CHARS, REQUEST_MOVES, answerFor, batteryContentOf, batteryFits, batteryRuleOf,
+  AGREED, ARRIVAL_MOVES, CHANNEL_MAX_CHARS, holdsTheirPiece, paidSoFar, REQUEST_MOVES, answerFor, batteryContentOf, batteryFits, batteryRuleOf,
   billFor, bookingForm, canJoinLot, checkAnswers, coverOntoBill, coverOwedMinor, coverToReturnMinor, estimate, followId, formOf, latestExpiry, planIsFree, quoteIsExpired, quoteIsUsable,
   billQuote, quoteIsOpen, quoteNumber, quoteTerms, readWarehouses, requestActions, addressLine, deliveryOf, needsDelivery, withDelivery, shipsHome, pieceState, PIECE_HOLD_HOURS, PIECE_STATE_LABELS, requestDueMinor, requestLeftMinor, smallestPartMinor, requestIsOpen, requestNumber, parcelLotNumber, PARCEL_AUTO_DELIVER_DAYS, PARCEL_REMIND_AFTER_DAYS, parcelClosesAt, lotStageLabel, LOT_STAGES, statusLabel, storeKey, warehousesOf,
   type ChannelMessage, type CustomQuote, type Dimensions, type ItemRow, type LotParcel, type LotStage, type LotTrack, type LotUpdate, type ParcelLot, type ParcelLotView, type RequestAction, type ServiceRequest, type ServiceWorkDoc, type StoreFollow,
@@ -123,6 +125,13 @@ function requestView(request: ServiceRequest, side: 'store' | 'customer', store:
       : !request.work && (['paid', 'received', 'in_progress'].includes(request.status) && (store as ArtistProfile).studioAddress
         ? [{ name: 'Studio', address: (store as ArtistProfile).studioAddress, contact: '', hours: '' }] : []),
   };
+}
+
+/** What each side needs to finish a refund: the artist, where to send it; the customer, whether they have said. */
+async function refundSide(repository: Repo, doc: ServiceRequest, side: 'store' | 'customer') {
+  if (!refundToSend(doc.refund) || !doc.customerId) return { refundTo: null, needsRefundDetails: false };
+  const to = (await repository.getUserById(doc.customerId))?.reversalDetails ?? null;
+  return { refundTo: side === 'store' ? to : null, needsRefundDetails: !to };
 }
 
 /* ── A customer asks ─────────────────────────────────────────────────── */
@@ -594,6 +603,7 @@ async function getRequest(request: HttpRequest, _context: InvocationContext) {
   } : null;
   return json(200, {
     ...requestView(found.doc, found.side, found.store, found.kind),
+    ...await refundSide(found.repository, found.doc, found.side),
     lot,
     store: { name: found.store.companyName, slug: found.store.directorySlug, accent: found.store.accent ?? null, logoUrl: found.store.logoUrl ?? null },
     team: found.side === 'store' ? teamOf(found.owner, found.kind) : [],
@@ -619,6 +629,8 @@ async function actOnRequest(request: HttpRequest, _context: InvocationContext) {
     seenMinor?: number;
     /** An artist cancelling a ready piece: whether it goes back on sale. */
     restock?: boolean;
+    /** The customer, about a refund: whether it arrived. */
+    received?: boolean;
   }>(request);
   if (!input?.action || !(Object.hasOwn(REQUEST_MOVES, input.action) || Object.hasOwn(ARRIVAL_MOVES, input.action))) return error(400, 'invalid_action', 'Unknown move.');
   const action = input.action;
@@ -661,7 +673,7 @@ async function actOnRequest(request: HttpRequest, _context: InvocationContext) {
       break;
     }
     case 'decline': {
-      const agreed = doc.status === 'accepted';
+      const agreed = AGREED.includes(doc.status);
       if (agreed && note.length < 4) return error(400, 'no_reason', 'Say why, so the customer knows where they stand.');
       if (doc.work === 'piece') {
         // Only the artist knows whether it can still be sold, so nothing is assumed.
@@ -669,8 +681,35 @@ async function actOnRequest(request: HttpRequest, _context: InvocationContext) {
         const to = input.restock ? 'release' : 'withdraw';
         after.push(() => settlePiece(repository, owner.id, doc, to));
       }
+      if (holdsTheirPiece(doc)) {
+        // Their own piece is at the studio: it goes home before the order is closed.
+        const awb = text(input.awb, 60);
+        if (!awb) return error(400, 'no_awb', `Send ${doc.customerName}'s piece back first, then give its tracking number.`);
+        doc.tracking = { courier: text(input.courier, 60), awb, at: now };
+      }
+      const wasPaid = doc.status !== 'accepted';
       doc.status = agreed ? 'cancelled' : 'declined';
       giveCreditBack();
+      const paid = paidSoFar(doc);
+      if (agreed && paid.payments.length > 0 && doc.customerId) {
+        const customerId = doc.customerId;
+        doc.refund = newStudioRefund(paid.cashMinor, paid.creditMinor, note, now);
+        // Store credit is given back here and now; only money has to be sent.
+        for (const part of paid.payments) {
+          if (part.creditMinor) after.push(() => unspendStoreCredit(repository, customerId, creditStoreId(kind, doc.ownerId), part.creditSpendId ?? doc.id));
+        }
+        if (paid.cashMinor > 0 && !(await repository.getUserById(customerId))?.reversalDetails) {
+          doc.refund.askedAt = now;
+          after.push(() => tellNeedsDetails(repository, customerId, store.companyName, refOf(doc), paid.cashMinor));
+        }
+        told = {
+          to: 'customer', title: `${store.companyName} cancelled ${refOf(doc)}${paid.cashMinor > 0 ? ` and is returning ${rupees(paid.cashMinor)}` : ''}`,
+          body: [note.replace(/[.\s]*$/, '.'), paid.creditMinor > 0 && `${rupees(paid.creditMinor)} of store credit is back with you.`,
+            doc.tracking && `Your piece is on its way back: ${[doc.tracking.courier, doc.tracking.awb].filter(Boolean).join(' ')}.`,
+            wasPaid && !doc.work && !doc.tracking && 'Do not send your piece. If it is already on its way, message them.'].filter(Boolean).join(' '),
+        };
+        break;
+      }
       told = { to: 'customer', title: `${store.companyName} ${agreed ? 'cancelled' : 'declined'} ${refOf(doc)}`, body: `${note || 'They cannot take this one.'}${coverToReturnMinor(doc) > 0 ? ` They owe you ${rupees(coverToReturnMinor(doc))} back for the cover.` : ''}` };
       break;
     }
@@ -776,6 +815,34 @@ async function actOnRequest(request: HttpRequest, _context: InvocationContext) {
         to: 'customer', title: `${rupees(back)} sent back · ${refOf(doc)}`,
         body: `${store.companyName} returned what you paid for the cover${reference ? ` (ref ${reference})` : ''}. Check your account; if it has not come, ask them in their channel or raise a dispute.`,
       };
+      break;
+    }
+    case 'ask_details': {
+      const asked = await askForDetails(repository, doc.refund!, doc.customerId!, now);
+      if ('refusal' in asked) return error(...asked.refusal);
+      doc.refund = asked.refund;
+      after.push(() => tellNeedsDetails(repository, doc.customerId!, store.companyName, refOf(doc), asked.refund.amountMinor));
+      break;
+    }
+    case 'send_refund': {
+      const sent = await sendRefund(repository, doc.refund!, doc.customerId!, requestProof(doc), user.id, { reference: text(input.reference, 80), screenshotUrl: input.screenshotUrl }, now);
+      if ('refusal' in sent) return error(...sent.refusal);
+      doc.refund = sent.refund;
+      // Sent: a warning for an overdue one can lift.
+      after.push(sent.sent, () => checkBehaviour(repository, owner.id));
+      told = {
+        to: 'customer', title: `${store.companyName} sent back ${rupees(sent.refund.amountMinor)}`,
+        body: `${capFirst(refOf(doc))}${sent.refund.reference ? ` · ref ${sent.refund.reference}` : ''} · tell them whether it arrived`,
+      };
+      break;
+    }
+    case 'refund_answer': {
+      if (typeof input.received !== 'boolean') return error(400, 'invalid_request', 'Say whether the money arrived.');
+      if (!input.received && doc.refund!.answer === 'not_received') return error(409, 'not_now', 'You have already said it has not arrived.');
+      doc.refund = { ...doc.refund!, answer: input.received ? 'received' : 'not_received', answeredAt: now };
+      told = input.received
+        ? { to: 'store', title: `${doc.customerName} got the refund for ${refOf(doc)}`, body: 'Nothing more to do.' }
+        : { to: 'store', title: `${doc.customerName} says the refund for ${refOf(doc)} has not arrived`, body: `Check your ${rupees(doc.refund.amountMinor)} transfer, and send it again if it failed.` };
       break;
     }
     case 'confirm_payment': {
@@ -999,6 +1066,9 @@ async function actOnRequest(request: HttpRequest, _context: InvocationContext) {
     confirm_payment: doc.payment ? 'Confirmed the payment arrived'
       : `Confirmed a part payment of ${rupees(doc.paidParts?.at(-1)?.amountMinor ?? 0)} arrived · ${rupees(requestLeftMinor(doc))} left`,
     reject_payment: 'Said the payment has not arrived',
+    ask_details: 'Asked where to send the refund',
+    send_refund: `Sent back ${rupees(doc.refund?.amountMinor ?? 0)}${doc.refund?.reference ? ` (ref ${doc.refund.reference})` : ''}`,
+    refund_answer: doc.refund?.answer === 'received' ? 'Confirmed the refund arrived' : 'Said the refund has not arrived',
     reject_cover: 'Said the cover payment has not arrived',
     send_in: `Sent it to the warehouse${doc.inbound?.awb ? ` · ${[doc.inbound.courier, doc.inbound.awb].filter(Boolean).join(' ')}` : ''}${doc.awbRepeat ? ' · tracking number already used on another request' : ''}`,
     bill: `Weighed ${doc.bill?.weightKg ?? ''} kg · bill ${rupees(doc.bill?.totalMinor ?? 0)}`,
@@ -1042,7 +1112,7 @@ async function actOnRequest(request: HttpRequest, _context: InvocationContext) {
       link: told.to === 'customer' ? customerLink(doc) : consoleLink(doc),
     }, { except: user.id });
   }
-  return json(200, { ...requestView(doc, side, store, kind), team: side === 'store' ? teamOf(owner, kind) : [] });
+  return json(200, { ...requestView(doc, side, store, kind), ...await refundSide(repository, doc, side), team: side === 'store' ? teamOf(owner, kind) : [] });
 }
 
 /* ── The team's side ─────────────────────────────────────────────────── */
@@ -1064,8 +1134,13 @@ async function storeRequests(request: HttpRequest, _context: InvocationContext) 
   const found = await crewStore(request);
   if (found.refusal) return found.refusal;
   const rows = await found.repository.listServiceWork<ServiceRequest>(found.key, 'request');
+  const owed = [...new Set(rows.filter((row) => refundToSend(row.refund) && row.customerId).map((row) => row.customerId!))];
+  const people = new Map((owed.length ? await found.repository.listUsersByIds(owed) : []).map((person) => [person.id, person]));
   return json(200, {
-    requests: rows.map((row) => ({ request: row, actions: requestActions(row, 'store'), due: requestDueMinor(row) })),
+    requests: rows.map((row) => ({
+      request: row, actions: requestActions(row, 'store'), due: requestDueMinor(row),
+      refundTo: refundToSend(row.refund) ? people.get(row.customerId ?? '')?.reversalDetails ?? null : null,
+    })),
     team: teamOf(found.owner, found.kind),
   });
 }
@@ -1156,14 +1231,17 @@ async function settlePiece(repository: Repo, ownerId: string, doc: ServiceReques
   // the studio: given up on, the piece would stay reserved for nobody.
   const saved = await changeUser(repository, ownerId, (owner) => {
     const profile = owner.artistProfile;
-    if (!profile?.portfolio?.some((piece) => piece.id === doc.piece!.id && piece.heldFor === doc.id)) return null;
+    // Its own: held for this order, or already sold on it (before the order was kept on the piece, sold and nothing else).
+    const ours = (piece: PortfolioPiece) => piece.id === doc.piece!.id && (piece.heldFor === doc.id
+      || (to !== 'sold' && !piece.heldFor && Boolean(piece.soldAt) && (piece.soldTo ?? doc.id) === doc.id));
+    if (!profile?.portfolio?.some(ours)) return null;
     return {
       ...owner,
       artistProfile: {
         ...profile,
-        portfolio: profile.portfolio.map((piece) => (piece.id !== doc.piece!.id || piece.heldFor !== doc.id ? piece
-          : to === 'sold' ? { ...piece, heldFor: null, soldAt: now }
-            : to === 'withdraw' ? { ...piece, heldFor: null, availability: 'unavailable' as const } : { ...piece, heldFor: null })),
+        portfolio: profile.portfolio.map((piece) => (!ours(piece) ? piece
+          : to === 'sold' ? { ...piece, heldFor: null, soldAt: now, soldTo: doc.id }
+            : to === 'withdraw' ? { ...piece, heldFor: null, soldAt: null, soldTo: null, availability: 'unavailable' as const } : { ...piece, heldFor: null, soldAt: null, soldTo: null })),
       },
     };
   });

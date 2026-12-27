@@ -1,3 +1,4 @@
+import { refundToAnswer, refundToSend, refundUnsent, type StudioRefund } from './studio-refund.js';
 import type { DueTold } from './deadlines.js';
 import { CONFIRM_PROMPT_AFTER_DAYS, NOT_RECEIVED_MAX } from './orders.js';
 import type { FeeTerms } from './billing.js';
@@ -663,7 +664,8 @@ export type RequestAction =
   | 'quote' | 'decline' | 'confirm_payment' | 'receive' | 'start' | 'ship' | 'deliver' | 'assign'
   | 'accept' | 'pay' | 'cancel' | 'complete' | 'review'
   | 'send_in' | 'bill' | 'pay_cover' | 'confirm_cover' | 'address' | 'land' | 'review_customer'
-  | 'reject_payment' | 'reject_cover' | 'return_cover' | 'not_received';
+  | 'reject_payment' | 'reject_cover' | 'return_cover' | 'not_received'
+  | 'send_refund' | 'ask_details' | 'refund_answer';
 
 type Moves = Partial<Record<RequestAction, { by: 'store' | 'customer'; from: readonly RequestStatus[] }>>;
 
@@ -705,6 +707,13 @@ export const ARRIVAL_MOVES: Moves = {
   review_customer: { by: 'store', from: ['delivered'] },
 };
 
+/** After an artist cancels an order that was paid for: the money goes back, and the customer says it came. */
+const REFUND_MOVES: Moves = {
+  ask_details: { by: 'store', from: ['cancelled'] },
+  send_refund: { by: 'store', from: ['cancelled'] },
+  refund_answer: { by: 'customer', from: ['cancelled'] },
+};
+
 /**
  * An artwork from a studio: a ready piece bought off the page (it starts
  * `accepted`, waiting for payment) or a commission sent as a payment link in
@@ -713,7 +722,9 @@ export const ARRIVAL_MOVES: Moves = {
  */
 export const MADE_MOVES: Moves = {
   quote: { by: 'store', from: ['submitted', 'quoted'] },
-  decline: { by: 'store', from: ['submitted', 'quoted', 'accepted'] },
+  // Paid for, the artist can still cancel until it is dispatched, and owes the money back.
+  decline: { by: 'store', from: ['submitted', 'quoted', 'accepted', 'paid', 'in_progress'] },
+  ...REFUND_MOVES,
   accept: { by: 'customer', from: ['quoted'] },
   pay: { by: 'customer', from: ['accepted'] },
   confirm_payment: { by: 'store', from: ['accepted'] },
@@ -733,8 +744,9 @@ export const MADE_MOVES: Moves = {
 
 export const REQUEST_MOVES: Moves = {
   quote: { by: 'store', from: ['submitted', 'quoted'] },
-  // An artist also cancels one that was accepted; a forwarder's customer does that themselves (see requestActions).
-  decline: { by: 'store', from: ['submitted', 'quoted', 'accepted'] },
+  // An artist also cancels one that was accepted or paid for; a forwarder's customer does that themselves (see requestActions).
+  decline: { by: 'store', from: ['submitted', 'quoted', 'accepted', 'paid', 'received', 'in_progress'] },
+  ...REFUND_MOVES,
   confirm_payment: { by: 'store', from: ['accepted'] },
   reject_payment: { by: 'store', from: ['accepted'] },
   receive: { by: 'store', from: ['paid'] },
@@ -761,7 +773,7 @@ export const ACTION_LABELS: Record<StoreKind, Partial<Record<RequestAction, stri
   artist: {
     quote: 'Send quote', decline: 'Decline', confirm_payment: 'The money arrived', reject_payment: 'Not received', receive: 'The piece is here',
     start: 'Start work', ship: 'Shipped back', deliver: 'Mark complete',
-    accept: 'Accept quote', pay: 'I have paid', cancel: 'Withdraw request', complete: 'I got it back', review: 'Rate this',
+    accept: 'Accept quote', pay: 'I have paid', cancel: 'Withdraw request', complete: 'I got it back', review: 'Rate this', send_refund: 'I have sent the money back', ask_details: 'Ask where to send it',
   },
 };
 
@@ -944,12 +956,14 @@ export interface ServiceRequest {
   /** When the forwarder said it was delivered: it closes nothing, only asks the customer. */
   storeDeliveredAt?: string | null;
   review: RequestReview | null;
+  /** What the artist owes back after cancelling it once it was paid for. */
+  refund?: StudioRefund | null;
   history: RequestEvent[];
   createdAt: string;
   updatedAt: string;
 }
 
-type ActionInput = Pick<ServiceRequest, 'status' | 'payment' | 'review' | 'customerId' | 'billing' | 'coverDue' | 'coverPayment' | 'plan'> & Partial<Pick<ServiceRequest, 'lotId' | 'lotArrivedAt' | 'customerReview' | 'notReceived' | 'storeDeliveredAt' | 'work' | 'kind' | 'paidParts' | 'fields' | 'answers'>>;
+type ActionInput = Pick<ServiceRequest, 'status' | 'payment' | 'review' | 'customerId' | 'billing' | 'coverDue' | 'coverPayment' | 'plan'> & Partial<Pick<ServiceRequest, 'lotId' | 'lotArrivedAt' | 'customerReview' | 'notReceived' | 'storeDeliveredAt' | 'work' | 'kind' | 'paidParts' | 'fields' | 'answers' | 'refund'>>;
 
 /** Paid cover the customer pays before sending the parcel, and has not yet. */
 export function coverOwedMinor(request: Pick<ServiceRequest, 'billing' | 'coverDue' | 'coverPayment' | 'plan'>): number {
@@ -988,18 +1002,41 @@ export function canJoinLot(request: Pick<ServiceRequest, 'status' | 'billing'>):
   return request.billing !== 'arrival' || request.status !== 'paid';
 }
 
+/** Past the quote and not sent out yet: calling it off now is a cancellation, not a "no". */
+export const AGREED: readonly RequestStatus[] = ['accepted', 'paid', 'received', 'in_progress'];
+
+/** Whether cancelling now leaves the customer's own piece at the studio, to be sent back to them first. */
+export function holdsTheirPiece(request: Pick<ServiceRequest, 'kind' | 'status'> & Partial<Pick<ServiceRequest, 'work'>>): boolean {
+  return request.kind === 'artist' && !request.work && (request.status === 'received' || request.status === 'in_progress');
+}
+
+/** What was paid and confirmed so far: money to send back, and store credit to give back. */
+export function paidSoFar(request: Pick<ServiceRequest, 'payment' | 'paidParts'>): { cashMinor: number; creditMinor: number; payments: RequestPayment[] } {
+  const payments = [...(request.paidParts ?? []), ...(request.payment?.confirmedAt ? [request.payment] : [])];
+  const creditMinor = payments.reduce((sum, row) => sum + Math.min(row.amountMinor, row.creditMinor ?? 0), 0);
+  return { creditMinor, cashMinor: payments.reduce((sum, row) => sum + row.amountMinor, 0) - creditMinor, payments };
+}
+
+/** Whether a request is waiting on the store. Being able to cancel or reassign one is not something to do. */
+export const needsStore = (actions: readonly RequestAction[]): boolean =>
+  actions.some((action) => action !== 'assign' && action !== 'ask_details' && !(action === 'decline' && !actions.includes('quote')));
+
 /** The moves one side may make now. */
 export function requestActions(request: ActionInput, side: 'store' | 'customer'): RequestAction[] {
   const table = request.work ? MADE_MOVES : request.billing === 'arrival' ? ARRIVAL_MOVES : REQUEST_MOVES;
   return (Object.keys(table) as RequestAction[]).filter((action) => {
     const move = table[action]!;
     if (move.by !== side || !move.from.includes(request.status)) return false;
-    // Money has already moved: walking away now is a refund to agree, not a button.
-    if ((request.paidParts?.length ?? 0) > 0 && (action === 'cancel' || action === 'decline' || action === 'quote')) return false;
     const claimed = Boolean(request.payment && !request.payment.confirmedAt);
     // With an artist, an agreed order is the artist's to cancel and never the customer's.
     const artist = Boolean(request.work) || request.kind === 'artist';
-    if (request.status === 'accepted' && action === (artist ? 'cancel' : 'decline')) return false;
+    // Money has already moved: only an artist cancels then, and owes it back.
+    if ((request.paidParts?.length ?? 0) > 0 && (action === 'cancel' || action === 'quote' || (action === 'decline' && !artist))) return false;
+    if (request.status === 'accepted' && action === 'cancel' && artist) return false;
+    if (action === 'decline' && !artist && AGREED.includes(request.status)) return false;
+    if (action === 'send_refund') return refundToSend(request.refund);
+    if (action === 'ask_details') return refundUnsent(request.refund);
+    if (action === 'refund_answer') return refundToAnswer(request.refund);
     if (action === 'pay') return !claimed;
     // Nor while the store checks money the customer says they sent. Paid only
     // with the store's own credit, nothing was sent: cancelling gives it back.
@@ -1465,7 +1502,7 @@ export function pieceState(piece: Pick<PortfolioPiece, 'availability' | 'priceMi
 export type PublicPiece = Omit<PortfolioPiece, 'heldFor' | 'copyCheck'> & { state: PieceState };
 
 export function publicPiece(piece: PortfolioPiece): PublicPiece {
-  const { heldFor: _held, copyCheck: _check, ...rest } = piece;
+  const { heldFor: _held, soldTo: _sold, copyCheck: _check, ...rest } = piece;
   return { ...rest, title: piece.title || piece.caption, state: pieceState(piece) };
 }
 

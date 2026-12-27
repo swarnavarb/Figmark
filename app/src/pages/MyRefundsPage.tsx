@@ -1,3 +1,4 @@
+import { refundPending } from '@shared/studio-refund';
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { Link, useSearchParams } from 'react-router-dom';
 import { REFUND_ORIGIN_LABELS } from '@shared/payments';
@@ -27,6 +28,7 @@ export function MyRefundsPage() {
   const toast = useToast();
   const [refunds, setRefunds] = useState<MyRefund[] | null>(null);
   const [requests, setRequests] = useState<{ orderId: string; itemName: string; sellerName: string; requestedAt: string }[]>([]);
+  const [studio, setStudio] = useState<Awaited<ReturnType<typeof api.myRefunds>>['studioRefunds']>([]);
   const [hasDetails, setHasDetails] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [busy, setBusy] = useState<string | null>(null);
@@ -40,6 +42,7 @@ export function MyRefundsPage() {
     try {
       const result = await api.myRefunds();
       setRefunds(result.refunds);
+      setStudio(result.studioRefunds);
       setRequests(result.detailsRequests);
       setHasDetails(result.hasDetails);
     } catch (err) {
@@ -190,9 +193,12 @@ export function MyRefundsPage() {
   if (!refunds) return <PageLoading />;
 
   const currency = refunds[0]?.currency ?? 'INR';
-  const owed = refunds.reduce((sum, refund) => sum + refund.leftMinor, 0);
-  const back = refunds.reduce((sum, refund) => sum + refund.refundedMinor, 0);
-  const waiting = refunds.filter((refund) => refund.status === 'refund_pending' || refund.status === 'choosing');
+  const fromStudios = studio.filter((row) => row.refund.amountMinor > 0);
+  const sumOf = (rows: typeof studio) => rows.reduce((sum, row) => sum + row.refund.amountMinor, 0);
+  const owed = refunds.reduce((sum, refund) => sum + refund.leftMinor, 0) + sumOf(fromStudios.filter((row) => refundPending(row.refund)));
+  const back = refunds.reduce((sum, refund) => sum + refund.refundedMinor, 0) + sumOf(fromStudios.filter((row) => !refundPending(row.refund)));
+  const waiting = refunds.filter((refund) => refund.status === 'refund_pending' || refund.status === 'choosing').length
+    + fromStudios.filter((row) => (row.refund.sentAt ? !row.refund.answer : !hasDetails)).length;
 
   return (
     <main className="page stack page--top">
@@ -204,13 +210,34 @@ export function MyRefundsPage() {
         <div className="rfhero__main">
           <small>Still owed to you</small>
           <b>{formatMoney(owed, currency)}</b>
-          <span>{formatMoney(back, currency)} refunded so far · {waiting.length} waiting on you</span>
+          <span>{formatMoney(back, currency)} refunded so far · {waiting} waiting on you</span>
         </div>
       </section>
 
       {error && <ErrorNotice message={error} />}
 
-      {refunds.length === 0 ? (
+      {fromStudios.map(({ id, studio: name, title, link, refund }) => (
+        <section key={id} className="xcredit">
+          <div className="xcredit__head">
+            <span className="xcredit__amt">{formatMoney(refund.amountMinor)}</span>
+            <span className="xcredit__who">
+              <b><Link to={link}>{title}</Link></b>
+              <small>from {name} · {formatDateOrdinal(refund.startedAt)}</small>
+            </span>
+            <span className="xcredit__tags">
+              <span className="badge badge--accent">Artist cancelled</span>
+              <span className={`badge ${refund.answer === 'received' ? 'badge--ok' : refund.sentAt ? 'badge--warn' : 'badge--purple'}`}>
+                {refund.answer === 'received' ? 'Settled' : refund.answer === 'not_received' ? 'Not received' : refund.sentAt ? 'Confirm it arrived' : 'Owed'}
+              </span>
+            </span>
+          </div>
+          <p className="faint xcredit__note">“{refund.reason}”</p>
+          {refund.sentAt && !refund.answer && <Link className="btn btn--sm" to={link}>Say whether it arrived</Link>}
+          {!refund.sentAt && !hasDetails && <button type="button" className="btn btn--sm" onClick={() => setParams({ tab: 'details' }, { replace: true })}>Say where to send it</button>}
+        </section>
+      ))}
+
+      {refunds.length === 0 && fromStudios.length > 0 ? null : refunds.length === 0 ? (
         <EmptyState title="No refunds">
           When a seller owes you money back - you paid more than the item cost, they cancelled an
           order you had paid for, or they refunded part of one - it shows here.

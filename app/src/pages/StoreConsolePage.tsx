@@ -1,3 +1,6 @@
+import { needsStore } from '@shared/service-work';
+import { jobHoldsTheirPiece, jobNeedsArtist } from '@shared/service-stores';
+import { StudioRefundPanel } from '../components/StudioRefund';
 import { indiaDay } from '@shared/india-time';
 import { csvCell, plainCell } from '../csv';
 import { GiveMoneyPanel } from '../components/GiveMoney';
@@ -465,10 +468,10 @@ function Overview({ kind, console, work, requests, onGo }: { kind: StoreKind; co
       {direct}
       <h3 className="sc-sub">Commissions on orders</h3>
       <div className="sc-stats">
-        <StatTile value={jobs.filter((row) => row.actions.length > 0).length} label="Need you" tone={jobs.some((row) => row.actions.length) ? 'warn' : undefined} />
+        <StatTile value={jobs.filter((row) => jobNeedsArtist(row.actions)).length} label="Need you" tone={jobs.some((row) => jobNeedsArtist(row.actions)) ? 'warn' : undefined} />
         <StatTile value={live.length} label="In progress" tone="accent" />
         <StatTile value={jobs.filter((row) => row.job.status === 'completed').length} label="Completed" tone="ok" />
-        <StatTile value={formatMoney(jobs.filter((row) => row.job.payments.some((p) => p.confirmedAt)).reduce((sum, row) => sum + (row.job.quoteMinor ?? 0), 0))} label="Booked" />
+        <StatTile value={formatMoney(jobs.filter((row) => !row.job.refund && row.job.payments.some((p) => p.confirmedAt)).reduce((sum, row) => sum + (row.job.quoteMinor ?? 0), 0))} label="Booked" />
       </div>
       <div className="sc-glance">
         <Glance title="On the menu" value={(store.offerings ?? []).filter((row) => row.active).length} onClick={() => onGo('store')} />
@@ -500,7 +503,7 @@ function RequestsBoard({ kind, as, ownerId, lots, onReload, rows, team, focus, s
   kind: StoreKind; as: string | null; ownerId: string; lots: ParcelLotView[]; onReload: () => Promise<void>; rows: RequestRow[]; team: TeamRow[]; focus: string | null; startLinking: boolean; onChanged: (row: RequestRow) => void;
 }) {
   // A payment link just made opens; a parcel picked from a lot is only pointed at.
-  const [open, setOpen] = useState<string | null>(() => (rows.some((row) => row.request.id === focus && row.request.origin === 'link') ? focus : null));
+  const [open, setOpen] = useState<string | null>(() => (rows.some((row) => row.request.id === focus && (row.request.origin === 'link' || row.actions.includes('send_refund'))) ? focus : null));
   const [flash, setFlash] = useState<string | null>(null);
   const pointed = useRef<string | null>(null);
   // Arriving from a lot: bring that parcel into view, still closed, and make it glow for a moment.
@@ -537,9 +540,9 @@ function RequestsBoard({ kind, as, ownerId, lots, onReload, rows, team, focus, s
   const stopPicking = () => { setPicking(false); setPicked([]); };
   const activeCount = rows.filter((row) => requestIsOpen(row.request)).length;
   const all: { title: string; rows: RequestRow[] }[] = [
-    { title: 'Needs you', rows: visible.filter((row) => row.actions.some((action) => action !== 'assign')) },
-    { title: 'Waiting on the customer', rows: visible.filter((row) => requestIsOpen(row.request) && !row.actions.some((action) => action !== 'assign')) },
-    { title: 'Finished', rows: visible.filter((row) => !requestIsOpen(row.request)) },
+    { title: 'Needs you', rows: visible.filter((row) => needsStore(row.actions)) },
+    { title: 'Waiting on the customer', rows: visible.filter((row) => requestIsOpen(row.request) && !needsStore(row.actions)) },
+    { title: 'Finished', rows: visible.filter((row) => !requestIsOpen(row.request) && !row.actions.includes('send_refund')) },
   ];
   const groups = !forwarder ? all : view === 'active' ? all.slice(0, 2) : all.slice(2);
   const lotName = (id: string | null | undefined) => (id ? lots.find((entry) => entry.lot.id === id)?.lot.name ?? null : null);
@@ -776,7 +779,7 @@ function RequestDetail({ kind, as, row, team, onChanged }: { kind: StoreKind; as
         </p>
       )}
       <RequestActions view={{ ...row, side: 'store', left: requestLeftMinor(request), payTo: null, sendTo: [], coverDue: coverOwedMinor(request) }} team={team}
-        onChanged={(next) => onChanged({ request: next.request, actions: next.actions, due: next.due })} />
+        onChanged={(next) => onChanged({ request: next.request, actions: next.actions, due: next.due, refundTo: next.refundTo })} />
       <RequestLog request={request} />
     </div>
   );
@@ -1287,9 +1290,9 @@ function LotHead({ row }: { row: ForwarderLotRow }) {
 
 function CommissionBoard({ ownerId, rows, onChanged }: { ownerId: string; rows: ArtistJobRow[]; onChanged: () => Promise<void> }) {
   const groups: { title: string; rows: ArtistJobRow[] }[] = [
-    { title: 'Needs you', rows: rows.filter((row) => row.actions.length > 0) },
-    { title: 'Waiting on the buyer', rows: rows.filter((row) => row.actions.length === 0 && ['quoted', 'accepted', 'shipped', 'ready'].includes(row.job.status)) },
-    { title: 'Finished', rows: rows.filter((row) => ['completed', 'declined', 'cancelled'].includes(row.job.status)) },
+    { title: 'Needs you', rows: rows.filter((row) => jobNeedsArtist(row.actions)) },
+    { title: 'Waiting on the buyer', rows: rows.filter((row) => !jobNeedsArtist(row.actions) && ['quoted', 'accepted', 'shipped', 'ready'].includes(row.job.status)) },
+    { title: 'Finished', rows: rows.filter((row) => !jobNeedsArtist(row.actions) && ['completed', 'declined', 'cancelled'].includes(row.job.status)) },
   ];
   if (rows.length === 0) {
     return (
@@ -1321,7 +1324,7 @@ function JobProgress({ status }: { status: string }) {
 
 function JobCard({ ownerId, row, onChanged }: { ownerId: string; row: ArtistJobRow; onChanged: () => Promise<void> }) {
   const { job } = row;
-  const [open, setOpen] = useState(row.actions.length > 0);
+  const [open, setOpen] = useState(jobNeedsArtist(row.actions));
   const [quote, setQuote] = useState(job.quoteMinor ?? 0);
   const [days, setDays] = useState(String(job.turnaroundDays ?? ''));
   const [note, setNote] = useState('');
@@ -1334,14 +1337,14 @@ function JobCard({ ownerId, row, onChanged }: { ownerId: string; row: ArtistJobR
 
   const [calling, setCalling] = useState(false);
 
-  async function act(event: FormEvent | null, action: ArtistJobRow['actions'][number]) {
+  async function act(event: FormEvent | null, action: ArtistJobRow['actions'][number], extra: { reference?: string; screenshotUrl?: string } = {}) {
     event?.preventDefault();
     setBusy(true);
     setError(null);
     try {
       await api.artistAct(ownerId, row.orderId, {
         action, quoteMinor: quote, days: Number(days) || undefined, note: note || undefined,
-        photos: photo ? [photo] : undefined, courier, awb,
+        photos: photo ? [photo] : undefined, courier, awb, ...extra,
       });
       setNote('');
       await onChanged();
@@ -1399,14 +1402,27 @@ function JobCard({ ownerId, row, onChanged }: { ownerId: string; row: ArtistJobR
               <label className="field sc-job__wide"><span>Why is this being cancelled</span>
                 <input value={note} onChange={(e) => setNote(e.target.value)} maxLength={500} placeholder="Fully booked, the buyer asked…" />
                 <span className="field__hint">{row.buyer.name} is told this.</span></label>
+              {jobHoldsTheirPiece(job) && (
+                <>
+                  <p className="sc-job__wide">You have {row.buyer.name}’s item. Send it on to them first, then add the tracking number.</p>
+                  <label className="field"><span>Courier</span><input value={courier} onChange={(e) => setCourier(e.target.value)} placeholder="Delhivery" /></label>
+                  <label className="field"><span>AWB *</span><input value={awb} onChange={(e) => setAwb(e.target.value)} placeholder="1234567890" /></label>
+                </>
+              )}
+              {job.payments.length > 0 && <p className="notice notice--warn sc-job__wide">You will owe {row.buyer.name} <b>{formatMoney(job.payments.reduce((sum, p) => sum + p.amountMinor, 0))}</b> back. You send it next, with a screenshot.</p>}
               <div className="row sc-job__wide">
-                <button type="submit" className="btn btn--danger" disabled={busy || note.trim().length < 4}>Cancel commission</button>
+                <button type="submit" className="btn btn--danger" disabled={busy || note.trim().length < 4 || (jobHoldsTheirPiece(job) && !awb.trim())}>Cancel commission</button>
                 <button type="button" className="btn btn--quiet" disabled={busy} onClick={() => setCalling(false)}>Back</button>
               </div>
             </form>
           ) : (
             <button type="button" className="btn btn--quiet btn--sm" disabled={busy} onClick={() => setCalling(true)}>Cancel commission</button>
           ))}
+          {job.refund && (
+            <StudioRefundPanel refund={job.refund} side="store" studio={job.artistName} customer={row.buyer.name} to={row.refundTo}
+              canAsk={row.actions.includes('ask_details')} busy={busy}
+              onAsk={() => void act(null, 'ask_details')} onSend={(body) => void act(null, 'send_refund', body)} />
+          )}
           {row.actions.includes('confirm_payment') && (
             <button type="button" className="btn" disabled={busy} onClick={() => void act(null, 'confirm_payment')}>
               <Icon name="check" size={14} /> The money arrived

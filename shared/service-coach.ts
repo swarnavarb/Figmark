@@ -57,6 +57,8 @@ export interface ServiceCoachTip {
 export interface ServiceQueue {
   /** Customers said they paid and nobody has confirmed it. */
   paymentsToConfirm: number;
+  /** Orders the artist cancelled after they were paid for, with the money still to send back. */
+  refundsToSend: number;
   /** New requests nobody has answered or quoted. */
   newRequests: number;
   /** Custom quotes asked for and not answered. */
@@ -78,7 +80,7 @@ export interface ServiceQueue {
 }
 
 export const emptyQueue = (): ServiceQueue => ({
-  paymentsToConfirm: 0, newRequests: 0, quotesWaiting: 0, toStart: 0, toShip: 0, toRateBack: 0,
+  paymentsToConfirm: 0, refundsToSend: 0, newRequests: 0, quotesWaiting: 0, toStart: 0, toShip: 0, toRateBack: 0,
   unassigned: 0, awaitingReview: 0, lowRatings: 0, disputesOpen: 0,
 });
 
@@ -109,6 +111,9 @@ export function serviceCoachTips(
   if (queue.paymentsToConfirm) add({ id: 'confirm-pay', area: 'urgent', priority: 100, action: 'requests',
     title: `Confirm ${plural(queue.paymentsToConfirm, 'payment')}`,
     why: 'Customers say they have paid. Check your UPI or bank and confirm, so the work can move - an unconfirmed payment is the commonest reason a customer opens a dispute.' });
+  if (queue.refundsToSend) add({ id: 'refunds', area: 'urgent', priority: 99, action: 'requests',
+    title: `Send back ${plural(queue.refundsToSend, 'refund')}`,
+    why: 'You cancelled after the customer paid. Send the money back and attach the proof on the order - left too long, it counts as a warning on your account.' });
   if (queue.disputesOpen) add({ id: 'disputes', area: 'urgent', priority: 98, action: 'requests',
     title: `Answer ${plural(queue.disputesOpen, 'open dispute')}`,
     why: 'A dispute you do not take part in is decided on the other side\'s word, and a lost one takes 15 off your trust score and holds your rank back. Reply with photos and tracking.' });

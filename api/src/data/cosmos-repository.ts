@@ -1550,6 +1550,29 @@ export class CosmosRepository implements Repository {
     return resources;
   }
 
+  async listRequestsOwingRefund(ownerId?: string): Promise<ServiceRequest[]> {
+    // Cross-partition for the clock, but only orders cancelled with money still owed.
+    const { resources } = await this.container('serviceWork')
+      .items.query<ServiceRequest>({
+        query: "SELECT * FROM c WHERE c.type = 'request' AND c.status = 'cancelled' AND c.refund.amountMinor > 0 AND IS_NULL(c.refund.sentAt)"
+          + " AND (@owner = '' OR c.ownerId = @owner)",
+        parameters: [{ name: '@owner', value: ownerId ?? '' }],
+      })
+      .fetchAll();
+    return resources;
+  }
+
+  async listCommissionsOwingRefund(artistId?: string): Promise<Order[]> {
+    const { resources } = await this.container('orders')
+      .items.query<Order>({
+        query: 'SELECT * FROM c WHERE c.artistJob.refund.amountMinor > 0 AND IS_NULL(c.artistJob.refund.sentAt)'
+          + " AND (@artist = '' OR c.artistJob.artistId = @artist)",
+        parameters: [{ name: '@artist', value: artistId ?? '' }],
+      })
+      .fetchAll();
+    return resources;
+  }
+
   async listStudioWorkInHand(): Promise<ServiceRequest[]> {
     const { resources } = await this.container('serviceWork')
       .items.query<ServiceRequest>({

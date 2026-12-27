@@ -1,3 +1,6 @@
+import { AGREED, holdsTheirPiece, paidSoFar } from '@shared/service-work';
+import { refundPending, refundToSend } from '@shared/studio-refund';
+import { StudioRefundPanel } from './StudioRefund';
 import { NOT_RECEIVED_EXTRA_DAYS, NOT_RECEIVED_MAX } from '@shared/orders';
 import { reviewTextProblem } from '@shared/review-text';
 import { ReviewWords, reviewWordsOk } from './ReviewWords';
@@ -681,6 +684,9 @@ export function RequestRowCard({ request, due, to, side, actions, lotName }: {
         {request.awbRepeat && <span className="svk-row__ping" title={`Also on ${request.awbRepeat.numbers.join(', ')}`}>AWB used before</span>}
         {side === 'store' && request.payment && !request.payment.confirmedAt && <span className="svk-row__ping">Payment to confirm</span>}
         {side === 'store' && request.coverPayment && !request.coverPayment.confirmedAt && <span className="svk-row__ping">Cover to confirm</span>}
+        {side === 'store' && actions.includes('send_refund') && <span className="svk-row__ping">Refund to send</span>}
+        {side === 'customer' && request.refund && refundToSend(request.refund) && <span className="svk-row__ping">{formatMoney(request.refund.amountMinor)} coming back</span>}
+        {side === 'customer' && request.refund?.sentAt && !request.refund.answer && <span className="svk-row__ping">Did the refund arrive?</span>}
         {side === 'store' && actions.includes('return_cover') && <span className="svk-row__ping">Cover money to send back</span>}
         {side === 'store' && actions.includes('bill') && request.status !== 'billed' && <span className="svk-row__ping">Weigh & bill</span>}
         {side === 'customer' && (actions.includes('pay') || actions.includes('pay_cover')) && <span className="svk-row__ping">Pay now</span>}
@@ -827,6 +833,9 @@ export function RequestActions({ view, team, onChanged }: {
   const words = actionLabelsFor(request);
   const [calling, setCalling] = useState(false);
   const [restock, setRestock] = useState<boolean | null>(null);
+  // What cancelling now gives back, and whether their own piece has to go home first.
+  const paid = paidSoFar(request);
+  const sendsHome = holdsTheirPiece(request);
 
   // Paying in parts: how much of it this transfer was.
   const [part, setPart] = useState(false);
@@ -904,6 +913,13 @@ export function RequestActions({ view, team, onChanged }: {
             <input value={reference} onChange={(e) => setReference(e.target.value)} placeholder="UPI ref / UTR" maxLength={80} /></label>
           <button type="submit" className="btn svk-acts__wide" disabled={busy}>{words.return_cover}</button>
         </form>
+      )}
+      {request.refund && (
+        <div className="svk-acts__wide">
+          <StudioRefundPanel refund={request.refund} side={side} studio={request.storeName} customer={request.customerName}
+            to={view.refundTo} needsDetails={view.needsRefundDetails} canAsk={actions.includes('ask_details')} busy={busy}
+            onAsk={() => void act('ask_details')} onSend={(body) => void act('send_refund', body)} onAnswer={(received) => void act('refund_answer', { received })} />
+        </div>
       )}
       {actions.includes('land') && (
         <button type="button" className="btn svk-acts__wide" disabled={busy} onClick={() => void act('land')}>
@@ -1051,14 +1067,28 @@ export function RequestActions({ view, team, onChanged }: {
         </form>
       )}
       {/* Once it is agreed, calling it off is the artist's alone, with a reason - and for a piece, what becomes of it. */}
-      {actions.includes('decline') && !actions.includes('quote') && (calling ? (
-        <form className="svk-acts__form" onSubmit={submit('decline', { note, ...(request.work === 'piece' ? { restock } : {}) })}>
+      {actions.includes('decline') && AGREED.includes(request.status) && (calling ? (
+        <form className="svk-acts__form" onSubmit={submit('decline', { note, ...(request.work === 'piece' ? { restock } : {}), ...(sendsHome ? { courier, awb } : {}) })}>
           <label className="field svk-acts__wide"><span>Why is this being cancelled</span>
             <input value={note} onChange={(e) => setNote(e.target.value)} maxLength={500} placeholder="Damaged, sold at a fair, the customer asked…" />
             <span className="field__hint">{request.customerName || 'The customer'} is told this.</span></label>
+          {sendsHome && (
+            <>
+              <p className="svk-acts__wide">You have {request.customerName}’s piece. Send it back first, then add the tracking number.</p>
+              <label className="field"><span>Courier</span><input value={courier} onChange={(e) => setCourier(e.target.value)} placeholder="Delhivery" /></label>
+              <label className="field"><span>Tracking / AWB *</span><input value={awb} onChange={(e) => setAwb(e.target.value)} placeholder="1234567890" /></label>
+            </>
+          )}
+          {paid.payments.length > 0 && (
+            <p className="notice notice--warn svk-acts__wide">
+              {paid.cashMinor > 0 && <>You will owe {request.customerName} <b>{formatMoney(paid.cashMinor)}</b> back. You send it next, with a screenshot. </>}
+              {paid.creditMinor > 0 && <>{formatMoney(paid.creditMinor)} of store credit goes back to them at once. </>}
+              Cancelling paid orders lowers your reliability score.
+            </p>
+          )}
           {request.work === 'piece' && <div className="svk-acts__wide"><RestockChoice piece quantity={1} value={restock} onChange={setRestock} /></div>}
           <div className="row svk-acts__wide">
-            <button type="submit" className="btn btn--danger" disabled={busy || note.trim().length < 4 || (request.work === 'piece' && restock === null)}>{busy ? 'Cancelling…' : 'Cancel order'}</button>
+            <button type="submit" className="btn btn--danger" disabled={busy || note.trim().length < 4 || (request.work === 'piece' && restock === null) || (sendsHome && !awb.trim())}>{busy ? 'Cancelling…' : 'Cancel order'}</button>
             <button type="button" className="btn btn--quiet" disabled={busy} onClick={() => setCalling(false)}>Back</button>
           </div>
         </form>
@@ -1083,7 +1113,7 @@ export function RequestActions({ view, team, onChanged }: {
         </p>
       )}
       {error && <ErrorNotice message={error} />}
-      {(request.kind === 'forwarder' || request.work) && <ParcelDispute request={request} side={side} />}
+      {(request.kind === 'forwarder' || request.work || request.refund) && <ParcelDispute request={request} side={side} />}
     </div>
   );
 }
@@ -1096,7 +1126,8 @@ export function RequestActions({ view, team, onChanged }: {
  */
 function ParcelDispute({ request, side }: { request: ServiceRequest; side: 'store' | 'customer' }) {
   const [open, setOpen] = useState(() => typeof window !== 'undefined' && new URLSearchParams(window.location.search).get('dispute') === '1');
-  if (request.status === 'cancelled' || request.status === 'declined') return null;
+  // Called off, there is nothing left to dispute - unless money is still on its way back.
+  if (request.status === 'declined' || (request.status === 'cancelled' && !(side === 'customer' && refundPending(request.refund)))) return null;
   const againstId = side === 'customer' ? request.ownerId : request.customerId;
   if (!againstId) return null;
   const codes = side === 'customer' ? PARCEL_CUSTOMER_REASONS : PARCEL_STORE_REASONS;

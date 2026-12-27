@@ -500,6 +500,7 @@ const SERVICES: LearnTab = {
         step('Look at their work', 'Open an artist\'s page to see finished pieces, prices and reviews. Some pieces are ready to buy now.'),
         step('Tell them your idea', 'Tap **Start a commission chat**. Send photos, the size and your budget.'),
         step('Pay from the chat', 'The artist sends a payment link with the price and time. Pay only when you agree with both.'),
+        step('Changed your mind?', 'You can say no to a price you have not accepted. After that, only the artist can cancel, so message them. If they cancel after you paid, they must send your money back.'),
         step('Follow the work', 'You see each step until the piece comes to your door. Then you can write a review.'),
       ],
     },

@@ -1,3 +1,4 @@
+import type { StudioRefund } from '@shared/studio-refund';
 import type { BusinessIdKind, BusinessRegistration, VerificationState } from '@shared/models';
 import type { CoachPlan, CoachPrefsView, CoachSignals } from '@shared/coach';
 import type { AddressInput, OrderPlaces, OrderShipTo, ShippingAddress } from '@shared/shipping';
@@ -3279,6 +3280,7 @@ export interface ArtistJobRow {
   shop: { ownerId: string; name: string; handle: string | null } | null;
   job: ArtistJob;
   actions: ArtistJobAction[];
+  refundTo: BuyerReversalDetails | null;
 }
 
 export interface StoreWork {
@@ -3347,6 +3349,8 @@ export interface RequestRow {
   request: ServiceRequest;
   actions: RequestAction[];
   due: number;
+  /** Where the customer wants a refund sent, for the store while it is owed. */
+  refundTo?: BuyerReversalDetails | null;
 }
 
 export interface QuoteRow {
@@ -3373,6 +3377,8 @@ export interface RequestView extends RequestRow {
   sendTo: StoreWarehouse[];
   /** The lot this parcel rides in, once the forwarder has put it in one. */
   lot?: LotTrack | null;
+  /** A refund is owed and the customer has not said where to send it. */
+  needsRefundDetails?: boolean;
 }
 
 export interface ChannelView {
@@ -3438,6 +3444,7 @@ export interface OrderServicesView {
   commission: {
     job: ArtistJob | null;
     actions: ArtistJobAction[];
+    needsRefundDetails: boolean;
     artist: PublicStore | null;
     artistPayment: SellerPaymentDetails | null;
     studioAddress: string | null;
@@ -3809,6 +3816,7 @@ export const api = {
   pendingReviews: () => request<PendingReviews>('/me/pending-reviews'),
   myRefunds: () => request<{
     refunds: MyRefund[];
+    studioRefunds: { id: string; studio: string; title: string; link: string; refund: StudioRefund }[];
     hasDetails: boolean;
     detailsRequests: { orderId: string; itemName: string; sellerName: string; requestedAt: string }[];
   }>('/me/refunds'),
@@ -3967,7 +3975,7 @@ export const api = {
     request<StoreWork>(`/service-stores/${kind}/${encodeURIComponent(ownerId)}/work`),
   respondToLot: (ownerId: string, body: { sellerId: string; lotId: string; accept: boolean }) =>
     post<{ acceptance: string }>(`/service-stores/forwarder/${encodeURIComponent(ownerId)}/respond`, body),
-  artistAct: (ownerId: string, orderId: string, body: { action: ArtistJobAction; quoteMinor?: number; days?: number; note?: string; photos?: string[]; courier?: string; awb?: string }) =>
+  artistAct: (ownerId: string, orderId: string, body: { action: ArtistJobAction; quoteMinor?: number; days?: number; note?: string; photos?: string[]; courier?: string; awb?: string; reference?: string; screenshotUrl?: string }) =>
     post<ArtistJobRow>(`/service-stores/artist/${encodeURIComponent(ownerId)}/jobs/${encodeURIComponent(orderId)}`, body),
   confirmPiece: (ownerId: string, pieceId: string) =>
     post<StoreConsole>(`/service-stores/artist/${encodeURIComponent(ownerId)}/pieces/${encodeURIComponent(pieceId)}/mine`, {}),
@@ -4021,7 +4029,7 @@ export const api = {
     action: RequestAction; quoteMinor?: number; days?: number; note?: string; reference?: string; amountMinor?: number;
     courier?: string; awb?: string; stars?: number; text?: string; assigneeId?: string | null;
     weightKg?: number; box?: Dimensions | null; photoUrls?: string[]; added?: { label: string; minor: number }[];
-    address?: AddressValue | null; restock?: boolean | null;
+    address?: AddressValue | null; restock?: boolean | null; received?: boolean;
   }) => post<RequestView & { team: TeamRow[] }>(`/service-requests/${kind}/${encodeURIComponent(ownerId)}/${encodeURIComponent(id)}/act`, body),
   storeRequests: (kind: StoreKind, ownerId: string) =>
     send<{ requests: RequestRow[]; team: TeamRow[] }>(`/service-stores/${kind}/${encodeURIComponent(ownerId)}/requests`),
@@ -4060,7 +4068,7 @@ export const api = {
     post<{ order: Order }>(`/orders/${encodeURIComponent(orderId)}/insurance`, { planId }),
   commission: (orderId: string, body: { artistId: string; offeringId?: string | null; brief: string; refUrls?: string[] }) =>
     post<{ order: Order }>(`/orders/${encodeURIComponent(orderId)}/commission`, body),
-  commissionAct: (orderId: string, body: { action: ArtistJobAction; method?: 'protected' | 'direct'; reference?: string }) =>
+  commissionAct: (orderId: string, body: { action: ArtistJobAction; method?: 'protected' | 'direct'; reference?: string; received?: boolean }) =>
     post<{ order: Order }>(`/orders/${encodeURIComponent(orderId)}/commission/act`, body),
   serviceDirectory: (kind: ServiceKind, q?: string) =>
     request<ServiceDirectory>(`/services/${encodeURIComponent(kind)}${q ? `?q=${encodeURIComponent(q)}` : ''}`),
