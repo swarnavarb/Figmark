@@ -35,7 +35,7 @@ export function TourBlocks({ tab, first }: { tab: string; first: boolean }) {
   const shown = toursFor(tab, first);
   if (!shown.length) return null;
   return (
-    <ul className="tourblocks" aria-label="See what Figmark can do">
+    <ul className={`tourblocks${first ? ' tourblocks--all' : ''}`} aria-label="See what Figmark can do">
       {shown.map(({ tab: about, to, sky, title, text }) => (
         <li key={to}>
           <Link to={to} className="tourblock" style={{ backgroundColor: sky } as CSSProperties}>

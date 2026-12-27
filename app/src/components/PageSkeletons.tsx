@@ -1,7 +1,9 @@
 import type { CSSProperties, ReactNode } from 'react';
+import { useSearchParams } from 'react-router-dom';
 import { BackBar } from './ScrollManager';
 import { Spinner } from './Spinner';
 import { brandHueFor } from '../format';
+import { toursFor } from '../tours';
 
 /**
  * Every page's own skeleton: what the page will be, drawn before its data is.
@@ -472,11 +474,16 @@ function Word({ w, h = 11 }: { w: number | string; h?: number }) {
 }
 
 /**
- * Learn: the shelf of toys, the chosen one's stage, then its parts with the
- * first one open. The sign over the shelf is the app's own words, so it is
- * written in; the toys and the guide arrive together.
+ * Learn: the shelf of toys, the tours when it opens on the first guide, the
+ * chosen toy's stage, then its parts with the first one open. The sign over
+ * the shelf and the tours are the app's own words, so they are written in;
+ * the toys and the guide arrive together.
  */
 function LearnSkeleton() {
+  const [params] = useSearchParams();
+  const asked = params.get('tab');
+  // 'start' is the first guide of the ones the app ships with.
+  const tours = !asked || asked === 'start' ? toursFor('', true) : [];
   return (
     <main className="page psk learn">
       <div className="learn__shelf" aria-hidden="true">
@@ -492,6 +499,18 @@ function LearnSkeleton() {
           ))}
         </ul>
       </div>
+      {tours.length > 0 && (
+        <ul className="tourblocks tourblocks--all" aria-hidden="true">
+          {tours.map(({ to, sky, title, text }) => (
+            <li key={to}>
+              <div className="tourblock" style={{ backgroundColor: sky }}>
+                <svg viewBox="0 0 160 118" className="tourblock__art" />
+                <span className="tourblock__words"><b>{title}</b><span>{text}</span></span>
+              </div>
+            </li>
+          ))}
+        </ul>
+      )}
       <div className="learn__guide">
         <div className="learn__stage">
           <div className="learn__head">
