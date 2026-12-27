@@ -1,7 +1,7 @@
 /* What a guest sees on Sell: why, then the main features one screen at a
    time, then every feature in a block of its own. */
 .sellb { --bar-h: 60px; display: grid; grid-template-columns: minmax(0, 1fr); gap: var(--s4); padding-top: var(--s4); }
-.sellb__spot, .sellb__lots, .sellb__end { border-radius: var(--r-xl); }
+.sellb__spot, .sellb__lots, .sellb__dig, .sellb__end { border-radius: var(--r-xl); }
 .sellb__acts { display: flex; flex-wrap: wrap; gap: 10px; margin-top: 18px; }
 
 /* Why: one block in the colour of the reason being shown, its demo on the same ground. */
@@ -49,10 +49,10 @@
 
 /* A main feature: its screen rests in place while its points go by. */
 .sellb__spot { display: grid; gap: var(--s3); padding: var(--s3); background: color-mix(in srgb, var(--sky) 30%, var(--surface)); }
-.sellb__spot, .sellb__lots, .sellb__all { scroll-margin-top: calc(var(--nav-h) + var(--bar-h) + var(--s3)); outline: none; }
+.sellb__spot, .sellb__lots, .sellb__dig, .sellb__all { scroll-margin-top: calc(var(--nav-h) + var(--bar-h) + var(--s3)); outline: none; }
 .sellb__side { display: contents; }
 .sellb__spottext { padding: var(--s3) var(--s2) var(--s1); }
-.sellb__spot h2, .sellb__lots h2, .sellb__more, .sellb__end h2 { font-size: var(--t-2xl); text-wrap: balance; }
+.sellb__spot h2, .sellb__lots h2, .sellb__dig h2, .sellb__more, .sellb__end h2 { font-size: var(--t-2xl); text-wrap: balance; }
 .sellb__pro { margin: 0 0 10px; }
 .sellb__lede { margin: 10px 0 0; max-width: 56ch; color: #D5DCEA; font-size: var(--t-md); text-wrap: pretty; }
 /* On its own ground, so points pass behind it cleanly. */
@@ -61,8 +61,8 @@
 .sellb__points .sellb__pick b { font-size: var(--t-md); }
 
 /* Lots and routes: the idea in three steps, then a lot to try it on. */
-.sellb__lots { display: grid; gap: 18px; padding: var(--s3); background: var(--sky); }
-.sellb__lots .sellb__lede { color: #E4DCF7; }
+.sellb__lots, .sellb__dig { display: grid; grid-template-columns: minmax(0, 1fr); gap: 18px; padding: var(--s3); background: var(--sky); }
+.sellb__lots .sellb__lede, .sellb__dig .sellb__lede { color: #E4DCF7; }
 .sellb__steps { display: grid; gap: 14px; margin: 0; padding: 0 var(--s2); list-style: none; counter-reset: sellb; }
 .sellb__steps li { position: relative; padding-left: 48px; counter-increment: sellb; }
 .sellb__steps li::before { content: counter(sellb); position: absolute; left: 0; top: 0; display: grid; place-items: center; width: 34px; height: 34px; border-radius: 50%; background: #FFD166; color: #1C1438; font: 700 var(--t-md) var(--display); }
@@ -100,6 +100,28 @@
 .selllot[data-done='0'] .selllot__told { color: #5F5680; }
 .selllot__rest { margin: 10px 0 0; min-height: 3em; color: #E4DCF7; font-size: var(--t-sm); }
 
+/* Insights: questions on one side, the answer as a report on the other. */
+.sellins { display: grid; grid-template-columns: minmax(0, 1fr); gap: var(--s3); padding: var(--s3); border-radius: var(--r-lg); background: #2A0A45; }
+.sellins__groups { display: grid; grid-template-columns: repeat(4, auto); gap: 4px; padding: 4px; border-radius: 14px; background: rgba(255, 255, 255, 0.1); }
+.sellins__groups button { min-height: 44px; padding: 0 4px; border: 0; border-radius: 11px; background: none; color: #FFFFFF; font: inherit; font-size: var(--t-sm); font-weight: var(--w-semi); cursor: pointer; transition: background-color 200ms ease, color 200ms ease; }
+.sellins__groups button[aria-pressed='true'] { background: #FFFFFF; color: #1C1438; }
+.sellins__list { display: flex; flex-wrap: wrap; gap: var(--s2); margin: var(--s3) 0 0; padding: 0; list-style: none; }
+.sellins__ask { min-height: 44px; padding: 8px 14px; border: 0; border-radius: 13px; background: rgba(255, 255, 255, 0.1); color: #FFFFFF; font: inherit; font-weight: var(--w-semi); text-align: left; cursor: pointer; transition: background-color 200ms ease, color 200ms ease, transform 140ms var(--ease-out); }
+.sellins__ask:active, .sellins__next:active { transform: scale(0.98); }
+.sellins__ask[aria-pressed='true'] { background: #FFD166; color: #1C1438; }
+.sellins__report { display: flex; flex-direction: column; justify-content: space-between; gap: var(--s4); min-height: 430px; padding: 18px; border-radius: 18px; background: #FFFFFF; color: #1C1438; }
+.sellins__q { margin: 0; color: #5F5680; font-weight: var(--w-semi); }
+.sellins__big { margin: 6px 0 0; font: 700 clamp(2.4rem, 4.4vw, 3.2rem)/1.05 var(--display); letter-spacing: -0.02em; }
+.sellins__big small { display: block; margin-top: 6px; color: #5F5680; font: 500 var(--t-sm) var(--ui); letter-spacing: 0; }
+.sellins__rows { display: grid; gap: 11px; margin: 20px 0 0; padding: 0; list-style: none; }
+.sellins__rows li { display: grid; grid-template-columns: 1fr auto; gap: 5px var(--s3); }
+.sellins__rows li > i { grid-column: 1 / -1; display: block; height: 10px; border-radius: 5px; overflow: hidden; background: #ECE8F8; }
+.sellins__rows i i { display: block; height: 100%; min-width: 6px; border-radius: 5px; background: #6D3BEB; transform-origin: left; }
+.sellins__then { display: flex; align-items: center; gap: 10px; margin: 20px 0 0; padding: 12px 14px; border-radius: 13px; background: #FFF1CC; font-weight: var(--w-semi); }
+.sellins__then svg { flex: none; }
+.sellins__next { display: flex; align-items: center; gap: 10px; min-height: 48px; padding: 0 16px; border: 0; border-radius: 13px; background: #1C1438; color: #FFFFFF; font: inherit; font-weight: var(--w-bold); cursor: pointer; transition: transform 140ms var(--ease-out); }
+.sellins__next span { margin-left: auto; font-size: var(--t-sm); font-weight: 500; opacity: 0.8; }
+
 /* Every feature's name, sliding past. */
 .sellb__drift { display: grid; gap: 10px; margin: var(--s5) calc(var(--page-pad) * -1); overflow: clip; }
 .sellb__driftrow { display: flex; gap: 10px; width: max-content; }
@@ -134,10 +156,14 @@
   .sellb__roles { grid-column: 1 / -1; grid-template-columns: repeat(5, minmax(0, 1fr)); gap: 10px; }
   .sellb__role { grid-template-columns: 1fr; grid-template-rows: auto auto 1fr; row-gap: 4px; padding: var(--s4); }
   .sellb__role svg { grid-row: auto; margin-bottom: 10px; }
-  .sellb__lots { gap: 28px; padding: 32px 28px; }
-  .sellb__lots .sellb__spottext { padding: 0 var(--s2); }
-  .sellb__lots h2 { max-width: 20ch; font-size: clamp(2.1rem, 4.4vw, 3.4rem); line-height: 1.04; }
+  .sellb__lots, .sellb__dig { gap: 28px; padding: 32px 28px; }
+  .sellb__lots .sellb__spottext, .sellb__dig .sellb__spottext { padding: 0 var(--s2); }
+  .sellb__lots h2, .sellb__dig h2 { max-width: 20ch; font-size: clamp(2.1rem, 4.4vw, 3.4rem); line-height: 1.04; }
   .sellb__steps { grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 28px; }
+  .sellins { grid-template-columns: minmax(0, 1fr) minmax(0, 1.1fr); gap: 24px; padding: 24px; }
+  .sellins__list { display: grid; }
+  .sellins__ask { width: 100%; min-height: 48px; padding: 8px 18px; }
+  .sellins__report { padding: 26px; }
   .selllot { grid-template-columns: minmax(0, 1fr) auto minmax(0, 1fr); align-items: center; gap: 20px; padding: 24px; }
   .selllot__to { transform: none; }
   .selllot__side { align-self: start; }
@@ -166,6 +192,7 @@
   .sellb__jump button:not([aria-current]):hover, .sellb__filter button[aria-pressed='false']:hover { background: var(--surface-hover); }
   .sellb__pick[aria-pressed='false']:hover { background: color-mix(in srgb, var(--sky) 34%, var(--bg)); }
   .sellb__role[aria-pressed='false']:hover { background: rgba(8, 11, 18, 0.62); }
+  .sellins__ask[aria-pressed='false']:hover, .sellins__groups button[aria-pressed='false']:hover { background: rgba(255, 255, 255, 0.2); }
   .selllot__tick:hover { background: #5A2BD1; }
   .sellb__item:hover { background: color-mix(in srgb, var(--sky) 42%, var(--surface)); }
 }
@@ -175,6 +202,8 @@
    that can; in the others everything is simply in place. */
 @media (prefers-reduced-motion: no-preference) {
   html:not([data-motion='reduced']) .sellb__pitch h1 span { animation: sellb-word 700ms var(--ease-out) backwards; }
+  html:not([data-motion='reduced']) .sellins__rows i i { animation: sellb-read 600ms var(--ease-out) backwards; }
+  html:not([data-motion='reduced']) .sellins__big { animation: sellb-told 320ms var(--ease-out); }
   html:not([data-motion='reduced']) .selllot__told { animation: sellb-told 420ms var(--ease-out) backwards; }
   html:not([data-motion='reduced']) .sfilm__svg { animation: sellb-cut 260ms var(--ease-out); }
   @supports (animation-timeline: view()) {
@@ -229,7 +258,6 @@
 .sfilm-in.is-on { opacity: 1; transform: none; transition: opacity 260ms var(--ease-out), transform var(--spring-bouncy-dur) var(--spring-bouncy); }
 .sfilm-move { transition: transform 800ms cubic-bezier(0.77, 0, 0.175, 1), opacity 240ms var(--ease-out); }
 .sfilm-bar { transform-box: fill-box; transform-origin: left; transition: transform 800ms cubic-bezier(0.77, 0, 0.175, 1); }
-.sfilm-col { transform-box: fill-box; transform-origin: bottom; transition: transform 600ms var(--ease-out); }
 .sfilm-tint { transition: fill var(--dur-2) ease; }
 .sfilm-btn { transform-box: fill-box; transform-origin: center; transition: transform var(--dur-1) var(--ease-out); }
 .sfilm-btn.is-down { transform: scale(0.94); }
@@ -242,5 +270,5 @@
 /* Asked to play under reduced motion: the pictures change, nothing travels. */
 @media (prefers-reduced-motion: reduce) {
   .sfilm-in, .sfilm-in.is-on { transform: none; transition: opacity 180ms linear; }
-  .sfilm-move, .sfilm-bar, .sfilm-col, .sfilm-btn, .sfilm-ring, .sfilm__line span { transition: none; }
+  .sfilm-move, .sfilm-bar, .sfilm-btn, .sfilm-ring, .sfilm__line span { transition: none; }
 }
