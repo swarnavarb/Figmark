@@ -251,9 +251,9 @@ function Why({ join, login }: { join: () => void; login: () => void }) {
       <div className="sellb__pitch">
         <h1>{['Why', 'sell', 'on', 'Figmark?'].map((word, n) => <span key={word} style={{ animationDelay: `${n * 70}ms` }}>{word} </span>)}</h1>
         <p>
-          Because it does the work around the selling, whether your items are in hand or on their way from abroad. Figmark is <b>a tool</b> that keeps your business organised, from stock and orders to shipments and payments.
-          It is <b>a social marketplace</b> where collectors find you, follow you and buy. It is <b>a marketing tool</b> that helps you bring more people in, and <b>an assistant</b> that
-          tells you what to do next. And buyers can <b>pay you directly</b>, to your own UPI or bank account.
+          Figmark is <b>a tool</b> that keeps your business organised, whether your items are in hand or coming from abroad. It is <b>a social marketplace</b> where
+          collectors find you, follow you and buy, <b>a marketing tool</b> that helps you bring more people in, and <b>an assistant</b> that tells you what to do next.
+          And buyers can <b>pay you directly</b>, to your own UPI or bank account.
         </p>
         <div className="sellb__acts">
           <button type="button" className="btn btn--lg" onClick={join}>Start selling</button>
