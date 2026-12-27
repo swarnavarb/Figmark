@@ -268,7 +268,7 @@ export function useAttention(store: StoreAccess, signals: CoachSignals | null, o
     if (slow.length > 0) {
       out.push({ id: 'slow', level: 'later', icon: 'rising', title: `${plural(slow.length, 'item')} not selling`,
         line: 'Looked at but not bought, or not opened in two weeks. A small price drop can move them.',
-        go: () => tab('items'), action: { label: 'Drop price 10%', fix: 'reprice' } });
+        go: () => tab('items'), action: { label: 'Drop prices', fix: 'reprice' } });
     }
     if (listings.drafts > 0) {
       out.push({ id: 'drafts', level: 'later', icon: 'compose', title: `${plural(listings.drafts, 'draft')} not listed`,

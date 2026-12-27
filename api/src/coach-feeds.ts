@@ -9,6 +9,8 @@ import { isExpired } from '../../shared/payments.js';
 import { VIEW_SOURCE_LABELS, dayKey, isViewSource, shopWords, termMatches, viewsBetween, viewsBySource } from '../../shared/seller-data.js';
 import { dueBy, punctuality } from '../../shared/delivery-eta.js';
 import { sheetTotal } from '../../shared/profit.js';
+import { hasPieces } from '../../shared/pieces.js';
+import { suggestedCut } from '../../shared/coach.js';
 import { primeFor, statementFor } from './billing.js';
 import { mapLimit } from './data/lot-view.js';
 import { readSearches } from './search-log.js';
@@ -68,7 +70,7 @@ type Feeds = Partial<Pick<CoachSignals,
   'reviews' | 'disputes' | 'wants' | 'lots' | 'offers' | 'loyalty' | 'affiliates' | 'followers' | 'payouts'
   | 'verification' | 'market' | 'posts' | 'trends' | 'restock' | 'photos' | 'quick' | 'week' | 'month'
   | 'repeatBuyers' | 'shipping' | 'margins' | 'questions' | 'messages' | 'sources' | 'searches' | 'overdue' | 'filling' | 'waitlist' | 'fees'
-  | 'prime' | 'saved'>>;
+  | 'prime' | 'saved' | 'askedBack' | 'quietBuyers' | 'shortTitles'>>;
 
 /** Words too common to match anything on. */
 const STOP = new Set([
@@ -367,17 +369,40 @@ export async function coachFeeds(input: FeedInput): Promise<Feeds> {
     .map((listing) => ({ id: listing.id, title: listing.title, photo: listing.photos[0]?.thumbUrl ?? listing.photos[0]?.url ?? '' }))
     .filter((entry) => entry.photo).slice(0, 24);
 
-  /* Saved by many, bought by nobody: a price drop tells every one of them. */
-  const saved = onSale.map(item).filter((entry) => entry.saves >= SAVED_MANY && entry.sold30 === 0 && entry.ageDays >= 7)
-    .sort((a, b) => b.saves - a.saves).slice(0, 5);
+  /* Saved by several, bought by nobody: a price drop tells every one of them. */
+  const byId = new Map(all.map((listing) => [listing.id, listing]));
+  const costOf = (listing: Listing) => ((listing.costSheet?.steps.length ?? 0) > 0 ? sheetTotal(listing.costSheet) : 0);
+  // Left alone: a price that just came down (its savers have been told), a deal
+  // made for one buyer, and a pre-order people already booked at this price.
+  const mayDrop = (listing: Listing) => !cutLately(listing, nowMs) && !listing.privateFor && !(listing.preOrder && listing.preOrder.filledCount > 0);
+  const saved = onSale.filter((listing) => mayDrop(listing)
+    // Somebody who may not see costs is not told to go below them, nor why not.
+    && (seesMoney || suggestedCut(listing.priceMinor, costOf(listing)) === suggestedCut(listing.priceMinor)))
+    .map(item).filter((entry) => entry.saves >= SAVED_BY && entry.sold30 === 0 && entry.ageDays >= SAVED_AGE_DAYS)
+    .sort((a, b) => b.saves - a.saves || b.views30 - a.views30).slice(0, 5);
   out.saved = saved;
+
+  /* Sold out, with buyers waiting to be told it is back. */
+  out.askedBack = all.filter((listing) => listing.status === 'sold_out' && !listing.unlisted && !listing.privateFor && !isExpired(listing, now)
+    && (listing.restockWatch?.length ?? 0) > 0)
+    .map((listing) => ({ item: item(listing), people: listing.restockWatch!.length }))
+    .sort((a, b) => b.people - a.people).slice(0, 3);
+
+  /* Titles of one or two words: nothing for a search to find. */
+  out.shortTitles = onSale.filter((listing) => !listing.privateFor && listing.title.trim().split(/\s+/).length < SEARCHABLE_WORDS)
+    .map(item).sort((a, b) => a.views30 - b.views30).slice(0, 3);
 
   /* What one tap can fix, with what it will change. */
   out.quick = {
     expired: all.filter((listing) => !listing.unlisted && listing.status !== 'draft' && !listing.privateFor && isExpired(listing, now))
       .slice(0, 30).map((listing) => ({ id: listing.id, title: listing.title, priceMinor: listing.priceMinor })),
     slow: [...saved, ...input.slow.filter((entry) => !saved.some((first) => first.id === entry.id))]
-      .slice(0, 20).map((entry) => ({ id: entry.id, title: entry.title, priceMinor: entry.priceMinor })),
+      // Sold piece by piece, the price is the pieces': one tap cannot move it.
+      .filter((entry) => { const listing = byId.get(entry.id); return Boolean(listing) && mayDrop(listing!) && !hasPieces(listing!); })
+      .slice(0, 20).map((entry) => {
+        const costMinor = seesMoney ? costOf(byId.get(entry.id)!) : 0;
+        return { id: entry.id, title: entry.title, priceMinor: entry.priceMinor, saves: entry.saves, ...(costMinor > 0 ? { costMinor } : {}) };
+      }),
     unpaid: seesOrders ? orders.filter((order) => !isDead(order) && !isDelivered(order)
       && (order.paymentStatus === 'unpaid' || order.paymentStatus === 'partially_paid') && order.placedAt)
       .slice(0, 30).map((order) => ({ orderId: order.id, buyerName: nameOf(order.buyerId), item: order.itemName })) : [],
@@ -418,8 +443,24 @@ export async function coachFeeds(input: FeedInput): Promise<Feeds> {
   return out;
 }
 
-/** Saves before "many people saved it" is worth a tip. */
-const SAVED_MANY = 5;
+/** Saves before "people saved it" is worth a tip: more than one person waiting. */
+const SAVED_BY = 2;
+/** On sale at least this long first: savers may still be making up their minds. */
+const SAVED_AGE_DAYS = 3;
+/** After a price drop, this long before another is suggested. */
+const CUT_REST_DAYS = 14;
+/** A title of fewer words than this is hard to find in search. */
+const SEARCHABLE_WORDS = 3;
+/** A buyer is quiet once their last order is this old, and history once it is older than the second. */
+const QUIET_FROM_DAYS = 45;
+const QUIET_UNTIL_DAYS = 180;
+
+/** Whether the last change to its price was a drop, and a recent one. */
+function cutLately(listing: Listing, nowMs: number): boolean {
+  const [before, last] = (listing.priceHistory ?? []).slice(-2);
+  return Boolean(before && last) && last!.priceMinor < before!.priceMinor && nowMs - Date.parse(last!.at) < CUT_REST_DAYS * DAY_MS;
+}
+
 /** A pre-order at least this full, and not yet full, is "close". */
 const FILLING_FROM = 0.6;
 /** A search counts once it was made this often in 30 days, mostly finding nothing. */
@@ -451,6 +492,20 @@ async function moreFeeds(input: FeedInput, people: { nameOf: (id: string) => str
       .sort((a, b) => b[1].orders - a[1].orders).slice(0, 10)
       .map(([id, entry]) => ({ name: people.nameOf(id), handle: people.handleOf(id), orders: entry.orders, lastAt: entry.lastAt }));
   } else out.repeatBuyers = null;
+
+  /* Buyers who got their order and have not been back. */
+  if (seesOrders) {
+    const latest = new Map<string, Order>();
+    for (const order of live) {
+      const held = latest.get(order.buyerId);
+      if (!held || order.placedAt! > held.placedAt!) latest.set(order.buyerId, order);
+    }
+    const from = new Date(nowMs - QUIET_UNTIL_DAYS * DAY_MS).toISOString();
+    const until = new Date(nowMs - QUIET_FROM_DAYS * DAY_MS).toISOString();
+    out.quietBuyers = [...latest.values()].filter((order) => isDelivered(order) && order.placedAt! >= from && order.placedAt! <= until)
+      .sort((a, b) => b.placedAt!.localeCompare(a.placedAt!)).slice(0, 20)
+      .map((order) => ({ name: people.nameOf(order.buyerId), handle: people.handleOf(order.buyerId), item: order.itemName, lastAt: order.placedAt! }));
+  } else out.quietBuyers = null;
 
   /* Orders past the day they were promised by. */
   if (seesOrders) {
