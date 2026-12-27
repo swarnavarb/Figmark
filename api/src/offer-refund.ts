@@ -1,7 +1,7 @@
 import { randomUUID } from 'node:crypto';
 import type { CreditRecord, Message, MessageLink, MessageParty, Order, User } from '../../shared/models.js';
 import { threadIdFor } from '../../shared/handles.js';
-import { rupees } from '../../shared/payments.js';
+import { orderMoney, priceDropSettledMinor, rupees } from '../../shared/payments.js';
 import type { getRepository } from './data/index.js';
 
 /**
@@ -21,18 +21,40 @@ export { CREDIT_OFFER_MAX_TIMES } from '../../shared/payments.js';
 export const isOfferChoice = (credit: Pick<CreditRecord, 'origin' | 'status'>) =>
   credit.origin === 'offer' && credit.status === 'choosing';
 
-/** What has already gone back for offers on this order, or is on its way: chosen, so no longer the buyer's to claim. */
-export function offerSettledMinor(order: Pick<Order, 'credits'>): number {
-  return (order.credits ?? [])
-    .filter((credit) => credit.origin === 'offer' && credit.status !== 'choosing')
-    .reduce((sum, credit) => sum + credit.amountMinor, 0);
+/** Why money is owed back, when it is not an offer that lowered the price. */
+export const COVER_REMOVED = 'Transit cover removed after it was paid';
+
+/**
+ * Brings an order that was already paid on into line with what it costs now:
+ * what is owed back or owed on top, its payment status, and the buyer's open
+ * choice about money coming back. The caller changed the price and saves it.
+ *
+ * What an earlier drop already gave back - a refund the buyer chose, or store
+ * credit they took instead - is no longer theirs to claim on this order.
+ */
+export function settlePriceChange(order: Order, at: string, reason?: string): ReturnType<typeof syncOfferChoice> {
+  const money = orderMoney(order);
+  const kept = money.paidMinor - priceDropSettledMinor(order);
+  if (money.paidMinor > 0) {
+    order.offerRefundDueMinor = Math.max(0, kept - money.totalMinor);
+    order.offerBalanceDueMinor = Math.max(0, money.totalMinor - kept);
+    if (order.hold.state === 'none' || (order.shippingDueAt && order.hold.state === 'held')) {
+      if (order.paymentStatus === 'paid' && kept < money.totalMinor) order.paymentStatus = 'partially_paid';
+      else if (order.paymentStatus === 'partially_paid' && kept >= money.totalMinor) order.paymentStatus = 'paid';
+    }
+  } else {
+    order.offerRefundDueMinor = 0;
+    order.offerBalanceDueMinor = 0;
+  }
+  // Owed back: the buyer chooses a refund or the shop's store credit.
+  return syncOfferChoice(order, at, reason);
 }
 
 /**
  * Keeps the one open choice on an order in step with what is owed back
  * (`order.offerRefundDueMinor`). Says whether it opened, changed or closed.
  */
-export function syncOfferChoice(order: Order, at: string): 'opened' | 'changed' | 'closed' | null {
+export function syncOfferChoice(order: Order, at: string, reason = 'An offer lowered the price after it was paid'): 'opened' | 'changed' | 'closed' | null {
   const due = order.offerRefundDueMinor ?? 0;
   const credits = order.credits ?? [];
   const open = credits.find(isOfferChoice);
@@ -50,7 +72,7 @@ export function syncOfferChoice(order: Order, at: string): 'opened' | 'changed' 
   order.credits = [...credits, {
     id: `crd_${randomUUID().slice(0, 12)}`, createdAt: at, amountMinor: due, batchId: null,
     refundedMinor: 0, refundedAt: null, refundedBy: null, status: 'choosing', origin: 'offer',
-    reason: 'An offer lowered the price after it was paid',
+    reason,
     storeCreditOfferMinor: due, creditOffers: [{ amountMinor: due, at }], chosen: null, chosenAt: null,
   }];
   return 'opened';
@@ -77,7 +99,10 @@ export async function orderMessage(
 /** The shop's words to the buyer when an amount to choose about opens or moves. */
 export function choiceMessage(order: Order, credit: CreditRecord): string {
   const offer = credit.storeCreditOfferMinor ?? credit.amountMinor;
-  return `An offer lowered the price of "${order.itemName}" after you paid, so ${rupees(credit.amountMinor)} is yours back. `
+  const why = credit.reason === COVER_REMOVED
+    ? `The transit cover on "${order.itemName}" was removed after you paid for it`
+    : `An offer lowered the price of "${order.itemName}" after you paid`;
+  return `${why}, so ${rupees(credit.amountMinor)} is yours back. `
     + `Choose how you'd like it: a refund of ${rupees(credit.amountMinor)}, or ${rupees(offer)} store credit with us.`;
 }
 

@@ -5,7 +5,7 @@
  */
 import assert from 'node:assert/strict';
 import { useFixtures } from './fixtures.mjs';
-import { behaveLikeCosmos } from './race-store.mjs';
+import { behaveLikeCosmos, separateOrderLists } from './race-store.mjs';
 import { verifiedSignup } from './verified-signup.mjs';
 
 process.env.FIGMARK_UNDO_WINDOW_MS = '0';
@@ -21,8 +21,10 @@ const P = await import(new URL('profile-routes.js', fns));
 const R = await import(new URL('report-routes.js', fns));
 const { getRepository } = await import(new URL('api/src/data/index.js', dist));
 const { StaleWriteError } = await import(new URL('api/src/data/concurrency.js', dist));
+const readOrdersWith = await separateOrderLists(dist);
 const repository = await getRepository();
 await behaveLikeCosmos(repository, dist);
+readOrdersWith((id) => repository.getOrder(id));
 
 const ctx = { error: (...a) => console.error(...a), log: () => {}, warn: () => {}, info: () => {} };
 const req = ({ headers = {}, body, params = {} } = {}) => ({

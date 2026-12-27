@@ -1633,6 +1633,8 @@ export interface PreOrder {
   waitlistNoticeAt?: string | null;
   /** When the campaign ended without going ahead: short at the cutoff, or called off. */
   closedAt?: string | null;
+  /** The run calling its bookings off right now, and until when it has the campaign to itself. Gone once closed. */
+  closing?: { by: string; until: string } | null;
   /**
    * What happens if the cutoff comes and it is short, chosen by the seller.
    *
@@ -2569,6 +2571,8 @@ export interface OrderAffiliate {
   referrerHandle: string | null;
   /** Per unit, in paise, as the shop offered it when the checkout opened. */
   amountMinor?: number;
+  /** Pieces picked from one photo on this order: the amount is paid on each. */
+  units?: number;
   /** Orders from before the amount was in rupees carry a percentage instead. */
   percent?: number;
   /** Per unit, in paise: what the buyer saved for coming through the link. Already off `unitPriceMinor`. */

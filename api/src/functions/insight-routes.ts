@@ -1,6 +1,6 @@
 import { app, type HttpRequest, type InvocationContext } from '@azure/functions';
 import type { Listing, Lot, Order, User } from '../../../shared/models.js';
-import { isCancelledLike } from '../../../shared/orders.js';
+import { isStopped } from '../../../shared/orders.js';
 import { isExpired, orderMoney } from '../../../shared/payments.js';
 import { can } from '../../../shared/stores.js';
 import { personRef, type PartyRef } from '../../../shared/parties.js';
@@ -237,7 +237,7 @@ async function insights(request: HttpRequest, _context: InvocationContext) {
 
   /* ── Money still to collect ──────────────────────────────────────────── */
   const owing = new Map<string, { outstandingMinor: number; orders: number; currency: string }>();
-  for (const order of orders.filter((row) => !isCancelledLike(row.status))) {
+  for (const order of orders.filter((row) => !isStopped(row.status))) {
     if (!order.accepted && order.paymentStatus === 'unpaid') continue;
     const { outstandingMinor } = orderMoney(order);
     if (outstandingMinor <= 0) continue;
@@ -318,7 +318,7 @@ async function interest(request: HttpRequest, _context: InvocationContext) {
   const likes = (await repository.listLikesForListings(listings.map((listing) => listing.id)))
     .filter((like) => like.userId !== sellerId);
   const byId = new Map(listings.map((listing) => [listing.id, listing]));
-  const real = orders.filter((order) => !isCancelledLike(order.status));
+  const real = orders.filter((order) => !isStopped(order.status));
   const stalled = drafts.filter((order) => order.status === 'pending_payment');
 
   const boughtBy = new Set(real.map((order) => `${order.buyerId}:${order.listingId}`));
@@ -651,7 +651,7 @@ async function market(request: HttpRequest, _context: InvocationContext) {
     .slice(0, 40);
   const orders = (await Promise.all(candidates.map((listing) => repository.listOrdersForListing(listing.id))))
     .flat()
-    .filter((order) => !isCancelledLike(order.status) && now - Date.parse(order.placedAt ?? order.createdAt) < 14 * DAY);
+    .filter((order) => !isStopped(order.status) && now - Date.parse(order.placedAt ?? order.createdAt) < 14 * DAY);
 
   const signal = new Map<string, { now: number; before: number; people: Set<string> }>();
   const add = (listingId: string, at: string, who: string, weight: number) => {

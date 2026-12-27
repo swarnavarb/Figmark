@@ -79,7 +79,9 @@ export const AFFILIATE_STATUS_LABELS: Record<AffiliateEarningStatus, string> = {
 /** The commission on this order, in minor units. Zero when it carries none. */
 export function affiliateCommissionMinor(order: Pick<Order, 'affiliate' | 'unitPriceMinor' | 'quantity'>): number {
   if (!order.affiliate) return 0;
-  return affiliateUnitMinor(order.affiliate, order.unitPriceMinor) * order.quantity;
+  // A share of the price already covers every piece in it; a fixed amount is paid on each.
+  const pieces = order.affiliate.amountMinor ? order.affiliate.units ?? 1 : 1;
+  return affiliateUnitMinor(order.affiliate, order.unitPriceMinor) * pieces * order.quantity;
 }
 
 export function affiliateStatus(

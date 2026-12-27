@@ -11,6 +11,7 @@ import type { BatteryContent, FreightLane, InfoRow, PriceOption, ServiceFormFiel
 import { COUNTRY_CHOICES, countryFlag } from '@shared/countries';
 import type { StoreKind } from '@shared/service-stores';
 import {
+  coverToReturnMinor,
   BASIS_LABELS, CHANNEL_MAX_CHARS, actionLabelsFor, shipsHome, addressComplete, addressLine, answerText, billFor, deliveryOf, emptyAddress, flowOf,
   needsDelivery, statusLabel, QUOTE_STATUS_LABELS, billQuote, type BillQuote, PARCEL_REMIND_AFTER_DAYS, parcelClosesAt,
   type AddressValue, type AnswerValue, type Answers, type ChannelMessage, type Dimensions, type Estimate, type ItemRow,
@@ -679,6 +680,7 @@ export function RequestRowCard({ request, due, to, side, actions, lotName }: {
         {request.awbRepeat && <span className="svk-row__ping" title={`Also on ${request.awbRepeat.numbers.join(', ')}`}>AWB used before</span>}
         {side === 'store' && request.payment && !request.payment.confirmedAt && <span className="svk-row__ping">Payment to confirm</span>}
         {side === 'store' && request.coverPayment && !request.coverPayment.confirmedAt && <span className="svk-row__ping">Cover to confirm</span>}
+        {side === 'store' && actions.includes('return_cover') && <span className="svk-row__ping">Cover money to send back</span>}
         {side === 'store' && actions.includes('bill') && request.status !== 'billed' && <span className="svk-row__ping">Weigh & bill</span>}
         {side === 'customer' && (actions.includes('pay') || actions.includes('pay_cover')) && <span className="svk-row__ping">Pay now</span>}
         {side === 'customer' && actions.includes('send_in') && <span className="svk-row__ping">Send your parcel</span>}
@@ -892,6 +894,14 @@ export function RequestActions({ view, team, onChanged }: {
           <button type="submit" className="btn svk-acts__wide" disabled={busy || !shot}>{words.pay_cover} · {formatMoney(view.coverDue)}</button>
         </form>
       )}
+      {actions.includes('return_cover') && (
+        <form className="svk-acts__form" onSubmit={submit('return_cover', { reference })}>
+          <p className="svk-acts__wide">This was called off after {request.customerName} paid {formatMoney(coverToReturnMinor(request))} for the cover. Send it back, then say so here.</p>
+          <label className="field svk-acts__wide"><span>Reference of your transfer (optional)</span>
+            <input value={reference} onChange={(e) => setReference(e.target.value)} placeholder="UPI ref / UTR" maxLength={80} /></label>
+          <button type="submit" className="btn svk-acts__wide" disabled={busy}>{words.return_cover}</button>
+        </form>
+      )}
       {actions.includes('land') && (
         <button type="button" className="btn svk-acts__wide" disabled={busy} onClick={() => void act('land')}>
           {busy ? <Spinner size={14} /> : <Icon name="check" size={14} />} {words.land}
@@ -911,7 +921,7 @@ export function RequestActions({ view, team, onChanged }: {
           </div>
           {!editingAddress && (
             <p className="faint">
-              {request.status === 'billed' ? 'Check it before you pay — it goes out to this address once paid.' : request.work ? 'You can change it here until it ships.' : 'You can change it here until you pay the bill.'}
+              {request.status === 'billed' ? 'Check it before you pay — it goes out to this address once paid.' : request.work ? 'You can change it here until it ships.' : request.status === 'paid' ? 'Add it and they can send it out.' : 'You can change it here until you pay the bill.'}
             </p>
           )}
           {editingAddress && (
@@ -1011,7 +1021,7 @@ export function RequestActions({ view, team, onChanged }: {
         <form className="svk-acts__form svk-reject" onSubmit={(event) => { event.preventDefault(); void act(rejecting, { note: rejectNote }); }}>
           <label className="field svk-acts__wide"><span>What should they know? (optional)</span>
             <input value={rejectNote} onChange={(e) => setRejectNote(e.target.value)} placeholder="Nothing came in with that reference / ₹500 short" maxLength={300} /></label>
-          <p className="faint svk-acts__wide">They are told the money has not arrived, and asked to pay again.{rejecting === 'reject_payment' && request.payment?.creditMinor ? ' The store credit it used goes back to them.' : ''}</p>
+          <p className="faint svk-acts__wide">They are told the money has not arrived, and asked to pay again{rejecting === 'reject_cover' && request.bill ? ' - the cover goes on their bill' : ''}.{rejecting === 'reject_payment' && request.payment?.creditMinor ? ' The store credit it used goes back to them.' : ''}</p>
           <div className="row svk-acts__wide">
             <button type="submit" className="btn btn--danger" disabled={busy}>Tell them it has not arrived</button>
             <button type="button" className="btn btn--quiet" disabled={busy} onClick={() => setRejecting(null)}>Cancel</button>

@@ -1,3 +1,4 @@
+import { indiaDay, indiaMonth, startOfIndiaDay } from './india-time.js';
 import type { AddressValue, ServiceRequest } from './service-work.js';
 import { answerFor, requestDueMinor, requestPartsMinor } from './service-work.js';
 
@@ -38,9 +39,8 @@ const paidMinor = (row: ServiceRequest) => (row.payment?.confirmedAt ? (row.paym
 
 /** Monday of the week a moment falls in, as a date. */
 function weekStart(at: number): number {
-  const day = new Date(at);
-  day.setUTCHours(0, 0, 0, 0);
-  return day.getTime() - ((day.getUTCDay() + 6) % 7) * DAY;
+  const day = indiaDay(at);
+  return startOfIndiaDay(day) - ((new Date(day).getUTCDay() + 6) % 7) * DAY;
 }
 
 function top(map: Map<string, InsightRow>, limit: number): InsightRow[] {
@@ -55,14 +55,11 @@ function add(map: Map<string, InsightRow>, label: string, minor: number) {
 }
 
 export function insightsOf(rows: readonly ServiceRequest[], now = Date.now()): StoreInsights {
-  const monthStart = new Date(now);
-  monthStart.setUTCDate(1);
-  monthStart.setUTCHours(0, 0, 0, 0);
-  const lastMonthStart = new Date(monthStart);
-  lastMonthStart.setUTCMonth(lastMonthStart.getUTCMonth() - 1);
+  const monthStart = startOfIndiaDay(`${indiaMonth(now)}-01`);
+  const lastMonthStart = startOfIndiaDay(`${indiaMonth(monthStart - 1)}-01`);
 
   const firstWeek = weekStart(now) - (WEEKS - 1) * 7 * DAY;
-  const weeks = Array.from({ length: WEEKS }, (_, index) => ({ start: new Date(firstWeek + index * 7 * DAY).toISOString().slice(0, 10), requests: 0, minor: 0 }));
+  const weeks = Array.from({ length: WEEKS }, (_, index) => ({ start: indiaDay(firstWeek + index * 7 * DAY), requests: 0, minor: 0 }));
   const subjects = new Map<string, InsightRow>();
   const products = new Map<string, InsightRow>();
   const extras = new Map<string, InsightRow>();
@@ -81,8 +78,8 @@ export function insightsOf(rows: readonly ServiceRequest[], now = Date.now()): S
     if (money) {
       confirmed += money;
       paidCount += 1;
-      if (paidAt! >= monthStart.getTime()) thisMonth += money;
-      else if (paidAt! >= lastMonthStart.getTime()) lastMonth += money;
+      if (paidAt! >= monthStart) thisMonth += money;
+      else if (paidAt! >= lastMonthStart) lastMonth += money;
     }
     const week = Math.floor((weekStart(created) - firstWeek) / (7 * DAY));
     if (week >= 0 && week < WEEKS) weeks[week]!.requests += 1;
@@ -149,7 +146,7 @@ export function insightsOf(rows: readonly ServiceRequest[], now = Date.now()): S
     customers: {
       total: everyone.length,
       repeat: everyone.filter((person) => person.count > 1).length,
-      newThisMonth: everyone.filter((person) => person.first >= monthStart.getTime()).length,
+      newThisMonth: everyone.filter((person) => person.first >= monthStart).length,
       top: everyone.sort((a, b) => b.minor - a.minor || b.count - a.count).slice(0, 5)
         .map(({ name, handle, count, minor }) => ({ name, handle, count, minor })),
     },

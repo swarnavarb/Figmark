@@ -1,3 +1,4 @@
+import { randomUUID } from 'node:crypto';
 import { AWAITING_LOT_ID, DIRECT_LOT_ID } from '../../../shared/fulfilment.js';
 import { repriceBasket } from '../offers.js';
 import { fillTierIndex } from '../../../shared/offers.js';
@@ -282,6 +283,37 @@ interface Working {
   actorId?: string;
   /** The listing's expiry, pushed out when somebody is given time past it to book. */
   expiresAt: string | null;
+  /** What to tell people once the campaign is saved: a run that loses the race for it says nothing. */
+  after: (() => Promise<unknown>)[];
+  /** This run took the campaign to close it (see `claimClosing`), so its save must land. */
+  claimed?: boolean;
+}
+
+/** Said once the campaign is saved. Who hears it is settled now, before anything moves them out of it. */
+function tell(work: Working, ...[to, notice, options]: Parameters<typeof notify> extends [unknown, ...infer Rest] ? Rest : never): void {
+  work.after.push(() => notify(work.repository, to, notice, options));
+}
+
+/** How long one run has a closing campaign to itself. Past it, that run died and the next one finishes the job. */
+const CLOSING_LEASE_MS = 60_000;
+
+const beingClosed = (preOrder: PreOrder, now: number) =>
+  !preOrder.closedAt && Boolean(preOrder.closing && Date.parse(preOrder.closing.until) > now);
+
+/**
+ * Takes the campaign before calling its bookings off. Closing touches every
+ * order in it, and several people can have the page open as the date passes:
+ * one of them does it, once, and the rest are shown the campaign meanwhile.
+ */
+async function claimClosing(work: Working): Promise<void> {
+  const current = work.listing.preOrder!;
+  if (beingClosed(current, Date.now())) throw new StaleWriteError('That pre-order is being closed right now.');
+  work.listing = await work.repository.updateListing({
+    ...work.listing,
+    preOrder: { ...current, closing: { by: randomUUID(), until: new Date(Date.now() + CLOSING_LEASE_MS).toISOString() } },
+  });
+  work.claimed = true;
+  work.next.closing = null;
 }
 
 const audienceOf = (work: Working) => {
@@ -444,7 +476,7 @@ async function goAheadShort(work: Working): Promise<void> {
   next.proceededShortAt = work.iso;
   next.decisionDueAt = null;
   next.filledAt = next.filledAt ?? work.iso;
-  await notify(work.repository, audienceOf(work), {
+  tell(work, audienceOf(work), {
     kind: 'preorder_filled',
     title: `${names.item} at ${names.shop} is going ahead`,
     body: `${names.shop} is going ahead with the ${committed} booked, short of ${next.fillThreshold}.`,
@@ -458,6 +490,7 @@ async function goAheadShort(work: Working): Promise<void> {
  * everybody in it is told, with what happens to their money.
  */
 async function closeCampaign(work: Working, how: 'short' | 'called_off' | 'undecided', why = ''): Promise<void> {
+  await claimClosing(work);
   const { next, names, repository } = work;
   const audience = audienceOf(work);
   const { filledCount, committed } = counts(work.entries, work.orders);
@@ -473,26 +506,37 @@ async function closeCampaign(work: Working, how: 'short' | 'called_off' | 'undec
   let refunds = 0;
   let unchecked = 0;
   let refundTotal = 0;
-  for (const order of work.orders) {
-    // A checkout never placed is not a booking; the guard keeps it from becoming one.
-    if (order.placedAt === null || !CALLABLE.has(order.status)) continue;
-    // Store credit spent on it goes back as credit, with the time it was held; the rest is a refund.
-    const credit = await takeOffStoreCredit(repository, order, work.actorId ?? work.listing.sellerId);
-    const by = how === 'called_off' ? 'seller' : 'the pre-order closing';
-    const claimOpen = Boolean(order.paymentClaim && !order.paymentClaim.decision);
-    const owed = callOffOrder(order, reason, work.actorId ?? work.listing.sellerId, by);
-    if (claimOpen && owed === 0) unchecked += 1;
-    await repository.updateOrder(order);
-    await credit.giveBack();
-    if (owed > 0) {
-      refunds += 1;
-      refundTotal += owed;
-      await notify(repository, [order.buyerId], {
-        kind: 'payment_reversal_pending',
-        title: `${names.shop} is returning ${rupees(owed)} for ${names.item}`,
-        body: reason,
-        link: `/order/${order.id}`,
-      });
+  for (const [index, read] of work.orders.entries()) {
+    // A buyer paying, or the seller answering a payment, at this very moment
+    // wins; the booking is then called off as they left it.
+    for (let attempt = 1, order: Order | null = read; order; attempt += 1) {
+      // A checkout never placed is not a booking; the guard keeps it from becoming one.
+      if (order.placedAt === null || !CALLABLE.has(order.status)) break;
+      // Store credit spent on it goes back as credit, with the time it was held; the rest is a refund.
+      const credit = await takeOffStoreCredit(repository, order, work.actorId ?? work.listing.sellerId);
+      const by = how === 'called_off' ? 'seller' : 'the pre-order closing';
+      const claimOpen = Boolean(order.paymentClaim && !order.paymentClaim.decision);
+      const owed = callOffOrder(order, reason, work.actorId ?? work.listing.sellerId, by);
+      try {
+        work.orders[index] = await repository.updateOrder(order);
+      } catch (err) {
+        if (!(err instanceof StaleWriteError) || attempt >= SAVE_TRIES) throw err;
+        order = await repository.getOrder(read.id);
+        continue;
+      }
+      await credit.giveBack();
+      if (claimOpen && owed === 0) unchecked += 1;
+      if (owed > 0) {
+        refunds += 1;
+        refundTotal += owed;
+        await notify(repository, [order.buyerId], {
+          kind: 'payment_reversal_pending',
+          title: `${names.shop} is returning ${rupees(owed)} for ${names.item}`,
+          body: reason,
+          link: `/order/${order.id}`,
+        });
+      }
+      break;
     }
   }
 
@@ -505,7 +549,7 @@ async function closeCampaign(work: Working, how: 'short' | 'called_off' | 'undec
   const title = how === 'called_off'
     ? `${names.item} at ${names.shop} was called off`
     : `${names.item} at ${names.shop} closed ${short} short`;
-  await notify(repository, audience, {
+  tell(work, audience, {
     kind: 'preorder_closed',
     title,
     body:
@@ -514,7 +558,7 @@ async function closeCampaign(work: Working, how: 'short' | 'called_off' | 'undec
         : `${names.shop} placed no order. Nothing was charged.`,
     link: names.link,
   }, { except: work.actorId });
-  await notify(repository, names.crew, {
+  tell(work, names.crew, {
     kind: 'preorder_closed',
     title: how === 'called_off'
       ? `Your pre-order was called off`
@@ -543,13 +587,13 @@ async function whenShort(work: Working): Promise<void> {
   // because a campaign nobody is running should not hold anybody's money.
   work.next.decisionDueAt = hoursFrom(work.now, DECISION_HOURS);
   const { names } = work;
-  await notify(work.repository, names.crew, {
+  tell(work, names.crew, {
     kind: 'preorder_decide',
     title: `Your pre-order is ${work.next.fillThreshold - committed} short: go ahead?`,
     body: `${names.item}: ${committed} of ${work.next.fillThreshold} booked. Go ahead, extend or cancel within ${DECISION_HOURS / 24} days, or it cancels and refunds.`,
     link: names.link,
   });
-  await notify(work.repository, audienceOf(work), {
+  tell(work, audienceOf(work), {
     kind: 'preorder_changed',
     title: `${names.item} at ${names.shop} came up short`,
     body: `${committed} of ${work.next.fillThreshold}. ${names.shop} is deciding whether to go ahead; nothing more is charged meanwhile.`,
@@ -575,13 +619,38 @@ export async function reconcilePreOrder(
   listing: Listing,
   options: { actorId?: string; now?: Date } = {},
 ): Promise<{ listing: Listing; entries: WaitlistEntry[]; orders: Order[] }> {
+  let current = listing;
+  for (let attempt = 1; attempt <= SAVE_TRIES; attempt += 1) {
+    try {
+      return await reconcileOnce(repository, current, options);
+    } catch (err) {
+      if (!(err instanceof StaleWriteError)) throw err;
+      // Somebody else brought it up to date at the same moment. Theirs stands,
+      // and this looks again at what, if anything, is left to do.
+      current = (await repository.getListing(listing.id)) ?? current;
+    }
+  }
+  return { listing: current, ...await roundRows(repository, current) };
+}
+
+/** How often work that lost a race is done again on top of what won. */
+const SAVE_TRIES = 8;
+
+async function reconcileOnce(
+  repository: Repo,
+  listing: Listing,
+  options: { actorId?: string; now?: Date },
+): Promise<{ listing: Listing; entries: WaitlistEntry[]; orders: Order[] }> {
   const { entries, orders } = await roundRows(repository, listing);
 
   const preOrder = listing.preOrder;
   if (!preOrder) return { listing, entries, orders };
 
   const now = options.now ?? new Date();
+  // Another page is closing it this moment: show it as it is, and leave it to them.
+  if (beingClosed(preOrder, Date.now())) return { listing, entries, orders };
   const work: Working = {
+    after: [],
     repository, listing, entries, orders, now,
     next: { ...preOrder },
     names: await namesFor(repository, listing),
@@ -616,16 +685,17 @@ export async function reconcilePreOrder(
   const decideBy = waitlistDecideBy(next);
   if (stillWaiting.length > 0 && !settled() && Date.parse(next.cutoffAt) <= now.getTime()) {
     if (Date.parse(decideBy) <= now.getTime()) {
-      for (const entry of stillWaiting) await reject(work, entry, 'auto');
-      await notify(repository, names.crew, {
+      let cleared = 0;
+      for (const entry of stillWaiting) if (await reject(work, entry, 'auto')) cleared += 1;
+      if (cleared > 0) await notify(repository, names.crew, {
         kind: 'preorder_waitlist',
-        title: `${stillWaiting.length} waitlist request${stillWaiting.length === 1 ? '' : 's'} for ${names.item} cleared`,
+        title: `${cleared} waitlist request${cleared === 1 ? '' : 's'} for ${names.item} cleared`,
         body: `${WAITLIST_DECIDE_DAYS} days after bookings closed, everyone still waiting or accepted and not paid was rejected automatically.`,
         link: '/shop?tab=payments',
       }, { linkFor: shopLink(listing.sellerId, '?tab=payments') });
     } else if (!next.waitlistNoticeAt) {
       next.waitlistNoticeAt = work.iso;
-      await notify(repository, names.crew, {
+      tell(work, names.crew, {
         kind: 'preorder_waitlist',
         title: `Bookings closed: ${stillWaiting.length} on the waitlist for ${names.item}`,
         body: `Accept or reject them by ${when(decideBy)} under Orders. Anyone still waiting, or accepted and not paid, is then rejected automatically.`,
@@ -657,7 +727,7 @@ export async function reconcilePreOrder(
     committed >= nearlyAt && committed < next.fillThreshold
   ) {
     next.nearlyNotifiedAt = work.iso;
-    await notify(repository, audienceOf(work), {
+    tell(work, audienceOf(work), {
       kind: 'preorder_nearly',
       title: `${next.fillThreshold - committed} more and ${names.item} at ${names.shop} goes ahead`,
       body: `${committed} of ${next.fillThreshold} booked at ${names.shop}. Share it and they place the order.`,
@@ -674,7 +744,7 @@ export async function reconcilePreOrder(
   ) {
     next.lastCallAt = work.iso;
     const savers = (await repository.listLikesForListings([listing.id])).map((like) => like.userId);
-    await notify(repository, [...new Set([...audienceOf(work), ...savers])].filter((id) => id !== listing.sellerId), {
+    tell(work, [...new Set([...audienceOf(work), ...savers])].filter((id) => id !== listing.sellerId), {
       kind: 'preorder_last_call',
       title: `Last day: ${names.item} at ${names.shop} needs ${next.fillThreshold - committed} more`,
       body: `${committed} of ${next.fillThreshold} booked, and bookings close ${when(new Date(cutoff).toISOString())}.`,
@@ -686,14 +756,14 @@ export async function reconcilePreOrder(
   if (!next.filledAt && !settled() && committed >= next.fillThreshold) {
     next.filledAt = work.iso;
     next.decisionDueAt = null;
-    await notify(repository, audienceOf(work), {
+    tell(work, audienceOf(work), {
       kind: 'preorder_filled',
       title: `${names.item} at ${names.shop} is going ahead`,
       body: `${committed} of ${next.fillThreshold} booked. ${names.shop} places the order now.`,
       link: names.link,
     });
     // The shop is the one with something to do now.
-    await notify(repository, names.crew, {
+    tell(work, names.crew, {
       kind: 'preorder_filled',
       title: `Your pre-order filled`,
       body: `${names.item}: ${committed} of ${next.fillThreshold} booked. Place the order with your supplier.`,
@@ -751,6 +821,29 @@ export function closeDuePreOrdersSoon(repository: Repo, now = Date.now()): void 
   void closeDuePreOrders(repository, new Date(now)).catch(() => undefined);
 }
 
+/**
+ * The write itself. A run that has just called every booking off has to say
+ * so on the campaign, whatever else was written on the listing meanwhile, so
+ * it puts what it changed on top of that; any other run gives way.
+ */
+async function write(work: Working, was: PreOrder, next: PreOrder): Promise<Listing> {
+  const expiry = work.expiresAt ? { expiresAt: work.expiresAt } : {};
+  let onto = work.listing;
+  let preOrder = next;
+  for (let attempt = 1; ; attempt += 1) {
+    try {
+      return await work.repository.updateListing({ ...onto, preOrder, ...expiry });
+    } catch (err) {
+      if (!work.claimed || !(err instanceof StaleWriteError) || attempt >= SAVE_TRIES) throw err;
+      const latest = await work.repository.getListing(work.listing.id);
+      if (!latest?.preOrder) throw err;
+      const mine = Object.fromEntries(Object.entries(next).filter(([key, value]) => (value ?? null) !== (was[key as keyof PreOrder] ?? null)));
+      onto = latest;
+      preOrder = { ...latest.preOrder, ...mine, closing: null };
+    }
+  }
+}
+
 /** Write the campaign back when anything about it moved. */
 async function save(work: Working, was: PreOrder): Promise<{ listing: Listing; entries: WaitlistEntry[]; orders: Order[] }> {
   const counted = counts(work.entries, work.orders);
@@ -775,11 +868,8 @@ async function save(work: Working, was: PreOrder): Promise<{ listing: Listing; e
     || (work.expiresAt ?? null) !== (work.listing.expiresAt ?? null);
   if (!changed) return { listing: work.listing, entries: work.entries, orders: work.orders };
 
-  const saved = await work.repository.updateListing({
-    ...work.listing,
-    preOrder: next,
-    ...(work.expiresAt ? { expiresAt: work.expiresAt } : {}),
-  });
+  const saved = await write(work, was, next);
+  for (const step of work.after.splice(0)) await step();
   // A price that drops as it fills: crossing a step reprices everybody in it,
   // the early ones included - what they paid over comes back to them. Going
   // ahead does the same, for a reward given once it fills.
@@ -816,21 +906,6 @@ async function saveCounts(work: Working, was: PreOrder): Promise<{ listing: List
       Object.assign(work, await roundRows(work.repository, listing), { listing, next: { ...listing.preOrder } });
       before = listing.preOrder;
       if (listing.expiresAt) work.expiresAt = later(work.expiresAt, listing.expiresAt);
-    }
-  }
-}
-
-/** `reconcilePreOrder` after somebody joined or left, counted again if it loses a race for the listing. */
-export async function recountPreOrder(
-  repository: Repo, listing: Listing, options: { actorId?: string } = {},
-): Promise<{ listing: Listing; entries: WaitlistEntry[]; orders: Order[] }> {
-  let current = listing;
-  for (let attempt = 1; ; attempt += 1) {
-    try {
-      return await reconcilePreOrder(repository, current, options);
-    } catch (err) {
-      if (!(err instanceof StaleWriteError) || attempt >= COUNT_TRIES) throw err;
-      current = (await repository.getListing(listing.id)) ?? current;
     }
   }
 }
@@ -936,6 +1011,7 @@ export async function sellerDecides(
 
   const now = new Date();
   const work: Working = {
+    after: [],
     repository, listing: fresh.listing, entries: fresh.entries, orders: fresh.orders, now,
     next: { ...preOrder },
     names: await namesFor(repository, fresh.listing),
@@ -971,7 +1047,7 @@ export async function sellerDecides(
       next.waitlistNoticeAt = null;
       next.lastCallAt = null;
       keepOpenUntil(work, next.cutoffAt);
-      await notify(repository, audienceOf(work), {
+      tell(work, audienceOf(work), {
         kind: 'preorder_changed',
         title: `${names.item} at ${names.shop} has more time`,
         body: `Bookings now close ${when(next.cutoffAt)}. ${committed} of ${next.fillThreshold} booked.`,

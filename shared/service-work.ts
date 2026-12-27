@@ -663,11 +663,13 @@ export type RequestAction =
   | 'quote' | 'decline' | 'confirm_payment' | 'receive' | 'start' | 'ship' | 'deliver' | 'assign'
   | 'accept' | 'pay' | 'cancel' | 'complete' | 'review'
   | 'send_in' | 'bill' | 'pay_cover' | 'confirm_cover' | 'address' | 'land' | 'review_customer'
-  | 'reject_payment' | 'reject_cover' | 'not_received';
+  | 'reject_payment' | 'reject_cover' | 'return_cover' | 'not_received';
 
 type Moves = Partial<Record<RequestAction, { by: 'store' | 'customer'; from: readonly RequestStatus[] }>>;
 
 const OPEN_ARRIVAL: readonly RequestStatus[] = ['booked', 'sent_in', 'received', 'in_progress', 'arrived', 'billed', 'paid', 'shipped'];
+
+const COVER_ANSWERABLE: readonly RequestStatus[] = ['booked', 'sent_in', 'received', 'in_progress', 'arrived', 'billed', 'paid', 'cancelled', 'declined'];
 
 /** Pay on arrival: no quote, the bill comes once the parcel is weighed at the destination. */
 export const ARRIVAL_MOVES: Moves = {
@@ -693,9 +695,13 @@ export const ARRIVAL_MOVES: Moves = {
   assign: { by: 'store', from: OPEN_ARRIVAL },
   pay_cover: { by: 'customer', from: ['booked', 'sent_in', 'received', 'in_progress', 'arrived'] },
   // Where it is delivered can change until the bill is paid: the bill itself asks the buyer to check it.
-  address: { by: 'customer', from: ['booked', 'sent_in', 'received', 'in_progress', 'arrived', 'billed'] },
-  confirm_cover: { by: 'store', from: ['booked', 'sent_in', 'received', 'in_progress', 'arrived', 'billed'] },
-  reject_cover: { by: 'store', from: ['booked', 'sent_in', 'received', 'in_progress', 'arrived', 'billed'] },
+  // With nothing to pay it skips that step, so an address still missing can be added then.
+  address: { by: 'customer', from: ['booked', 'sent_in', 'received', 'in_progress', 'arrived', 'billed', 'paid'] },
+  // Answered even once the parcel is paid for or called off: the money either came or it did not.
+  confirm_cover: { by: 'store', from: COVER_ANSWERABLE },
+  reject_cover: { by: 'store', from: COVER_ANSWERABLE },
+  // Called off after the cover was paid: the store sends that money back and says so.
+  return_cover: { by: 'store', from: ['cancelled', 'declined'] },
   review_customer: { by: 'store', from: ['delivered'] },
 };
 
@@ -747,7 +753,7 @@ export const ACTION_LABELS: Record<StoreKind, Partial<Record<RequestAction, stri
     quote: 'Send quote', decline: 'Decline', confirm_payment: 'The money arrived', receive: 'Parcel reached the warehouse',
     start: 'Shipped out — in transit', ship: 'Handed to domestic courier', deliver: 'Mark delivered',
     accept: 'Accept quote', pay: 'I have paid', cancel: 'Cancel request', complete: 'I received it', review: 'Rate this', not_received: 'Not received yet',
-    send_in: 'I’ve sent it to the warehouse', land: 'Mark received', review_customer: 'Rate the customer', bill: 'Send the bill', pay_cover: 'I paid for the cover', confirm_cover: 'Cover payment arrived', reject_payment: 'Not received', reject_cover: 'Not received',
+    send_in: 'I’ve sent it to the warehouse', land: 'Mark received', review_customer: 'Rate the customer', bill: 'Send the bill', pay_cover: 'I paid for the cover', confirm_cover: 'Cover payment arrived', reject_payment: 'Not received', reject_cover: 'Not received', return_cover: 'I have sent the cover money back',
     address: 'Save delivery address',
   },
   artist: {
@@ -781,6 +787,9 @@ export interface RequestPayment {
   claimedAt: string;
   confirmedAt: string | null;
   confirmedBy: string | null;
+  /** Cover paid on a parcel that was then called off: when the store sent it back. */
+  returnedAt?: string | null;
+  returnedReference?: string | null;
 }
 
 export interface RequestEvent {
@@ -938,12 +947,43 @@ export interface ServiceRequest {
   updatedAt: string;
 }
 
-type ActionInput = Pick<ServiceRequest, 'status' | 'payment' | 'review' | 'customerId' | 'billing' | 'coverDue' | 'coverPayment' | 'plan'> & Partial<Pick<ServiceRequest, 'lotId' | 'lotArrivedAt' | 'customerReview' | 'notReceived' | 'storeDeliveredAt' | 'work' | 'kind' | 'paidParts'>>;
+type ActionInput = Pick<ServiceRequest, 'status' | 'payment' | 'review' | 'customerId' | 'billing' | 'coverDue' | 'coverPayment' | 'plan'> & Partial<Pick<ServiceRequest, 'lotId' | 'lotArrivedAt' | 'customerReview' | 'notReceived' | 'storeDeliveredAt' | 'work' | 'kind' | 'paidParts' | 'fields' | 'answers'>>;
 
 /** Paid cover the customer pays before sending the parcel, and has not yet. */
 export function coverOwedMinor(request: Pick<ServiceRequest, 'billing' | 'coverDue' | 'coverPayment' | 'plan'>): number {
   if (request.billing !== 'arrival' || request.coverDue !== 'upfront' || request.coverPayment) return 0;
   return request.plan?.premiumMinor ?? 0;
+}
+
+/** Cover money the store still has to send back: paid on a parcel that was then called off. */
+export function coverToReturnMinor(request: Pick<ServiceRequest, 'status' | 'coverPayment'>): number {
+  if (request.status !== 'cancelled' && request.status !== 'declined') return 0;
+  return request.coverPayment?.confirmedAt && !request.coverPayment.returnedAt ? request.coverPayment.amountMinor : 0;
+}
+
+/**
+ * Puts cover that never got paid on the bill, whatever stage the bill is at:
+ * the parcel is not handed over until it is paid like the rest of it. A bill
+ * already settled is open again for the difference.
+ */
+export function coverOntoBill(request: Pick<ServiceRequest, 'status' | 'bill' | 'plan' | 'coverDue' | 'payment' | 'paidParts'>): boolean {
+  if (!request.bill || !request.plan) return false;
+  const lines = [...request.bill.lines, { label: `Cover · ${request.plan.name}`, minor: request.plan.premiumMinor }];
+  request.bill = { ...request.bill, lines, totalMinor: Math.max(0, lines.reduce((sum, row) => sum + row.minor, 0)) };
+  request.coverDue = 'with_bill';
+  const paidMinor = (request.payment?.confirmedAt ? request.payment.amountMinor : 0) + requestPartsMinor(request);
+  if (request.status === 'paid' && paidMinor < request.bill.totalMinor) {
+    if (request.payment && request.payment.amountMinor > 0) request.paidParts = [...(request.paidParts ?? []), request.payment];
+    request.payment = null;
+    request.status = 'billed';
+  }
+  return true;
+}
+
+/** Whether a parcel can still be put in a lot: not once it has landed, been billed or gone out for delivery. */
+export function canJoinLot(request: Pick<ServiceRequest, 'status' | 'billing'>): boolean {
+  if (!requestIsOpen(request) || ['arrived', 'billed', 'shipped'].includes(request.status)) return false;
+  return request.billing !== 'arrival' || request.status !== 'paid';
 }
 
 /** The moves one side may make now. */
@@ -975,7 +1015,11 @@ export function requestActions(request: ActionInput, side: 'store' | 'customer')
     if (action === 'land') return !request.lotId || Boolean(request.lotArrivedAt);
     if (action === 'pay_cover') return coverOwedMinor(request) > 0;
     if (action === 'confirm_cover' || action === 'reject_cover') return Boolean(request.coverPayment && !request.coverPayment.confirmedAt);
+    if (action === 'return_cover') return coverToReturnMinor(request) > 0;
+    // Not sent out while the money for its cover is still unanswered.
+    if (action === 'ship' && request.billing === 'arrival') return !request.coverPayment || Boolean(request.coverPayment.confirmedAt);
     if (action === 'bill') return !claimed;
+    if (action === 'address' && request.status === 'paid') return Boolean(request.kind && request.fields && request.answers && needsDelivery({ ...request, kind: request.kind, fields: request.fields, answers: request.answers }));
     if (action === 'address') return !claimed;
     return true;
   });

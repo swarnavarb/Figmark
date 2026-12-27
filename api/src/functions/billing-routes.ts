@@ -1,3 +1,4 @@
+import { indiaDate } from '../../../shared/india-time.js';
 import { randomUUID } from 'node:crypto';
 import { app, type HttpRequest, type InvocationContext } from '@azure/functions';
 import {
@@ -210,7 +211,7 @@ async function buyPro(request: HttpRequest, _context: InvocationContext) {
   }
   await notify(repository, [account.id], {
     kind: 'pro_plan',
-    title: `You're Pro until ${new Date(account.pro.until!).toLocaleDateString('en-IN', { day: 'numeric', month: 'short', year: 'numeric' })}`,
+    title: `You're Pro until ${indiaDate(account.pro.until!, true)}`,
     body: `${plan.months} months${plan.bumpPoints ? ` and ${plan.bumpPoints} bump points` : ''}. Every Pro tool is open.`,
     link: '/pro',
   });

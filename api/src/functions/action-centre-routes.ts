@@ -1,3 +1,4 @@
+import { indiaDate } from '../../../shared/india-time.js';
 import { app, type HttpRequest, type InvocationContext } from '@azure/functions';
 import type { Message, User } from '../../../shared/models.js';
 import { BEHAVIOUR_KINDS, BEHAVIOUR_LABELS, DECISION_LABELS, needsReview } from '../../../shared/behaviour.js';
@@ -189,7 +190,7 @@ async function actionCentre(request: HttpRequest, context: InvocationContext) {
         id: `dispute-late:${dispute.id}`,
         urgency: 'now',
         title: 'A dispute is late',
-        what: `${round.managerName} had to decide a dispute by ${round.decideBy.slice(0, 10)} and has not.`,
+        what: `${round.managerName} had to decide a dispute by ${indiaDate(round.decideBy)} and has not.`,
         todo: 'Give it to another manager so the buyer and seller are not kept waiting.',
         link: `disputes/${dispute.id}`,
         button: 'Reassign',

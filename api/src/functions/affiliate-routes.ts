@@ -33,7 +33,7 @@ async function myAffiliate(request: HttpRequest, _context: InvocationContext) {
       itemName: order.itemName,
       sellerName: shopName.get(order.sellerId) ?? 'A shop',
       unitMinor: affiliateUnitMinor(order.affiliate, order.unitPriceMinor),
-      quantity: order.quantity,
+      quantity: order.quantity * (order.affiliate?.units ?? 1),
       saleMinor: order.unitPriceMinor * order.quantity,
       commissionMinor: affiliateCommissionMinor(order),
       currency: order.currency,

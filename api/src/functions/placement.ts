@@ -373,6 +373,8 @@ export async function placeOrder(
   // Whoever's link brought the buyer, if the checkout opened before they
   // followed it - the account remembers, so the credit is not lost.
   if (!order.affiliate) order.affiliate = await affiliateFor(repository, order.buyerId, listing);
+  // Pieces picked from one photo are one line, and a sale each.
+  if (order.affiliate && order.pieces?.length) order.affiliate = { ...order.affiliate, units: order.pieces.length };
 
   order.createdAt = now;
   order.updatedAt = now;
