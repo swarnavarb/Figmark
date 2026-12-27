@@ -23,6 +23,7 @@
   border: 1px solid var(--violet-line); border-radius: var(--r-md);
   background: color-mix(in srgb, var(--violet-soft) 45%, var(--surface));
 }
+.coachx__sheetat { scroll-margin-top: var(--s3); }
 .coachx__sheethead { display: flex; align-items: center; justify-content: space-between; gap: var(--s2); }
 .coachx__close {
   display: grid; place-items: center; width: 26px; height: 26px; padding: 0;
@@ -36,6 +37,9 @@
 .coachx__picktext { display: grid; min-width: 0; }
 .coachx__picktext b { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: var(--t-sm); }
 .coachx__picktext span { font-size: var(--t-xs); color: var(--text-dim); }
+.coachx__picktext .coachx__pickwarn { color: var(--danger-text); }
+.coachx__cuts button { flex: 1; }
+.coachx__more { justify-self: start; }
 .coachx__sheetacts { display: flex; justify-content: flex-end; }
 
 .coachx__replies { display: grid; gap: var(--s2); margin: 0; padding: 0; list-style: none; }

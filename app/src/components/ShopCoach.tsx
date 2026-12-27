@@ -2,7 +2,7 @@ import { useCallback, useEffect, useRef, useState, type FormEvent, type ReactNod
 import { CoachScope } from './CoachScope';
 import { useLocation, useNavigate } from 'react-router-dom';
 import {
-  AREA_NAMES, DID_YOU_KNOW, FIGGY, PRO_TOOLS, hourName, PRIVATE_ANSWER, TOOL_LABELS, answerOffline, autoPick, coachBrief, isPrivateQuestion,
+  AREA_NAMES, DID_YOU_KNOW, FIGGY, HACKS_SHOWN, PRO_TOOLS, hacksFor, hourName, PRIVATE_ANSWER, TOOL_LABELS, answerOffline, autoPick, coachBrief, isPrivateQuestion,
   type CoachAnswer, type CoachFixKind, type CoachItem, type CoachPlan, type CoachSignals, type CoachTip, type CoachTool, type ReplyKind,
 } from '@shared/coach';
 import type { StoreAccess } from '@shared/stores';
@@ -43,6 +43,9 @@ export { ServiceCoachCard } from './ServiceCoach';
  */
 
 type View = 'attention' | 'today' | 'week' | 'ask';
+
+/** A fix's preview, for one item when a tip named it, or a tip's messages. */
+type PanelAction = { fix: CoachFixKind; itemId?: string } | { reply: ReplyKind };
 
 const HIDE_KEY = 'figmark:coach-folded';
 
@@ -317,6 +320,8 @@ function CoachCard({ store, prime, folded, onFold: fold, fees, onReady }: {
   const [data, setData] = useState<CoachData | null>(() => cachedCoach(store.ownerId));
   const [failed, setFailed] = useState(false);
   const [open, setOpen] = useState<View | null>(null);
+  // A fix opened from the card itself, shown as the panel opens.
+  const [startWith, setStartWith] = useState<PanelAction | null>(null);
   // The chat inside is Pro; the rest of the coach is Prime.
   const chatLocked = useProLocked('coach', store.ownerId) === true;
   // Where the page was when the panel opened, so closing it puts the seller back there.
@@ -332,6 +337,7 @@ function CoachCard({ store, prime, folded, onFold: fold, fees, onReady }: {
 
   const show = (view: View | null) => {
     if (view && !open) scrollAt.current = window.scrollY;
+    setStartWith(null);
     setOpen(view);
   };
   const close = () => {
@@ -358,6 +364,12 @@ function CoachCard({ store, prime, folded, onFold: fold, fees, onReady }: {
   const navigate = useNavigate();
   const press = (tip: CoachTip) => {
     record({ pressed: tip.id });
+    // A tip with a one-tap fix opens its preview: the button says "Drop price", so that is what it does.
+    if (tip.fix) {
+      show('today');
+      setStartWith({ fix: tip.fix, itemId: tip.item?.id });
+      return;
+    }
     // A tip about one thing (a dispute, a shipment, a request) opens that thing.
     if (tip.link) { setOpen(null); navigate(tip.link); return; }
     run(tip.tool, tip.item);
@@ -444,7 +456,7 @@ function CoachCard({ store, prime, folded, onFold: fold, fees, onReady }: {
         <Modal title="Shop coach" layout="panel" onClose={close} badge={<PrimeBadge />}>
           <CoachScope kind="shop" ownerId={store.ownerId} name={store.name} isOwner={store.isOwner} coachCrew={store.coachCrew === true} />
           <CoachPanel store={store} signals={signals} plan={plan} results={data.results} guides={data.learned?.guides ?? {}}
-            view={open} onView={show} run={run} press={press} record={record} chatLocked={chatLocked} onReload={reload}
+            view={open} onView={show} startWith={startWith} run={run} press={press} record={record} chatLocked={chatLocked} onReload={reload}
             attentionRows={attention.rows} updates={updates} onLeave={() => setOpen(null)}
             fees={store.isOwner ? <FeeDueCard view={fees} /> : null} />
         </Modal>
@@ -561,7 +573,7 @@ function DidYouKnowStrip({ pro, run, compact = false }: {
   );
 }
 
-function CoachPanel({ store, signals, plan, results, guides, view, onView, run, press, record, chatLocked, attentionRows, updates, onLeave, onReload, fees = null }: {
+function CoachPanel({ store, signals, plan, results, guides, view, onView, startWith, run, press, record, chatLocked, attentionRows, updates, onLeave, onReload, fees = null }: {
   store: StoreAccess;
   signals: CoachSignals;
   plan: CoachPlan;
@@ -569,9 +581,11 @@ function CoachPanel({ store, signals, plan, results, guides, view, onView, run, 
   guides: Record<string, number>;
   view: View;
   onView: (view: View) => void;
+  /** Open with this fix's preview on top. */
+  startWith: PanelAction | null;
   run: (tool: CoachTool, item?: CoachItem) => void;
   press: (tip: CoachTip) => void;
-  record: (body: { seen?: string[] }) => void;
+  record: (body: { seen?: string[]; pressed?: string }) => void;
   chatLocked: boolean;
   attentionRows: AttentionRow[];
   updates: AppNotification[] | null;
@@ -584,23 +598,32 @@ function CoachPanel({ store, signals, plan, results, guides, view, onView, run, 
 }) {
   const pro = signals.shop.pro;
   // A fix's preview or a tip's messages, open at the top of the panel.
-  const [action, setAction] = useState<{ fix: CoachFixKind } | { reply: ReplyKind } | null>(null);
+  const [action, setAction] = useState<PanelAction | null>(startWith);
   const toolsLocked = useProLocked('coach', store.ownerId) === true;
   // A sheet belongs to the tab it was opened on.
-  useEffect(() => setAction(null), [view]);
-  const top = useRef<HTMLDivElement>(null);
-  const openAction = (next: { fix: CoachFixKind } | { reply: ReplyKind }) => {
-    setAction(next);
-    requestAnimationFrame(() => top.current?.scrollIntoView({ block: 'nearest', behavior: 'smooth' }));
-  };
+  const shownOn = useRef(view);
+  useEffect(() => {
+    if (shownOn.current === view) return;
+    shownOn.current = view;
+    setAction(null);
+  }, [view]);
+  // The sheet sits at the top; the button that opened it can be far down the list.
+  const sheetAt = useRef<HTMLDivElement>(null);
+  useEffect(() => {
+    if (!action) return;
+    const calm = window.matchMedia('(prefers-reduced-motion: reduce)').matches;
+    sheetAt.current?.scrollIntoView({ block: 'start', behavior: calm ? 'auto' : 'smooth' });
+  }, [action]);
+  const openAction = (next: PanelAction) => setAction(next);
   const tipRow = (tip: CoachTip) => (
     <TipRow key={tip.id} tip={tip} pro={pro} onRun={() => press(tip)}
-      onFix={tip.fix ? () => openAction({ fix: tip.fix! }) : undefined}
-      onReply={tip.reply ? () => openAction({ reply: tip.reply! }) : undefined} />
+      // Using a tip's fix or its message is acting on it, as much as its button is.
+      onFix={tip.fix ? () => { record({ pressed: tip.id }); openAction({ fix: tip.fix!, itemId: tip.item?.id }); } : undefined}
+      onReply={tip.reply ? () => { record({ pressed: tip.id }); openAction({ reply: tip.reply! }); } : undefined} />
   );
   const sheet = action && (
     'fix' in action
-      ? <FixPreview key={action.fix} kind={action.fix} store={store} signals={signals} onClose={() => setAction(null)} onDone={onReload} />
+      ? <FixPreview key={`${action.fix}:${action.itemId ?? ''}`} kind={action.fix} itemId={action.itemId} store={store} signals={signals} onClose={() => setAction(null)} onDone={onReload} />
       : <ReplyDrafts key={action.reply} kind={action.reply} signals={signals} onClose={() => setAction(null)} />
   );
   const tipIds = plan.tips.map((tip) => tip.id).join(',');
@@ -612,7 +635,7 @@ function CoachPanel({ store, signals, plan, results, guides, view, onView, run, 
   const growth = plan.tips.filter((tip) => tip.area !== 'urgent');
   const urgentTips = plan.tips.length - growth.length;
   return (
-    <div ref={top} className={`shopcoach__panel shopcoach__panel--${view}`}>
+    <div className={`shopcoach__panel shopcoach__panel--${view}`}>
       <div className="seg shopcoach__seg" role="tablist" aria-label="Coach">
         {([['attention', 'Needs attention'], ['today', 'Today'], ['week', 'This week'], ['ask', `Ask ${FIGGY}`]] as const).map(([id, label]) => (
           <button key={id} type="button" role="tab" aria-selected={view === id} className={view === id ? 'is-on' : ''}
@@ -625,7 +648,7 @@ function CoachPanel({ store, signals, plan, results, guides, view, onView, run, 
       </div>
 
       {view !== 'ask' && fees && <div className="shopcoach__fees">{fees}</div>}
-      {view !== 'ask' && sheet}
+      {view !== 'ask' && sheet && <div ref={sheetAt} className="coachx__sheetat">{sheet}</div>}
 
       {view === 'attention' && (
         <>
@@ -658,6 +681,7 @@ function CoachPanel({ store, signals, plan, results, guides, view, onView, run, 
               </ul>
             ) : <p className="shopcoach__empty">Nothing to fix. Follow the weekly plan.</p>}
           </section>
+          <SellerHacks signals={signals} pro={pro} run={run} />
           <section className="coachx__group" aria-label="Tools">
             <h3 className="coachx__kicker">Tools</h3>
             <WhatIf signals={signals} locked={toolsLocked} />
@@ -697,6 +721,36 @@ function CoachPanel({ store, signals, plan, results, guides, view, onView, run, 
 
       {view === 'ask' && (chatLocked ? <ChatLocked /> : <CoachChat store={store} signals={signals} plan={plan} guides={guides} run={run} />)}
     </div>
+  );
+}
+
+/** A few tricks that suit this shop, and a button for the next few. */
+function SellerHacks({ signals, pro, run }: { signals: CoachSignals; pro: boolean; run: (tool: CoachTool) => void }) {
+  const hacks = hacksFor(signals);
+  const [from, setFrom] = useState(0);
+  if (hacks.length === 0) return null;
+  const start = from < hacks.length ? from : 0;
+  return (
+    <section className="coachx__group" aria-label="Seller hacks">
+      <h3 className="coachx__kicker">Seller hacks <span>small tricks that suit your shop</span></h3>
+      <ul className="shopcoach__tips" aria-live="polite">
+        {hacks.slice(start, start + HACKS_SHOWN).map((hack) => (
+          <li key={hack.id} className="shopcoach__tip">
+            <span className="shopcoach__areamark shopcoach__areamark--marketing" aria-hidden="true"><Icon name="spark" size={16} /></span>
+            <div className="shopcoach__tiptext">
+              <b>{hack.title}</b>
+              <p>{hack.text}</p>
+            </div>
+            <div className="shopcoach__tipacts"><ToolButton tool={hack.tool} pro={pro} quiet onRun={() => run(hack.tool)} /></div>
+          </li>
+        ))}
+      </ul>
+      {hacks.length > HACKS_SHOWN && (
+        <button type="button" className="linkbtn coachx__more" onClick={() => setFrom(start + HACKS_SHOWN)}>
+          {start + HACKS_SHOWN < hacks.length ? 'More hacks' : 'Back to the first ones'}
+        </button>
+      )}
+    </section>
   );
 }
 

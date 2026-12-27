@@ -1,7 +1,7 @@
 import { useEffect, useMemo, useState, type ReactNode } from 'react';
 import { Link } from 'react-router-dom';
 import {
-  hourName, replyText,
+  CUT_PERCENTS, cutPrice, hourName, replyText, suggestedCut,
   type CoachFixKind, type CoachPlan, type CoachPrefsView, type CoachSignals, type ReplyKind,
 } from '@shared/coach';
 import { ApiRequestError, api, type CoachBench } from '../api';
@@ -28,28 +28,46 @@ const plural = (count: number, one: string, many = `${one}s`) => `${count} ${cou
 
 const FIX_WORDS: Record<CoachFixKind, { title: string; button: string; done: string }> = {
   relist: { title: 'Put expired items back on sale', button: 'Put back on sale', done: 'back on sale' },
-  reprice: { title: 'Drop prices by 10%', button: 'Drop prices', done: 'repriced' },
+  reprice: { title: 'Drop the price', button: 'Drop price', done: 'repriced' },
   remind: { title: 'Remind buyers to pay', button: 'Send reminders', done: 'reminded' },
 };
-
-/** A new price 10% lower, to a whole rupee, never under ₹1. */
-const cut = (minor: number) => Math.max(100, Math.round((minor * 0.9) / 100) * 100);
 
 /**
  * What a fix will change, item by item, with a box to leave any out - and the
  * one button that does it. Nothing changes until that button is pressed.
  */
-export function FixPreview({ kind, store, signals, onClose, onDone }: {
-  kind: CoachFixKind; store: StoreAccess; signals: CoachSignals; onClose: () => void; onDone: () => void;
+export function FixPreview({ kind, itemId, store, signals, onClose, onDone }: {
+  kind: CoachFixKind;
+  /** The one item the fix is about, when a tip named it: nothing else is in the list. */
+  itemId?: string;
+  store: StoreAccess; signals: CoachSignals; onClose: () => void; onDone: () => void;
 }) {
-  const quick = signals.quick ?? { expired: [], slow: [], unpaid: [] };
-  const rows = kind === 'remind'
+  // As it was when opened: the coach reads the shop again after a fix, and what was just done leaves its lists.
+  const [quick] = useState(() => {
+    const read = signals.quick ?? { expired: [], slow: [], unpaid: [] };
+    return itemId ? { ...read, slow: read.slow.filter((item) => item.id === itemId) } : read;
+  });
+  const [percent, setPercent] = useState<number>(() => (quick.slow.length === 1
+    ? suggestedCut(quick.slow[0]!.priceMinor, quick.slow[0]!.costMinor) : null) ?? 10);
+  const belowCost = (item: (typeof quick.slow)[number], off = percent) => Boolean(item.costMinor && cutPrice(item.priceMinor, off) < item.costMinor);
+  const rows: { id: string; title: string; detail: string; warn?: string }[] = kind === 'remind'
     ? quick.unpaid.map((order) => ({ id: order.orderId, title: order.item, detail: order.buyerName }))
-    : (kind === 'relist' ? quick.expired : quick.slow).map((item) => ({
+    : kind === 'relist' ? quick.expired.map((item) => ({ id: item.id, title: item.title, detail: rupees(item.priceMinor) }))
+    : quick.slow.map((item) => ({
       id: item.id, title: item.title,
-      detail: kind === 'reprice' ? `${rupees(item.priceMinor)} → ${rupees(cut(item.priceMinor))}` : rupees(item.priceMinor),
+      detail: `${rupees(item.priceMinor)} → ${rupees(cutPrice(item.priceMinor, percent))}${(item.saves ?? 0) > 0 ? ` · saved by ${item.saves}` : ''}`,
+      warn: belowCost(item) ? `Below your cost of ${rupees(item.costMinor!)}` : undefined,
     }));
-  const [picked, setPicked] = useState<Set<string>>(() => new Set(rows.map((row) => row.id)));
+  // A price that would go below cost starts unticked: selling at a loss is chosen, never slipped in.
+  const [picked, setPicked] = useState<Set<string>>(() => new Set(kind === 'reprice'
+    ? quick.slow.filter((item) => !belowCost(item)).map((item) => item.id) : rows.map((row) => row.id)));
+  const pickPercent = (next: number) => {
+    setPercent(next);
+    setPicked((now) => new Set([...now].filter((id) => !quick.slow.some((item) => item.id === id && belowCost(item, next)))));
+    // One item has nothing else to pick: a cut it can take ticks it again.
+    if (quick.slow.length === 1 && !belowCost(quick.slow[0]!, next)) setPicked(new Set([quick.slow[0]!.id]));
+  };
+  const savers = quick.slow.some((item) => picked.has(item.id) && (item.saves ?? 0) > 0);
   const [busy, setBusy] = useState(false);
   const [note, setNote] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
@@ -78,9 +96,10 @@ export function FixPreview({ kind, store, signals, onClose, onDone }: {
         const prices = new Map(quick.slow.map((item) => [item.id, item.priceMinor]));
         const answer = await api.batchListings(ids.map((id) => (kind === 'relist'
           ? { id, edit: { expiresAt: null } }
-          : { id, edit: { priceMinor: cut(prices.get(id) ?? 0) } })));
+          : { id, edit: { priceMinor: cutPrice(prices.get(id) ?? 0, percent) } })));
         const refused = answer.results.filter((entry) => !entry.ok);
-        setNote(`${plural(answer.done, 'item')} ${FIX_WORDS[kind].done}.`);
+        const told = kind === 'reprice' && quick.slow.some((item) => (item.saves ?? 0) > 0 && answer.results.some((entry) => entry.ok && entry.id === item.id));
+        setNote(`${plural(answer.done, 'item')} ${FIX_WORDS[kind].done}.${told ? ' Everyone who saved it was notified.' : ''}`);
         if (refused.length > 0) {
           setError(refused.map((entry) => `${rows.find((row) => row.id === entry.id)?.title ?? 'One item'}: ${entry.message ?? 'not changed'}`).join(' '));
         }
@@ -101,14 +120,23 @@ export function FixPreview({ kind, store, signals, onClose, onDone }: {
       <p className="coachx__muted">
         {kind === 'remind' ? 'Each buyer gets a friendly reminder in their bell. Untick anyone you want to leave out.'
           : kind === 'relist' ? 'These go back on sale as they were. Untick any you do not want to sell.'
-          : 'Each price drops by 10%, to a whole rupee. Untick any you want to keep as it is.'}
+          : `${savers ? 'Everyone who saved an item gets a notification about its new price. ' : ''}${rows.length > 1 ? 'Untick any you want to keep as it is.' : ''}`}
       </p>
+      {kind === 'reprice' && (
+        <div className="seg coachx__cuts" role="group" aria-label="How much to drop">
+          {CUT_PERCENTS.map((option) => (
+            <button key={option} type="button" aria-pressed={percent === option} className={percent === option ? 'is-on' : ''}
+              disabled={busy || Boolean(note)} onClick={() => pickPercent(option)}>{option}%</button>
+          ))}
+        </div>
+      )}
       <ul className="coachx__picks">
         {rows.map((row) => (
           <li key={row.id}>
             <label>
               <input type="checkbox" checked={picked.has(row.id)} onChange={() => toggle(row.id)} disabled={busy || Boolean(note)} />
-              <span className="coachx__picktext"><b>{row.title}</b><span>{row.detail}</span></span>
+              <span className="coachx__picktext"><b>{row.title}</b><span>{row.detail}</span>
+                {row.warn && <span className="coachx__pickwarn">{row.warn}</span>}</span>
             </label>
           </li>
         ))}
@@ -159,6 +187,9 @@ function recipientsFor(kind: ReplyKind, signals: CoachSignals): Recipient[] {
     case 'thank_repeat':
       return (signals.repeatBuyers ?? []).map((entry, index) => ({ key: `${index}`, name: entry.name, handle: entry.handle,
         text: replyText(kind, { shop, name: entry.name }) }));
+    case 'win_back':
+      return (signals.quietBuyers ?? []).map((entry, index) => ({ key: `${index}`, name: entry.name, handle: entry.handle,
+        text: replyText(kind, { shop, name: entry.name, item: entry.item }) }));
     case 'want_offer':
       return (signals.wants ?? []).filter((want) => want.match.kind === 'listing').map((want) => ({ key: want.id, name: 'the buyer', handle: null,
         text: replyText(kind, { shop, item: want.title }) }));
@@ -168,7 +199,7 @@ function recipientsFor(kind: ReplyKind, signals: CoachSignals): Recipient[] {
 const REPLY_TITLES: Record<ReplyKind, string> = {
   ask_review: 'Ask for reviews', low_review: 'Reply to a low review', dispute: 'Reply to a dispute',
   late_lot: 'Tell buyers about the delay', loyalty_near: 'Tell buyers about their reward', want_offer: 'Offer it to the buyer',
-  late_order: 'Tell buyers their order is late', thank_repeat: 'Thank your best buyers',
+  late_order: 'Tell buyers their order is late', thank_repeat: 'Thank your best buyers', win_back: 'Invite past buyers back',
 };
 
 /** Ready-to-send messages, one per person, each editable, with copy and open-chat buttons. */
