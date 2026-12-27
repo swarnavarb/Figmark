@@ -6100,7 +6100,8 @@ html:has(.shell--room), html:has(.shell--room) body { overscroll-behavior-y: non
 .learn__spot { flex: 1 0 86px; background: linear-gradient(var(--border-strong) 3px, var(--border) 3px) 0 100% / 100% 40px no-repeat; }
 .learn__spot:first-child { padding-left: var(--s2); }
 .learn__spot:last-child { padding-right: var(--s2); }
-.learn__pick { display: grid; justify-items: center; width: 100%; padding: 0 var(--s1); border: 0; background: none; color: inherit; font: inherit; cursor: pointer; }
+/* Holds the hidden "(toy free)" inside the row: left to the page, it widens the page in Safari. */
+.learn__pick { position: relative; display: grid; justify-items: center; width: 100%; padding: 0 var(--s1); border: 0; background: none; color: inherit; font: inherit; cursor: pointer; }
 .learn__mini { display: block; width: 68px; aspect-ratio: 200 / 250; transform-origin: 50% 100%; transition: transform var(--spring-bouncy-dur) var(--spring-bouncy); }
 .learn__ticket {
   max-width: 100%; height: 26px; margin: 8px 0 6px; padding: 0 9px; border-radius: 5px; overflow: hidden; line-height: 26px; text-overflow: ellipsis;
