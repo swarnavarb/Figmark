@@ -63,9 +63,10 @@ test('a guest who opens Sell sees what selling here is like, and signs up from t
   await dig.getByRole('button', { name: 'What do I need to pack?' }).click();
   await expect(dig.getByText('14 boxes')).toBeVisible();
 
-  // The list can be narrowed to one kind of feature.
-  await page.getByRole('group', { name: 'Show features about' }).getByRole('button', { name: 'Trust' }).click();
-  await expect(page.locator('.sellb__item')).toHaveCount(3);
+  // The buttons over the list go to their part of it, and leave the rest in place.
+  await page.getByRole('navigation', { name: 'More features' }).getByRole('button', { name: 'Trust' }).click();
+  await expect(page.getByRole('heading', { name: 'Be the seller people trust' })).toBeInViewport();
+  await expect(page.locator('.sellb__item')).toHaveCount(20);
 
   await page.getByRole('button', { name: 'Start selling' }).first().click();
   await expect(sheet.getByRole('tab', { name: 'Create account' })).toHaveAttribute('aria-selected', 'true');
