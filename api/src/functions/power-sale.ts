@@ -438,7 +438,96 @@ export async function advancePowerSale(
 
   if (!changed) return sale;
   sale.updatedAt = stamp;
-  return repository.savePowerSale(sale);
+  return keepPass(repository, sale, new Date(now));
+}
+
+/**
+ * Save what one pass did, against the sale as it is now rather than as it was
+ * when the pass read it: writing its posts takes a moment, and in that moment
+ * the shop may have called the sale off, or somebody pressed "Remind me".
+ *
+ * Called off meanwhile, it stays called off, and whatever this pass wrote is
+ * taken back the way `stop` takes back everything before it.
+ */
+async function keepPass(repository: Repo, sale: PowerSale, now: Date): Promise<PowerSale> {
+  let stopped = false;
+  const saved = await repository.mutatePowerSale(sale.sellerId, sale.id, (current) => {
+    stopped = current.status === 'cancelled';
+    if (stopped) return null;
+    return {
+      ...current,
+      status: current.status === 'done' ? 'done' : sale.status,
+      openedAt: current.openedAt ?? sale.openedAt,
+      headsUpAt: current.headsUpAt ?? sale.headsUpAt,
+      remindedAt: current.remindedAt ?? sale.remindedAt,
+      closingAt: current.closingAt ?? sale.closingAt,
+      closedAt: current.closedAt ?? sale.closedAt,
+      // Another pass may have got further: a time already written down stands.
+      items: sale.items.map((item, index) => {
+        const theirs = current.items[index];
+        return {
+          ...item,
+          postedAt: theirs?.postedAt ?? item.postedAt,
+          windowEndsAt: theirs?.windowEndsAt ?? item.windowEndsAt,
+          listingId: theirs?.listingId ?? item.listingId,
+          publicPostAt: theirs?.publicPostAt ?? item.publicPostAt,
+          liftedAt: theirs?.liftedAt ?? item.liftedAt,
+        };
+      }),
+      updatedAt: sale.updatedAt,
+    };
+  });
+  if (!saved) return sale;
+  if (stopped) return cleanUpStopped(repository, saved, sale, now);
+
+  // The notices this pass wrote went to the list as it read it. Whoever
+  // joined or left meanwhile is brought in line now.
+  const told = new Set(sale.reminders ?? []);
+  const asked = new Set(saved.reminders ?? []);
+  for (const userId of asked) if (!told.has(userId)) await remindOne(repository, saved, userId, true);
+  for (const userId of told) if (!asked.has(userId)) await remindOne(repository, saved, userId, false);
+  return saved;
+}
+
+/**
+ * Take back what was written ahead, hand what already dropped to the catalog,
+ * and write the sale down as closed. `written` is the copy that knows what was
+ * posted; `stopped` is the called-off sale itself.
+ */
+async function cleanUpStopped(repository: Repo, stopped: PowerSale, written: PowerSale, now = new Date()): Promise<PowerSale> {
+  await callOffAhead(repository, written, now);
+  await releaseItems(repository, written, now);
+  const at = now.toISOString();
+  return (await repository.mutatePowerSale(stopped.sellerId, stopped.id, (current) => ({
+    ...current,
+    openedAt: written.openedAt,
+    headsUpAt: written.headsUpAt,
+    remindedAt: written.remindedAt,
+    closingAt: written.closingAt,
+    // One that already dropped stays written down, whichever copy knows of it.
+    items: written.items.map((item, index) => {
+      const theirs = current.items[index];
+      return !item.listingId && theirs?.listingId && !later(theirs.postedAt, now.getTime()) ? theirs : item;
+    }),
+    closedAt: current.closedAt ?? at,
+    updatedAt: at,
+  }))) ?? stopped;
+}
+
+/**
+ * Call a sale off. Marked first, so a pass of the clock already under way
+ * finds it stopped when it comes to save; then tidied up. Null when it was
+ * over already - one marked but not yet tidied (`closedAt` still empty) can be
+ * asked for again.
+ */
+export async function stopSale(repository: Repo, sellerId: string, id: string): Promise<PowerSale | null> {
+  let over = false;
+  const marked = await repository.mutatePowerSale(sellerId, id, (current) => {
+    over = current.status === 'done' || (current.status === 'cancelled' && Boolean(current.closedAt));
+    return over ? null : { ...current, status: 'cancelled', updatedAt: new Date().toISOString() };
+  });
+  if (!marked || over) return null;
+  return cleanUpStopped(repository, marked, structuredClone(marked));
 }
 
 /** One item out: its listing and its post, both showing at `showAt`. */

@@ -30,6 +30,7 @@ import { availableManagers, feeGst, managerName, pickManager, quoteFee, recordFe
 import { isPaymentWayEmpty, orderMoney, upiProblem } from '../../../shared/payments.js';
 import { can } from '../../../shared/stores.js';
 import { getAuthService } from '../auth/index.js';
+import { ratingIsNews, ratingRefusal } from '../rating-guard.js';
 import { getRepository } from '../data/index.js';
 import { withOwners } from '../data/lot-owners.js';
 import { forwarderTookLot } from '../service-access.js';
@@ -1047,7 +1048,7 @@ async function storePage(request: HttpRequest, _context: InvocationContext) {
 /**
  * POST /api/service-store/{kind}/{ownerId}/reviews - rate the page itself.
  *
- * `{ stars, text }`. Anyone signed in who is not on the team, one each,
+ * `{ stars, text }`. Anyone with a confirmed email who is not on the team, one each,
  * replaced rather than added to. Ratings from finished jobs are separate,
  * written on the job, and shown as verified.
  */
@@ -1061,6 +1062,8 @@ async function rateStore(request: HttpRequest, _context: InvocationContext) {
   const store = owner ? storeOf(owner, kind) : null;
   if (!owner || !store || !isLive(store) || owner.suspended) return error(404, 'not_found', 'No such store.');
   if (rightsIn(owner, kind, user.id).length > 0) return error(400, 'own_store', 'You cannot rate your own store.');
+  const refused = await ratingRefusal(user);
+  if (refused) return refused;
 
   const input = await body<{ stars?: number; text?: string; photoUrls?: unknown }>(request);
   if (!input) return error(400, 'invalid_body', 'Request body must be JSON.');
@@ -1087,7 +1090,7 @@ async function rateStore(request: HttpRequest, _context: InvocationContext) {
   });
   await claimPhotos(photoUrls, `store_review:${reviewId}`);
   forgetPageStats(kind, owner.id);
-  await notify(repository, crewOf(owner, kind), {
+  if (await ratingIsNews(reviewId, Boolean(existing))) await notify(repository, crewOf(owner, kind), {
     kind: 'review_received',
     title: `${author?.displayName ?? 'Someone'} ${existing ? 'updated their rating of' : 'rated'} ${store.companyName} ${'★'.repeat(stars)}`,
     body: text.slice(0, 140),

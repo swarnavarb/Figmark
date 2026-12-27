@@ -23,7 +23,7 @@ function store() {
   const rows = new Map();
   let version = 0;
   const key = (name, partition, id) => `${name}/${partition}/${id}`;
-  const partitionOf = { forums: 'id', messages: 'threadId', comments: 'listingId', wants: 'buyerId', posts: 'channelId', wantSeekers: 'wantId', wantOffers: 'wantId', disputes: 'orderId', reviews: 'subjectId' };
+  const partitionOf = { forums: 'id', messages: 'threadId', comments: 'listingId', wants: 'buyerId', waitlist: 'listingId', powerSales: 'sellerId', posts: 'channelId', wantSeekers: 'wantId', wantOffers: 'wantId', disputes: 'orderId', reviews: 'subjectId' };
   const put = (at, doc) => { version += 1; rows.set(at, { doc: structuredClone(doc), etag: `"${version}"` }); return { resource: structuredClone(doc) }; };
   const container = (name) => ({
     items: {
@@ -85,6 +85,12 @@ await check('messages, comments, wants and posts are each changed where they are
   seed('wants', { id: 'x', buyerId: 'p', n: 0 });
   await Promise.all([1, 2, 3].map(() => repository.mutateWant('x', 'p', add)));
   assert.equal(read('wants', 'p', 'x').n, 3);
+  seed('waitlist', { id: 'x', listingId: 'p', n: 0 });
+  await Promise.all([1, 2, 3].map(() => repository.mutateWaitlistEntry('x', 'p', add)));
+  assert.equal(read('waitlist', 'p', 'x').n, 3);
+  seed('powerSales', { id: 'x', sellerId: 'p', n: 0 });
+  await Promise.all([1, 2, 3].map(() => repository.mutatePowerSale('p', 'x', add)));
+  assert.equal(read('powerSales', 'p', 'x').n, 3);
 });
 
 await check('one that is gone is null, one left alone is not written, and a refusal reaches the caller', async () => {

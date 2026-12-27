@@ -1586,6 +1586,10 @@ export class CosmosRepository implements Repository {
     return resource!;
   }
 
+  async mutateWaitlistEntry(id: string, listingId: string, change: (entry: WaitlistEntry) => WaitlistEntry | null): Promise<WaitlistEntry | null> {
+    return this.mutateIn('waitlist', listingId, id, change);
+  }
+
   async deleteWaitlistEntry(id: string, listingId: string): Promise<void> {
     try {
       await this.container('waitlist').item(id, listingId).delete();
@@ -1639,6 +1643,10 @@ export class CosmosRepository implements Repository {
   async savePowerSale(sale: PowerSale): Promise<PowerSale> {
     const { resource } = await this.container('powerSales').items.upsert<PowerSale>(sale);
     return resource!;
+  }
+
+  async mutatePowerSale(sellerId: string, id: string, change: (sale: PowerSale) => PowerSale | null): Promise<PowerSale | null> {
+    return this.mutateIn('powerSales', sellerId, id, change);
   }
 
   async listNotifications(userId: string, limit = 40, before?: string): Promise<Notification[]> {

@@ -2725,6 +2725,13 @@ await check('a listing photo removed before publishing is deleted from storage a
   assert.equal(other.jsonBody.discarded, false);
   assert.ok(await store.read(picked.blobName), 'it survived the stranger');
 
+  // An address that cannot be read is no photo of theirs, not a crash.
+  for (const url of ['/api/photos/%', '/api/photos/%E0%A4%A', '/api/photos/', 7]) {
+    const odd = await discardUpload(req({ headers: auth, body: { url } }), ctx);
+    assert.ok(odd.status < 500, `${url}: ${odd.status}`);
+    assert.notEqual(odd.jsonBody.discarded, true);
+  }
+
   const gone = await discardUpload(req({ headers: auth, body: { url: picked.url } }), ctx);
   assert.equal(gone.jsonBody.discarded, true);
   assert.equal(await store.read(picked.blobName), null);

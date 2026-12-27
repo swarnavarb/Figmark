@@ -10,6 +10,7 @@ import {
 import { REVIEW_PHOTO_MAX, type Listing, type Order, type Post, type StoreReview, type User, type Want } from '../../../shared/models.js';
 import { reviewRevealed } from '../../../shared/orders.js';
 import { getAuthService } from '../auth/index.js';
+import { ratingRefusal } from '../rating-guard.js';
 import { getRepository } from '../data/index.js';
 import {
   addLink, deleteDna, dnaForItem, dnaForWant, dnaIndex, dnasForListing, dnasForPost, dnasLinked, findBackground, foldDna, getDna, isShown,
@@ -648,7 +649,7 @@ async function search(request: HttpRequest, _context: InvocationContext) {
 /**
  * POST /api/dna/view/{id}/reviews - review the product, or replace your own.
  *
- * Anybody signed in may; one each. Whoever bought it here is shown as an owner,
+ * Anybody with a confirmed email may; one each. Whoever bought it here is shown as an owner,
  * with the shop they bought it from - worked out when it is read, from their
  * orders, never stored on the review.
  */
@@ -658,6 +659,8 @@ async function writeReview(request: HttpRequest, _context: InvocationContext) {
   const repository = await getRepository();
   const dna = await getDna(repository, request.params.id ?? '');
   if (!dna) return error(404, 'not_found', 'No such product.');
+  const refused = await ratingRefusal(user);
+  if (refused) return refused;
 
   let body: { rating?: number; body?: string; photoUrls?: unknown };
   try {

@@ -22,7 +22,7 @@ await useFixtures();
 const dist = new URL('../api/dist/', import.meta.url);
 const fns = new URL('api/src/functions/', dist);
 const dna = await import(new URL('shared/dna.js', dist));
-const { loginRoute: login } = await import(new URL('auth-routes.js', fns));
+const { loginRoute: login, signupRoute } = await import(new URL('auth-routes.js', fns));
 const routes = await import(new URL('dna-routes.js', fns));
 const { forgetCatalogue } = await import(new URL('catalog-routes.js', fns));
 const { forgetDnaIndex } = await import(new URL('api/src/dna.js', dist));
@@ -270,6 +270,15 @@ await check('a review needs words and a sign-in', async () => {
   assert.equal(bare.status, 400);
   const anon = await routes.dnaReviewRoute(req({ params: { id: panda.id }, body: { rating: 5, body: 'Great shoe, fits true to size.' } }), ctx);
   assert.equal(anon.status, 401);
+  // And somebody: an account whose email was never confirmed is not one yet.
+  const made = await signupRoute(req({ body: {
+    acceptTerms: true, displayName: 'Nobody Yet', email: 'nobody-yet@figmark.example', phone: '+919000071234', password: 'longenough1',
+  } }), ctx);
+  const unproven = await routes.dnaReviewRoute(req({
+    headers: { authorization: `Bearer ${made.jsonBody.token}` }, params: { id: panda.id }, body: { rating: 1, body: 'Great shoe, fits true to size.' },
+  }), ctx);
+  assert.equal(unproven.status, 403, JSON.stringify(unproven.jsonBody));
+  assert.equal(unproven.jsonBody.error, 'verification_required');
 });
 
 let split;

@@ -246,12 +246,12 @@ async function remind(request: HttpRequest, _context: InvocationContext) {
     return error(409, 'already_live', 'It has already started - head to the channel.');
   }
   const on = body.on !== false;
-  const others = (sale.reminders ?? []).filter((who) => who !== user.id);
-  const saved = await repository.savePowerSale({
-    ...sale,
-    reminders: on ? [...others, user.id] : others,
-    updatedAt: new Date().toISOString(),
+  // Changed in place: everybody who taps in the same second is on the list.
+  const saved = await repository.mutatePowerSale(sellerId, id, (current) => {
+    const others = (current.reminders ?? []).filter((who) => who !== user.id);
+    return { ...current, reminders: on ? [...others, user.id] : others, updatedAt: new Date().toISOString() };
   });
+  if (!saved || saved.status !== 'running') return error(404, 'not_found', 'That drop is not on.');
   // The first item may already be written ahead, its reminders held for it.
   await remindOne(repository, saved, user.id, on);
   const [shop, drives] = await Promise.all([repository.getUserById(sellerId), drivesFor(repository)]);
