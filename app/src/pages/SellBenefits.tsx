@@ -424,8 +424,8 @@ export function SellBenefits() {
       </section>
 
       <section className="sellb__end">
-        <h2>Your first listing is free. So is the next one.</h2>
-        <p>Create an account, verify yourself, add your UPI ID and list an item.</p>
+        <h2>Listing is always free. List as many items as you like.</h2>
+        <p>You pay a small fee only when something sells. Create an account, verify yourself, add your UPI ID and start listing.</p>
         <div className="sellb__acts">
           <button type="button" className="btn btn--lg" onClick={join}>Start selling</button>
           <Link to="/learn?tab=sell" className="btn btn--lg btn--ghost">Read the selling guide</Link>
