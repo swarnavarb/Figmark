@@ -1,7 +1,9 @@
 import type { CSSProperties, ReactNode } from 'react';
+import { useSearchParams } from 'react-router-dom';
 import { BackBar } from './ScrollManager';
 import { Spinner } from './Spinner';
 import { brandHueFor } from '../format';
+import { toursFor } from '../tours';
 
 /**
  * Every page's own skeleton: what the page will be, drawn before its data is.
@@ -466,6 +468,76 @@ export function FeedSkeletonParts({ daily = true }: { daily?: boolean }) {
   );
 }
 
+/** A shimmer that sits in a line of text and takes that line's height. */
+function Word({ w, h = 11 }: { w: number | string; h?: number }) {
+  return <S className="psk-inline" w={w} h={h} style={{ maxWidth: '100%' }} />;
+}
+
+/**
+ * Learn: its row or rail of tabs, the guide's name, the tours, what is in the
+ * guide, then the guide. The tours are the app's own words, so they are
+ * written in; which of them show depends on the tab in the address.
+ */
+function LearnSkeleton() {
+  const [params] = useSearchParams();
+  const asked = params.get('tab');
+  // 'start' is the first tab of the guide the app ships with.
+  const tours = toursFor(asked ?? '', !asked || asked === 'start');
+  return (
+    <main className="page psk learn">
+      <div className="learn__rail" aria-hidden="true">
+        <p className="learn__railhead">Learn</p>
+        {[30, 24, 60, 24, 52, 38, 42, 58].map((w, i) => (
+          <span key={i} className="learn__tab">
+            <span className="learn__icon"><S w="1.25em" h="1em" /></span>
+            <span className="learn__label"><Word w={w} h={10} /></span>
+          </span>
+        ))}
+      </div>
+      <div className="learn__body">
+        <div className="learn__head">
+          <span className="learn__bigicon" aria-hidden="true"><S w="1em" h="1em" r={8} /></span>
+          <div>
+            <h1>Learn: <Word w={90} h={20} /></h1>
+            <p className="learn__intro" aria-hidden="true"><Word w={290} /> <Word w={100} /></p>
+          </div>
+        </div>
+        {tours.length > 0 && (
+          <ul className="tourblocks" aria-hidden="true">
+            {tours.map(({ to, sky, title, text }) => (
+              <li key={to}>
+                <div className="tourblock" style={{ backgroundColor: sky }}>
+                  <svg viewBox="0 0 160 118" className="tourblock__art" />
+                  <span className="tourblock__words"><b>{title}</b><span>{text}</span></span>
+                </div>
+              </li>
+            ))}
+          </ul>
+        )}
+        <div className="learn__toc" aria-hidden="true">
+          <b>In this guide</b>
+          <ol>{[110, 124, 104, 116, 170].map((w, i) => <li key={i}><Word w={w} /></li>)}</ol>
+        </div>
+        <div className="learn__section" aria-hidden="true">
+          <h2><Word w={150} h={18} /></h2>
+          <Lines n={6} gap={12} />
+        </div>
+        <div className="learn__section" aria-hidden="true">
+          <h2><Word w={180} h={18} /></h2>
+          <div className="learn__steps">
+            {[0, 1].map((i) => (
+              <div key={i} className="learn__step">
+                <S w={28} h={28} r="50%" />
+                <div className="learn__stepbody"><h3><Word w="46%" h={13} /></h3><Lines n={2} gap={12} /></div>
+              </div>
+            ))}
+          </div>
+        </div>
+      </div>
+    </main>
+  );
+}
+
 const SHAPES = {
   /* The Buy tab, top to bottom as FeedPage draws it: the loot of the day, the
      Drops stage, the square category badges, how it is sold, the filter
@@ -799,18 +871,7 @@ const SHAPES = {
       <Card h={90}><h2 style={{ margin: 0 }}>Each sale</h2><S w="70%" h={10} /></Card>
     </div>
   ),
-  learn: () => (
-    <main className="page psk">
-      <div className="psk-learn">
-        <span className="psk-lines">{Array.from({ length: 4 }, (_, i) => <S key={i} w={62} h={50} r={10} />)}</span>
-        <span className="psk-lines" style={{ flex: 1 }}>
-          <span className="psk-row"><S w={48} h={48} r={12} /><S w="40%" h={24} /></span>
-          <Lines n={6} />
-          <Card h={220}><S w="40%" h={9} /><Lines n={8} h={10} /></Card>
-        </span>
-      </div>
-    </main>
-  ),
+  learn: () => <LearnSkeleton />,
   legal: () => (
     <main className="page psk" style={{ maxWidth: 720 }}>
       <S h={52} r={12} />

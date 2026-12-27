@@ -1,17 +1,4 @@
 /* Moved from styles.css: rules only this chunk's code can match. */
-.learn__rail {
-  position: sticky; top: calc(var(--nav-h) + 8px); display: grid; gap: 6px;
-  max-height: calc(100vh - var(--nav-h) - var(--tabbar-h) - 24px);
-  max-height: calc(100dvh - var(--nav-h) - var(--tabbar-h) - 24px); overflow-y: auto; scrollbar-width: none;
-}
-.learn__rail::-webkit-scrollbar { display: none; }
-.learn__tab {
-  display: grid; justify-items: center; gap: var(--s1); padding: 10px var(--s1); border-radius: var(--r-md); cursor: pointer;
-  border: 1px solid var(--border); background: var(--surface); color: var(--text-dim);
-  font: inherit; font-size: var(--t-2xs); font-weight: var(--w-semi); text-align: center;
-}
-.learn__body { min-width: 0; display: grid; gap: 18px; padding-bottom: var(--s6); }
-.learn__head { display: flex; gap: var(--s3); align-items: flex-start; }
 .learn__figure { margin: var(--s1) 0 0; display: grid; gap: 6px; }
 
 /*
@@ -19,52 +6,8 @@
  * chunk rather than in front of every page. Split out of styles.css by
  * where each class is used; see the note at the top of styles.css.
  */
-.learn__railhead { display: none; margin: 0 0 var(--s1); font-family: var(--mono); font-size: var(--t-2xs); letter-spacing: 0.12em; text-transform: uppercase; color: var(--text-faint); }
-.learn__tab:hover { border-color: var(--border-strong); color: var(--text); }
-.learn__tab.is-on { background: var(--violet-soft); border-color: var(--violet-line); color: var(--text); }
-.learn__icon { font-size: calc(22px * var(--text-scale)); line-height: 1; }
-.learn__label { line-height: 1.2; overflow-wrap: anywhere; }
-/* A phone gives its whole width to the guide: the sections are a row along the top. */
-@media (max-width: 719px) {
-  .learn__rail {
-    display: flex; gap: 8px; max-height: none; overflow: auto hidden; z-index: 5;
-    margin: 0 calc(var(--page-pad) * -1) 14px; padding: 8px var(--page-pad); background: var(--bg);
-  }
-  .learn__tab { display: inline-flex; flex: none; align-items: center; gap: 6px; min-height: 40px; padding: 0 14px; border-radius: var(--r-pill); font-size: var(--t-sm); }
-  .learn__icon { font-size: calc(16px * var(--text-scale)); }
-}
-/* On a phone the rail already shows the icon, so the header gives its width to the words. */
-.learn__bigicon {
-  width: 52px; height: 52px; flex: none; display: grid; place-items: center; font-size: calc(28px * var(--text-scale));
-  border-radius: var(--r-lg); background: var(--surface-2); border: 1px solid var(--border);
-}
-.learn__intro { margin: 6px 0 0; color: var(--text-dim); }
-.learn__toc { padding: var(--s3) 14px; border-radius: var(--r-lg); background: var(--surface); border: 1px solid var(--border); }
-.learn__toc a:hover { text-decoration: underline; }
 .learn__shot {
   display: block; padding: 0; border: 1px solid var(--border-strong); border-radius: var(--r-md); overflow: hidden;
   background: var(--bg); cursor: zoom-in; max-width: 320px;
 }
 .learn__updated { margin: 0; font-size: var(--t-xs); }
-@media (min-width: 720px) {
-  .learn__railhead { display: block; }
-  .learn__tab { grid-template-columns: 28px 1fr; justify-items: start; align-items: center; padding: 10px var(--s3); font-size: var(--t-sm); text-align: left; }
-  .learn__icon { font-size: var(--t-lg); }
-}
-@media (max-width: 719px) {
-  .learn__bigicon { display: none; }
-}
-
-/* The blocks that open the tours: a row each on a phone, side by side on a desk. */
-.tourblocks { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 230px), 1fr)); gap: var(--s3); margin: 0; padding: 0; list-style: none; }
-.tourblock { position: relative; display: grid; grid-template-columns: 112px 1fr 24px; align-items: center; gap: var(--s3); height: 100%; padding: var(--s3) var(--s4) var(--s3) var(--s3); border-radius: var(--r-lg); color: #FFFFFF; transition: transform 160ms var(--ease-out); }
-.tourblock:active { transform: scale(0.98); }
-.tourblock:focus-visible { outline: 3px solid var(--text); outline-offset: 3px; }
-.tourblock__art { display: block; width: 100%; }
-.tourblock__words b { display: block; font: 700 var(--t-lg)/1.15 var(--display); text-wrap: balance; }
-.tourblock__words span { display: block; margin-top: 5px; font-size: var(--t-sm); opacity: 0.92; text-wrap: pretty; }
-.tourblock__go { display: grid; place-items: center; }
-@media (min-width: 900px) {
-  .tourblocks > li:not(:only-child) .tourblock { grid-template-columns: 1fr 24px; align-content: start; align-items: start; gap: var(--s3) var(--s2); padding: var(--s4); }
-  .tourblocks > li:not(:only-child) .tourblock__art { grid-column: 1 / -1; width: min(100%, 190px); margin: 0 auto; }
-}
