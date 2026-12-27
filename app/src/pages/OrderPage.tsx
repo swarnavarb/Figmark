@@ -40,6 +40,7 @@ import { LotPhaseBadge } from '../components/LotName';
 import { Ladder } from '../components/Ladder';
 import { ReportButton } from '../components/ReportButton';
 import { ProofPicker } from '../components/ProofPicker';
+import { Lightbox } from '../components/Lightbox';
 import { PaymentHistory } from '../components/MoneyParts';
 import { creditLeft, onlyCreditPaid, orderMoney } from '@shared/payments';
 import { HOLD_MINUTES } from '@shared/stock-holds';
@@ -2317,6 +2318,7 @@ function SettleClaim({ order, busy, onAnswer, onCancel }: {
   onCancel: () => void;
 }) {
   const [denying, setDenying] = useState(false);
+  const [viewing, setViewing] = useState(false);
   const [reason, setReason] = useState('');
   // Nothing was ever paid on it: an unchecked "I paid" is all that holds the
   // item, so the seller decides whether the buyer gets another try.
@@ -2371,11 +2373,14 @@ function SettleClaim({ order, busy, onAnswer, onCancel }: {
           <dl className="kv"><dt>Said to be paid</dt><dd>{timeAgo(claim.claimedAt)}</dd></dl>
         )}
         {claim?.screenshot ? (
-          <img loading="lazy" decoding="async" src={claim.screenshot} alt="The buyer's payment confirmation" className="proof" />
+          <button type="button" className="claimcard__proof" onClick={() => setViewing(true)} aria-label="View the buyer's screenshot in full">
+            <img decoding="async" src={claim.screenshot} alt="The buyer's payment confirmation" />
+          </button>
         ) : (
           <p className="faint" style={{ margin: 0 }}>No screenshot — they gave a reference only.</p>
         )}
       </div>
+      {viewing && claim?.screenshot && <Lightbox photos={[claim.screenshot]} start={0} plain onClose={() => setViewing(false)} />}
 
       <p className="faint" style={{ margin: 0 }}>
         Check your own account before answering. Accepting is you saying this {formatMoney(sentMinor, order.currency)} is there.
