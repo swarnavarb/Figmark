@@ -25,6 +25,13 @@
   background: linear-gradient(135deg, var(--violet), #9333EA);
   box-shadow: 0 6px 20px rgba(124, 58, 237, 0.35);
 }
+/* Its space is kept from the start: a picture arriving late would push the
+   answer under it down, away from the finger already on its way. */
+.claimcard__proof {
+  display: block; width: 100%; max-width: 320px; height: 300px; padding: 0; overflow: hidden;
+  border: 1px solid var(--border); border-radius: var(--r-md); background: var(--surface-2); cursor: zoom-in;
+}
+.claimcard__proof img { display: block; width: 100%; height: 100%; object-fit: contain; }
 .claimcard__label { font-size: var(--t-sm); font-weight: var(--w-semi); color: rgba(245, 243, 255, 0.85); }
 .claimcard__amount { font-size: var(--t-xl); font-weight: var(--w-bold); color: #FFFFFF; letter-spacing: -0.02em; }
 .disputebar--done:hover { color: var(--text); }
