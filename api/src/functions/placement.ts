@@ -2,7 +2,7 @@ import { noteHabit } from '../habits.js';
 import { changeOrder, changeUser } from '../change.js';
 import { termsFor } from '../billing.js';
 import { defaultAddress, shipToFrom } from '../../../shared/shipping.js';
-import { shopRefusal } from '../../../shared/shop-status.js';
+import { sellerRefusal } from '../../../shared/shop-status.js';
 import { BANNED_FROM_BUYING, isBanned } from '../../../shared/shop-bans.js';
 import { randomUUID } from 'node:crypto';
 import type { Listing, Order, WaitlistEntry } from '../../../shared/models.js';
@@ -303,7 +303,7 @@ export async function placeOrder(
   const listing = fetched!;
   // A paused or stopped shop takes no orders, even from a checkout opened before it closed.
   const shopOwner = await repository.getUserById(order.sellerId);
-  const shopClosed = shopRefusal(shopOwner?.sellerProfile?.orderStatus);
+  const shopClosed = sellerRefusal(shopOwner);
   if (shopClosed) return { code: 'unavailable', message: shopClosed };
   if (isBanned(shopOwner, order.buyerId, 'buy')) return { code: 'unavailable', message: BANNED_FROM_BUYING };
 
@@ -799,7 +799,7 @@ export async function holdStock(repository: Repo, order: Order): Promise<HoldRes
   if (unavailable) return { code: 'unavailable', message: unavailable };
   const listing = fetched!;
   const shopOwner = await repository.getUserById(order.sellerId);
-  const shopClosed = shopRefusal(shopOwner?.sellerProfile?.orderStatus);
+  const shopClosed = sellerRefusal(shopOwner);
   if (shopClosed) return { code: 'unavailable', message: shopClosed };
   if (isBanned(shopOwner, order.buyerId, 'buy')) return { code: 'unavailable', message: BANNED_FROM_BUYING };
   const preOrderRefused = await preOrderBlock(repository, listing, order);

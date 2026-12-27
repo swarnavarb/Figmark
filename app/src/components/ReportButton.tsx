@@ -31,6 +31,7 @@ export function ReportButton({ targetType, targetId, parentId, mine, moderation,
 
   return (
     <span className="reportbtn">
+      {moderation?.underDispute && <span className="badge badge--warn" title="A community manager is deciding a dispute about this">Under dispute</span>}
       {validated && <span className="badge badge--ok" title="An operator checked this at its author's request">✓ Validated</span>}
       {/* Your own validated words need nothing more; everything else gets the menu. */}
       {!(validated && mine) && (sent && mine ? (

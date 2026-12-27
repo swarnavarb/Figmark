@@ -11,6 +11,7 @@ import { PAGE_HEADERS } from '../page-headers.js';
 import { getRepository } from '../data/index.js';
 import { getPhotoStore, ownPhotoName } from '../storage/index.js';
 import { resolveInvite } from '../share.js';
+import { moderation } from '../moderation.js';
 import { config } from '../config.js';
 import { error, handler } from './http.js';
 import { cardSvg, renderCard } from '../og-card.js';
@@ -258,7 +259,7 @@ async function metaFor(repository: Repo, origin: string, url: URL): Promise<Meta
   }
   if (kind === 's' && first === 'p' && second) {
     const found = await repository.getByHandle(second);
-    if (!found || found.service) return fallbackMeta;
+    if (!found || found.service || found.user.suspended) return fallbackMeta;
     const back = `/${encodeURIComponent(second)}${carried(url)}`;
     const { user, isStore } = found;
     if (isStore && user.sellerProfile) {
@@ -302,7 +303,8 @@ async function metaFor(repository: Repo, origin: string, url: URL): Promise<Meta
   if (kind === 's' && first === 'x' && second && segments[3]) {
     const post = await repository.getPost(second, segments[3]);
     // Only what anybody may read: a broadcast or a forum post, never a room message.
-    if (!post || (post.channel === 'seller' && (post.reach ?? 'feed') !== 'feed')) return fallbackMeta;
+    if (!post || (post.channel === 'seller' && (post.reach ?? 'feed') !== 'feed')
+      || (await moderation(repository)).hides(post)) return fallbackMeta;
     const photo = post.photoUrl ?? post.photoUrls?.[0] ?? null;
     const words = post.body.replace(/\s+/g, ' ').trim();
     return {

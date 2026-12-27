@@ -1035,7 +1035,7 @@ async function following(request: HttpRequest, _context: InvocationContext) {
     && (paged.next === null || !oldest || post.createdAt >= oldest));
   const otherIds = new Set(othersHere.map((post) => post.id));
   // Games that have come due are settled before they are drawn: only what is about to be shown.
-  const ownFeed = await settleDue([...paged.posts, ...othersHere]
+  const ownFeed = await settleDue([...paged.posts.filter((post) => !moderated.isSuspended(post.channelId) && !moderated.isSuspended(post.authorId)), ...othersHere]
     .sort((a, b) => b.createdAt.localeCompare(a.createdAt) || b.id.localeCompare(a.id)), now, repository);
 
   // Debates this viewer voted in, closed lately: the ending of an argument
@@ -1044,7 +1044,7 @@ async function following(request: HttpRequest, _context: InvocationContext) {
     && post.poll.closesAt < new Date(now).toISOString()
     && now - Date.parse(post.poll.closesAt) < RESULT_WINDOW_MS
     && post.poll.options.some((option) => option.voterIds.includes(user.id))
-    && !screen.hidden.has(post.id));
+    && !screen.hidden.has(post.id) && !moderated.hides(post));
   const results = await settleDue(voted, now, repository);
   const resultIds = new Set(results.map((post) => post.id));
 
@@ -1114,7 +1114,7 @@ function othersFor(
     && post.authorId !== userId && post.channelId !== userId
     && !watched.has(post.channelId) && !watched.has(post.authorId)
     && now - Date.parse(post.createdAt) < OTHERS_WINDOW_MS
-    && !moderated.isRemoved('post', post.id) && !screens(screen, post));
+    && !moderated.hides(post) && !screens(screen, post));
   if (fresh.length <= OTHERS_ALL) return fresh;
   const index = indexOf(recent, engagedActors, topicKeysOf);
   const byId = new Map(recent.map((post) => [post.id, post]));
@@ -1406,7 +1406,7 @@ async function discover(request: HttpRequest, _context: InvocationContext) {
   const taken = engagedBy(reader, index, byId);
   const affinity = taken.channels;
 
-  const removed = (post: Post) => moderated.isRemoved(post.channel === 'forum' ? 'forum_post' : 'post', post.id);
+  const removed = (post: Post) => moderated.hides(post);
   const reported = (post: Post) => moderated.mark(post.channel === 'forum' ? 'forum_post' : 'post', post.id, null).underReview;
   const L = T.lift;
   /** How much this reader's own signals move a post. */
@@ -1859,7 +1859,7 @@ async function personPosts(request: HttpRequest, _context: InvocationContext) {
   const repository = await getRepository();
   const auth = await getAuthService();
   const viewer = await auth.getCurrentUser(request);
-  const open = (await repository.listPostsByAuthor(id))
+  const open = (await moderation(repository)).isSuspended(id) ? [] : (await repository.listPostsByAuthor(id))
     .filter((post) => post.channel === 'forum' || Boolean(post.wallOf)
       || (post.channel === 'seller' && post.channelId === id && (post.reach ?? 'feed') === 'feed'))
     .sort((a, b) => b.createdAt.localeCompare(a.createdAt))
@@ -1893,7 +1893,7 @@ async function channels(request: HttpRequest, _context: InvocationContext) {
   // Only a shop has a channel. A person's page is where their own posts live;
   // a channel is a shopfront's address book, and giving one to every account
   // would fill this list with rooms nobody has any reason to open.
-  const shops = candidates.filter((account: User) => account.sellerProfile);
+  const shops = candidates.filter((account: User) => account.sellerProfile && !account.suspended);
 
   const rowFrom = (seller: User, posts: Post[]) => {
     const latest = posts[0] ?? null;
@@ -1934,7 +1934,7 @@ async function channels(request: HttpRequest, _context: InvocationContext) {
   const recent = (await repository.listRecentPosts(200))
     .filter((post) => post.channel === 'seller' && !mineToo.includes(post.channelId));
   const strangers = new Map((await repository.listUsersByIds([...new Set(recent.map((post) => post.channelId))]))
-    .filter((owner) => owner.sellerProfile)
+    .filter((owner) => owner.sellerProfile && !owner.suspended)
     .map((owner) => [owner.id, owner]));
   const byRoom = new Map<string, Post[]>();
   for (const post of recent) {
@@ -2012,8 +2012,8 @@ async function channelThread(request: HttpRequest, _context: InvocationContext) 
   const forum = await repository.getForum(channelId);
   const seller = forum ? null : await repository.getUserById(channelId);
 
-  if (!forum && !seller?.sellerProfile) {
-    return error(404, 'not_found', 'Only a shop has a channel.');
+  if (!forum && (!seller?.sellerProfile || (seller.suspended && !can(seller, viewer.id, 'posts')))) {
+    return error(404, 'not_found', 'There is no forum or channel here. The link may be mistyped, or it has closed.');
   }
   if (!forum && actor.storeId && actor.storeId !== channelId) return shopsStayHome();
 
@@ -3053,6 +3053,12 @@ export async function mayRead(post: Post, userId: string, repository: Repo): Pro
   return (await repository.listFollowedSellerIds(userId)).includes(post.channelId);
 }
 
+/** Whether a post speaks for a suspended account, so nobody is shown it until that is lifted. */
+export async function fromSuspended(post: Post, repository: Repo): Promise<boolean> {
+  const { isSuspended } = await moderation(repository);
+  return isSuspended(post.channelId) || isSuspended(post.authorId);
+}
+
 /**
  * GET /api/social/posts/{channel}/{id} - one post and everything said under it.
  *
@@ -3069,7 +3075,7 @@ async function readPost(request: HttpRequest, _context: InvocationContext) {
   const post = channelId && postId ? await repository.getPost(channelId, postId) : null;
   const actor = user ? await actorFor(request, user, repository) : GUEST;
   if (!actor) return notYours();
-  if (!post) return noPost();
+  if (!post || await fromSuspended(post, repository)) return noPost();
   if (!(await mayRead(post, user?.id ?? GUEST.userId, repository))) return followFirst();
   // Opened after its time was up: settled now, so the page shows the result.
   const current = isDue(post, Date.now()) ? (await settleDebates([post], repository))[0]! : post;
@@ -3794,7 +3800,7 @@ async function search(request: HttpRequest, _context: InvocationContext) {
     Number(!(name.toLowerCase().startsWith(needle) || (handle ?? '').startsWith(needle)));
 
   const people = everyone
-    .filter((person) => person.id !== user.id && person.username && hit(person.displayName, person.username))
+    .filter((person) => person.id !== user.id && !person.suspended && person.username && hit(person.displayName, person.username))
     .map((person) => ({
       id: person.id,
       name: person.displayName,
@@ -3805,7 +3811,7 @@ async function search(request: HttpRequest, _context: InvocationContext) {
     .sort((a, b) => rank(a.name, a.handle) - rank(b.name, b.handle) || a.name.localeCompare(b.name))
     .slice(0, 12);
   const shops = everyone
-    .filter((owner) => owner.sellerProfile
+    .filter((owner) => owner.sellerProfile && !owner.suspended
       && hit(owner.sellerProfile.storefrontName, owner.sellerProfile.username, owner.sellerProfile.bio))
     .map((owner) => ({
       id: owner.id,
@@ -4381,7 +4387,7 @@ async function allSpreads(request: HttpRequest, _context: InvocationContext) {
     moderation(repository),
   ]);
   const shown = spreadsOf(games.filter((post) => post.referral && !post.repostOf && !post.wallOf
-    && (post.reach ?? 'feed') === 'feed' && !moderated.isRemoved('post', post.id)), now, SPREADS_ALL);
+    && (post.reach ?? 'feed') === 'feed' && !moderated.hides(post)), now, SPREADS_ALL);
   return json(200, { spreads: await decorate(shown, repository, actor) });
 }
 

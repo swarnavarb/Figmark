@@ -18,6 +18,8 @@ import { getRepository } from '../data/index.js';
 import { limited, tooFast } from '../rate-limit.js';
 import { ownPhotos } from '../storage/index.js';
 import { StaleWriteError } from '../data/concurrency.js';
+import { changeUser } from '../change.js';
+import { worksFor } from '../crew.js';
 import { dropPublicCopy, keepUploadedProof, requestProof } from '../storage/proofs.js';
 import { mapLimit } from '../data/lot-view.js';
 import { claimPhotos } from '../storage/release.js';
@@ -106,7 +108,8 @@ function requestView(request: ServiceRequest, side: 'store' | 'customer', store:
   return {
     request,
     side,
-    actions: requestActions(request, side),
+    // Somebody who has joined the crew since has nothing impartial to say about it.
+    actions: requestActions(request, side).filter((action) => action !== 'review' || !(store.team ?? []).some((row) => row.userId === request.customerId)),
     due: requestDueMinor(request),
     /** What is still to pay once any confirmed part payments are taken off. */
     left: request.payment?.confirmedAt ? 0 : requestLeftMinor(request),
@@ -134,7 +137,7 @@ async function submitRequest(request: HttpRequest, _context: InvocationContext) 
   const found = await storeAt(repository, request.params.kind, request.params.ownerId);
   if (!found || !isLive(found.store) || found.owner.suspended) return error(404, 'not_found', 'No such store.');
   const { kind, owner, store, key } = found;
-  if (owner.id === user.id) return error(400, 'own_store', 'This is your own store.');
+  if (worksFor(owner, user.id, kind)) return error(400, 'own_store', 'This is your own store.');
   const input = await body<{
     subjectId?: string; optionId?: string | null; planId?: string | null; answers?: Record<string, unknown>;
     addonIds?: string[]; external?: boolean; quoteId?: string | null;
@@ -618,6 +621,7 @@ async function actOnRequest(request: HttpRequest, _context: InvocationContext) {
   if (!input?.action || !(Object.hasOwn(REQUEST_MOVES, input.action) || Object.hasOwn(ARRIVAL_MOVES, input.action))) return error(400, 'invalid_action', 'Unknown move.');
   const action = input.action;
   if (!requestActions(doc, side).includes(action)) return error(409, 'not_now', 'That cannot be done on this request right now.');
+  if (action === 'review' && worksFor(owner, user.id, kind)) return error(403, 'own_store', 'You work for this store, so you cannot rate it.');
   const actor = await repository.getUserById(user.id);
   const byName = actor?.displayName ?? user.displayName;
   const now = new Date().toISOString();
@@ -1008,7 +1012,15 @@ async function actOnRequest(request: HttpRequest, _context: InvocationContext) {
     if (undo) await undo();
     throw err;
   }
-  for (const step of after) await step();
+  // The move is saved: what follows it is done as far as it can be, and never
+  // told to them as a move that did not happen.
+  for (const step of after) {
+    try {
+      await step();
+    } catch (err) {
+      console.error('A step after a request moved did not finish', doc.id, action, err);
+    }
+  }
 
   if (told) {
     const audience = told.to === 'customer' ? [doc.customerId] : crewIds(owner, kind);
@@ -1125,19 +1137,22 @@ const rupeesOf = (minor: number) => `₹${(minor / 100).toLocaleString('en-IN', 
  */
 async function settlePiece(repository: Repo, ownerId: string, doc: ServiceRequest, to: 'sold' | 'release') {
   if (!doc.piece) return;
-  const owner = await repository.getUserById(ownerId);
-  const profile = owner?.artistProfile;
-  if (!owner || !profile) return;
   const now = new Date().toISOString();
-  let changed = false;
-  const portfolio = (profile.portfolio ?? []).map((piece) => {
-    if (piece.id !== doc.piece!.id || piece.heldFor !== doc.id) return piece;
-    changed = true;
-    return to === 'sold' ? { ...piece, heldFor: null, soldAt: now } : { ...piece, heldFor: null };
+  // The request is already saved, so this has to land whoever else is saving
+  // the studio: given up on, the piece would stay reserved for nobody.
+  const saved = await changeUser(repository, ownerId, (owner) => {
+    const profile = owner.artistProfile;
+    if (!profile?.portfolio?.some((piece) => piece.id === doc.piece!.id && piece.heldFor === doc.id)) return null;
+    return {
+      ...owner,
+      artistProfile: {
+        ...profile,
+        portfolio: profile.portfolio.map((piece) => (piece.id !== doc.piece!.id || piece.heldFor !== doc.id ? piece
+          : to === 'sold' ? { ...piece, heldFor: null, soldAt: now } : { ...piece, heldFor: null })),
+      },
+    };
   });
-  if (!changed) return;
-  await repository.updateUser({ ...owner, artistProfile: { ...profile, portfolio } });
-  forgetPageStats('artist', ownerId);
+  if (saved) forgetPageStats('artist', ownerId);
 }
 
 /**
@@ -1660,7 +1675,7 @@ async function askQuote(request: HttpRequest, _context: InvocationContext) {
   const found = await storeAt(repository, request.params.kind, request.params.ownerId);
   if (!found || found.kind !== 'forwarder' || !isLive(found.store) || found.owner.suspended) return error(404, 'not_found', 'No such store.');
   const { kind, owner, store, key } = found;
-  if (owner.id === user.id) return error(400, 'own_store', 'This is your own store.');
+  if (worksFor(owner, user.id, kind)) return error(400, 'own_store', 'This is your own store.');
   const input = await body<{
     laneId?: string | null; originCountry?: string; destinationCountry?: string; mode?: string;
     what?: string; weightKg?: number; battery?: string; notes?: string;

@@ -12,9 +12,10 @@ import { getAuthService } from '../auth/index.js';
 import { getRepository } from '../data/index.js';
 import {
   applySanction, bringReleaseUpToDate, bringUpToDate, commit, excludedFrom, isManager, loadActions, loadLedger, mutateActions, pickManager,
-  pickManagerFor, reassignRelease, reassignRound, sideName,
+  pickManagerFor, reassignRelease, reassignRound, sideName, worksWithParty,
 } from '../community.js';
 import { notify } from './notify.js';
+import { setSuspended } from '../suspension.js';
 import { forgetIndex } from '../shop-identity.js';
 import { habitRows } from '../habits.js';
 import { behaviourFor, decideBehaviour, loadReviewIndex } from '../behaviour-watch.js';
@@ -348,7 +349,8 @@ async function userDetail(request: HttpRequest, _context: InvocationContext) {
  *
  * The answer to almost everything deletion is reached for. It is reversible,
  * it keeps the history a dispute might need, and it does not take a
- * counterparty's records down with it.
+ * counterparty's records down with it. Their shop, its items and their posts
+ * go out of sight until it is lifted.
  */
 async function suspend(request: HttpRequest, _context: InvocationContext) {
   const admin = await operator(request);
@@ -368,9 +370,12 @@ async function suspend(request: HttpRequest, _context: InvocationContext) {
   if (!user) return error(404, 'not_found', 'No such account.');
   if (user.id === admin.id) return error(400, 'invalid_target', 'You cannot suspend yourself.');
 
-  user.suspended = body.suspended !== false;
-  user.updatedAt = new Date().toISOString();
-  return json(200, { user: row(await repository.updateUser(user)) });
+  // The shop goes with its owner: nobody may order from somebody who cannot answer.
+  const saved = await setSuspended(repository, id, body.suspended !== false, admin.id);
+  if (!saved) return error(404, 'not_found', 'No such account.');
+  // The shop search answers from memory: read afresh, so the change shows at once.
+  forgetIndex();
+  return json(200, { user: row(saved) });
 }
 
 /** POST /api/ops/users/{id}/delete - permanently, and only when nothing is owed. */
@@ -617,13 +622,15 @@ async function reassign(request: HttpRequest, _context: InvocationContext) {
     } catch {
       releaseBody = {};
     }
-    const parties = [dispute.raisedBy, dispute.againstUserId, pendingRelease.managerId];
+    const sides = [dispute.raisedBy, dispute.againstUserId];
+    const parties = [...sides, pendingRelease.managerId];
     const to = releaseBody.managerId
       ? await repository.getUserById(releaseBody.managerId)
-      : await pickManager(repository, parties);
+      : await pickManager(repository, parties, { parties: sides });
     if (!to) return error(409, 'no_manager', 'No other community manager is available.');
     if (!isManager(to)) return error(400, 'invalid_manager', 'That person is not a community manager.');
     if (parties.includes(to.id)) return error(400, 'invalid_manager', 'A party, or the manager it is with now, cannot take it.');
+    if (await worksWithParty(repository, to, sides)) return error(400, 'invalid_manager', 'They work with one of the two sides, so they cannot take it.');
     return json(200, { dispute: await reassignRelease(repository, dispute, to) });
   }
   if (isClosed(dispute)) return error(409, 'already_resolved', 'That dispute is closed.');
@@ -643,6 +650,9 @@ async function reassign(request: HttpRequest, _context: InvocationContext) {
     manager = await repository.getUserById(body.managerId);
     if (!isManager(manager)) return error(400, 'invalid_manager', 'That person is not a community manager.');
     if (excluded.includes(manager.id)) return error(400, 'invalid_manager', 'A party, or a manager who already held a round, cannot take it.');
+    if (await worksWithParty(repository, manager, [dispute.raisedBy, dispute.againstUserId])) {
+      return error(400, 'invalid_manager', 'They work with one of the two sides, so they cannot take it.');
+    }
   } else {
     manager = await pickManagerFor(repository, dispute);
     if (!manager) return error(409, 'no_manager', 'No other community manager is available.');

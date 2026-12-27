@@ -8,8 +8,9 @@ import type {
 import {
   DECISION_SANCTIONS, DISPUTE_SUBJECT_LABELS, MAX_ROUNDS, bothAgreed, communityActionsFor, currentRound, decisionOverdue, escalationOpen, releaseOverdue,
   holdsMoney, inDays, isClosed, isParty, offerFromManager, reasonsFor, roundsOf, standingDecision, subjectPartition,
-  PARCEL_CUSTOMER_REASONS, PARCEL_STORE_REASONS, settlementLine, settlementNext, settlementOptions, subjectIsContent,
+  PARCEL_CUSTOMER_REASONS, PARCEL_STORE_REASONS, settlementLine, settlementNext, settlementOptions, subjectIsContent, subjectStaysUp,
 } from '../../../shared/disputes.js';
+import { tooFast } from '../rate-limit.js';
 import { REASON_MIN, REPORT_TARGETS, type ReportTarget } from '../../../shared/moderation.js';
 import { actionsFor, isStopped, sideOf } from '../../../shared/orders.js';
 import { personRef, sellerRef } from '../../../shared/parties.js';
@@ -24,7 +25,7 @@ import { countCompleted, dropFromCollection } from '../delivery.js';
 import {
   Busy, Refusal, activeAlert, activeNotices, availableManagers, bringReleaseUpToDate, bringUpToDate, favouredName, feeGst, finalizeDecided,
   commit, holdSubject, isManager, loadLedger, settleSubject, takeDownSubject, managerName, newRound, openCaseCount, orderOf, payoutRef, personName, quoteFee, recordFee, sideName, pickManager,
-  pickManagerFor, recordSettled, releaseOrderFromDispute,
+  pickManagerFor, recordSettled, releaseOrderFromDispute, feeNow, worksWithParty, KEPT_FOR_PURCHASES, MAX_OPEN_CASES,
 } from '../community.js';
 import { rupees } from '../../../shared/payments.js';
 import { carryOutSettlement } from '../settlement.js';
@@ -315,7 +316,7 @@ export async function openDisputeRecord(
     // it, and the fee for that was paid at checkout. If they are no longer a
     // manager, or not taking cases, the system picks whoever is available.
     const assigned = await repository.getUserById(order.protection!.managerId);
-    const usable = isManager(assigned) && assigned.managerRights!.available !== false;
+    const usable = isManager(assigned) && assigned.managerRights!.available !== false && !await worksWithParty(repository, assigned, parties);
     const manager = usable ? assigned : await pickManager(repository, parties);
     if (!manager) throw new Refusal(409, 'no_manager', 'No community manager is available to take this right now.');
     round = newRound(1, manager, usable ? 'protection' : 'system', settings, null, null);
@@ -325,7 +326,7 @@ export async function openDisputeRecord(
     const manager = await pickManager(repository, parties);
     if (!manager) throw new Refusal(409, 'no_manager', 'No community manager is available to take this right now.');
     const fee = {
-      kind: 'dispute' as const, payerId: input.raisedBy, amountMinor: settings.disputeFeeMinor, currency: order.currency,
+      kind: 'dispute' as const, payerId: input.raisedBy, amountMinor: feeNow(settings.disputeFeeMinor), currency: order.currency,
       reference: id, managerId: manager.id,
     };
     const payment = quoteFee(fee, settings, await feeGst(repository, fee.kind));
@@ -504,6 +505,9 @@ async function linkFor(repository: Repo, type: DisputeSubjectType, id: string, p
   }
 }
 
+/** How many disputes about posts, reviews, comments or people one person may have open at a time. */
+const MAX_OPEN_RAISED = 5;
+
 /**
  * POST /api/disputes - raise one about anything that is not an order.
  *
@@ -572,15 +576,28 @@ async function raise(request: HttpRequest, _context: InvocationContext) {
   const taken = () => error(409, 'already_disputed', 'This is already under dispute. Only one can be open at a time.');
   if (before.some((entry) => !isClosed(entry))) return taken();
 
+  // A parcel is something they paid for. The rest is free to raise, and takes up
+  // a manager's time and somebody else's words, so one person may only do so much of it.
+  const free = type !== 'parcel';
+  if (free) {
+    const mine = (await repository.listDisputesForParty(user.id)).filter((entry) => entry.raisedBy === user.id
+      && entry.subjectRef && entry.subjectRef.type !== 'parcel' && !isClosed(entry));
+    if (mine.length >= MAX_OPEN_RAISED) {
+      return error(409, 'too_many_open', `You already have ${MAX_OPEN_RAISED} disputes open. Wait for one of them to be sorted, or report this to Figmark instead.`);
+    }
+    const slow = await tooFast(user.id, 'dispute');
+    if (slow) return slow;
+  }
+
   const settings = await marketSettings(repository);
   // Assigned by the system, never picked by the raiser.
-  const manager = await pickManager(repository, [user.id, ownerId]);
+  const manager = await pickManager(repository, [user.id, ownerId], free ? { limit: MAX_OPEN_CASES - KEPT_FOR_PURCHASES } : {});
   if (!manager) return error(409, 'no_manager', 'No community manager is available to take this right now. Try again soon.');
   const now = new Date().toISOString();
   // Its next dispute, whoever raises it: two at once are the same one.
   const id = stableId('dsp', partition, String(before.length));
   const fee = {
-    kind: 'dispute' as const, payerId: user.id, amountMinor: settings.disputeFeeMinor, currency: 'INR', reference: id, managerId: manager.id,
+    kind: 'dispute' as const, payerId: user.id, amountMinor: feeNow(settings.disputeFeeMinor), currency: 'INR', reference: id, managerId: manager.id,
   };
   const payment = quoteFee(fee, settings, await feeGst(repository, fee.kind));
   const round = newRound(1, manager, 'system', settings, payment, null);
@@ -610,7 +627,7 @@ async function raise(request: HttpRequest, _context: InvocationContext) {
     resolutionNote: null,
     resolvedAt: null,
     subjectRef,
-    ...(subjectIsContent(type) ? { subjectState: 'hidden' as const } : {}),
+    ...(subjectIsContent(type) ? { subjectState: subjectStaysUp(type) ? 'disputed' as const : 'hidden' as const } : {}),
     rounds: [round],
     managerIds: [manager.id],
     escalateBy: null,
@@ -622,7 +639,7 @@ async function raise(request: HttpRequest, _context: InvocationContext) {
   // Claimed before the fee is taken or anything is hidden.
   if (!await repository.createDispute(record)) return taken();
   await recordFee(repository, fee, payment);
-  // Hidden from the public from now until it is sorted.
+  // Hidden from the public from now until it is sorted; a review is marked instead.
   await holdSubject(repository, record, user.id, user.displayName ?? 'Someone');
 
   const what = DISPUTE_SUBJECT_LABELS[type].toLowerCase();
@@ -693,7 +710,7 @@ async function read(request: HttpRequest, _context: InvocationContext) {
     escalation: {
       open: escalationOpen(dispute),
       nextRound: nextRound <= MAX_ROUNDS ? nextRound : null,
-      feeMinor: nextRound <= MAX_ROUNDS ? roundFeeMinor(settings, nextRound) : null,
+      feeMinor: nextRound <= MAX_ROUNDS ? feeNow(roundFeeMinor(settings, nextRound)) : null,
       by: dispute.escalateBy ?? null,
     },
     holdsMoney: money,
@@ -1103,6 +1120,10 @@ async function decide(request: HttpRequest, _context: InvocationContext) {
     return error(403, 'not_a_manager', 'You are no longer a community manager, so this round is being handed on.');
   }
   if (user.mfaRequired) throw staffMfaMissing();
+  // Loading it hands the round on when somebody else is free; until then nobody judges their own side.
+  if (await worksWithParty(repository, (await repository.getUserById(user.id))!, [dispute.raisedBy, dispute.againstUserId])) {
+    return error(403, 'own_side', 'You work with one of the two sides, so somebody else has to decide this one.');
+  }
   if (round.decision) return error(409, 'already_decided', 'You have already decided this round.');
   if (round.n === 1 && dispute.status === 'awaiting_response'
     && !(dispute.respondByAt && Date.parse(dispute.respondByAt) <= Date.now())) {
@@ -1209,7 +1230,7 @@ async function escalate(request: HttpRequest, _context: InvocationContext) {
     dispute.subjectState = 'hidden';
   }
   const fee = {
-    kind: 'escalation' as const, payerId: user.id, amountMinor: roundFeeMinor(settings, n),
+    kind: 'escalation' as const, payerId: user.id, amountMinor: feeNow(roundFeeMinor(settings, n)),
     currency: order?.currency ?? 'INR', reference: dispute.id, managerId: manager.id,
   };
   const payment = quoteFee(fee, settings, await feeGst(repository, fee.kind));
@@ -1591,7 +1612,7 @@ async function managers(request: HttpRequest, _context: InvocationContext) {
   const settings = await marketSettings(repository);
   const open = await availableManagers(repository, [user.id, ...(against ? [against] : [])]);
   return json(200, {
-    feeMinor: settings.disputeFeeMinor,
+    feeMinor: feeNow(settings.disputeFeeMinor),
     currency: 'INR',
     managers: open.map(({ user: manager, open: openNow }) => ({
       id: manager.id,

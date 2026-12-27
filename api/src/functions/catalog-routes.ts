@@ -15,7 +15,8 @@ import { sellerPhotos } from '../seller-photos.js';
 import { cleanTags } from '../../../shared/shop-tags.js';
 import { isShareCaption } from '../../../shared/share-captions.js';
 import { MAX_THINGS } from '../../../shared/photo-things.js';
-import { listedInShop, shopRefusal, shopStatusOf } from '../../../shared/shop-status.js';
+import { itemsHeld } from '../suspension.js';
+import { listedInShop, sellerRefusal, shopStatusOf } from '../../../shared/shop-status.js';
 import { isProActive } from '../../../shared/billing.js';
 import { PRIME_DAYS, PRIME_STEP, primeAfter } from '../../../shared/prime.js';
 import { lockTimedOffers, repriceBasket, snapshotFromListing } from '../offers.js';
@@ -1153,6 +1154,8 @@ async function createListing(request: HttpRequest, _context: InvocationContext) 
   // no name for a buyer to follow, no lot to travel in and nowhere for the
   // tracking to come from - so opening one is a step, not an afterthought.
   let sellerId = user.id;
+  // A shop that is out of sight stays so, whoever on its team adds to it.
+  let held = false;
   if (body.storeId && body.storeId !== user.id) {
     const owner = await repository.getUserById(body.storeId);
     if (!owner?.sellerProfile) return error(404, 'not_found', 'No such store.');
@@ -1160,6 +1163,7 @@ async function createListing(request: HttpRequest, _context: InvocationContext) 
       return error(403, 'forbidden', 'You cannot list items in that store.');
     }
     sellerId = owner.id;
+    held = itemsHeld(owner);
     if (!hasPaymentDetails(owner.sellerProfile.payment)) return noPaymentDetails(true);
   } else {
     const mine = await repository.getUserById(user.id);
@@ -1171,6 +1175,7 @@ async function createListing(request: HttpRequest, _context: InvocationContext) 
       );
     }
     if (!hasPaymentDetails(mine.sellerProfile.payment)) return noPaymentDetails(false);
+    held = itemsHeld(mine);
   }
 
   const title = body.title?.trim();
@@ -1452,6 +1457,7 @@ async function createListing(request: HttpRequest, _context: InvocationContext) 
           ...restartedClock({ createdAt: now }, body.expiresAt) }
       : {}),
     ...(dibs ? { firstDibs: dibs.dibs } : {}),
+    ...(held ? { feeHold: true } : {}),
     createdAt: now,
     updatedAt: now,
   };
@@ -1958,7 +1964,7 @@ async function createOrder(request: HttpRequest, _context: InvocationContext) {
   }
   // A shop that paused or stopped orders takes none, whatever the client sends.
   const shopOwner = await repository.getUserById(listing.sellerId);
-  const shopClosed = shopRefusal(shopOwner?.sellerProfile?.orderStatus);
+  const shopClosed = sellerRefusal(shopOwner);
   if (shopClosed) return error(409, 'shop_closed', shopClosed);
   // Nor from somebody the shop keeps out.
   if (isBanned(shopOwner, user.id, 'buy')) return error(403, 'banned', BANNED_FROM_BUYING);

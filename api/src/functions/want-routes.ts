@@ -11,6 +11,7 @@ import { DEFAULT_TIMED_DAYS, timedDays, timedUntil } from '../../../shared/timed
 import { addWant, emptyQuestState, wantTallyFrom } from '../../../shared/quest.js';
 import { dnasLinked, removeLink } from '../dna.js';
 import { tooFast } from '../rate-limit.js';
+import { moderation } from '../moderation.js';
 import { getRepository } from '../data/index.js';
 import { stableId } from '../stable-id.js';
 import { error, handler, json } from './http.js';
@@ -140,7 +141,8 @@ async function board(request: HttpRequest, _context: InvocationContext) {
 
   const category = request.query.get('category')?.trim() || undefined;
   sweepSoon(repository);
-  const wants = await repository.listOpenWants({ category, limit: 50 });
+  const [open, moderated] = await Promise.all([repository.listOpenWants({ category, limit: 50 }), moderation(repository)]);
+  const wants = open.filter((want) => !moderated.isSuspended(want.buyerId));
 
   const search = (request.query.get('q') ?? '').trim().toLowerCase();
   const matching = search

@@ -286,7 +286,8 @@ export function RaiseDisputeModal({ target, onClose, protectedOrder, side, order
                 Figmark assigns a community manager who is neither of you, by who is free. Neither side picks who decides it.
               </p>
             )}
-            {fee && (
+            {fee?.feeMinor === 0 && <p className="faint" style={{ margin: 0 }}>There is nothing to pay. If you are not happy with the decision you can escalate it twice, each time to another manager.</p>}
+            {fee !== null && fee.feeMinor > 0 && (
               <div className="raise__pay">
                 <dl className="kv"><dt>Dispute fee</dt><dd>{formatMoney(fee.feeMinor, fee.currency)}</dd></dl>
                 <p className="faint" style={{ margin: 0 }}>
@@ -301,7 +302,7 @@ export function RaiseDisputeModal({ target, onClose, protectedOrder, side, order
 
         {error && <p className="notice notice--warn" style={{ margin: 0 }}>{error}</p>}
         <button type="button" className="btn btn--block" disabled={busy || !ready} onClick={() => void submit()}>
-          {busy ? 'Raising…' : free || !fee ? 'Raise dispute' : `Raise dispute · ${formatMoney(fee.feeMinor, fee.currency)} fee recorded`}
+          {busy ? 'Raising…' : free || !fee?.feeMinor ? 'Raise dispute' : `Raise dispute · ${formatMoney(fee.feeMinor, fee.currency)} fee recorded`}
         </button>
       </div>
     </Modal>,

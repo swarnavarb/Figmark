@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { SkelBlock, SkelInline, SkelPosts } from './PageSkeletons';
 import { CommunityNotices } from './CommunityAlerts';
-import { useParams } from 'react-router-dom';
+import { Link, useParams } from 'react-router-dom';
 import { ApiRequestError, api, type ChannelThread, type PostCard } from '../api';
 import { EmptyState, ErrorNotice } from './ui';
 import { Icon } from './Icon';
@@ -42,6 +42,7 @@ function Forum() {
   const back = useGoBack('/social?view=forums');
   const [data, setData] = useState<ChannelThread | null>(null);
   const [error, setError] = useState<string | null>(null);
+  const [missing, setMissing] = useState(false);
   const [order, setOrder] = useState<Order>('latest');
   const [joining, setJoining] = useState(false);
   const [people, setPeople] = useState(false);
@@ -56,6 +57,7 @@ function Forum() {
       setData(await api.channelThread(id));
       markSeen(id);
     } catch (err) {
+      setMissing(err instanceof ApiRequestError && err.status === 404);
       setError(err instanceof ApiRequestError ? err.message : 'Could not open this forum.');
     }
   }, [id]);
@@ -134,7 +136,12 @@ function Forum() {
         )} />
 
       <main className="page social forumroom">
-        {error && <ErrorNotice message={error} />}
+        {missing ? (
+          <EmptyState icon={<Icon name="forum" size={26} />} title="There is no forum here"
+            actions={<Link className="btn btn--sm" to="/social?view=forums">See all forums</Link>}>
+            The link may be mistyped, or the forum was deleted.
+          </EmptyState>
+        ) : error && <ErrorNotice message={error} />}
         {id && <CommunityNotices forumId={id} />}
 
         {channel && (
