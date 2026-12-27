@@ -530,7 +530,7 @@ const pause: Film = {
         <Pill x={100} y={8} w={120} text={shut ? 'Paused' : 'Open'} fill={shut ? '#150F2E' : GREEN} />
         <rect x="70" y="72" width="180" height="96" fill="#150F2E" className={`sfilm-fade${shut ? ' is-dim' : ''}`} />
         <Pill x={82} y={112} w={156} text="Back in 3 days" fill={GOLD} ink={INK} on={s === 2} />
-        <Pill x={70} y={112} w={180} text="Reopened by itself" on={s >= 4} />
+        <Pill x={70} y={112} w={180} text="Reopened automatically" on={s >= 4} />
       </>
     );
   },
@@ -718,7 +718,7 @@ const raise: Film = {
         <Sheet x={36} y={110} w={112} h={46}><Words x={12} y={18}>Drop price</Words><Words x={12} y={37} head fill={over ? '#8B83A6' : INK}>₹2,900</Words></Sheet>
         <path d="m154 127 8 6-8 6" fill="none" stroke="#FFFFFF" strokeWidth="3" strokeLinecap="round" strokeLinejoin="round" />
         <In x={226} y={133} on={over}><g transform="translate(-56 -23)"><Sheet x={0} y={0} w={112} h={46}><Words x={12} y={18}>Now in the Shop</Words><Words x={12} y={37} head fill={GREEN}>₹3,400</Words></Sheet></g></In>
-        <Pill x={60} y={12} w={200} text={s >= 4 ? 'It went up by itself' : 'Time left at the drop price'} />
+        <Pill x={60} y={12} w={200} text={s >= 4 ? 'It went up automatically' : 'Time left at the drop price'} />
       </>
     );
   },
@@ -769,7 +769,7 @@ const warned: Film = {
         <g transform="translate(-66 -56)">
           <Sheet x={0} y={0} w={132} h={112}>
             <path d="M66 14 88 52H44Z" fill={GOLD} stroke={GOLD} strokeWidth="6" strokeLinejoin="round" /><path d="M66 26v13M66 45.5v.5" stroke={INK} strokeWidth="4" strokeLinecap="round" />
-            <text x="66" y="80" textAnchor="middle" className="sfilm-t1">Warning sent</text><text x="66" y="97" textAnchor="middle" className="sfilm-t2">By itself</text>
+            <text x="66" y="80" textAnchor="middle" className="sfilm-t1">Warning sent</text><text x="66" y="97" textAnchor="middle" className="sfilm-t2">Automatically</text>
           </Sheet>
         </g>
       </In>
