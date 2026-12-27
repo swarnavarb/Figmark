@@ -105,6 +105,8 @@ const MyRefundsPage = page(loaders.refunds, 'MyRefundsPage');
 const MyDisputesPage = page(loaders.disputes, 'MyDisputesPage');
 const QuestsPage = page(loaders.quests, 'QuestsPage');
 const LearnPage = page(loaders.learn, 'LearnPage');
+const BuyTour = page(loaders.buyTour, 'BuyTour');
+const SocialTour = page(loaders.socialTour, 'SocialTour');
 const TagPage = page(loaders.tag, 'TagPage');
 const DnaPage = page(loaders.dna, 'DnaPage');
 const PhotoDnaPage = page(loaders.photoDna, 'PhotoDnaPage');
@@ -253,6 +255,10 @@ function App() {
         <Route path="/fees" element={members(<FeesPage />)} />
         <Route path="/shipping" element={members(<ShippingPage />)} />
         <Route path="/learn" element={<LearnPage />} />
+        {/* What each side of Figmark is like, opened from the blocks on Learn. */}
+        <Route path="/learn/selling" element={<SellBenefits />} />
+        <Route path="/learn/buying" element={<BuyTour />} />
+        <Route path="/learn/discover-social" element={<SocialTour />} />
         <Route path="/legal" element={<LegalPage />} />
         <Route path="/legal/:doc" element={<LegalPage />} />
         {/* Open to anybody with the link: an order's journey, shared by its buyer or shop. */}

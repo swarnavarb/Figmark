@@ -54,3 +54,17 @@
 @media (max-width: 719px) {
   .learn__bigicon { display: none; }
 }
+
+/* The blocks that open the tours: a row each on a phone, side by side on a desk. */
+.tourblocks { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 230px), 1fr)); gap: var(--s3); margin: 0; padding: 0; list-style: none; }
+.tourblock { position: relative; display: grid; grid-template-columns: 112px 1fr 24px; align-items: center; gap: var(--s3); height: 100%; padding: var(--s3) var(--s4) var(--s3) var(--s3); border-radius: var(--r-lg); color: #FFFFFF; transition: transform 160ms var(--ease-out); }
+.tourblock:active { transform: scale(0.98); }
+.tourblock:focus-visible { outline: 3px solid var(--text); outline-offset: 3px; }
+.tourblock__art { display: block; width: 100%; }
+.tourblock__words b { display: block; font: 700 var(--t-lg)/1.15 var(--display); text-wrap: balance; }
+.tourblock__words span { display: block; margin-top: 5px; font-size: var(--t-sm); opacity: 0.92; text-wrap: pretty; }
+.tourblock__go { display: grid; place-items: center; }
+@media (min-width: 900px) {
+  .tourblocks > li:not(:only-child) .tourblock { grid-template-columns: 1fr 24px; align-content: start; align-items: start; gap: var(--s3) var(--s2); padding: var(--s4); }
+  .tourblocks > li:not(:only-child) .tourblock__art { grid-column: 1 / -1; width: min(100%, 190px); margin: 0 auto; }
+}

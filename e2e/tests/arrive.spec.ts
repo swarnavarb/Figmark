@@ -122,3 +122,30 @@ for (const [path, colour] of [['/discover', '#8B2FC9'], ['/services', '#3A8C4E']
     expect(wide, 'nothing sticks out sideways').toBeLessThanOrEqual(0);
   });
 }
+
+test('Learn opens a tour of selling, buying, and Discover and Social', async ({ page }) => {
+  await page.goto('/learn');
+  const blocks = page.getByRole('list', { name: 'See what Figmark can do' });
+  for (const [name, path, first] of [
+    ['Why buy on Figmark?', '/learn/buying', 'Find items'],
+    ['Why sell on Figmark?', '/learn/selling', 'Payments'],
+    ['Why use Discover and Social?', '/learn/discover-social', 'Discover'],
+  ] as const) {
+    await blocks.getByRole('link', { name }).click();
+    await expect(page).toHaveURL(new RegExp(`${path}$`));
+    await expect(page.getByRole('heading', { level: 1, name })).toBeVisible();
+    // Its first demo plays without being asked.
+    await expect(page.locator('.sfilm').first()).toHaveAttribute('data-step', '2');
+    // The bar goes to a part and marks it.
+    const go = page.getByRole('navigation', { name: / features$/ }).first().getByRole('button', { name: first, exact: true });
+    await go.click();
+    await expect(go).toHaveAttribute('aria-current', 'true');
+    await page.evaluate(() => window.scrollTo(0, 0));
+    await page.getByRole('button', { name: 'Back', exact: true }).click();
+    await expect(page).toHaveURL(/\/learn$/);
+  }
+  // A guide's own tab carries the block about it, and only that one.
+  await page.goto('/learn?tab=buy');
+  await expect(blocks.getByRole('link')).toHaveCount(1);
+  await expect(blocks.getByRole('link', { name: 'Why buy on Figmark?' })).toBeVisible();
+});
