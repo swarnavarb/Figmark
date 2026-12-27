@@ -1,3 +1,5 @@
+import { studioCrew, studioJobsLink, studioRequestLink } from './studio-refunds.js';
+import type { StudioRefund } from '../../shared/studio-refund.js';
 import {
   jobWorkStart, orderDueStage, refundReminderDue, requestWorkStart, toldStage, workDueStage,
 } from '../../shared/deadlines.js';
@@ -111,6 +113,40 @@ export async function sweepRefundReminders(repository: Repo, now = Date.now()): 
       link: orderLink(order),
     });
     told += 1;
+  }
+  return told;
+}
+
+/** The same for artists who cancelled something paid for and have not sent the money back. */
+export async function sweepStudioRefunds(repository: Repo, now = Date.now()): Promise<number> {
+  const { behaviour, limits } = await loadPricing(repository);
+  let told = 0;
+  const remind = async (refund: StudioRefund, ownerId: string, what: string, customer: string, link: string, save: (next: StudioRefund) => Promise<unknown>) => {
+    const stage = refundReminderDue(refund.startedAt, refund.remindedDay, behaviour.refundOverdueDays, now, limits);
+    if (stage === null) return;
+    try {
+      await save({ ...refund, remindedDay: stage });
+    } catch {
+      return;
+    }
+    const owner = await repository.getUserById(ownerId);
+    if (!owner) return;
+    const by = day(Date.parse(refund.startedAt) + behaviour.refundOverdueDays * 86_400_000);
+    await notify(repository, studioCrew(owner), {
+      kind: 'refund_due', title: `${rupees(refund.amountMinor)} is still owed to ${customer}`,
+      body: `You cancelled ${what} on ${day(refund.startedAt)}. Send the money back and attach the proof on the order${behaviour.enabled ? ` before ${by}, or it counts as a warning on your account` : ` by ${by}`}.`,
+      link,
+    });
+    told += 1;
+  };
+  for (const row of await repository.listRequestsOwingRefund()) {
+    await remind(row.refund!, row.ownerId, row.title || row.subject?.label || row.number, row.customerName, studioRequestLink(row),
+      (refund) => repository.saveServiceWork({ ...row, refund }));
+  }
+  for (const order of await repository.listCommissionsOwingRefund()) {
+    const job = order.artistJob!;
+    await remind(job.refund!, job.artistId, `${job.offeringName} · ${order.itemName}`, (await orderNames(repository, order)).buyer, studioJobsLink(job.artistId),
+      (refund) => repository.updateOrder({ ...order, artistJob: { ...job, refund } }));
   }
   return told;
 }

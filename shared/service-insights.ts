@@ -35,7 +35,8 @@ const WEEKS = 12;
 // A parcel booked on a listed route has its price already: it counts as quoted.
 const reachedQuote = (row: ServiceRequest) => row.quoteMinor !== null || row.origin === 'link' || row.billing === 'arrival';
 const reachedAccept = (row: ServiceRequest) => ['accepted', 'booked', 'sent_in', 'paid', 'received', 'in_progress', 'arrived', 'billed', 'shipped', 'delivered'].includes(row.status);
-const paidMinor = (row: ServiceRequest) => (row.payment?.confirmedAt ? (row.payment.amountMinor || requestDueMinor(row)) : 0) + requestPartsMinor(row);
+// Cancelled after it was paid for, the money went back: it was never earned.
+const paidMinor = (row: ServiceRequest) => (row.refund ? 0 : (row.payment?.confirmedAt ? (row.payment.amountMinor || requestDueMinor(row)) : 0) + requestPartsMinor(row));
 
 /** Monday of the week a moment falls in, as a date. */
 function weekStart(at: number): number {
@@ -131,7 +132,7 @@ export function insightsOf(rows: readonly ServiceRequest[], now = Date.now()): S
       links: rows.filter((row) => row.origin === 'link').length,
       quoted: rows.filter(reachedQuote).length,
       accepted: rows.filter(reachedAccept).length,
-      paid: rows.filter((row) => row.payment?.confirmedAt).length,
+      paid: rows.filter((row) => row.payment?.confirmedAt && !row.refund).length,
       delivered: rows.filter((row) => row.status === 'delivered').length,
       declined: rows.filter((row) => row.status === 'declined').length,
       cancelled: rows.filter((row) => row.status === 'cancelled').length,

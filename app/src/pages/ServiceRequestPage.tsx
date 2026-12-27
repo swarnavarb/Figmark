@@ -165,7 +165,7 @@ function coverBack(request: RequestView['request'], side: 'store' | 'customer'):
 
 /** Who called an artist's order off, and what they said. */
 function calledOff(request: RequestView['request'], side: 'store' | 'customer'): { title: string; body?: string } {
-  const last = [...request.history].reverse().find((row) => row.status === 'cancelled');
+  const last = request.history.find((row) => row.status === 'cancelled');
   if (last?.by === 'system') return { title: 'Not paid in time', body: 'It went back on sale.' };
   if (last && last.by === request.customerId) return { title: side === 'customer' ? 'You withdrew this' : 'The customer withdrew this' };
   const why = last?.note.split(' — ').slice(1).join(' — ');

@@ -1,3 +1,4 @@
+import { tellStudiosDetailsReady } from '../studio-refunds.js';
 import { ratingIsNews, ratingRefusal } from '../rating-guard.js';
 import { tooFast } from '../rate-limit.js';
 import { renameEverywhere } from '../public-name.js';
@@ -544,11 +545,13 @@ async function saveReversalDetails(request: HttpRequest, _context: InvocationCon
   // Saving them answers every seller who asked: the details are now current,
   // which is all a confirmation says. Each is told they can refund.
   let answered = 0;
-  for (const order of await repository.listOrdersForBuyer(user.id)) {
+  const bought = await repository.listOrdersForBuyer(user.id);
+  for (const order of bought) {
     if (!order.detailsCheck?.requestedAt || order.detailsCheck.confirmedAt) continue;
     await confirmDetailsOn(repository, order, saved, now);
     answered += 1;
   }
+  answered += await tellStudiosDetailsReady(repository, saved, bought);
   return json(200, { reversalDetails: saved.reversalDetails ?? null, answeredRequests: answered });
 }
 

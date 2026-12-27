@@ -12,10 +12,12 @@ import { getPhotoStore, ownPhotoName } from './index.js';
  * The record carries that address rather than the picture, so a list of
  * orders does not haul every screenshot along with it.
  */
-export type ProofOwner = `order:${string}` | `request:${string}|${string}`;
+export type ProofOwner = `order:${string}` | `job:${string}` | `request:${string}|${string}`;
 const PREFIX = 'proof:';
 
 export const orderProof = (order: Pick<Order, 'id'>): ProofOwner => `order:${order.id}`;
+/** Proof between a buyer and the artist working on their order: the shop has no part in it. */
+export const jobProof = (order: Pick<Order, 'id'>): ProofOwner => `job:${order.id}`;
 export const requestProof = (request: { storeId: string; id: string }): ProofOwner => `request:${request.storeId}|${request.id}`;
 
 /** What a private photo is proof of, or null when it is a chat photo. */

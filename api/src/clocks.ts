@@ -35,7 +35,7 @@ import { sendCoachBriefs } from './functions/coach-routes.js';
 import { sweepLapsedHolds } from './functions/stock-alert-routes.js';
 import { sweepFreeAppeals, sweepOverdueRefunds } from './behaviour-watch.js';
 import { sendClosingReminders } from './delivery.js';
-import { sweepDueOrders, sweepRefundReminders, sweepStudioWork } from './deadlines.js';
+import { sweepDueOrders, sweepRefundReminders, sweepStudioRefunds, sweepStudioWork } from './deadlines.js';
 
 /**
  * How old an unsaved photo must be before the nightly sweep deletes it. Forms
@@ -97,6 +97,7 @@ app.timer('clock', {
     /* Sellers whose refunds have waited too long: warned once, and the warning lifted once sent. Daily. */
     if (new Date().getUTCHours() === 3 && new Date().getUTCMinutes() < 5) {
       await run(context, 'refund-reminder-clock', () => sweepRefundReminders(repository), (n) => `reminded about ${n} refund(s)`);
+      await run(context, 'studio-refund-clock', () => sweepStudioRefunds(repository), (n) => `reminded about ${n} studio refund(s)`);
       await run(context, 'refund-watch-clock', () => sweepOverdueRefunds(repository), (n) => `warned ${n} seller(s) about overdue refunds`);
     }
     /* Dispute deadlines and the release of money they hold: once an hour, on the first run of it. */

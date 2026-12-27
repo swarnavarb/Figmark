@@ -70,7 +70,7 @@ export async function serviceRecord(repository: Repo, owner: User, kind: StoreKi
   const disputesWon = trustRow.disputesWon ?? 0;
   const disputesSettled = trustRow.disputesSettled ?? 0;
 
-  const paid = requests.filter((row) => row.payment?.confirmedAt && row.customerId);
+  const paid = requests.filter((row) => row.payment?.confirmedAt && !row.refund && row.customerId);
   const perCustomer = new Map<string, number>();
   for (const row of paid) perCustomer.set(row.customerId!, (perCustomer.get(row.customerId!) ?? 0) + 1);
   const delivered = requests.filter((row) => row.status === 'delivered');
@@ -106,8 +106,8 @@ export async function serviceRecord(repository: Repo, owner: User, kind: StoreKi
     kgShipped: delivered.reduce((sum, row) => sum + (row.bill?.weightKg ?? 0), 0),
     offerings: kind === 'artist' ? liveOfferings(storeOf(owner, 'artist') as never).length : 0,
     portfolio: pieces.length,
-    piecesSold: requests.filter((row) => row.work === 'piece' && row.payment?.confirmedAt).length,
-    commissions: commissions + requests.filter((row) => row.work === 'commission' && row.payment?.confirmedAt).length,
+    piecesSold: requests.filter((row) => row.work === 'piece' && row.payment?.confirmedAt && !row.refund).length,
+    commissions: commissions + requests.filter((row) => row.work === 'commission' && row.payment?.confirmedAt && !row.refund).length,
     setup: {
       logo: Boolean(store.logoUrl), cover: Boolean(store.coverUrl), about: (store.description ?? '').trim().length >= 40,
       payment: Boolean(store.payment), username: Boolean(store.handle),
@@ -127,7 +127,7 @@ export async function serviceRecord(repository: Repo, owner: User, kind: StoreKi
   stamps.quotesSent = quotes.filter((quote) => quote.offer).map((quote) => ({ at: quote.offer!.sentAt }));
   stamps.customersRated = requests.filter((row) => row.customerReview).map((row) => ({ at: row.customerReview!.at }));
   stamps.lots = lots.map((lot) => ({ at: lot.createdAt }));
-  stamps.pieces = requests.filter((row) => row.work && row.payment?.confirmedAt).map((row) => ({ at: row.payment!.confirmedAt! }));
+  stamps.pieces = requests.filter((row) => row.work && row.payment?.confirmedAt && !row.refund).map((row) => ({ at: row.payment!.confirmedAt! }));
 
   // Reply time: from a customer asking - a quote, or a request - to the store's first answer.
   const minutesBetween = (from: string, to: string) => Math.max(0, (Date.parse(to) - Date.parse(from)) / 60_000);

@@ -1,3 +1,4 @@
+import { refundToAnswer, refundToSend, refundUnsent } from './studio-refund.js';
 import { countryFlag } from './countries.js';
 import type {
   ArtistJob, ArtistJobStatus, ArtistProfile, ForwarderProfile, FreightLane, InsurancePlan, Order, OrderAddOn,
@@ -270,13 +271,16 @@ export const ARTIST_JOB_FLOW: readonly ArtistJobStatus[] = ['requested', 'quoted
 
 export type ArtistJobAction =
   | 'quote' | 'decline' | 'confirm_payment' | 'reject_payment' | 'start' | 'ready' | 'ship'
-  | 'accept' | 'pay' | 'cancel' | 'complete';
+  | 'accept' | 'pay' | 'cancel' | 'complete'
+  | 'send_refund' | 'ask_details' | 'refund_answer';
 
 /** Which side of a commission may press which move, and from where. */
 export const ARTIST_JOB_MOVES: Record<ArtistJobAction, { by: 'artist' | 'buyer'; from: readonly ArtistJobStatus[] }> = {
   quote: { by: 'artist', from: ['requested', 'quoted'] },
-  // Once the quote is accepted only the artist can call it off, until money has moved.
-  decline: { by: 'artist', from: ['requested', 'quoted', 'accepted'] },
+  // Once the quote is accepted only the artist can call it off. Paid direct, they owe the money back.
+  decline: { by: 'artist', from: ['requested', 'quoted', 'accepted', 'paid', 'working', 'ready'] },
+  ask_details: { by: 'artist', from: ['cancelled'] },
+  send_refund: { by: 'artist', from: ['cancelled'] },
   confirm_payment: { by: 'artist', from: ['accepted'] },
   // The money never came: the claim is taken back, and the buyer pays again.
   reject_payment: { by: 'artist', from: ['accepted'] },
@@ -287,9 +291,17 @@ export const ARTIST_JOB_MOVES: Record<ArtistJobAction, { by: 'artist' | 'buyer';
   pay: { by: 'buyer', from: ['accepted'] },
   cancel: { by: 'buyer', from: ['requested', 'quoted'] },
   complete: { by: 'buyer', from: ['ready', 'shipped'] },
+  refund_answer: { by: 'buyer', from: ['cancelled'] },
 };
 
-export function jobActionsFor(job: Pick<ArtistJob, 'status' | 'payments' | 'method'>, side: 'artist' | 'buyer'): ArtistJobAction[] {
+/** Whether cancelling now leaves the buyer's item at the studio, to be sent on to them first. */
+export const jobHoldsTheirPiece = (job: Pick<ArtistJob, 'status'>): boolean => job.status === 'working' || job.status === 'ready';
+
+/** Whether a commission is waiting on the artist. Being able to cancel one is not something to do. */
+export const jobNeedsArtist = (actions: readonly ArtistJobAction[]): boolean =>
+  actions.some((action) => action !== 'ask_details' && !(action === 'decline' && !actions.includes('quote')));
+
+export function jobActionsFor(job: Pick<ArtistJob, 'status' | 'payments' | 'method'> & Partial<Pick<ArtistJob, 'refund'>>, side: 'artist' | 'buyer'): ArtistJobAction[] {
   const claimed = (job.payments ?? []).some((payment) => !payment.confirmedAt);
   return (Object.keys(ARTIST_JOB_MOVES) as ArtistJobAction[]).filter((action) => {
     const move = ARTIST_JOB_MOVES[action];
@@ -300,7 +312,12 @@ export function jobActionsFor(job: Pick<ArtistJob, 'status' | 'payments' | 'meth
     if (action === 'pay') return !claimed;
     if (action === 'confirm_payment' || action === 'reject_payment') return claimed;
     // Not while the artist checks money the buyer says they sent.
+    // Held by Figmark, the money never reached the artist, so it is not theirs to send back.
+    if (action === 'decline' && ['paid', 'working', 'ready'].includes(job.status)) return !claimed && job.method !== 'protected';
     if (action === 'cancel' || action === 'decline') return (job.payments ?? []).length === 0;
+    if (action === 'send_refund') return refundToSend(job.refund);
+    if (action === 'ask_details') return refundUnsent(job.refund);
+    if (action === 'refund_answer') return refundToAnswer(job.refund);
     return true;
   });
 }
