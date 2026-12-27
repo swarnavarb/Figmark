@@ -273,7 +273,7 @@ await check('Figgy knows its own name, and so is the AI told', () => {
 });
 
 await check('every answer and tip is in plain English: short sentences, none over 24 words', () => {
-  const texts = [...coach.GUIDES.map((guide) => guide.steps), ...coach.DID_YOU_KNOW.map((tip) => tip.text),
+  const texts = [...coach.GUIDES.map((guide) => guide.steps), ...coach.DID_YOU_KNOW.map((tip) => tip.text), ...coach.SELLER_HACKS.map((hack) => hack.text),
     ...coach.coachTips(healthy({
       orders: { ...healthy().orders, toAnswer: 2, noLot: 1, cancelled30: 4, delivered30: 3 },
       activity: { posts7: 0, shares7: 0, lastPostAt: null },
@@ -827,6 +827,59 @@ await check('one-tap fixes come with the tips that need them', () => {
   assert.equal(tips.find((tip) => tip.id === 'unseen:l3').fix, 'reprice');
 });
 
+await check('several people saving an item brings a price drop, sized to its cost', () => {
+  const two = item({ id: 's1', title: 'Zaku II', priceMinor: 2_500_00, saves: 2 });
+  const signals = (row, over = {}) => healthy({ saved: [two], quick: { expired: [], slow: row ? [{ id: 's1', title: 'Zaku II', priceMinor: 2_500_00, saves: 2, ...row }] : [], unpaid: [] }, ...over });
+  const tip = (input) => coach.coachTips(input).find((entry) => entry.id === 'saved:s1');
+  const plain = tip(signals({}));
+  assert.equal(plain.title, '2 people saved "Zaku II"');
+  assert.equal(plain.fix, 'reprice');
+  assert.equal(plain.label, 'Drop price 10%');
+  assert.match(plain.why, /Drop it to ₹2,250, and everyone who saved it gets a notification/);
+  assert.equal(tip(signals({ costMinor: 2_300_00 })).label, 'Drop price 5%', 'a smaller cut where 10% would lose money');
+  const atCost = tip(signals({ costMinor: 2_450_00 }));
+  assert.equal(atCost.fix, undefined, 'never a one-tap loss');
+  assert.match(atCost.why, /below your cost/);
+  assert.equal(tip(signals(null)).fix, undefined, 'sold piece by piece: no one-tap cut');
+  // More people waiting, higher up; and one item never gets two tips saying the same thing.
+  const many = coach.coachTips(healthy({ saved: [item({ id: 's9', saves: 12 }), two] }));
+  assert.ok(many.find((entry) => entry.id === 'saved:s9').priority > many.find((entry) => entry.id === 'saved:s1').priority);
+  const both = ids(healthy({ saved: [two], listings: { ...healthy().listings, unseen: [two], browsedNotBought: [two] } }));
+  assert.deepEqual(both.filter((id) => id.endsWith(':s1')), ['saved:s1']);
+  assert.equal(coach.cutPrice(999_00, 10), 899_00);
+  assert.equal(coach.suggestedCut(1_00), null, 'nothing to take off a rupee');
+});
+
+await check('restock requests, quiet buyers, short titles and fast sellers each get a tip', () => {
+  const tips = coach.coachTips(healthy({
+    askedBack: [{ item: item({ id: 'a1', title: 'Tomica GT-R', quantityAvailable: 0, sold30: 4 }), people: 3 }],
+    restock: [item({ id: 'a1', title: 'Tomica GT-R', sold30: 4 })],
+    quietBuyers: [{ name: 'Riya Shah', handle: 'riya', item: 'Gundam', lastAt: '2026-09-01T00:00:00.000Z' }],
+    shortTitles: [item({ id: 't1', title: 'Goku' })],
+    listings: { ...healthy().listings, best: item({ id: 'b1', title: 'Hot Wheels Supra', priceMinor: 1_000_00, sold30: 6 }) },
+  }));
+  const byId = (id) => tips.find((tip) => tip.id === id);
+  assert.equal(byId('askedback:a1').title, '3 people want "Tomica GT-R" back');
+  assert.ok(!byId('restock:a1'), 'one item, one restock tip');
+  assert.equal(byId('winback').reply, 'win_back');
+  assert.match(byId('shorttitle:t1').title, /hard to find/);
+  assert.match(byId('raise:b1').why, /Try about ₹1,050/);
+  assert.match(coach.replyText('win_back', { shop: 'Toy Den', name: 'Riya Shah', item: 'Gundam' }), /^Hi Riya,.*"Gundam"/);
+  for (const tip of tips) for (const sentence of tip.why.split(/(?<=\.)\s+/)) assert.ok(sentence.split(/\s+/).length <= 24, sentence);
+});
+
+await check('seller hacks: real buttons, only ones that suit the shop, new ones each day', () => {
+  assert.ok(coach.SELLER_HACKS.length >= 15);
+  assert.equal(new Set(coach.SELLER_HACKS.map((hack) => hack.id)).size, coach.SELLER_HACKS.length);
+  for (const hack of coach.SELLER_HACKS) assert.ok(coach.isCoachTool(hack.tool) && hack.title && hack.text, hack.id);
+  const today = coach.hacksFor(healthy()).map((hack) => hack.id);
+  assert.ok(!today.includes('pair') && !today.includes('lastone'), 'nothing slow, nothing running out: neither is offered');
+  const tomorrow = coach.hacksFor(healthy({ now: '2026-11-24T06:30:00.000Z' })).map((hack) => hack.id);
+  assert.notDeepEqual(today.slice(0, 3), tomorrow.slice(0, 3));
+  assert.deepEqual([...today].sort(), [...tomorrow].sort());
+  assert.deepEqual(coach.hacksFor(healthy({ listings: { ...healthy().listings, onSale: 0 } })), [], 'an empty shop has one job first');
+});
+
 await check('festivals: a heads-up about four weeks before, never on the day', () => {
   const at = (iso) => Date.parse(iso);
   assert.equal(coach.seasonAhead(at('2026-11-29T06:00:00Z')).name, 'Christmas');
@@ -889,6 +942,48 @@ await check('GET /api/me/coach carries the new feeds, and the settings save', as
   const bench = await coachBenchRoute(req({ headers: shop.headers }), ctx);
   assert.ok([200, 402].includes(bench.status), 'the comparison is Pro');
   if (bench.status === 200) assert.ok('reason' in bench.jsonBody);
+});
+
+await check('two saves are read off the shelf; dropping the price tells both and rests the tip', async () => {
+  const { buildFor } = await import(new URL('coach-routes.js', fns));
+  const { batchListingsRoute } = await import(new URL('seller-desk-routes.js', fns));
+  const repository = await getRepository();
+  const owner = await repository.getUserById(shop.id);
+  const now = Date.now();
+  const day = 86_400_000;
+  const source = (await repository.listListings({ sellerId: shop.id, limit: 200 })).find((entry) => !entry.pieces?.length && !entry.preOrder);
+  const make = (id, over) => repository.createListing({ ...source, id, title: `Test ${id} Figure`, priceMinor: 1_000_00, status: 'active', quantityMode: 'fixed', quantityAvailable: 3,
+    likeCount: 0, offers: [], affiliate: null, priceHistory: undefined, costSheet: null, expiresAt: null, afterDeal: null, privateFor: null, unlisted: false, bundle: false, setItems: null,
+    createdAt: new Date(now - 5 * day).toISOString(), ...over });
+  await make('lst_coach_saved', {});
+  await make('lst_coach_new', { createdAt: new Date(now - day).toISOString() });
+  await make('lst_coach_cost', { costSheet: { steps: [{ label: 'Item', amountMinor: 990_00 }], updatedAt: new Date(now).toISOString() } });
+  await make('lst_coach_gone', { status: 'sold_out', quantityAvailable: 0, restockWatch: ['u_one', 'u_two'] });
+  const people = fixtures.fixtureSet().users.map((user) => user.id).filter((id) => id !== shop.id).slice(0, 2);
+  assert.equal(people.length, 2);
+  for (const id of ['lst_coach_saved', 'lst_coach_new', 'lst_coach_cost']) for (const userId of people) await repository.toggleLike(userId, id);
+
+  const before = await buildFor(repository, owner, owner.id, true, true, false);
+  const savedIds = before.signals.saved.map((entry) => entry.id);
+  assert.ok(savedIds.includes('lst_coach_saved') && savedIds.includes('lst_coach_cost'));
+  assert.ok(!savedIds.includes('lst_coach_new'), 'a day on sale is too soon');
+  const slow = (built, id) => built.signals.quick.slow.find((entry) => entry.id === id);
+  assert.equal(slow(before, 'lst_coach_saved').saves, 2);
+  assert.equal(slow(before, 'lst_coach_cost').costMinor, 990_00);
+  assert.equal(before.signals.askedBack.find((entry) => entry.item.id === 'lst_coach_gone').people, 2);
+  // Crew who may not see the money get neither the cost nor a cut below it.
+  const crew = await buildFor(repository, owner, owner.id, true, false, false);
+  assert.ok(!crew.signals.saved.some((entry) => entry.id === 'lst_coach_cost'));
+  assert.ok(crew.signals.quick.slow.every((entry) => entry.costMinor === undefined));
+
+  const done = await batchListingsRoute(req({ headers: shop.headers, body: { items: [{ id: 'lst_coach_saved', edit: { priceMinor: 900_00 } }] } }), ctx);
+  assert.equal(done.jsonBody.done, 1, JSON.stringify(done.jsonBody));
+  for (const userId of people) {
+    const bell = await repository.listNotifications(userId, 20);
+    assert.ok(bell.some((row) => row.kind === 'price_drop' && row.link.includes('lst_coach_saved')), `${userId} was told`);
+  }
+  const after = await buildFor(repository, owner, owner.id, true, true, false);
+  assert.ok(!after.signals.saved.some((entry) => entry.id === 'lst_coach_saved') && !slow(after, 'lst_coach_saved'), 'no second cut asked for right away');
 });
 
 await check('chats the shop has not replied to are listed, oldest wait first; answered and old ones are not', async () => {
