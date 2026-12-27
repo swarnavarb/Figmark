@@ -1,9 +1,7 @@
 import type { CSSProperties, ReactNode } from 'react';
-import { useSearchParams } from 'react-router-dom';
 import { BackBar } from './ScrollManager';
 import { Spinner } from './Spinner';
 import { brandHueFor } from '../format';
-import { toursFor } from '../tours';
 
 /**
  * Every page's own skeleton: what the page will be, drawn before its data is.
@@ -474,64 +472,43 @@ function Word({ w, h = 11 }: { w: number | string; h?: number }) {
 }
 
 /**
- * Learn: its row or rail of tabs, the guide's name, the tours, what is in the
- * guide, then the guide. The tours are the app's own words, so they are
- * written in; which of them show depends on the tab in the address.
+ * Learn: the shelf of toys, the chosen one's stage, then its parts with the
+ * first one open. The sign over the shelf is the app's own words, so it is
+ * written in; the toys and the guide arrive together.
  */
 function LearnSkeleton() {
-  const [params] = useSearchParams();
-  const asked = params.get('tab');
-  // 'start' is the first tab of the guide the app ships with.
-  const tours = toursFor(asked ?? '', !asked || asked === 'start');
   return (
     <main className="page psk learn">
-      <div className="learn__rail" aria-hidden="true">
-        <p className="learn__railhead">Learn</p>
-        {[30, 24, 60, 24, 52, 38, 42, 58].map((w, i) => (
-          <span key={i} className="learn__tab">
-            <span className="learn__icon"><S w="1.25em" h="1em" /></span>
-            <span className="learn__label"><Word w={w} h={10} /></span>
-          </span>
-        ))}
+      <div className="learn__shelf" aria-hidden="true">
+        <div className="learn__sign">
+          <p><b>Set the toys free!</b> Each guide is a toy stuck in its box. Read a part to cut a tie.</p>
+          <span className="learn__score"><Word w={62} /></span>
+        </div>
+        <ul className="learn__row">
+          {[30, 24, 58, 24, 50, 36, 40, 56].map((w, i) => (
+            <li key={i} className="learn__spot">
+              <span className="learn__pick"><span className="learn__mini"><S w="100%" h="100%" r={6} /></span><span className="learn__ticket"><Word w={w} h={9} /></span></span>
+            </li>
+          ))}
+        </ul>
       </div>
-      <div className="learn__body">
-        <div className="learn__head">
-          <span className="learn__bigicon" aria-hidden="true"><S w="1em" h="1em" r={8} /></span>
-          <div>
-            <h1>Learn: <Word w={90} h={20} /></h1>
-            <p className="learn__intro" aria-hidden="true"><Word w={290} /> <Word w={100} /></p>
+      <div className="learn__guide">
+        <div className="learn__stage">
+          <div className="learn__head">
+            <h1>Learn</h1>
+            <p style={{ margin: '6px 0 0' }} aria-hidden="true"><Word w="84%" /> <Word w={70} /></p>
           </div>
+          <span className="learn__toy" style={{ aspectRatio: '200 / 250' }} aria-hidden="true"><S w="100%" h="100%" r={10} /></span>
+          <div className="learn__talk" aria-hidden="true"><S w="100%" h={66} r={18} /></div>
         </div>
-        {tours.length > 0 && (
-          <ul className="tourblocks" aria-hidden="true">
-            {tours.map(({ to, sky, title, text }) => (
-              <li key={to}>
-                <div className="tourblock" style={{ backgroundColor: sky }}>
-                  <svg viewBox="0 0 160 118" className="tourblock__art" />
-                  <span className="tourblock__words"><b>{title}</b><span>{text}</span></span>
-                </div>
-              </li>
-            ))}
-          </ul>
-        )}
-        <div className="learn__toc" aria-hidden="true">
-          <b>In this guide</b>
-          <ol>{[110, 124, 104, 116, 170].map((w, i) => <li key={i}><Word w={w} /></li>)}</ol>
-        </div>
-        <div className="learn__section" aria-hidden="true">
-          <h2><Word w={150} h={18} /></h2>
-          <Lines n={6} gap={12} />
-        </div>
-        <div className="learn__section" aria-hidden="true">
-          <h2><Word w={180} h={18} /></h2>
-          <div className="learn__steps">
-            {[0, 1].map((i) => (
-              <div key={i} className="learn__step">
-                <S w={28} h={28} r="50%" />
-                <div className="learn__stepbody"><h3><Word w="46%" h={13} /></h3><Lines n={2} gap={12} /></div>
-              </div>
-            ))}
-          </div>
+        <div className="learn__body" aria-hidden="true">
+          <div className="learn__tools"><Word w={48} /></div>
+          {[130, 190, 150, 170, 220].map((w, i) => (
+            <div key={i} className="learn__part">
+              <h2 className="learn__parthead"><span className="learn__partbtn"><S w={34} h={34} r="50%" /><Word w={w} h={16} /></span></h2>
+              {i === 0 && <div style={{ padding: '0 16px 16px' }}><Lines n={7} gap={12} /></div>}
+            </div>
+          ))}
         </div>
       </div>
     </main>
