@@ -15,17 +15,6 @@ import { cached, handler, json } from './http.js';
  * running on in-memory fallbacks is visibly degraded rather than quietly wrong.
  */
 async function health(request: HttpRequest, _context: InvocationContext) {
-  // TEMPORARY, preview only: the caller's own address headers back to them, to
-  // learn which of them the platform writes. Removed once read.
-  if (request.query.get('address') === '1') {
-    const names = [...request.headers.keys()];
-    const of = (name: string) => request.headers.get(name);
-    return json(200, {
-      names,
-      forwardedFor: of('x-forwarded-for'), azureClientIp: of('x-azure-clientip'), azureSocketIp: of('x-azure-socketip'),
-      clientIp: of('x-client-ip'), clientIpBare: of('client-ip'), originalHost: of('x-forwarded-host'),
-    });
-  }
   const [repository, photos, auth] = await Promise.all([
     getRepository(),
     getPhotoStore(),
