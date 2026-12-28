@@ -1,6 +1,7 @@
-import { useEffect, useRef, useState } from 'react';
+import { useCallback, useEffect, useRef, useState } from 'react';
 import { isInstalled } from '../device';
 import { haptic } from '../haptics';
+import { onRefreshPage } from '../refreshPage';
 
 /**
  * Pull down at the top of the page to reload it, with a tick when it catches.
@@ -12,6 +13,9 @@ import { haptic } from '../haptics';
  * It only starts on the page itself, at the very top. A pull that begins in
  * something that scrolls on its own - a chat, a sheet, a carousel - belongs to
  * that thing, and an open dialog is left alone.
+ *
+ * Pressing the tab you are on at the top of its page (TabBar) reloads through
+ * here too, in a browser tab as well as the home-screen copy.
  */
 
 /** How far the finger travels for each pixel the indicator moves. */
@@ -43,6 +47,19 @@ export function PullToRefresh() {
   const start = useRef<{ y: number; x: number } | null>(null);
   const caught = useRef(false);
   const current = useRef(0);
+
+  const reload = useCallback(() => {
+    setRefreshing(true);
+    setPull(THRESHOLD);
+    // Long enough to see it catch, then the page comes back fresh.
+    window.setTimeout(() => window.location.reload(), 250);
+  }, []);
+
+  useEffect(() => onRefreshPage(() => {
+    if (refreshing) return;
+    haptic();
+    reload();
+  }), [refreshing, reload]);
 
   useEffect(() => {
     if (!enabled) return undefined;
@@ -84,10 +101,7 @@ export function PullToRefresh() {
       if (!start.current) return;
       start.current = null;
       if (current.current >= THRESHOLD) {
-        setRefreshing(true);
-        setPull(THRESHOLD);
-        // Long enough to see it catch, then the page comes back fresh.
-        window.setTimeout(() => window.location.reload(), 250);
+        reload();
       } else {
         setPull(0);
       }
@@ -104,9 +118,9 @@ export function PullToRefresh() {
       window.removeEventListener('touchend', onEnd);
       window.removeEventListener('touchcancel', onEnd);
     };
-  }, [enabled, refreshing]);
+  }, [enabled, refreshing, reload]);
 
-  if (!enabled || (pull === 0 && !refreshing)) return null;
+  if (pull === 0 && !refreshing) return null;
 
   const progress = Math.min(1, pull / THRESHOLD);
   return (

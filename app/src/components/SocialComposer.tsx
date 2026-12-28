@@ -270,7 +270,8 @@ export function Composer({ onPosted, forum = null }: {
   const left = VIBE_MAX_CHARS - body.trim().length;
 
   return (
-    <form className="writer" onSubmit={submit}>
+    // Marked while there is something in it, so a refresh does not lose it (refreshPage.ts).
+    <form className="writer" onSubmit={submit} data-draft={body.trim() || photos.length > 0 || item ? '' : undefined}>
       {studio}
       <div className="writer__prompt">
         {forum ? <VoiceAvatar voice={voice} size={44} /> : <VoicePicker size={44} />}

@@ -196,7 +196,7 @@ test('the Shop goes on loading as it is scrolled, with nothing to press', async 
   await page.context().close();
 });
 
-test('pressing the tab you are on goes back up to the top', async ({ browser, faults }) => {
+test('pressing the tab you are on goes back up to the top, and from there refreshes', async ({ browser, faults }) => {
   const page = await person(browser, MEERA, faults);
   // Short, so every one of these pages has somewhere to scroll to.
   await page.setViewportSize({ width: 390, height: 240 });
@@ -220,6 +220,22 @@ test('pressing the tab you are on goes back up to the top', async ({ browser, fa
     await sections.getByRole('link', { name }).click();
     await expect.poll(down, { message: `${path} is back at its top` }).toBe(0);
     await expect(page).toHaveURL(new RegExp(`${path.split('?')[0]}$`));
+    // At the top, the same press loads the page again.
+    const loaded = page.waitForEvent('load');
+    await page.evaluate(() => { (window as { before?: boolean }).before = true; });
+    await sections.getByRole('link', { name }).click();
+    await loaded;
+    expect(await page.evaluate(() => 'before' in window), `${path} is a fresh load`).toBe(false);
+    await expect(page).toHaveURL(new RegExp(`${path.split('?')[0]}$`));
   }
+
+  // Not over a post half written: that stays as it is.
+  await page.getByRole('button', { name: /^What's new/ }).click();
+  await page.getByRole('textbox', { name: /^What's new/ }).fill('Half a thought');
+  await page.evaluate(() => { (window as { before?: boolean }).before = true; window.scrollTo(0, 0); });
+  await sections.getByRole('link', { name: 'Social' }).click();
+  await page.waitForTimeout(1000);
+  expect(await page.evaluate(() => 'before' in window), 'the page was not loaded again').toBe(true);
+  await expect(page.getByRole('textbox', { name: /^What's new/ })).toHaveValue('Half a thought');
   await page.context().close();
 });
