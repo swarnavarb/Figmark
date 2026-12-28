@@ -14,6 +14,7 @@ import { everListed, findSales, onSale, textSales } from './photo-sales.js';
 import { isCardPost } from './photo-dna-gate.js';
 import { listingHashes, pictureLooks, type PictureLook } from './photo-search.js';
 import { getPhotoStore, ownPhotoName } from './storage/index.js';
+import { askOutside } from './outside.js';
 
 /**
  * Product DNA on the server: where each DNA is kept, how things are linked to
@@ -1106,7 +1107,7 @@ export async function findBackground(repository: Repo, dna: ProductDna): Promise
 
   const headers = { 'User-Agent': 'Figmark/1.0 (product pages; https://figmark.in)', Accept: 'application/json' };
   const ask = async (url: string) => {
-    const response = await fetch(url, { headers, signal: AbortSignal.timeout(4000) });
+    const response = await askOutside('wikipedia', url, { headers }, 4000);
     return response.ok ? (await response.json()) as unknown : null;
   };
   try {

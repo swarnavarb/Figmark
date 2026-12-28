@@ -2,6 +2,7 @@ import type { SiteContent } from '../../../shared/models.js';
 import { config, type EmailProviderConfig } from '../config.js';
 import type { Repository } from '../data/repository.js';
 import { logWarn } from '../log.js';
+import { askOutside, isResting } from '../outside.js';
 
 /**
  * Sending an email through whichever free tier still has room today.
@@ -122,9 +123,8 @@ async function deliver(provider: EmailProviderConfig, message: EmailMessage): Pr
   try {
     switch (provider.name) {
       case 'brevo':
-        return outcomeOf(await fetch('https://api.brevo.com/v3/smtp/email', {
+        return outcomeOf(await askOutside('brevo', 'https://api.brevo.com/v3/smtp/email', {
           method: 'POST',
-          signal: AbortSignal.timeout(PROVIDER_TIMEOUT_MS),
           headers: { 'api-key': provider.apiKey, 'content-type': 'application/json', accept: 'application/json' },
           body: JSON.stringify({
             sender: { email: fromOf(provider), name: nameOf() },
@@ -133,11 +133,10 @@ async function deliver(provider: EmailProviderConfig, message: EmailMessage): Pr
             textContent: message.text,
             htmlContent: message.html,
           }),
-        }));
+        }, PROVIDER_TIMEOUT_MS));
       case 'mailjet':
-        return outcomeOf(await fetch('https://api.mailjet.com/v3.1/send', {
+        return outcomeOf(await askOutside('mailjet', 'https://api.mailjet.com/v3.1/send', {
           method: 'POST',
-          signal: AbortSignal.timeout(PROVIDER_TIMEOUT_MS),
           headers: {
             authorization: `Basic ${Buffer.from(`${provider.apiKey}:${provider.secretKey ?? ''}`).toString('base64')}`,
             'content-type': 'application/json',
@@ -151,11 +150,10 @@ async function deliver(provider: EmailProviderConfig, message: EmailMessage): Pr
               HTMLPart: message.html,
             }],
           }),
-        }));
+        }, PROVIDER_TIMEOUT_MS));
       case 'resend':
-        return outcomeOf(await fetch('https://api.resend.com/emails', {
+        return outcomeOf(await askOutside('resend', 'https://api.resend.com/emails', {
           method: 'POST',
-          signal: AbortSignal.timeout(PROVIDER_TIMEOUT_MS),
           headers: { authorization: `Bearer ${provider.apiKey}`, 'content-type': 'application/json' },
           body: JSON.stringify({
             from: `${nameOf()} <${fromOf(provider)}>`,
@@ -164,7 +162,7 @@ async function deliver(provider: EmailProviderConfig, message: EmailMessage): Pr
             text: message.text,
             html: message.html,
           }),
-        }));
+        }, PROVIDER_TIMEOUT_MS));
     }
   } catch (err) {
     return { ok: false, quota: false, detail: err instanceof Error ? err.message : String(err) };
@@ -181,6 +179,10 @@ export async function sendEmail(repository: Repository, message: EmailMessage, n
   const providers = config.verification.email?.providers ?? [];
   const failures: string[] = [];
   for (const provider of providers) {
+    if (isResting(provider.name)) {
+      failures.push(`${provider.name}: not answering`);
+      continue;
+    }
     if (!(await reserve(repository, provider, now))) {
       failures.push(`${provider.name}: free limit reached`);
       continue;

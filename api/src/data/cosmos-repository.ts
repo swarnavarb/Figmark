@@ -44,6 +44,13 @@ function revocationId(token: string): string {
 }
 
 /**
+ * Longest one trip to the database is waited on. Left unsaid the SDK waits a
+ * minute, past what Static Web Apps allows a whole request; a trip normally
+ * takes a tenth of a second, and a thousand rows a second or two.
+ */
+const CONNECTION = { requestTimeout: 15_000 };
+
+/**
  * Rows a query brings back per trip: the most Cosmos sends at once. Left
  * unsaid, the SDK reads a query sorted across partitions ten rows at a time,
  * each trip waiting for the last - a second and more for one page of the feed,
@@ -113,10 +120,11 @@ export class CosmosRepository implements Repository {
     // A key is used when supplied; otherwise managed identity, which is the
     // preferred path once the Static Web App has an identity assigned.
     this.client = cosmosConfig.key
-      ? new CosmosClient({ endpoint: cosmosConfig.endpoint, key: cosmosConfig.key })
+      ? new CosmosClient({ endpoint: cosmosConfig.endpoint, key: cosmosConfig.key, connectionPolicy: CONNECTION })
       : new CosmosClient({
           endpoint: cosmosConfig.endpoint,
           aadCredentials: new DefaultAzureCredential(),
+          connectionPolicy: CONNECTION,
         });
 
     this.state = {

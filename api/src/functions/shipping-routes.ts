@@ -17,6 +17,7 @@ import { shopFor } from './insight-routes.js';
 import { notify } from './notify.js';
 import { can } from '../../../shared/stores.js';
 import { bodyFields as readBody } from './fields.js';
+import { askOutside } from '../outside.js';
 
 /**
  * Shipping details: the buyer's address book (up to five, one default), the
@@ -444,7 +445,7 @@ async function pinPlace(request: HttpRequest, _context: InvocationContext) {
   if (known) return json(200, known);
   const guess: PinPlace = { pincode, state: stateForPin(pincode), city: null, localities: [], source: 'prefix' };
   try {
-    const response = await fetch(`https://api.postalpincode.in/pincode/${pincode}`, { signal: AbortSignal.timeout(4000) });
+    const response = await askOutside('postalpincode', `https://api.postalpincode.in/pincode/${pincode}`, {}, 4000);
     if (!response.ok) return json(200, guess);
     const place = placeFromPost(pincode, await response.json());
     if (!place) return json(200, guess);
