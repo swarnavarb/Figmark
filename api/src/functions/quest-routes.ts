@@ -7,9 +7,10 @@ import {
   DETAILED_REVIEW_CHARS, EARLY_BACK_HOURS, autoCollect, claimKey, dayKey, emptyQuestState, questView, streakRepairFor,
   tidyQuestState, currentWantTally, wantTallyFrom, type QuestFacts, type QuestView,
 } from '../../../shared/quest.js';
+import { affiliateStatus } from '../../../shared/affiliate.js';
 import { currentBoards } from '../../../shared/boards.js';
 import { getAuthService } from '../auth/index.js';
-import { listingsAt } from '../data/batch.js';
+import { listingsAt, ordersAt } from '../data/batch.js';
 import { getRepository } from '../data/index.js';
 import { StaleWriteError } from '../data/concurrency.js';
 import { invitedSellerCount } from '../share.js';
@@ -41,7 +42,7 @@ async function saveQuest(repository: Repo, user: User): Promise<void> {
 
 /** Everything the rules count, read from the rows rather than from a tally. */
 export async function factsFor(repository: Repo, user: User): Promise<QuestFacts> {
-  const [allOrders, likes, follows, posts, wants, reviewsAbout, pageReviews, invitedSellers, moderated] = await Promise.all([
+  const [allOrders, likes, follows, posts, wants, reviewsAbout, pageReviews, invitedSellers, moderated, referred] = await Promise.all([
     repository.listOrdersForBuyer(user.id),
     repository.listLikesBy(user.id),
     repository.listFollowsBy(user.id),
@@ -52,6 +53,7 @@ export async function factsFor(repository: Repo, user: User): Promise<QuestFacts
     repository.listStoreReviews(user.id),
     invitedSellerCount(repository, user),
     moderation(repository),
+    ordersAt(repository, user.affiliateOrderIds ?? []),
   ]);
 
   // Pressing Buy is not an order, and an order called off is not one either -
@@ -106,7 +108,8 @@ export async function factsFor(repository: Repo, user: User): Promise<QuestFacts
     collection: (user.collection ?? []).map((item) => ({ addedAt: item.addedAt })),
     hasBio: Boolean(user.bio?.trim()),
     shares: Object.keys(user.affiliateLinks ?? {}).length,
-    referredSales: (user.affiliateOrderIds ?? []).length,
+    // One called off, or lost to a dispute, earned nothing: the same test its commission takes.
+    referredSales: referred.filter((order) => order && affiliateStatus(order) !== 'void').length,
     hasTags: (user.tags ?? []).length > 0,
     shareOpens: (user.shareOpens ?? []).map((open) => ({ createdAt: open.at })),
     sharesSent: (user.shareLog ?? []).map((sent) => ({ createdAt: sent.at, kind: sent.kind })),

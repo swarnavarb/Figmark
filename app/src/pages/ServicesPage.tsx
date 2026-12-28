@@ -24,7 +24,7 @@ import {
 import { countryFlag } from '@shared/countries';
 import { formatMoney } from '../format';
 import { BATTERY_RULE_LABELS, requestIsOpen } from '@shared/service-work';
-import { EmptyState, ErrorNotice, Icon, type IconName, PageError } from '../components/ui';
+import { EmptyState, ErrorNotice, Icon, LoadFailed, type IconName, PageError } from '../components/ui';
 import { Picture, StatusPill, StoreMark } from '../components/StoreKit';
 import { accentStyle } from '../components/storeAccent';
 import { useSession } from '../session';
@@ -56,11 +56,18 @@ export function ServicesPage() {
   const [mine, setMine] = useState<MyServicesView | null>(null);
   const [asked, setAsked] = useState<RequestRow[]>([]);
 
+  const [askedFailed, setAskedFailed] = useState(false);
+  const loadAsked = useCallback(() => {
+    if (!user) return;
+    setAskedFailed(false);
+    void api.myServiceRequests().then((result) => setAsked(result.requests)).catch(() => setAskedFailed(true));
+  }, [user]);
+
   useEffect(() => {
     if (!user) return;
     void api.myServices().then(setMine).catch(() => setMine(null));
-    void api.myServiceRequests().then((result) => setAsked(result.requests)).catch(() => setAsked([]));
-  }, [user]);
+    loadAsked();
+  }, [user, loadAsked]);
 
   return (
     <main className="page">
@@ -78,6 +85,7 @@ export function ServicesPage() {
         <ServiceTile kind="artist" mine={mine} />
       </div>
 
+      {askedFailed && <LoadFailed what="the requests you sent" onRetry={loadAsked} />}
       {asked.length > 0 && (
         <section className="stack" style={{ marginTop: 22 }}>
           <h2 className="ms-section"><Icon name="send" size={15} /> Requests you sent</h2>
@@ -152,7 +160,7 @@ function useProviders(kind: StoreKind, query = '') {
  */
 function ServiceTile({ kind, mine }: { kind: StoreKind; mine: MyServicesView | null }) {
   const theme = THEME[kind];
-  const { providers } = useProviders(kind);
+  const { providers, error } = useProviders(kind);
   const faces = (providers ?? []).slice(0, 4);
   const others = (providers?.length ?? 0) - faces.length;
   return (
@@ -172,7 +180,7 @@ function ServiceTile({ kind, mine }: { kind: StoreKind; mine: MyServicesView | n
       </header>
       <div className="svx__foot">
         <span className="svx__faces" aria-hidden="true">
-          {providers === null && <SkelFaces n={3} />}
+          {providers === null && !error && <SkelFaces n={3} />}
           {faces.map((provider) => (
             <span key={provider.userId} className="svx__face">
               <StoreMark name={provider.name} logoUrl={provider.logoUrl ?? null} accent={provider.accent ?? undefined} size={30} />
@@ -181,7 +189,7 @@ function ServiceTile({ kind, mine }: { kind: StoreKind; mine: MyServicesView | n
           {others > 0 && <span className="svx__face svx__face--more">+{others}</span>}
         </span>
         <span className="svx__count">
-          {providers === null ? <SkelInline w={92} /> : providers.length === 0 ? 'Nobody yet' : `${providers.length} on Figmark`}
+          {providers === null ? (error ? 'Could not load who is here' : <SkelInline w={92} />) : providers.length === 0 ? 'Nobody yet' : `${providers.length} on Figmark`}
         </span>
         <span className="svx__go">Explore <Icon name="right" size={15} /></span>
       </div>

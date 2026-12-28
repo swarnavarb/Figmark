@@ -20,7 +20,7 @@ import type { HonourPage } from './Quest';
 import { ReviewPhotoPicker, ReviewPhotoStrip, keepReviewPhotos } from './ReviewPhotos';
 import { ReportButton } from './ReportButton';
 import { SaveStoreButton } from './SaveStore';
-import { Avatar, ErrorNotice, Modal, PersonLink, Thumb, leadPhoto } from './ui';
+import { Avatar, ErrorNotice, LoadFailed, Modal, PersonLink, Thumb, leadPhoto } from './ui';
 import '../styles/CollectorProfile.css';
 
 /**
@@ -467,9 +467,12 @@ export function ReviewsTab({ profile, canWrite, onWritten }: {
   const [trade, setTrade] = useState<ReviewsAbout | null>(null);
   const [page, setPage] = useState<PageReviews | null>(null);
 
+  const [failed, setFailed] = useState(false);
+
   const load = useCallback(() => {
-    void api.reviewsAbout(profile.sellerId).then(setTrade).catch(() => setTrade(NO_TRADE));
-    void api.pageReviews(profile.sellerId, side).then(setPage).catch(() => setPage({ reviews: [], average: null, count: 0, yours: null }));
+    setFailed(false);
+    void api.reviewsAbout(profile.sellerId).then(setTrade).catch(() => setFailed(true));
+    void api.pageReviews(profile.sellerId, side).then(setPage).catch(() => setFailed(true));
   }, [profile.sellerId, side]);
   useEffect(load, [load]);
 
@@ -479,6 +482,7 @@ export function ReviewsTab({ profile, canWrite, onWritten }: {
   const served = profile.isStore ? [] : trade?.fromStores ?? [];
   const pageKind = profile.isStore ? 'shop' : 'profile';
 
+  if (failed && (!trade || !page)) return <LoadFailed what="the reviews" onRetry={load} />;
   if (!trade || !page) return <SkeletonText lines={4} />;
 
   return (
@@ -578,9 +582,6 @@ export function ReviewsTab({ profile, canWrite, onWritten }: {
   );
 }
 
-const NONE = { average: null, count: 0, stars: [] };
-const NO_TRADE: ReviewsAbout = { reviews: [], asBuyer: NONE, asSeller: NONE, count: 0, pending: 0 };
-
 /** One per person per page, replaced rather than added to. */
 function PageReviewForm({ subjectId, side, existing, onWritten }: {
   subjectId: string;
@@ -676,10 +677,13 @@ function PageReviewForm({ subjectId, side, existing, onWritten }: {
 export function FollowCounts({ userId, followerCount, isStore }: { userId: string; followerCount: number; isStore: boolean }) {
   const [data, setData] = useState<{ followers: FollowRow[]; following: FollowRow[] } | null>(null);
   const [open, setOpen] = useState<'followers' | 'following' | null>(null);
-  useEffect(() => {
+  const [failed, setFailed] = useState(false);
+  const load = useCallback(() => {
     setData(null);
-    void api.follows(userId, isStore ? 'store' : 'person').then(setData).catch(() => setData(null));
-  }, [userId, isStore, followerCount]);
+    setFailed(false);
+    void api.follows(userId, isStore ? 'store' : 'person').then(setData).catch(() => setFailed(true));
+  }, [userId, isStore]);
+  useEffect(load, [load, followerCount]);
   // Your own "following" changes whenever you follow somebody, anywhere.
   useEffect(() => {
     if (isStore) return undefined;
@@ -691,6 +695,7 @@ export function FollowCounts({ userId, followerCount, isStore }: { userId: strin
   // the length of the list fetched for the sheet, which can be a partial page.
   const followers = followerCount;
   const following = data?.following.length ?? 0;
+  const followingShown = failed ? '–' : formatCount(following);
   const tabs = isStore ? (['followers'] as const) : (['followers', 'following'] as const);
   // Each count is a cell of the page's stats row (.pstats), the same size as its neighbours.
   return (
@@ -700,7 +705,7 @@ export function FollowCounts({ userId, followerCount, isStore }: { userId: strin
       </button>
       {!isStore && (
         <button type="button" className="pstat pstat--tap" onClick={() => setOpen('following')}>
-          <b>{formatCount(following)}</b>{' '}<small>following</small>
+          <b>{followingShown}</b>{' '}<small>following</small>
         </button>
       )}
       {open && (
@@ -710,12 +715,12 @@ export function FollowCounts({ userId, followerCount, isStore }: { userId: strin
               {tabs.map((tab) => (
                 <button key={tab} type="button" role="tab" aria-selected={open === tab}
                   className={`chip${open === tab ? ' is-on' : ''}`} onClick={() => setOpen(tab)}>
-                  {tab === 'followers' ? `Followers ${followers}` : `Following ${following}`}
+                  {tab === 'followers' ? `Followers ${followers}` : `Following ${followingShown}`}
                 </button>
               ))}
             </div>
           )}
-          {!data ? <SkeletonText lines={3} /> : data[open].length === 0 ? (
+          {failed ? <LoadFailed what="this list" onRetry={load} /> : !data ? <SkeletonText lines={3} /> : data[open].length === 0 ? (
             <p className="muted">{open === 'followers' ? 'No followers yet.' : 'Not following anyone yet.'}</p>
           ) : (
             <ul className="followlist">

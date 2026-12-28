@@ -11,6 +11,7 @@ import { CATEGORIES, canonicalCategory, conditionTagFor, conditionValueForTag, p
 import { CategoryFields } from './CategoryFields';
 import { QuickFillPicker } from './QuickFillPicker';
 import {
+  messageOf,
   ApiRequestError, api, type PhotoDraft, type PowerSaleDraft, type PowerSaleView,
 } from '../api';
 import { TermsFields, termsBody, termsDraft, termsFromTemplate, termsProblem, type TermsDraft } from './Buy';
@@ -158,6 +159,8 @@ function SaleCard({ sale, storeId, storeName, onChanged }: {
       await api.stopPowerSale(sale.id, storeId);
       await onChanged();
       toast('Power sale stopped.');
+    } catch (err) {
+      toast(messageOf(err, 'Could not stop the sale. It may still be running.'), 'error');
     } finally {
       setBusy(false);
     }

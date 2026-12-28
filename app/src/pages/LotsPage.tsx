@@ -35,7 +35,7 @@ import { LotPeople } from '../components/LotPeople';
 import { PersonTag } from '../components/PersonTag';
 import { TAGGED_ROLES, crewButtons, crewSlots, type TaggedRole } from '@shared/services';
 import { LotDetailFields, emptyLotDetails, lotDetailsOf } from '../components/LotFields';
-import { Avatar, ErrorNotice, Icon, Modal, type IconName } from '../components/ui';
+import { Avatar, ErrorNotice, Icon, LoadFailed, Modal, type IconName } from '../components/ui';
 import { ItemHead } from '../components/ItemHead';
 import { InfoTip } from '../components/InfoTip';
 import { TrackHero, endedOf, stepEmoji } from '../components/OrderTrack';
@@ -2150,8 +2150,10 @@ function LotSettings({ lot, storeId, routeName, routeSummary, stepCount, status,
   const [gone, setGone] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
+  const [waitingFailed, setWaitingFailed] = useState(false);
   const loadWaiting = useCallback(() => {
-    void api.lotCandidates(lot.id).then((result) => setWaiting(result.items)).catch(() => setWaiting([]));
+    setWaitingFailed(false);
+    void api.lotCandidates(lot.id).then((result) => setWaiting(result.items)).catch(() => setWaitingFailed(true));
   }, [lot.id]);
   useEffect(() => { loadWaiting(); }, [loadWaiting]);
 
@@ -2220,7 +2222,7 @@ function LotSettings({ lot, storeId, routeName, routeSummary, stepCount, status,
             <h3>Items sold that are not in a lot</h3>
             {waiting && waiting.length > 0 && <span className="lotset__count">{waiting.length}</span>}
           </div>
-          {waiting === null ? <SkelRows n={2} /> : waiting.length === 0 ? (
+          {waitingFailed ? <LoadFailed what="these items" onRetry={loadWaiting} /> : waiting === null ? <SkelRows n={2} /> : waiting.length === 0 ? (
             <p className="lotset__empty">Every item sold is in a lot.</p>
           ) : (
             <ul className="lotset__list">

@@ -2,7 +2,7 @@ import { ProBadge } from './ProBadge';
 import { useToast } from './Feedback';
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 import { Link, Navigate, useParams } from 'react-router-dom';
-import { ApiRequestError, api, type ChannelRow, type ChannelThread, type PostCard } from '../api';
+import { ApiRequestError, api, messageOf, type ChannelRow, type ChannelThread, type PostCard } from '../api';
 import { REACTIONS, REACTION_META, type ReactionKind } from '@shared/social';
 import { isAnnouncement } from '@shared/posts';
 import { formatMoney, timeAgo } from '../format';
@@ -165,6 +165,7 @@ function ChannelRowView({ row, unread }: { row: ChannelRow; unread: number }) {
 function DiscoverCard({ row, onFollowed }: { row: ChannelRow; onFollowed: () => void }) {
   const { voice } = useVoice();
   const [busy, setBusy] = useState(false);
+  const toast = useToast();
   return (
     <div className="chcard">
       <Link to={`/social/c/${row.sellerId}`} className="chcard__open">
@@ -180,6 +181,8 @@ function DiscoverCard({ row, onFollowed }: { row: ChannelRow; onFollowed: () => 
           try {
             await api.follow(row.sellerId);
             onFollowed();
+          } catch (err) {
+            toast(messageOf(err, `Could not follow ${row.name}. Try again.`), 'error');
           } finally {
             setBusy(false);
           }
@@ -378,9 +381,13 @@ function Room() {
 
   const { channel } = data;
   const follow = async () => {
-    const { following: now } = await api.follow(channel.id);
-    setFollowing(now);
-    if (now !== following) void load();
+    try {
+      const { following: now } = await api.follow(channel.id);
+      setFollowing(now);
+      if (now !== following) void load();
+    } catch (err) {
+      toast(messageOf(err, `Could not ${following ? 'unfollow' : 'follow'}. Try again.`), 'error');
+    }
   };
   const canPin = channel.mine && !isForum;
 

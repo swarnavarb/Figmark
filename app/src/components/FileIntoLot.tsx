@@ -1,4 +1,4 @@
-import { Suspense, lazy, useEffect, useState } from 'react';
+import { Suspense, lazy, useCallback, useEffect, useState } from 'react';
 import { countryFlag } from '@shared/countries';
 import { lotIsDone } from '@shared/fulfilment';
 import type { Lot } from '@shared/models';
@@ -8,7 +8,7 @@ import { ClosedLotNotice } from './ClosedLotNotice';
 import { LotName, lotLabel } from './LotName';
 import { NewLotButton } from './NewLotButton';
 import { SkelRows } from './PageSkeletons';
-import { ErrorNotice, Modal } from './ui';
+import { ErrorNotice, LoadFailed, Modal } from './ui';
 
 const NewLotForm = lazy(() => import('../pages/LotsPage').then((module) => ({ default: module.NewLotForm })));
 
@@ -45,7 +45,9 @@ export function FileIntoLot({ rows, ownerId, from, onClose, onDone }: {
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
-  useEffect(() => {
+  const [lotsFailed, setLotsFailed] = useState(false);
+  const loadLots = useCallback(() => {
+    setLotsFailed(false);
     void api.myLots(ownerId)
       .then((result) => {
         // Only lots still open to orders, and never the one they are leaving.
@@ -53,8 +55,9 @@ export function FileIntoLot({ rows, ownerId, from, onClose, onDone }: {
         setLots(open);
         if (open.length === 1) setLotId(open[0]!.lot.id);
       })
-      .catch(() => setLots([]));
+      .catch(() => setLotsFailed(true));
   }, [ownerId, from?.id]);
+  useEffect(loadLots, [loadLots]);
 
   const picked = lots?.find((entry) => entry.lot.id === lotId)?.lot ?? null;
   /* Nothing goes into a closed lot: it is said here, with the way to reopen it. */
@@ -109,7 +112,7 @@ export function FileIntoLot({ rows, ownerId, from, onClose, onDone }: {
         {from && <p className="muted" style={{ margin: 0 }}>Now in <strong>{from.name}</strong>.</p>}
         <fieldset className="pickset">
           <legend>Choose a lot</legend>
-          {lots === null ? (
+          {lotsFailed ? <LoadFailed what="your lots" onRetry={loadLots} /> : lots === null ? (
             <SkelRows n={2} />
           ) : lots.length === 0 ? (
             <p className="muted" style={{ margin: 0 }}>{from ? 'No other lot is open.' : 'No lots open yet.'} Create one below.</p>

@@ -5,7 +5,7 @@ import { CommunityNotices } from '../components/CommunityAlerts';
 import { Link, useParams, useSearchParams } from 'react-router-dom';
 import { ApiRequestError, FEED_PAGE, api, followingPath, lastRead, type FollowingKind, type FollowingPage, type ForumRow, type ForumsResponse, type PostCard } from '../api';
 import { remembered } from '../cardMemory';
-import { Avatar, EmptyState, ErrorNotice, Icon } from '../components/ui';
+import { Avatar, EmptyState, ErrorNotice, Icon, LoadFailed } from '../components/ui';
 import { SocialPostCard } from '../components/SocialPost';
 import { PersonVoice, VoicePicker, VoiceProvider, useVoice } from '../components/SocialVoice';
 import { ChannelList, ChannelRoom, forumHasNews, seenMap } from '../components/Channels';
@@ -237,17 +237,18 @@ function FollowingFeed() {
   }, [load, own, as, kind]);
 
   // Saved is its own list: posts saved from anywhere, not only from this feed.
+  const [savedFailed, setSavedFailed] = useState(false);
   useEffect(() => {
-    if (filter !== 'saved') return;
+    if (filter !== 'saved' || savedFailed) return;
     let live = true;
     setSaved(null);
     api.savedPosts(as)
       .then((found) => live && setSaved(found.posts))
-      .catch((err: unknown) => live && setError(err instanceof ApiRequestError ? err.message : 'Could not load what you saved.'));
+      .catch(() => live && setSavedFailed(true));
     return () => {
       live = false;
     };
-  }, [filter, as]);
+  }, [filter, as, savedFailed]);
 
   // Anything new from the people followed? Asked now and then while the feed
   // is on screen - never while the app is in the background - and answered
@@ -345,7 +346,9 @@ function FollowingFeed() {
 
       {filter === 'muted' ? (
         <MutedList onChanged={() => void load()} />
-      ) : error && !posts ? (
+      ) : filter === 'saved' && savedFailed ? (
+        <LoadFailed what="what you saved" onRetry={() => setSavedFailed(false)} />
+      ) : filter !== 'saved' && error && !posts ? (
         <ErrorNotice message={error} />
       ) : (filter === 'saved' ? !saved : !posts) ? (
         <FeedSkeleton />

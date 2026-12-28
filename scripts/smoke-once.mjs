@@ -2,6 +2,8 @@
  * Pressing twice does a thing once: requests that carry an Idempotency-Key.
  */
 import assert from 'node:assert/strict';
+import { readFileSync } from 'node:fs';
+import { createRequire } from 'node:module';
 import { useFixtures } from './fixtures.mjs';
 
 process.env.FIGMARK_RATE_LIMITS = 'off';
@@ -134,6 +136,33 @@ await check('reads and signing in take no notice of a key, and what is kept expi
   assert.equal(made, before + 4);
   const kept = await repository.listSiteContentRange('once-', 'once.');
   assert.ok(kept.length > 3 && kept.every((row) => row.ttl === 3600));
+});
+
+/** The app's half, run as it is written. */
+const ts = createRequire(new URL('../app/package.json', import.meta.url))('typescript');
+const source = readFileSync(new URL('../app/src/once.ts', import.meta.url), 'utf8');
+const code = ts.transpileModule(source, { compilerOptions: { module: ts.ModuleKind.ES2022, target: ts.ScriptTarget.ES2022 } }).outputText;
+const { askOnce, onceFor } = await import(`data:text/javascript,${encodeURIComponent(code)}`);
+const said = (status, body) => new Response(JSON.stringify(body ?? {}), { status });
+
+await check('the app keeps its key until the server says yes or no, so a slow order is not placed twice', async () => {
+  const wait = globalThis.setTimeout;
+  globalThis.setTimeout = (fn) => wait(fn, 0);
+  try {
+    const press = async (answer, listing = 'lst_1') => {
+      const one = onceFor('POST', '/orders', JSON.stringify({ listing }));
+      const response = await askOnce(async () => answer(), one);
+      return [one.key, response.status];
+    };
+    const slow = () => said(409, { error: 'still_working' });
+    const [first] = await press(slow);
+    for (const answer of [slow, () => said(504), () => said(500), () => said(503)]) assert.equal((await press(answer))[0], first);
+    assert.notEqual((await press(slow, 'lst_2'))[0], first, 'something else is another order');
+    assert.deepEqual(await press(() => said(201)), [first, 201]);
+    const [second] = await press(() => said(409, { error: 'sold_out' }));
+    assert.notEqual(second, first, 'and the same again, once placed, is a new order');
+    assert.notEqual((await press(() => said(201)))[0], second, 'as it is after a refusal');
+  } finally { globalThis.setTimeout = wait; }
 });
 
 console.log(`\n${passed} do-it-once checks passed`);

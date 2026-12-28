@@ -2,11 +2,11 @@
  * One key per thing pressed, for the requests that must not happen twice:
  * placing an order, paying, listing, posting, sending.
  *
- * The key stays with the request until the server has answered it, whatever
- * the answer. So pressing again after "Could not connect" sends the same key,
- * and if the first one did get through, the server hands back its answer
- * rather than doing it again (`api/src/once.ts`). Once answered, the same
- * thing pressed again is a new thing.
+ * The key stays with the request until the server has said yes or no. So
+ * pressing again after "Could not connect", "still going through" or a server
+ * error sends the same key, and if the first one did get through, the server
+ * hands back its answer rather than doing it again (`api/src/once.ts`). Once
+ * answered, the same thing pressed again is a new thing.
  */
 const ONCE = new RegExp(`^/(${[
   'orders(/[^/]+/(claim-payment|commission|credit-apply|credit-hold|dispute|insurance|offer-credit|photos|refund-credit|refund-new|review|slip-refund|unboxing))?',
@@ -26,9 +26,9 @@ const pressed = new Map<string, Pressed>();
 
 export interface Once {
   key: string;
-  /** The server answered, whatever it said. */
+  /** The server did it, or refused it. */
   answered(): void;
-  /** Nothing came back, so nobody knows whether it was done. */
+  /** Nothing came back, or nothing that settles it: nobody knows whether it was done. */
   lost(): void;
 }
 
@@ -47,6 +47,12 @@ export function onceFor(method: string, path: string, body: unknown): Once | nul
   };
 }
 
+async function stillWorking(response: Response): Promise<boolean> {
+  if (response.status !== 409) return false;
+  const said = await response.clone().json().catch(() => null) as { error?: string } | null;
+  return said?.error === 'still_working';
+}
+
 const pause = (ms: number) => new Promise<void>((resolve) => { setTimeout(resolve, ms); });
 
 /**
@@ -61,13 +67,13 @@ export async function askOnce(ask: () => Promise<Response>, once: Once): Promise
       await pause(1500);
       return ask();
     });
-    for (let tries = 0; tries < 6 && response.status === 409; tries += 1) {
-      const said = await response.clone().json().catch(() => null) as { error?: string } | null;
-      if (said?.error !== 'still_working') break;
+    for (let tries = 0; tries < 6 && await stillWorking(response); tries += 1) {
       await pause(2000);
       response = await ask();
     }
-    once.answered();
+    // A gateway gives up on a slow request the server goes on with, so an error of its own is not a no.
+    if (response.status >= 500 || await stillWorking(response)) once.lost();
+    else once.answered();
     return response;
   } catch (error) {
     once.lost();

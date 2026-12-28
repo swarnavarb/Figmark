@@ -1,7 +1,8 @@
-import { useEffect, useState } from 'react';
+import { useCallback, useEffect, useState } from 'react';
 import { PAUSE_MAX_DAYS, timeLeft } from '@shared/shop-status';
 import { ApiRequestError, api, type ShopStatusView } from '../api';
 import { useToast } from './Feedback';
+import { LoadFailed } from './ui';
 import { haptic } from '../haptics';
 
 type State = ShopStatusView['state'];
@@ -44,8 +45,11 @@ export function ShopStatusSwitch({ storeId }: { storeId: string }) {
   const [days, setDays] = useState<number>(1);
   const [busy, setBusy] = useState(false);
 
-  useEffect(() => {
+  // Shown as a failure, not as "open": a closed shop would read as taking orders.
+  const [failed, setFailed] = useState(false);
+  const load = useCallback(() => {
     setStatus(null);
+    setFailed(false);
     void api.shopPulse(storeId).then((pulse) => {
       setStatus(pulse.orderStatus);
       // A pause already running shows the days it has left.
@@ -53,8 +57,9 @@ export function ShopStatusSwitch({ storeId }: { storeId: string }) {
       if (pulse.orderStatus.state === 'paused' && Number.isFinite(until)) {
         setDays(Math.min(PAUSE_MAX_DAYS, Math.max(1, Math.ceil((until - Date.now()) / 86_400_000))));
       }
-    }).catch(() => setStatus({ state: 'open', until: null }));
+    }).catch(() => setFailed(true));
   }, [storeId]);
+  useEffect(load, [load]);
 
   const choose = async (state: State, pauseDays = days) => {
     if (busy || !status) return;
@@ -80,6 +85,8 @@ export function ShopStatusSwitch({ storeId }: { storeId: string }) {
       setBusy(false);
     }
   };
+
+  if (failed) return <LoadFailed what="whether your shop is open" onRetry={load} />;
 
   const current = status?.state ?? 'open';
   const index = STEPS.findIndex((step) => step.id === current);

@@ -17,6 +17,9 @@ import { shopFor } from './insight-routes.js';
 import { notify } from './notify.js';
 import { can } from '../../../shared/stores.js';
 import { bodyFields as readBody } from './fields.js';
+import { changeOrder } from '../change.js';
+import { StaleWriteError } from '../data/concurrency.js';
+import { logWarn } from '../log.js';
 import { askOutside } from '../outside.js';
 
 /**
@@ -297,11 +300,33 @@ async function addressAsk(request: HttpRequest, _context: InvocationContext) {
     + `${lines.join('\n')}\n\n`
     + 'Please update your shipping address in Shipping details. Your default address goes on every order above that has none.\n\n'
     + `If ${active.length === 1 ? 'it needs' : 'any one of them needs'} to go to a different address, open that order and change the address there.`;
-  const sent = await messageFromShop(repository, shop.id, buyerId, text, person.id, { href: '/shipping', label: 'Update shipping address' });
-  if (!sent) return error(409, 'cannot_message', 'This customer cannot be messaged yet.');
   const now = new Date().toISOString();
-  for (const order of missing) {
-    await repository.updateOrder({ ...order, addressCheck: { askedAt: now, askedBy: person.id, confirmedAt: null }, updatedAt: now });
+  const ask = { askedAt: now, askedBy: person.id, confirmedAt: null };
+  // Written down before the message goes, so of two pressed at once only one is sent.
+  const [firstOrder, ...rest] = missing;
+  const claimed = await changeOrder(repository, firstOrder!.id, (current) =>
+    (current.shipTo || addressAskOpensAt(current.addressCheck) ? null : { ...current, addressCheck: ask, updatedAt: now }));
+  if (!claimed) {
+    const won = (await repository.getOrder(firstOrder!.id))?.addressCheck;
+    const reopens = addressAskOpensAt(won);
+    return won && reopens ? askedAlready(won.askedAt, reopens) : error(409, 'nothing_to_ask', 'They just added an address. Refresh to see it.');
+  }
+  const asking = [firstOrder!];
+  const takeBack = () => Promise.all(asking.map((order) => changeOrder(repository, order.id, (current) =>
+    (current.addressCheck?.askedAt === now ? { ...current, addressCheck: order.addressCheck ?? null } : null))));
+  try {
+    for (const order of rest) {
+      await changeOrder(repository, order.id, (current) => (current.shipTo ? null : { ...current, addressCheck: ask, updatedAt: now }));
+      asking.push(order);
+    }
+    const sent = await messageFromShop(repository, shop.id, buyerId, text, person.id, { href: '/shipping', label: 'Update shipping address' });
+    if (!sent) {
+      await takeBack();
+      return error(409, 'cannot_message', 'This customer cannot be messaged yet.');
+    }
+  } catch (err) {
+    await takeBack().catch((lost: unknown) => logWarn('An address request that was not sent stays on its orders', lost));
+    throw err;
   }
   return json(200, { askedAt: now, opensAt: new Date(Date.parse(now) + ADDRESS_ASK_GAP_MS).toISOString(), orders: active.length, missing: missing.length });
 }
@@ -330,16 +355,35 @@ async function shipToRequest(request: HttpRequest, _context: InvocationContext) 
   const text = `Hi, could you send "${order.itemName}" to a different address, on its own?\n\n`
     + `${address.name}\n${[address.line1, address.line2, address.locality, address.city, address.state].filter(Boolean).join(', ')} ${address.pincode}\n\n`
     + (offers.length ? `I know ${offers.join(' and ')} came from buying these items together. Is that still possible?` : 'Is that possible?');
-  const sent = await messageToShop(repository, order.sellerId, person.id, text, {
-    addressChange: { orderId: order.id, itemName: order.itemName, place, offers },
-  });
-  if (!sent) return error(409, 'cannot_message', 'The shop cannot be messaged right now.');
-  const saved = await repository.updateOrder({
-    ...order,
-    addressChange: { addressId: address.id, shipTo: shipToFrom(address, now), offers, requestedAt: now, status: 'pending', decidedAt: null, messageId: sent.id },
-    updatedAt: now,
-  });
-  return json(200, { addressChange: saved.addressChange, thread: sent.threadId });
+  const change = { addressId: address.id, shipTo: shipToFrom(address, now), offers, requestedAt: now, status: 'pending' as const, decidedAt: null };
+  // Written down before the message goes, so of two pressed at once only one is sent.
+  try {
+    await repository.updateOrder({ ...order, addressChange: change, updatedAt: now });
+  } catch (err) {
+    const won = err instanceof StaleWriteError && (await repository.getOrder(order.id))?.addressChange?.status === 'pending';
+    if (won) return error(409, 'already_asked', 'You already asked the shop about this order. Wait for their answer in your messages.');
+    throw err;
+  }
+  const ours = (current: Order) => current.addressChange?.requestedAt === now && current.addressChange.status === 'pending';
+  const takeBack = () => changeOrder(repository, order.id, (current) =>
+    (ours(current) ? { ...current, addressChange: order.addressChange ?? null } : null));
+  let sent: Awaited<ReturnType<typeof messageToShop>>;
+  try {
+    sent = await messageToShop(repository, order.sellerId, person.id, text, {
+      addressChange: { orderId: order.id, itemName: order.itemName, place, offers },
+    });
+  } catch (err) {
+    await takeBack().catch((lost: unknown) => logWarn('A change of address that was not sent stays on its order', lost));
+    throw err;
+  }
+  if (!sent) {
+    await takeBack();
+    return error(409, 'cannot_message', 'The shop cannot be messaged right now.');
+  }
+  const { id: messageId, threadId } = sent;
+  const saved = await changeOrder(repository, order.id, (current) =>
+    (current.addressChange?.requestedAt === now ? { ...current, addressChange: { ...current.addressChange, messageId } } : null));
+  return json(200, { addressChange: saved?.addressChange ?? { ...change, messageId }, thread: threadId });
 }
 
 /**

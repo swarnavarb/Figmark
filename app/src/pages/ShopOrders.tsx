@@ -29,7 +29,7 @@ import {
   type FreedSpots, type SpotChoice,
 } from '../api';
 import { ItemHead } from '../components/ItemHead';
-import { Avatar, EmptyState, ErrorNotice, Icon, Modal, Thumb, useConfirm } from '../components/ui';
+import { Avatar, EmptyState, ErrorNotice, Icon, LoadFailed, Modal, Thumb, useConfirm } from '../components/ui';
 import { SegPill } from '../components/SegPill';
 import { SkelCards } from '../components/PageSkeletons';
 import { formatDate, formatMoney, formatTotals, timeAgo } from '../format';
@@ -904,11 +904,13 @@ function WaitlistRequests({ store, onChanged }: { store: StoreAccess; onChanged?
   const [groups, setGroups] = useState<ShopWaitlistGroup[] | null>(null);
   const [busy, setBusy] = useState<string | null>(null);
   const [problem, setProblem] = useState<string | null>(null);
+  const [failed, setFailed] = useState(false);
   const load = useCallback(async () => {
+    setFailed(false);
     try {
       setGroups((await api.waitlistRequests(store.ownerId)).groups);
     } catch {
-      setGroups([]);
+      setFailed(true);
     }
   }, [store.ownerId]);
   useEffect(() => { void load(); }, [load]);
@@ -927,6 +929,7 @@ function WaitlistRequests({ store, onChanged }: { store: StoreAccess; onChanged?
     }
   }
 
+  if (failed && !groups) return <LoadFailed what="your waitlist requests" onRetry={() => void load()} />;
   if (!groups || groups.length === 0) return null;
   const waiting = groups.reduce((sum, group) => sum + group.waiting.length, 0);
 

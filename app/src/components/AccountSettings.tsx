@@ -2,7 +2,7 @@ import { useCallback, useEffect, useState, type FormEvent } from 'react';
 import { Link } from 'react-router-dom';
 import { maskMobile } from '@shared/verification';
 import { ApiRequestError, api, type VerificationStatus } from '../api';
-import { ErrorNotice } from './ui';
+import { ErrorNotice, LoadFailed } from './ui';
 import { useSession } from '../session';
 import { useToast } from './Feedback';
 import { SkelInline } from './PageSkeletons';
@@ -13,17 +13,20 @@ import { SkelInline } from './PageSkeletons';
  */
 export function useVerifyStatus() {
   const [status, setStatus] = useState<VerificationStatus | null>(null);
+  const [failed, setFailed] = useState(false);
   const load = useCallback(async () => {
+    setFailed(false);
     try {
       setStatus(await api.verifyStatus());
     } catch {
       setStatus(null);
+      setFailed(true);
     }
   }, []);
   useEffect(() => {
     void load();
   }, [load]);
-  return { status, setStatus, reload: load };
+  return { status, setStatus, failed, reload: load };
 }
 
 /**
@@ -108,11 +111,11 @@ export function EmailConfirm({ status, onChanged }: { status: VerificationStatus
 }
 
 /** The phone number on the account, and whether WhatsApp has confirmed it. */
-export function PhoneNumberSettings({ status }: { status: VerificationStatus | null }) {
+export function PhoneNumberSettings({ verify: { status, failed, reload } }: { verify: ReturnType<typeof useVerifyStatus> }) {
   return (
     <section id="phone" className="card card--pad stack" style={{ marginTop: 18, maxWidth: 560, scrollMarginTop: 80 }}>
       <span className="card__title">Phone number</span>
-      {!status ? (
+      {failed ? <LoadFailed what="your phone and email checks" onRetry={() => void reload()} /> : !status ? (
         <span className="stack" style={{ gap: 8 }} role="status" aria-label="Loading"><SkelInline w="70%" h={11} /><SkelInline w={150} h={34} /></span>
       ) : status.checks.phone && status.phone ? (
         <>

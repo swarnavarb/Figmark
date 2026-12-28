@@ -157,6 +157,9 @@ export class ApiRequestError extends Error {
   }
 }
 
+/** What went wrong in the server's words, or `fallback` when it had none. */
+export const messageOf = (err: unknown, fallback: string): string => (err instanceof ApiRequestError ? err.message : fallback);
+
 /**
  * Called when the server rejects our session on any authenticated call.
  *

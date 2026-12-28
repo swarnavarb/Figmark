@@ -3,7 +3,7 @@ import { CreditChip } from '../components/Billing';
 import { ProBadge } from '../components/ProBadge';
 import { PageLoading } from '../components/Feedback';
 import { rememberPageKind } from '../components/PageSkeletons';
-import { useEffect, useRef, useState } from 'react';
+import { useCallback, useEffect, useRef, useState } from 'react';
 import { CommunityAlertBanner } from '../components/CommunityAlerts';
 import { VerifiedChips, VerifiedTick } from '../components/VerifiedChips';
 import { Link, useNavigate, useParams } from 'react-router-dom';
@@ -16,7 +16,7 @@ import { LootCard } from './FeedPage';
 import { SocialPostCard } from '../components/SocialPost';
 import { SkeletonText, useToast } from '../components/Feedback';
 import { shopStatusLabel, shopStatusMessage, timeLeft } from '@shared/shop-status';
-import { Avatar, EmptyState, ErrorNotice, LevelChip } from '../components/ui';
+import { Avatar, EmptyState, ErrorNotice, LevelChip, LoadFailed } from '../components/ui';
 import { brandHueFor, formatDate, timeAgo } from '../format';
 import { useSession } from '../session';
 import { Canopy } from '../components/ListingBlocks';
@@ -399,11 +399,14 @@ function Storefront({ data, isMe, onFollow, reload, onPulse }: {
 function ShopFeed({ shopId }: { shopId: string }) {
   const { user, gate } = useSession();
   const [posts, setPosts] = useState<PostCard[] | null>(null);
-  useEffect(() => {
+  const [failed, setFailed] = useState(false);
+  const load = useCallback(() => {
     if (!user) return;
     setPosts(null);
-    void api.shopFeed(shopId).then((result) => setPosts(result.posts)).catch(() => setPosts([]));
+    setFailed(false);
+    void api.shopFeed(shopId).then((result) => setPosts(result.posts)).catch(() => setFailed(true));
   }, [shopId, user]);
+  useEffect(load, [load]);
 
   if (!user) {
     return (
@@ -412,6 +415,7 @@ function ShopFeed({ shopId }: { shopId: string }) {
       </EmptyState>
     );
   }
+  if (failed) return <LoadFailed what="this shop's posts" onRetry={load} />;
   if (!posts) return <SkeletonText lines={3} />;
   if (posts.length === 0) return <EmptyState title="Nothing posted yet">When the shop posts to the feed, it shows up here.</EmptyState>;
   return (

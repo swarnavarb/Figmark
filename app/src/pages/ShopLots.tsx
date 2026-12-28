@@ -14,7 +14,7 @@ import type { Lot } from '@shared/models';
 import { ConditionTag } from '../components/ConditionTag';
 import type { StoreAccess } from '@shared/stores';
 import { ApiRequestError, api, type LotSummary, type LotsResponse, type SaleRow } from '../api';
-import { Avatar, EmptyState, ErrorNotice, Icon, Modal, Thumb } from '../components/ui';
+import { Avatar, EmptyState, ErrorNotice, Icon, LoadFailed, Modal, Thumb } from '../components/ui';
 import { SegPill } from '../components/SegPill';
 import { SkelBlock, SkelCards, SkelRows } from '../components/PageSkeletons';
 import { formatMoney, timeAgo } from '../format';
@@ -188,15 +188,18 @@ function ShipTogether({ store, orders, onClose, onDone }: {
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
-  useEffect(() => {
+  const [lotsFailed, setLotsFailed] = useState(false);
+  const loadLots = useCallback(() => {
+    setLotsFailed(false);
     void api.myLots(store.isOwner ? undefined : store.ownerId)
       .then((result) => {
         const open = result.lots.filter((entry) => !lotIsDone(entry.lot));
         setLots(open);
         setLotId(open.length === 1 ? open[0]!.lot.id : '');
       })
-      .catch(() => setLots([]));
+      .catch(() => setLotsFailed(true));
   }, [store.ownerId, store.isOwner]);
+  useEffect(loadLots, [loadLots]);
 
   const toggle = (set: Set<string>, id: string) => {
     const next = new Set(set);
@@ -266,7 +269,7 @@ function ShipTogether({ store, orders, onClose, onDone }: {
       <div className="stack">
         {lots?.length !== 0 && <fieldset className="pickset">
           <legend>Choose a lot</legend>
-          {lots === null ? (
+          {lotsFailed ? <LoadFailed what="your lots" onRetry={loadLots} /> : lots === null ? (
             <SkelRows n={2} />
           ) : (
             <>
