@@ -7,7 +7,7 @@ import { isPlaced } from '../../../shared/orders.js';
 import type { TrackingRoute } from '../../../shared/routes.js';
 import type { ListingDraft, PostTemplate } from '../../../shared/templates.js';
 import { createHash } from 'node:crypto';
-import { CosmosClient, type Container, type ContainerRequest, type Database, type IndexingPolicy } from '@azure/cosmos';
+import { CosmosClient, type Container, type ContainerRequest, type Database, type FeedOptions, type IndexingPolicy, type QueryIterator, type SqlQuerySpec } from '@azure/cosmos';
 import { DefaultAzureCredential } from '@azure/identity';
 import type { BackendKind, DemoAccount } from '../../../shared/contracts.js';
 import { CONTAINER_LIST, CONTAINERS, containerBody } from '../../../shared/containers.js';
@@ -42,6 +42,15 @@ const POLICY_RETRY_MS = 24 * 60 * 60 * 1000;
 function revocationId(token: string): string {
   return `revoked:${sessionDigest(token)}`;
 }
+
+/**
+ * Rows a query brings back per trip: the most Cosmos sends at once. Left
+ * unsaid, the SDK reads a query sorted across partitions ten rows at a time,
+ * each trip waiting for the last - a second and more for one page of the feed,
+ * with the database a country away. It is a ceiling, not an amount: a query
+ * still reads only the rows it asks for.
+ */
+const QUERY_PAGE = 1000;
 
 /** More listings than any shop, or the site, holds: "no limit" for a query that has to name one. */
 const EVERY_LISTING = 100_000;
@@ -338,8 +347,16 @@ export class CosmosRepository implements Repository {
     return this.state;
   }
 
+  /**
+   * Every query goes through here, so every query is read QUERY_PAGE rows at a
+   * time unless it names a size of its own.
+   */
   private container(name: keyof typeof CONTAINERS): Container {
-    return this.database.container(CONTAINERS[name].name);
+    const container = this.database.container(CONTAINERS[name].name);
+    const { items } = container;
+    const query = items.query.bind(items) as (spec: string | SqlQuerySpec, options?: FeedOptions) => QueryIterator<unknown>;
+    items.query = ((spec: string | SqlQuerySpec, options?: FeedOptions) => query(spec, { maxItemCount: QUERY_PAGE, ...options })) as typeof items.query;
+    return container;
   }
 
   /** How orders, listings and users looked when read - see concurrency.ts. */
