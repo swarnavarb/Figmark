@@ -32,6 +32,9 @@
   -webkit-mask-image: linear-gradient(180deg, #000 55%, transparent);
   mask-image: linear-gradient(180deg, #000 55%, transparent);
 }
+/* Wider than the column, the wash runs on to the window's edges: stopping at
+   the column's drew a box round it. */
+@media (min-width: 720px) { .dischero::before { left: calc(50% - 50vw); right: calc(50% - 50vw); } }
 .dischero__row { display: flex; align-items: center; justify-content: space-between; gap: var(--s2); min-width: 0; }
 .dischero__actions { display: flex; align-items: center; gap: 6px; flex: none; }
 .dischero__stat {

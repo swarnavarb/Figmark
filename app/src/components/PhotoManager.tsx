@@ -146,7 +146,7 @@ export function PhotoManager({ photos, onChange, label = 'Item photos', keep = [
           <button type="button" className="photo photo--add" disabled={busy}
             onClick={() => fileInput.current?.click()}>
             <span aria-hidden="true">{busy ? '…' : '+'}</span>
-            <span className="faint">{busy ? 'Uploading' : 'Upload'}</span>
+            <span className="photo__addlabel">{busy ? 'Uploading' : 'Upload'}</span>
           </button>
         )}
       </div>

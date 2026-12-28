@@ -211,7 +211,6 @@ export function PurchasesPage() {
       <header className="cartbox rise">
         <span className="cartbox__icon"><Svg name="box" size={24} /></span>
         <div className="cartbox__text">
-          <span className="cartbox__eyebrow">Ordered or booked</span>
           <h1 className="cartbox__title">My Purchases</h1>
           <p className="cartbox__lede">Everything you ordered or booked, and where it is.</p>
         </div>
@@ -422,7 +421,6 @@ export function CartPage() {
       <header className="cartbox rise">
         <span className="cartbox__icon"><Svg name="cart" size={24} /></span>
         <div className="cartbox__text">
-          <span className="cartbox__eyebrow">Waiting for you</span>
           <h1 className="cartbox__title">Your cart</h1>
           <p className="cartbox__lede">Things you added or pressed Buy on, by shop. Nothing is ordered until you pay or book.</p>
         </div>
@@ -454,13 +452,12 @@ export function CartPage() {
                   {shop.entries.length} {shop.entries.length === 1 ? 'item' : 'items'} · <b>{formatMoney(shop.totalMinor, shop.currency)}</b>
                 </span>
               </header>
-              {shop.entries.map(({ item, group }, n) => (
+              {shop.entries.map(({ item }, n) => (
             <ItemCard key={item.id} i={n + 1}
               to={`/listing/${item.listingId}`}
               photo={item.photo ?? null}
               name={item.itemName}
-              eyebrow={<><Svg name="cart" size={13} /> In your cart</>}
-              meta={<>From {group.sellerName} · added {timeAgo(item.createdAt)}</>}
+              meta={<>Added {timeAgo(item.createdAt)}</>}
               facts={[
                 { label: 'Total', value: formatMoney(item.totalMinor, item.currency), tone: 'accent' },
                 { label: 'Qty', value: item.quantity },
@@ -482,13 +479,13 @@ export function CartPage() {
                     disabled={busy === item.id || item.quantity >= item.maxQuantity} onClick={() => void setQuantity(item, item.quantity + 1)}>+</button>
                 </span>
               )}
-              {!item.unavailable && <Link to={`/order/${item.id}`} className="btn btn--sm icard__go">Checkout →</Link>}
               <span className="cartacts">
                 <button type="button" className="btn btn--ghost btn--sm" disabled={busy === item.id}
                   onClick={() => void discard(item, true)}><Svg name="heart" size={13} /> Move to saved</button>
                 <button type="button" className="btn btn--quiet btn--sm is-danger" disabled={busy === item.id}
                   onClick={() => void discard(item, false)}>Remove</button>
               </span>
+              {!item.unavailable && <Link to={`/order/${item.id}`} className="btn icard__go">Checkout →</Link>}
             </ItemCard>
               ))}
             </section>
