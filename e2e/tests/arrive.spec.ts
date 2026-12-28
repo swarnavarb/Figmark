@@ -1,4 +1,4 @@
-import { expect, test } from './people';
+import { expect, MEERA, person, test } from './people';
 
 test('somebody new makes an account', async ({ page }) => {
   await page.goto('/me');
@@ -172,4 +172,24 @@ test('reading a guide cuts its ties and sets its toy free, and is remembered', a
   await expect(page.getByRole('button', { name: 'Direct payment and Buyer Protection', expanded: true })).toBeInViewport();
   const wide = await page.evaluate(() => document.documentElement.scrollWidth - window.innerWidth);
   expect(wide, 'nothing sticks out sideways').toBeLessThanOrEqual(0);
+});
+
+test('the Shop goes on loading as it is scrolled, with nothing to press', async ({ browser, faults }) => {
+  const page = await person(browser, MEERA, faults);
+  // The next part is lost once, on the way: that is the one time there is something to press.
+  let lost = 0;
+  await page.route(/\/api\/feed\?.*after=/, async (route) => (lost++ === 0 ? route.abort() : route.continue()));
+  await page.goto('/?sort=newest');
+  const items = page.locator('.qgrid a[href*="/listing/"]');
+  const different = () => items.evaluateAll((links) => new Set(links.map((link) => link.getAttribute('href')!.split('?')[0])).size);
+  await expect(items.first()).toBeVisible();
+  const toEnd = () => page.evaluate(() => window.scrollTo(0, document.documentElement.scrollHeight));
+  const again = page.getByRole('button', { name: /Try again/ });
+  await expect(async () => { await toEnd(); await expect(again).toBeVisible({ timeout: 300 }); }).toPass();
+  await expect(page.getByRole('button', { name: 'Show more' })).toHaveCount(0);
+  expect(await different()).toBe(100);
+  await again.click();
+  await expect(async () => { await toEnd(); expect(await different()).toBeGreaterThan(100); }).toPass();
+  await expect(again).toHaveCount(0);
+  await page.context().close();
 });

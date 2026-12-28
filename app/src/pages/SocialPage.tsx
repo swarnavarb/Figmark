@@ -1,5 +1,6 @@
 import { HAS_KEYBOARD } from '../keyboard';
 import { useCallback, useEffect, useRef, useState, type FormEvent } from 'react';
+import { LoadsMore } from '../components/LoadsMore';
 import { CommunityNotices } from '../components/CommunityAlerts';
 import { Link, useParams, useSearchParams } from 'react-router-dom';
 import { ApiRequestError, FEED_PAGE, api, followingPath, lastRead, type FollowingKind, type FollowingPage, type ForumRow, type ForumsResponse, type PostCard } from '../api';
@@ -209,6 +210,7 @@ function FollowingFeed() {
     loadingMore.current = true;
     const ticket = loading.current;
     setMore(true);
+    setError(null);
     try {
       const page = await api.socialFollowing({ as, kind, before: next, limit: FEED_PAGE });
       if (ticket !== loading.current) return;
@@ -298,7 +300,6 @@ function FollowingFeed() {
     window.setTimeout(() => void load(), 1500);
   }, [load]);
 
-  const reachEnd = useNearScreen(!own && next && !error ? loadMore : null);
 
   // A channel message is said to the room, never to the feed - whatever the
   // server sends, a room message is not drawn here.
@@ -392,9 +393,7 @@ function FollowingFeed() {
 
       {error && posts && !own && <ErrorNotice message={error} />}
       {!own && posts && next && shown.length > 0 && (
-        <button ref={reachEnd} type="button" className="chmore" disabled={more} onClick={() => void loadMore()}>
-          {more ? <><Spinner size={14} label="Loading" /> Loading older posts</> : 'Show older posts'}
-        </button>
+        <LoadsMore onReach={() => void loadMore()} busy={more} failed={error !== null} />
       )}
       {done && <AfterFollowing exclude={posts} />}
     </div>

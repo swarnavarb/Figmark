@@ -1,3 +1,4 @@
+import { LoadsMore } from '../components/LoadsMore';
 import { Spinner } from '../components/Spinner';
 import { DenyChoice, defaultDenyOutcome, lastDenyChance, type DenyOutcome } from '../components/DenyChoice';
 import { PaymentProofModal } from '../components/PaymentProof';
@@ -197,7 +198,7 @@ export function Orders({ store, lotId, onChanged, onTracking, onCrew }: {
     writeCustomersOpen(open);
   };
 
-  /* Finished orders from the last ninety days, until the seller asks for the rest. */
+  /* Finished orders from the last ninety days, until the seller scrolls to the end of them. */
   const [allHistory, setAllHistory] = useState(false);
   const load = useCallback(async () => {
     setError(null);
@@ -833,11 +834,9 @@ export function Orders({ store, lotId, onChanged, onTracking, onCrew }: {
         </div>
       )}
 
-      {statusFilter !== 'active' && !allHistory && (data.olderCount ?? 0) > 0 && (
-        <button type="button" className="btn btn--quiet btn--sm" onClick={() => setAllHistory(true)}>
-          {/* The count is the shop's, so a lot's own list does not quote it. */}
-          {lotId ? 'Show older orders' : `Show ${data.olderCount} older ${data.olderCount === 1 ? 'order' : 'orders'}`}
-        </button>
+      {statusFilter !== 'active' && (data.olderCount ?? 0) > 0 && (
+        <LoadsMore onReach={() => (allHistory ? void load() : setAllHistory(true))}
+          busy={allHistory && !error} failed={allHistory && error !== null} ahead={300} />
       )}
 
       {movingLot && (

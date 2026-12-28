@@ -2492,11 +2492,6 @@ dl.kv { margin-block: 0; }
   font-size: var(--t-2xs); line-height: 16px; text-align: center;
 }
 .bell__empty { padding: 14px; margin: 0; }
-.bell__more {
-  display: block; width: 100%; padding: var(--s3); border: 0; background: none;
-  color: var(--accent-text); font: inherit; font-size: var(--t-sm); font-weight: var(--w-semi); cursor: pointer;
-}
-.bell__more:disabled { color: var(--text-faint); cursor: default; }
 /* Lock-screen notifications for this device: one line and the one thing to do. */
 .bell__push {
   display: flex; align-items: center; justify-content: space-between; gap: 10px;
@@ -4768,6 +4763,8 @@ a.ocard__buyer:hover { color: var(--accent-text); }
   font-size: var(--t-xs); cursor: pointer;
 }
 .chmore:disabled { opacity: 0.6; cursor: default; }
+/* The end of a list that loads the rest by itself (LoadsMore). A fixed height, so nothing moves when it is done. */
+.loadsmore { display: flex; justify-content: center; align-items: center; min-height: 56px; color: var(--text-dim); }
 .dmactions .iconbtn { width: 34px; height: 34px; border-color: transparent; background: rgba(255, 255, 255, 0.16); color: inherit; }
 .cbar--blocked { display: grid; justify-items: center; gap: var(--s2); padding: 14px; text-align: center; color: var(--text-dim); font-size: var(--t-sm); }
 .chday span {

@@ -3,6 +3,7 @@ import { Link, useSearchParams } from 'react-router-dom';
 import { PAYMENT_METHOD_LABELS, allocatePayment } from '@shared/payments';
 import { ApiRequestError, api, type ItemGroup, type MyWaitlistEntry, type QuoteRow, type RequestRow } from '../api';
 import { requestIsOpen } from '@shared/service-work';
+import { LoadsMore } from '../components/LoadsMore';
 import { QuoteRowCard, RequestRowCard } from '../components/ServiceWorkKit';
 import { BuyerLotBox, ItemRow, LotPeek, ShelfTrack, dueOf } from '../components/BuyerLots';
 import { Modal } from '../components/LotFields';
@@ -69,7 +70,7 @@ export function PurchasesPage() {
   const [paying, setPaying] = useState<ItemGroup | null>(null);
   const [peeking, setPeeking] = useState<ItemGroup | null>(null);
   const [cartCount, setCartCount] = useState(0);
-  // What arrived long ago is counted by the server and fetched only when asked for.
+  // What arrived long ago is counted by the server and fetched only on reaching the end.
   const [olderCount, setOlderCount] = useState(0);
   const [allHistory, setAllHistory] = useState(false);
   const [services, setServices] = useState<{ requests: RequestRow[]; quotes: QuoteRow[] } | null>(null);
@@ -321,9 +322,8 @@ export function PurchasesPage() {
           )}
 
           {olderCount > 0 && (
-            <button type="button" className="btn btn--quiet btn--sm" onClick={() => setAllHistory(true)}>
-              Show {olderCount} older {olderCount === 1 ? 'purchase' : 'purchases'}
-            </button>
+            <LoadsMore onReach={() => (allHistory ? void load() : setAllHistory(true))}
+              busy={allHistory && !error} failed={allHistory && error !== null} ahead={300} />
           )}
         </div>
       )}

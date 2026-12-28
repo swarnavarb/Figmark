@@ -2,6 +2,7 @@ import { useCallback, useEffect, useRef, useState } from 'react';
 import { useLocation, useNavigate } from 'react-router-dom';
 import { CATEGORY_SHORT, NOTIFICATION_CATEGORIES, type NotificationCategory } from '@shared/notifications';
 import { api, type AppNotification, type NotificationPage } from '../api';
+import { LoadsMore } from './LoadsMore';
 import { Icon, type IconName } from './Icon';
 import { PushRow, usePush } from './PushControls';
 import { timeAgo } from '../format';
@@ -9,7 +10,6 @@ import { ReviewWhen } from './ReviewKind';
 import { setBadge } from '../push';
 import { isReloading, isStale, loadFresh } from '../freshness';
 import { onBellChanged } from '../live';
-import { Spinner } from './Spinner';
 import { SkelRows } from './PageSkeletons';
 
 /**
@@ -27,7 +27,7 @@ import { SkelRows } from './PageSkeletons';
  * push.ts), and a push that lands while it is open refreshes the bell on the
  * spot.
  *
- * Twenty at a time, newest first, with "Show older" for the rest, and a row of
+ * Twenty at a time, newest first, the rest as the list is scrolled, and a row of
  * filters so somebody who only wants their messages is not reading past their
  * parcels. Going to a page a notice points at reads it, however you got there:
  * opening the conversation is reading the news of it.
@@ -126,6 +126,7 @@ export function Notifications() {
   const [nextBefore, setNextBefore] = useState<string | null>(null);
   const [filter, setFilter] = useState<NotificationCategory | null>(null);
   const [loadingMore, setLoadingMore] = useState(false);
+  const [olderFailed, setOlderFailed] = useState(false);
   // Whether the list for the chosen filter has answered yet, so "Nothing yet" is only said once it is true.
   const [loaded, setLoaded] = useState(false);
   const [open, setOpen] = useState(false);
@@ -241,6 +242,7 @@ export function Notifications() {
     setRows([]);
     setLoaded(false);
     setNextBefore(null);
+    setOlderFailed(false);
     void load();
   }
 
@@ -248,6 +250,7 @@ export function Notifications() {
     if (!nextBefore || loadingMore) return;
     const category = asked.current;
     setLoadingMore(true);
+    setOlderFailed(false);
     try {
       const page = await api.notifications({ before: nextBefore, category });
       if (asked.current !== category) return;
@@ -258,7 +261,7 @@ export function Notifications() {
       });
       setNextBefore(page.nextBefore);
     } catch {
-      // The button stays, to try again.
+      if (asked.current === category) setOlderFailed(true);
     } finally {
       setLoadingMore(false);
     }
@@ -366,9 +369,7 @@ export function Notifications() {
               {fresh.length > 0 && earlier.length > 0 && <p className="bell__section">Read</p>}
               {earlier.map(line)}
               {nextBefore && (
-                <button type="button" className="bell__more" onClick={() => void more()} disabled={loadingMore}>
-                  {loadingMore ? <><Spinner size={14} label="Loading" /> Show older</> : 'Show older'}
-                </button>
+                <LoadsMore onReach={() => void more()} busy={loadingMore} failed={olderFailed} />
               )}
             </div>
           )}
