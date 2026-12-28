@@ -1,7 +1,7 @@
 import { ProLock, useProLocked } from '../components/Billing';
 import { SkelFigures } from '../components/PageSkeletons';
 import type { ProFeatureId } from '@shared/billing';
-import { useCallback, useEffect, useMemo, useState, type ReactNode } from 'react';
+import { useCallback, useContext, useEffect, useMemo, useState, type ReactNode } from 'react';
 import { Link, useSearchParams } from 'react-router-dom';
 import type { StoreAccess } from '@shared/stores';
 import { ORDER_SOURCE_LABELS, PATH_STEP_LABELS, VALUE_LABEL_NAMES } from '@shared/customers';
@@ -13,6 +13,7 @@ import {
 import { formatDate, formatMoney, plural, timeAgo } from '../format';
 import { EmptyState, ErrorNotice, Modal, PersonLink, Thumb } from '../components/ui';
 
+import { MayWriteToBuyers } from '../mayWrite';
 import { NudgeButton } from '../components/NudgeButton';
 import { InsightsPanel } from './InsightsPanel';
 import { ProfitBook } from './ProfitBook';
@@ -236,6 +237,7 @@ export function CustomersSection({ store }: { store: StoreAccess }) {
   const [query, setQuery] = useState('');
   const [picked, setPicked] = useState<Set<string>>(new Set());
   const [writing, setWriting] = useState(false);
+  const mayWrite = useContext(MayWriteToBuyers);
   const messagingLocked = useProLocked('customers') === true;
   const [params, setParams] = useSearchParams();
   const openId = params.get('customer');
@@ -311,8 +313,10 @@ export function CustomersSection({ store }: { store: StoreAccess }) {
           <ul className="dlist">
             {rows.map((row) => (
               <li key={row.id} className="dlist__row">
-                <input type="checkbox" className="dlist__pick" checked={picked.has(row.id)} onChange={() => toggle(row.id)}
-                  aria-label={`Pick ${row.who.name} for a group message`} />
+                {mayWrite ? (
+                  <input type="checkbox" className="dlist__pick" checked={picked.has(row.id)} onChange={() => toggle(row.id)}
+                    aria-label={`Pick ${row.who.name} for a group message`} />
+                ) : <span aria-hidden="true" />}
                 <button type="button" className="dlist__main" onClick={() => openCustomer(row.id)}>
                   <span className="dlist__name">
                     <b>{row.who.name}</b>
@@ -385,9 +389,11 @@ export function CustomersSection({ store }: { store: StoreAccess }) {
                   <Link to={`/listing/${row.listingId}`}><b>{row.title}</b></Link>
                   <small>{row.fits.length} likely buyer{row.fits.length === 1 ? '' : 's'}: {row.fits.slice(0, 4).map((fit) => fit.who.name).join(', ')}{row.fits.length > 4 ? '…' : ''}</small>
                 </span>
-                <button type="button" className="btn btn--ghost btn--sm" onClick={() => { setPicked(new Set(row.fits.map((fit) => fit.id))); setWriting(true); }}>
-                  Tell them
-                </button>
+                {mayWrite && (
+                  <button type="button" className="btn btn--ghost btn--sm" onClick={() => { setPicked(new Set(row.fits.map((fit) => fit.id))); setWriting(true); }}>
+                    Tell them
+                  </button>
+                )}
               </li>
             ))}
           </ul>

@@ -197,6 +197,7 @@ async function updateLotDetails(request: HttpRequest, _context: InvocationContex
   // Their own, or one of a shop whose lots they work: never another seller's.
   const lot = await workableLot(repository, user.id, lotId);
   if (!lot) return error(404, 'not_found', 'No such lot.');
+  const before = structuredClone(lot);
 
   if (body.name !== undefined) {
     const name = (body.name ?? '').trim();
@@ -239,7 +240,9 @@ async function updateLotDetails(request: HttpRequest, _context: InvocationContex
   }
 
   lot.updatedAt = new Date().toISOString();
-  return json(200, { lot: await repository.updateLot(lot) });
+  const saved = await repository.updateLot(lot);
+  await tellCrew(repository, before, saved, user.id);
+  return json(200, { lot: saved });
 }
 
 /** Cancelled, turned down, or cancelled and refunded: listed, never counted. */

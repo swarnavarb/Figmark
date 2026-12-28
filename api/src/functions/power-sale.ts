@@ -2,6 +2,7 @@ import { randomUUID } from 'node:crypto';
 import type { Listing, Post, PowerSale, PowerSaleItem, User } from '../../../shared/models.js';
 import type { getRepository } from '../data/index.js';
 import { actorName } from '../../../shared/notifications.js';
+import { isExpired } from '../../../shared/payments.js';
 import { notify } from './notify.js';
 import { refreshIdentity } from '../shop-identity.js';
 import { itemsHeld } from '../suspension.js';
@@ -70,9 +71,29 @@ function minutes(n: number): number {
 export const LOOKAHEAD_MS = minutes(7);
 
 const iso = (ms: number) => new Date(ms).toISOString();
-/** Still on the shelf, for a drop about to open to everybody: not sold out, taken down or deleted. */
-const stillThere = (listing: Listing | null): boolean =>
-  Boolean(listing && listing.status === 'active' && (listing.quantityMode === 'multiple' || listing.quantityAvailable > 0));
+/** Still on the shelf at `at`, for a drop opening to everybody then: not sold out, taken down or deleted. */
+const stillThere = (listing: Listing | null, at: number): boolean =>
+  Boolean(listing && listing.status === 'active' && (listing.quantityMode === 'multiple' || listing.quantityAvailable > 0)
+    && !isExpired({ expiresAt: listing.memberWindow?.publicExpiresAt ?? listing.expiresAt }, new Date(at)));
+
+/**
+ * What a drop becomes as its members' window ends: the price and the deal's
+ * end its own `memberWindow` carries, which is where the shop's edits made
+ * during the window are. `at` is when the window really ended - earlier than
+ * planned when the sale is called off. One already handed over is left alone.
+ */
+function openedUp(listing: Listing, item: PowerSaleItem, at: Date, stamp: string): Listing | null {
+  const window = listing.memberWindow;
+  if (!window) return null;
+  return {
+    ...listing,
+    priceMinor: window.publicPriceMinor,
+    unlisted: false,
+    expiresAt: window.publicExpiresAt ? publicExpiry(item, at) ?? window.publicExpiresAt : listing.expiresAt,
+    memberWindow: null,
+    updatedAt: stamp,
+  };
+}
 
 const later = (stamp: string | null | undefined, now: number) => Boolean(stamp && Date.parse(stamp) > now);
 
@@ -387,7 +408,7 @@ export async function advancePowerSale(
     const after = sale.afterWindow;
     if (!item.publicPostAt && endsAt <= horizon && after && (after.channel || after.feed)
       // Gone during the window - sold, taken down - so there is nothing to open to anybody.
-      && stillThere(await repository.getListing(item.listingId))) {
+      && stillThere(await repository.getListing(item.listingId), Math.max(endsAt, now))) {
       const showAt = Math.max(endsAt, now);
       try {
         await once(() => repository.createPost(shopPost(
@@ -413,21 +434,14 @@ export async function advancePowerSale(
     if (endsAt > now) continue;
     const listing = await repository.getListing(item.listingId);
     // Written ahead, and the item went in the meantime: the announcement goes too.
-    if (item.publicPostAt && !stillThere(listing)) {
+    if (item.publicPostAt && !stillThere(listing, now)) {
       await repository.deletePost(sale.sellerId, ids.public(sale, index)).catch(() => undefined);
     }
     if (listing) {
       // The handover: the price goes up to what everybody else pays, and the
       // item joins the catalog and the shop's own grid. Same listing, same id -
       // a bookmark made during the sale still opens the thing it pointed at.
-      await repository.updateListing({
-        ...listing,
-        priceMinor: item.listPriceMinor,
-        unlisted: false,
-        expiresAt: publicExpiry(item, new Date(endsAt)) ?? listing.expiresAt,
-        memberWindow: null,
-        updatedAt: stamp,
-      });
+      await repository.changeListing(listing.id, sale.sellerId, (current) => openedUp(current, item, new Date(endsAt), stamp));
     }
     item.liftedAt = stamp;
     changed = true;
@@ -594,6 +608,20 @@ async function dropItem(
 }
 
 /**
+ * The shop changed a drop's price while its members' window is open: the card
+ * in the channel shows the price as it now is, with no rise to come.
+ */
+export async function repriceDrop(repository: Repo, listing: Listing): Promise<void> {
+  if (!listing.memberWindow || !listing.id.startsWith('lst_pws_')) return;
+  await repository.mutatePost(listing.sellerId, listing.id.replace(/^lst_/, 'pst_'), (post) => (post.drop ? {
+    ...post,
+    body: post.body.replace(/, then the price goes up\.$/, ', then it goes public.'),
+    drop: { ...post.drop, memberPriceMinor: listing.priceMinor, publicPriceMinor: listing.priceMinor },
+    updatedAt: listing.updatedAt,
+  } : null)).catch(() => undefined);
+}
+
+/**
  * Somebody pressed "Remind me", or took it back, after the first item was
  * already written ahead - their notice is written, or withdrawn, to match.
  * Nothing to do before then: the item's own pass tells everyone on the list.
@@ -681,14 +709,7 @@ export async function releaseItems(repository: Repo, sale: PowerSale, now = new 
   for (const [index, item] of pending.entries()) {
     const listing = listings[index];
     if (!listing) continue;
-    await repository.updateListing({
-      ...listing,
-      priceMinor: item.listPriceMinor,
-      unlisted: false,
-      expiresAt: publicExpiry(item, now) ?? listing.expiresAt,
-      memberWindow: null,
-      updatedAt: stamp,
-    });
+    await repository.changeListing(listing.id, sale.sellerId, (current) => openedUp(current, item, now, stamp));
     item.liftedAt = stamp;
     item.windowEndsAt = item.windowEndsAt ?? stamp;
   }

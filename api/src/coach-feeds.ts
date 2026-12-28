@@ -13,6 +13,7 @@ import { hasPieces } from '../../shared/pieces.js';
 import { suggestedCut } from '../../shared/coach.js';
 import { primeFor, statementFor } from './billing.js';
 import { mapLimit } from './data/lot-view.js';
+import { moderation } from './moderation.js';
 import { readSearches } from './search-log.js';
 import { verifiedChecks, fullyVerified } from '../../shared/verification.js';
 import type { Repository } from './data/repository.js';
@@ -371,7 +372,8 @@ export async function coachFeeds(input: FeedInput): Promise<Feeds> {
 
   /* Saved by several, bought by nobody: a price drop tells every one of them. */
   const byId = new Map(all.map((listing) => [listing.id, listing]));
-  const costOf = (listing: Listing) => ((listing.costSheet?.steps.length ?? 0) > 0 ? sheetTotal(listing.costSheet) : 0);
+  // A photo sold piece by piece costs what all of it costs, which says nothing about the price of one piece.
+  const costOf = (listing: Listing) => ((listing.costSheet?.steps.length ?? 0) > 0 && !hasPieces(listing) ? sheetTotal(listing.costSheet) : 0);
   // Left alone: a price that just came down (its savers have been told), a deal
   // made for one buyer, and a pre-order people already booked at this price.
   const mayDrop = (listing: Listing) => !cutLately(listing, nowMs) && !listing.privateFor && !(listing.preOrder && listing.preOrder.filledCount > 0);
@@ -540,17 +542,20 @@ async function moreFeeds(input: FeedInput, people: { nameOf: (id: string) => str
     out.margins = onSale.filter((listing) => (listing.costSheet?.steps.length ?? 0) > 0)
       .map((listing) => {
         const costMinor = sheetTotal(listing.costSheet);
-        return { item: item(listing), costMinor, profitMinor: listing.priceMinor - costMinor };
+        // Sold piece by piece, the sheet is for the whole photo: so is the price it is set against.
+        const sellsMinor = hasPieces(listing) ? listing.pieces!.reduce((sum, piece) => sum + piece.priceMinor, 0) : listing.priceMinor;
+        return { item: item(listing), costMinor, sellsMinor, profitMinor: sellsMinor - costMinor };
       })
-      .filter((entry) => entry.costMinor > 0 && entry.profitMinor < entry.item.priceMinor * THIN_MARGIN)
+      .filter((entry) => entry.costMinor > 0 && entry.profitMinor < entry.sellsMinor * THIN_MARGIN)
       .sort((a, b) => a.profitMinor - b.profitMinor).slice(0, 5);
   } else out.margins = null;
 
   /* Buyers' questions on live items, and how fast the shop answers. */
   {
     const team = new Set([storeId, ...(owner.sellerProfile?.managers ?? []).map((entry) => entry.userId)]);
+    const moderated = await moderation(repository);
     const threads = await mapLimit(onSale.slice(0, QUESTION_ITEMS), 6, async (listing) =>
-      ({ listing, comments: (await safely(() => repository.listComments(listing.id))) ?? [] }));
+      ({ listing, comments: ((await safely(() => repository.listComments(listing.id))) ?? []).filter((comment) => !moderated.isRemoved('comment', comment.id)) }));
     const open: CoachQuestion[] = [];
     const waits: number[] = [];
     for (const { listing, comments } of threads) {

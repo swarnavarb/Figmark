@@ -3,7 +3,7 @@ import { lotNo } from '../../../shared/routes.js';
 import { app, type HttpRequest, type InvocationContext } from '@azure/functions';
 import type { BookFigures, Listing, Order, User } from '../../../shared/models.js';
 import type { OrderStatus } from '../../../shared/enums.js';
-import { isExpired, orderMoney } from '../../../shared/payments.js';
+import { isExpired, isMultiple, isOffSale, orderMoney } from '../../../shared/payments.js';
 import {
   cleanCostSheet, sheetTotal,
   type CostStep, type ItemCostSheet,
@@ -14,7 +14,10 @@ import { inBatches } from '../data/concurrency.js';
 import { error, handler, json } from './http.js';
 import { names, shopFor } from './insight-routes.js';
 import { messagesBlocked } from './message-routes.js';
-import { isStopped } from '../../../shared/orders.js';
+import { countsAsSale, isStopped } from '../../../shared/orders.js';
+import { DEAL_EDITED_REFUSAL } from '../../../shared/deals.js';
+import { can } from '../../../shared/stores.js';
+import { acceptedPlace, unavailableReason } from './placement.js';
 import { notify } from './notify.js';
 import { proRefusal } from '../billing.js';
 
@@ -40,6 +43,9 @@ const DAY = 86_400_000;
 const GONE: ReadonlySet<OrderStatus> = new Set<OrderStatus>([
   'cancelled', 'rejected', 'refunded', 'cancelled_reversed', 'payment_reversal_pending',
 ]);
+
+/** Money kept, or on its way: not called off, and not an "I paid" the shop has yet to confirm. */
+const isSale = (order: Order) => !GONE.has(order.status) && countsAsSale(order);
 
 const placedAt = (order: Order) => order.placedAt ?? order.createdAt;
 const valueOf = (order: Order) => order.quantity * order.unitPriceMinor;
@@ -403,7 +409,7 @@ async function deep(request: HttpRequest, _context: InvocationContext) {
   const likes = (await repository.listLikesForListings(listings.map((listing) => listing.id)))
     .filter((like) => like.userId !== shopId);
   const listingById = new Map(listings.map((listing) => [listing.id, listing]));
-  const kept = orders.filter((order) => !GONE.has(order.status))
+  const kept = orders.filter(isSale)
     .sort((a, b) => placedAt(a).localeCompare(placedAt(b)));
   const now = Date.now();
   const thisMonth = indiaMonth(now);
@@ -612,7 +618,7 @@ async function sales(request: HttpRequest, _context: InvocationContext) {
   ]);
   const listingById = new Map(listings.map((listing) => [listing.id, listing]));
   const lotName = new Map(lots.map((lot) => [lot.id, lot.name]));
-  const kept = orders.filter((order) => !GONE.has(order.status));
+  const kept = orders.filter(isSale);
   const inRange = (order: Order, start: number, end: number) => {
     const time = Date.parse(placedAt(order));
     return time >= start && time < end;
@@ -661,7 +667,7 @@ async function sales(request: HttpRequest, _context: InvocationContext) {
   const itemRows = [...items.values()];
 
   /* Unpaid balances by how long they have been owed. */
-  const owed = kept.filter((order) => order.status !== 'delivered' || order.paymentStatus !== 'paid')
+  const owed = orders.filter((order) => !GONE.has(order.status) && (order.status !== 'delivered' || order.paymentStatus !== 'paid'))
     // Gone past waiting for payment (shipped, delivered) and still unpaid is owed too.
     .filter((order) => (order.accepted || order.paymentStatus !== 'unpaid' || order.status !== 'pending_payment')
       && orderMoney(order).outstandingMinor > 0);
@@ -760,6 +766,10 @@ type NudgeKind = 'payment' | 'checkout' | 'saved';
 async function nudge(request: HttpRequest, _context: InvocationContext) {
   const { user, repository, shopId } = await open(request);
   if (!shopId) return error(403, 'forbidden', 'You cannot message buyers for that shop.');
+  const shop: User | null = await repository.getUserById(shopId);
+  if (shopId !== user.id && !(shop && can(shop, user.id, 'posts'))) {
+    return error(403, 'forbidden', 'Only people who post as the shop can write to its buyers.');
+  }
 
   let body: { kind?: NudgeKind; orderId?: string; listingId?: string; buyerId?: string };
   try {
@@ -767,7 +777,6 @@ async function nudge(request: HttpRequest, _context: InvocationContext) {
   } catch {
     return error(400, 'invalid_body', 'Request body must be JSON.');
   }
-  const shop: User | null = await repository.getUserById(shopId);
   const shopName = shop?.sellerProfile?.storefrontName || shop?.displayName || 'A shop';
 
   let buyerId: string;
@@ -787,6 +796,10 @@ async function nudge(request: HttpRequest, _context: InvocationContext) {
       link = `/order/${order.id}`;
     } else {
       if (order.placedAt) return error(409, 'already_placed', 'That checkout already became an order.');
+      const listing = await repository.getListing(order.listingId);
+      const gone = unavailableReason(listing, order, { accepted: Boolean(await acceptedPlace(repository, listing, order.buyerId)) });
+      // A deal the shop has since edited is still there to be opened.
+      if (gone && gone !== DEAL_EDITED_REFUSAL) return error(409, 'not_on_sale', `They cannot buy it now, so there is nothing to remind them about. ${gone}`);
       title = `${order.itemName} is still waiting for you at ${shopName}`;
       text = `You pressed Buy at ${shopName} but did not finish. It is still there if you want it.`;
       link = `/listing/${order.listingId}`;
@@ -796,6 +809,9 @@ async function nudge(request: HttpRequest, _context: InvocationContext) {
     if (!listing || listing.sellerId !== shopId || !body.buyerId) return error(404, 'not_found', 'No such item in this shop.');
     const saved = (await repository.listLikesForListings([listing.id])).some((like) => like.userId === body.buyerId);
     if (!saved) return error(404, 'not_found', 'They have not saved that item.');
+    if (!onSale(listing) || isOffSale(listing) || listing.feeHold || (!isMultiple(listing) && listing.quantityAvailable < 1)) {
+      return error(409, 'not_on_sale', 'That item is not on sale now, so there is nothing to remind them about.');
+    }
     buyerId = body.buyerId;
     title = `${shopName}: ${listing.title}, the one you saved`;
     text = listing.restockedAt ? `It is back in stock at ${shopName}.` : `It is on sale at ${shopName}.`;

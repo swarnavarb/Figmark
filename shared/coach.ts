@@ -214,7 +214,7 @@ export interface CoachSignals {
   /** Orders shipped free this month, and what that shipping cost by the items' cost sheets. Null without the money. */
   shipping?: { freeOrders30: number; costMinor30: number | null; averageOrderMinor: number } | null;
   /** Live items that make little or nothing after their own cost sheet. Null without the money. */
-  margins?: { item: CoachItem; costMinor: number; profitMinor: number }[] | null;
+  margins?: { item: CoachItem; costMinor: number; /** What it sells for in all, when that is not the item's own price: every piece together. */ sellsMinor?: number; profitMinor: number }[] | null;
   /** Buyers' questions on live items nobody from the shop answered, and how fast the shop usually answers. */
   questions?: { open: CoachQuestion[]; replyHours: number | null };
   /**
@@ -1010,7 +1010,7 @@ function moreFeedTips(signals: CoachSignals, add: AddTip, now: number): void {
   if (thin) {
     add({ id: `margin:${thin.item.id}`, area: 'sales', priority: thin.profitMinor <= 0 ? 73 : 53, tool: 'edit_item', item: thin.item, label: 'Check price',
       title: thin.profitMinor <= 0 ? `"${thin.item.title}" sells at a loss` : `"${thin.item.title}" makes only ${rupees(thin.profitMinor)}`,
-      why: `It costs you ${rupees(thin.costMinor)} by its cost sheet and sells for ${rupees(thin.item.priceMinor)}. Raise the price, or cut a cost.` });
+      why: `It costs you ${rupees(thin.costMinor)} by its cost sheet and sells for ${rupees(thin.sellsMinor ?? thin.item.priceMinor)}. Raise the price, or cut a cost.` });
   }
 
   /* Free shipping that adds up. */

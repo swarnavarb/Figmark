@@ -100,7 +100,7 @@ export interface BoxEstimate {
 export function packingEstimate(lots: readonly Lot[], ordersByLot: Map<string, Order[]>): BoxEstimate {
   const estimate: BoxEstimate = { small: 0, medium: 0, large: 0, openLots: 0, byLot: [] };
 
-  for (const lot of [...lots].reverse()) {
+  for (const lot of lots) {
     const orders = live(ordersByLot.get(lot.id) ?? []);
     if (orders.length === 0) continue;
     const dispatched = orders.filter((order) => ticked(order, 'dispatched')).length;
