@@ -176,6 +176,8 @@ test('reading a guide cuts its ties and sets its toy free, and is remembered', a
 
 test('the Shop goes on loading as it is scrolled, with nothing to press', async ({ browser, faults }) => {
   const page = await person(browser, MEERA, faults);
+  // Short enough that the footer fills it more than four times over: jumping to the bottom goes well past the last item.
+  await page.setViewportSize({ width: 390, height: 200 });
   // The next part is lost once, on the way: that is the one time there is something to press.
   let lost = 0;
   await page.route(/\/api\/feed\?.*after=/, async (route) => (lost++ === 0 ? route.abort() : route.continue()));

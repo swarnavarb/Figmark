@@ -1,5 +1,5 @@
 import { advanceLabel, hasAdvance } from '@shared/payments';
-import { LoadsMore } from '../components/LoadsMore';
+import { LoadsMore, nearEnd } from '../components/LoadsMore';
 import { ProBadge } from '../components/ProBadge';
 import { HeartPop, PixelHeart } from '../components/PixelHeart';
 import { ShippingChip, WholesaleChip } from '../components/OfferChips';
@@ -805,10 +805,11 @@ function useProgressive(total: number, resetKey: string) {
     if (!sentinel) return;
     const watcher = new IntersectionObserver(([entry]) => {
       if (entry?.isIntersecting) setDrawn((n) => Math.min(totalRef.current, n + PAGE));
-    }, { rootMargin: '600px 0px' });
+    }, { rootMargin: nearEnd(600) });
     watcher.observe(sentinel);
     return () => watcher.disconnect();
-  }, [sentinel]);
+    // Made again after every lot drawn: a new watcher reports at once when the end is still near.
+  }, [sentinel, drawn]);
   return [drawn, setSentinel] as const;
 }
 
