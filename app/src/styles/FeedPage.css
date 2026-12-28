@@ -97,12 +97,14 @@
   display: inline-flex; align-items: center; min-width: 0;
   border-radius: var(--r-pill); background: var(--surface-2); border: 1px solid var(--border-strong);
 }
-/* As tall as the card it holds the place of, so the band does not change size. */
+/* As tall as the card it holds the place of, so the band does not change size.
+   The card's own text is a few pixels taller in Safari than in Chrome, so both
+   have the same least height (.psk-feed__daily in styles.css). */
 .qfeed__band > .psk-feed__daily { margin-bottom: 14px; }
 .qhot { color: var(--coral); font-weight: var(--w-semi); }
 .qdrop {
   position: relative; overflow: hidden; display: flex; gap: var(--s4); align-items: center;
-  margin-bottom: 14px; padding: 14px; border-radius: var(--r-lg);
+  min-height: 154px; margin-bottom: 14px; padding: 14px; border-radius: var(--r-lg);
   background: radial-gradient(120% 140% at 100% 0%, rgba(245, 197, 66, 0.26), transparent 55%),
     linear-gradient(135deg, #1C1530, #141A2A);
   border: 1px solid var(--q-gold-line);

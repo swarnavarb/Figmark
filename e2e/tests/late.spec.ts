@@ -1,7 +1,15 @@
+import type { Locator } from '@playwright/test';
 import { expect, test } from './people';
 
 /** A real post, not one of the grey ones drawn while it is on its way. */
 const POST = '#root .discover__stream:not([aria-hidden]) .spost';
+
+/** Where something is laid out: sections also slide in, which moves nothing else. */
+const placeOf = (what: Locator) => what.evaluate((element) => {
+  let top = 0;
+  for (let node = element as HTMLElement | null; node; node = node.offsetParent as HTMLElement | null) top += node.offsetTop;
+  return top;
+});
 
 for (const slow of ['lists=1&finds=0', 'finds=1']) {
   test(`Discover draws one Spotlight, and moves nothing, when ${slow} answers last`, async ({ page }) => {
@@ -26,6 +34,26 @@ for (const slow of ['lists=1&finds=0', 'finds=1']) {
   });
 }
 
+test("Discover's posts stay where they are when the products above them answer last", async ({ page }) => {
+  let answer!: () => void;
+  const held = new Promise<void>((resolve) => { answer = resolve; });
+  await page.route((url) => url.pathname === '/api/dna/trending', async (route) => {
+    await held;
+    await route.continue();
+  });
+  await page.goto('/discover');
+  await expect(page.locator(POST).first()).toBeVisible();
+  // Every other section above the posts is in.
+  await expect(page.locator('#root .distopics')).toBeVisible();
+  await expect(page.locator('#root .spotdeck')).toBeVisible();
+  const stream = page.locator('#root .discover__stream:not([aria-hidden])');
+  const top = await placeOf(stream);
+  answer();
+  await expect(page.locator('#root .dnak__rail')).toBeVisible();
+  // The row's text is a little taller or shorter from one browser to the next.
+  expect(Math.abs(await placeOf(stream) - top)).toBeLessThanOrEqual(24);
+});
+
 /** Been here before, so Home opens as itself and not on the welcome tour. */
 const beenHere = () => { window.localStorage.setItem('figmark.onboarded', '1'); };
 
@@ -42,17 +70,11 @@ test('Home holds the place of the items while they are read, and moves nothing w
   await expect(page.locator('#root .stage')).toBeVisible();
   await expect(page.locator('#root #catalogue')).toBeVisible();
   const heading = page.locator('#root .qrow__head');
-  // Where it is laid out: the page's sections also slide in, which moves nothing else.
-  const place = () => heading.evaluate((element) => {
-    let top = 0;
-    for (let node = element as HTMLElement | null; node; node = node.offsetParent as HTMLElement | null) top += node.offsetTop;
-    return top;
-  });
-  const top = await place();
+  const top = await placeOf(heading);
   answer();
   await expect(page.locator('#root .qdrop')).toBeVisible();
   await expect(page.locator('#root .qloot').first()).toBeAttached();
-  expect(Math.abs(await place() - top)).toBeLessThanOrEqual(2);
+  expect(Math.abs(await placeOf(heading) - top)).toBeLessThanOrEqual(2);
 });
 
 test('Home draws nothing under its loading skeleton, where it would be thrown up the page as that goes', async ({ page }) => {
