@@ -551,4 +551,6 @@ a.discweek__row:active { transform: scale(0.99); }
 
 /* As tall as the spotlight with its heading and dots. */
 .deckhold { height: 400px; padding: 34px 0 66px; }
-.deckhold .skel { display: block; height: 100%; border-radius: var(--r-xl); }
+.deckhold .skel, .labhold .skel { display: block; height: 100%; border-radius: var(--r-xl); }
+/* As tall as the Product DNA row, with its margins. */
+.labhold { height: 454px; margin: 8px 0; }
