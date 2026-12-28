@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useRef, useState, type FormEvent, type ReactNode } from 'react';
+import { useCallback, useEffect, useLayoutEffect, useRef, useState, type FormEvent, type ReactNode } from 'react';
 import { CoachScope } from './CoachScope';
 import { useLocation, useNavigate } from 'react-router-dom';
 import {
@@ -300,7 +300,8 @@ export function ShopCoach({ store, onReady }: { store: StoreAccess; onReady?: ()
   // Platform fees sit in the coach for the owner, Prime or not: the money is theirs to see.
   const fees = useFeeDue(store.isOwner);
   const locked = prime !== null && !prime.open;
-  useEffect(() => { if (locked) onReady?.(); }, [locked, onReady]);
+  // Before the browser draws, here and below: the loading card and the coach never share a frame.
+  useLayoutEffect(() => { if (locked) onReady?.(); }, [locked, onReady]);
   // Money owed does not wait for the coach.
   if (prime === null) return <FeeDueCard view={fees} onlyDue />;
   // Open, the coach holds what needs the shop. Shut, the shop still sees the
@@ -384,7 +385,7 @@ function CoachCard({ store, prime, folded, onFold: fold, fees, onReady }: {
   // Opened from a notice (a listing fix, or Prime unlocking): straight to Needs attention.
   const hasData = Boolean(data);
   const settled = hasData || failed;
-  useEffect(() => { if (settled) onReady?.(); }, [settled, onReady]);
+  useLayoutEffect(() => { if (settled) onReady?.(); }, [settled, onReady]);
   useEffect(() => {
     if (!hasData) return;
     const query = new URLSearchParams(window.location.search);

@@ -16,13 +16,21 @@ import type { Repository } from '../data/repository.js';
  *   about limits, quota or credits) marks that provider exhausted for the rest
  *   of the UTC day, whatever our count says - their number is the real one.
  *
- * Any other failure (an outage, a bad key) moves on to the next provider for
- * this email without marking anything, so one bad minute does not take a
- * provider out for the day. Counts reset at midnight UTC; monthly counts on
+ * Any other failure (an outage, a bad key, no answer in time) moves on to the
+ * next provider for this email without marking anything, so one bad minute does
+ * not take a provider out for the day. A send given up on may still arrive, so
+ * a slow provider can mean the same email twice - better than not at all. Counts reset at midnight UTC; monthly counts on
  * the first of the month.
  */
 
 const USAGE_ID = 'email-usage';
+
+/**
+ * Longest one provider is waited on before the next is tried. Somebody is
+ * looking at a "we sent you a code" screen meanwhile, and three of these in a
+ * row still fit inside the site's own limit on a request.
+ */
+const PROVIDER_TIMEOUT_MS = 8_000;
 
 export interface EmailMessage {
   to: string;
@@ -115,6 +123,7 @@ async function deliver(provider: EmailProviderConfig, message: EmailMessage): Pr
       case 'brevo':
         return outcomeOf(await fetch('https://api.brevo.com/v3/smtp/email', {
           method: 'POST',
+          signal: AbortSignal.timeout(PROVIDER_TIMEOUT_MS),
           headers: { 'api-key': provider.apiKey, 'content-type': 'application/json', accept: 'application/json' },
           body: JSON.stringify({
             sender: { email: fromOf(provider), name: nameOf() },
@@ -127,6 +136,7 @@ async function deliver(provider: EmailProviderConfig, message: EmailMessage): Pr
       case 'mailjet':
         return outcomeOf(await fetch('https://api.mailjet.com/v3.1/send', {
           method: 'POST',
+          signal: AbortSignal.timeout(PROVIDER_TIMEOUT_MS),
           headers: {
             authorization: `Basic ${Buffer.from(`${provider.apiKey}:${provider.secretKey ?? ''}`).toString('base64')}`,
             'content-type': 'application/json',
@@ -144,6 +154,7 @@ async function deliver(provider: EmailProviderConfig, message: EmailMessage): Pr
       case 'resend':
         return outcomeOf(await fetch('https://api.resend.com/emails', {
           method: 'POST',
+          signal: AbortSignal.timeout(PROVIDER_TIMEOUT_MS),
           headers: { authorization: `Bearer ${provider.apiKey}`, 'content-type': 'application/json' },
           body: JSON.stringify({
             from: `${nameOf()} <${fromOf(provider)}>`,
