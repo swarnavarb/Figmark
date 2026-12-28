@@ -35,7 +35,7 @@ async function candidatesFor(repository: Repo, user: User) {
   // Settled first: an item whose protection window ran out while nobody had
   // its page open is delivered, and belongs in this list today.
   const delivered = (await settleAll(await repository.listOrdersForBuyer(user.id), repository))
-    .filter((order) => order.status === 'delivered' && !added.has(order.id));
+    .filter((order) => order.status === 'delivered' && !order.buyerWonDispute && !added.has(order.id));
   const listings = new Map<string, Listing | null>();
   await Promise.all([...new Set(delivered.map((order) => order.listingId))].map(async (id) => {
     listings.set(id, await repository.getListing(id));
@@ -118,6 +118,7 @@ async function add(request: HttpRequest, _context: InvocationContext) {
   const order = await repository.getOrder(input.orderId);
   if (!order || order.buyerId !== user.id) return error(404, 'not_found', 'No such purchase of yours.');
   if (order.status !== 'delivered') return error(409, 'not_delivered', 'Only a delivered item can go in your collection.');
+  if (order.buyerWonDispute) return error(409, 'not_delivered', 'The dispute about this item was decided for you, so it is not in your collection.');
   if ((user.collection ?? []).some((item) => item.orderId === order.id)) {
     return error(409, 'already_added', 'That item is already in your collection.');
   }

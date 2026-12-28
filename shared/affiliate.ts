@@ -65,8 +65,9 @@ export const SHORT_LINK_PREFIX = '/r/';
  * - `pending`: the order is going ahead but the item has not reached the buyer.
  * - `earned`: delivered, so the commission is owed by the shop.
  * - `paid`: the shop says it paid the commission out.
- * - `void`: the order was cancelled, rejected or refunded, or whoever earned
- *   it closed their account - nothing is owed.
+ * - `void`: the order was cancelled, rejected or refunded, its buyer won a
+ *   dispute about it, or whoever earned it closed their account - nothing is
+ *   owed.
  */
 export type AffiliateEarningStatus = 'pending' | 'earned' | 'paid' | 'void';
 
@@ -86,11 +87,11 @@ export function affiliateCommissionMinor(order: Pick<Order, 'affiliate' | 'unitP
 }
 
 export function affiliateStatus(
-  order: Pick<Order, 'affiliate' | 'status' | 'completedAt' | 'receivedAt' | 'placedAt'>,
+  order: Pick<Order, 'affiliate' | 'status' | 'completedAt' | 'receivedAt' | 'placedAt'> & Partial<Pick<Order, 'buyerWonDispute'>>,
 ): AffiliateEarningStatus {
   if (!order.affiliate || order.placedAt === null || isStopped(order.status)) return 'void';
   if (order.affiliate.paidAt) return 'paid';
-  if (order.affiliate.givenUpAt) return 'void';
+  if (order.affiliate.givenUpAt || order.buyerWonDispute) return 'void';
   if (order.completedAt || order.receivedAt || order.status === 'delivered') return 'earned';
   return 'pending';
 }

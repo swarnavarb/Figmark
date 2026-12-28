@@ -1685,11 +1685,6 @@ export interface PreOrder {
   /** The item is already out, so there is no release date to wait for. */
   released?: boolean;
   /**
-   * Whether one buyer may book more than one place. On unless the seller
-   * turns it off; absent reads as on.
-   */
-  allowMultiple?: boolean;
-  /**
    * When this run of bookings opened, on a campaign the seller reopened on the
    * same listing. Orders and waitlist entries from before it belong to earlier
    * runs: kept, shipped and refunded as they were, never counted in this one.
@@ -1698,6 +1693,8 @@ export interface PreOrder {
   roundFrom?: string | null;
   /** Which run this is, from 1. Absent reads as 1. */
   round?: number;
+  /** The runs before this one: when each ended, and how many it had booked. Their orders keep the price that count gave them. */
+  pastRuns?: { until: string; filledCount: number }[];
   /**
    * How long somebody accepted off the waitlist has to pay, chosen by the
    * seller: null or 0 is until bookings close; a number is that many hours
@@ -2337,6 +2334,12 @@ export interface Order extends BaseDocument {
     /** Where the order stood before it was closed as completed, so an escalation can put it back. */
     before?: { status: OrderStatus; stage: FulfilmentStage; completedAt: string | null; delivered: string | null } | null;
   } | null;
+  /**
+   * The dispute on this order that was decided for its buyer. The sale did not
+   * come good, so it pays no commission and stamps no loyalty card, even once
+   * the order is closed. Cleared if the decision is overturned.
+   */
+  buyerWonDispute?: string | null;
   /**
    * When this order was counted toward both sides' completed trades.
    *

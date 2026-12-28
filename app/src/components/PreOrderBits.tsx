@@ -23,10 +23,10 @@ export function preModeOf(pre: PreOrderRoster, stored: PreOrder, placesLeft: num
   if (view.state === 'closed' || stored.closedAt) return 'closed';
   if (view.state === 'deciding' || view.decisionDueAt) return 'deciding';
   if (Date.parse(view.cutoffAt) <= now) return 'closed';
-  const full = view.committed >= view.fillThreshold || view.state === 'going' || view.state === 'called';
   // Going ahead with fewer than the number still has spots until bookings close.
+  const full = view.committed >= view.fillThreshold;
   if (view.whenFull === 'keep_open') return 'open';
-  if (full && !(view.proceededShort && view.committed < view.fillThreshold)) {
+  if (full) {
     return view.whenFull === 'waitlist' ? 'waitlist' : 'full';
   }
   // Every free spot is held for somebody accepted off the waitlist: newcomers queue behind them.
@@ -76,7 +76,7 @@ export function PreStatusLine({ pre, mode, placesLeft, own }: {
   let text: string;
   switch (mode) {
     case 'open':
-      text = `${booked}${held} · ${view.toGo > 0 ? `${view.toGo} more to go ahead` : 'going ahead'} · closes ${formatDateTime(view.cutoffAt)}`;
+      text = `${booked}${held} · ${view.state === 'going' || view.toGo === 0 ? 'going ahead' : `${view.toGo} more to go ahead`} · closes ${formatDateTime(view.cutoffAt)}`;
       break;
     case 'held':
       text = `${booked} · the other ${spots(view.awaitingCount)} ${view.awaitingCount === 1 ? 'is' : 'are'} waiting on payment and may free up`;

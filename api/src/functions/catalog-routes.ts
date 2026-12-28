@@ -1103,7 +1103,7 @@ async function createListing(request: HttpRequest, _context: InvocationContext) 
   const repository = await getRepository();
 
   let body: Partial<Listing> & {
-    preOrder?: { fillThreshold: number; cutoffAt: string; whenShort?: PreOrderShortRule; whenFull?: PreOrderFullRule; releaseAt?: string | null; released?: boolean; allowMultiple?: boolean; waitlistPayHours?: number | null; slipRefund?: boolean };
+    preOrder?: { fillThreshold: number; cutoffAt: string; whenShort?: PreOrderShortRule; whenFull?: PreOrderFullRule; releaseAt?: string | null; released?: boolean; waitlistPayHours?: number | null; slipRefund?: boolean };
     /** The store to list into; absent means the caller's own. */
     storeId?: string;
     quantityMode?: 'fixed' | 'multiple';
@@ -1205,7 +1205,6 @@ async function createListing(request: HttpRequest, _context: InvocationContext) 
       ?? (body.preOrder.whenFull !== undefined && !FULL_RULES.includes(body.preOrder.whenFull)
         ? 'Pick what happens once it fills.' : null)
       ?? (body.preOrder.released !== undefined && typeof body.preOrder.released !== 'boolean' ? 'Say whether it is already released.' : null)
-      ?? (body.preOrder.allowMultiple !== undefined && typeof body.preOrder.allowMultiple !== 'boolean' ? 'Say whether a buyer may book more than one.' : null)
       ?? waitlistPayProblem(body.preOrder.waitlistPayHours)
       ?? (body.preOrder.slipRefund !== undefined && typeof body.preOrder.slipRefund !== 'boolean' ? 'Say whether buyers may take a refund if the release moves.' : null)
       ?? (body.preOrder.released ? null : releaseProblem(body.preOrder.releaseAt));
@@ -1418,8 +1417,6 @@ async function createListing(request: HttpRequest, _context: InvocationContext) 
             whenShort: body.preOrder.whenShort ?? 'ask',
             // The waitlist is on unless the seller turns it off.
             whenFull: body.preOrder.whenFull ?? 'waitlist',
-            // More than one place per buyer, unless the seller turns it off.
-            allowMultiple: body.preOrder.allowMultiple !== false,
             // Accepted waitlist buyers pay before bookings close unless the seller gives them longer.
             waitlistPayHours: body.preOrder.waitlistPayHours ? Math.round(body.preOrder.waitlistPayHours) : 0,
             // A slip offers a refund instead, unless the seller turns it off.

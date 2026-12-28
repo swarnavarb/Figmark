@@ -105,7 +105,7 @@ type SellDraft = {
   title: string; description: string; category: string; attributes?: Attributes; price: string;
   costSheet: CostSheetDraft | null; terms: ReturnType<typeof termsDraft>;
   shareToChannel: boolean; shareToFeed: boolean; preOrderMode: boolean; fillThreshold: string; preOrderDays: string;
-  whenShort?: PreOrderShortRule; whenFull?: PreOrderFullRule; allowMultiple?: boolean;
+  whenShort?: PreOrderShortRule; whenFull?: PreOrderFullRule;
   waitlistPayHours?: number; slipRefund?: boolean;
   /** Tentative release month ("2026-11"), or already released, for a pre-order. */
   release?: string; released?: boolean;
@@ -391,7 +391,6 @@ function SellForm({ serverDraft, draftMissing }: {
   const [preOrderMode, setPreOrderMode] = useState(restored?.preOrderMode ?? askedPreOrder);
   const [whenShort, setWhenShort] = useState<PreOrderShortRule>(restored?.whenShort ?? 'ask');
   const [whenFull, setWhenFull] = useState<PreOrderFullRule>(restored?.whenFull ?? 'waitlist');
-  const [allowMultiple, setAllowMultiple] = useState(restored?.allowMultiple ?? true);
   const [waitlistPayHours, setWaitlistPayHours] = useState(restored?.waitlistPayHours ?? 0);
   const [slipRefund, setSlipRefund] = useState(restored?.slipRefund ?? true);
   const [fillThreshold, setFillThreshold] = useState(restored?.fillThreshold ?? '20');
@@ -459,7 +458,7 @@ function SellForm({ serverDraft, draftMissing }: {
   const published = useRef(false);
   latest.current = {
     title, description, category, attributes, price, costSheet, terms, shareToChannel, shareToFeed,
-    preOrderMode, fillThreshold, preOrderDays, whenShort, whenFull, allowMultiple, waitlistPayHours, slipRefund, release, released, tags, calc, templateId, photos, preLot, shape,
+    preOrderMode, fillThreshold, preOrderDays, whenShort, whenFull, waitlistPayHours, slipRefund, release, released, tags, calc, templateId, photos, preLot, shape,
     createdListingId, serverDraftId, group, started, askAgain, wherePicked,
   };
   useEffect(() => {
@@ -468,7 +467,7 @@ function SellForm({ serverDraft, draftMissing }: {
     }, 400);
     return () => window.clearTimeout(timer);
   }, [draftKey, title, description, category, attributes, price, costSheet, terms, shareToChannel, shareToFeed,
-    preOrderMode, fillThreshold, preOrderDays, whenShort, whenFull, allowMultiple, waitlistPayHours, slipRefund, release, released, tags, calc, templateId, photos, preLot, shape,
+    preOrderMode, fillThreshold, preOrderDays, whenShort, whenFull, waitlistPayHours, slipRefund, release, released, tags, calc, templateId, photos, preLot, shape,
     createdListingId, group, wherePicked]);
   useEffect(() => () => {
     if (!published.current && latest.current) writeDraft(draftKey, latest.current);
@@ -532,7 +531,7 @@ function SellForm({ serverDraft, draftMissing }: {
     return () => window.clearTimeout(timer);
   // eslint-disable-next-line react-hooks/exhaustive-deps -- a draft coming back from the shop is not an edit
   }, [autoSaveNow, title, description, category, attributes, price, costSheet, terms, shareToChannel, shareToFeed,
-    preOrderMode, fillThreshold, preOrderDays, whenShort, whenFull, allowMultiple, waitlistPayHours, slipRefund, release, released, tags, calc, templateId, photos, preLot, shape, group, wherePicked]);
+    preOrderMode, fillThreshold, preOrderDays, whenShort, whenFull, waitlistPayHours, slipRefund, release, released, tags, calc, templateId, photos, preLot, shape, group, wherePicked]);
 
   // Saved calculations, lots and templates are a verified seller's: an
   // unverified one is not allowed to read them, so the form does not ask.
@@ -904,7 +903,6 @@ function SellForm({ serverDraft, draftMissing }: {
               cutoffAt: closesAt,
               whenShort,
               whenFull,
-              allowMultiple,
               waitlistPayHours: whenFull === 'waitlist' ? waitlistPayHours : 0,
               slipRefund,
               ...(released ? { released: true } : release ? { releaseAt: monthIso(release) } : {}),
@@ -1255,7 +1253,6 @@ function SellForm({ serverDraft, draftMissing }: {
               units={fillThreshold} onUnits={setFillThreshold}
               closes={preOrderDays} onCloses={setPreOrderDays}
               whenShort={whenShort} onWhenShort={setWhenShort} whenFull={whenFull} onWhenFull={setWhenFull}
-              allowMultiple={allowMultiple} onAllowMultiple={setAllowMultiple}
               waitlistPayHours={waitlistPayHours} onWaitlistPayHours={setWaitlistPayHours}
               slipRefund={slipRefund} onSlipRefund={setSlipRefund}
               release={release} onRelease={setRelease} released={released} onReleased={setReleased}

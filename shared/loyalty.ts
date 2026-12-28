@@ -132,7 +132,7 @@ export interface LoyaltyCard {
 
 /** A reward a stamp earned somebody. */
 export interface IssuedReward {
-  /** `${cardId}:${round}:${stamp}` - earning the same stamp twice is a no-op. */
+  /** `${cardId}:${round}:${stamp}:${buyerId}` - earning the same stamp twice is a no-op. Rows from before other buyers were told apart have no buyer. */
   id: string;
   cardId: string;
   cardName: string;
@@ -264,13 +264,13 @@ export function cleanCard(
   return { card: { name, theme, listingIds, minOrderMinor: min, rewards, active: input.active !== false, cashbackDays } };
 }
 
-/** Whether an order stamps a card: delivered, an item the card covers, big enough, after the card began. */
+/** Whether an order stamps a card: delivered, an item the card covers, big enough, after the card began, and not lost to the buyer in a dispute. */
 export function stampsCard(
   card: LoyaltyCard,
-  order: { sellerId: string; listingId: string; status: string; completedAt: string | null; quantity: number; unitPriceMinor: number },
+  order: { sellerId: string; listingId: string; status: string; completedAt: string | null; quantity: number; unitPriceMinor: number; buyerWonDispute?: string | null },
 ): boolean {
   return order.sellerId === card.ownerId
-    && order.status === 'delivered'
+    && order.status === 'delivered' && !order.buyerWonDispute
     && Boolean(order.completedAt) && order.completedAt! >= card.createdAt
     && (card.listingIds === null || card.listingIds.includes(order.listingId))
     && order.quantity * order.unitPriceMinor >= card.minOrderMinor;

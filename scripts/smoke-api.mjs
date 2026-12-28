@@ -5083,18 +5083,18 @@ await check('a checkout nobody finished is not a booking', async () => {
   assert.equal(view.committed, 0, 'booked only once paid or booked at the checkout');
 });
 
-await check('one buyer can book several places - unless the seller says one each', async () => {
+await check('one buyer can book several places, whatever an older listing said', async () => {
   const many = await openCampaign(10, 'Several each');
   const buyer = await newBuyer('Several Buyer');
   await book(buyer, many, 3);
   const view = (await readPreOrder(req({ headers: buyer.headers, params: { id: many } }), ctx)).jsonBody;
   assert.equal(view.preOrder.committed, 3);
-  assert.equal(view.preOrder.allowMultiple, true, 'on by default');
 
+  // Listed when a shop could still say one each.
   const single = await openCampaign(10, 'One each', { allowMultiple: false });
-  const refused = await createOrder(req({ headers: buyer.headers, body: { listingId: single, quantity: 2 } }), ctx).catch((err) => err);
-  assert.match(String(refused.message ?? refused.jsonBody?.message), /one spot per buyer/);
+  await book(buyer, single, 2);
   await book(buyer, single, 1);
+  assert.equal((await readPreOrder(req({ params: { id: single } }), ctx)).jsonBody.preOrder.committed, 3);
 
   // With the waitlist on, nobody books past the number: the rest is the waitlist's.
   const nearly = await openCampaign(3, 'Places left', { whenFull: 'waitlist' });
@@ -6050,7 +6050,6 @@ await check('a pre-order has to ask for a real number by a real date', async () 
   const id = plain.jsonBody.listing.id;
   const view = (await readPreOrder(req({ params: { id } }), ctx)).jsonBody.preOrder;
   assert.equal(view.whenShort, 'ask', 'short at the close asks the seller by default');
-  assert.equal(view.allowMultiple, true);
   assert.equal(view.whenFull, 'waitlist', 'the waitlist is on unless the seller turns it off');
 });
 
@@ -6143,7 +6142,7 @@ await check('an accepted place has no clock: it waits for payment until the sell
 });
 
 await check('an accepted waitlist buyer pays for exactly the spots the seller set, even after the item expired', async () => {
-  const id = await openCampaign(2, 'Accepted after expiry', { whenFull: 'waitlist', allowMultiple: true }, 'Books & manga');
+  const id = await openCampaign(2, 'Accepted after expiry', { whenFull: 'waitlist' }, 'Books & manga');
   for (const name of ['Expiry A', 'Expiry B']) await book(await newBuyer(name), id);
   const late = await newBuyer('Expiry Late');
   await toggleWaitlist(req({ headers: late.headers, params: { id }, body: { units: 2 } }), ctx);

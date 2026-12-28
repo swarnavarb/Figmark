@@ -4,14 +4,14 @@ import { BANNED_FROM_BUYING, isBanned } from '../../../shared/shop-bans.js';
 import { app, type HttpRequest, type InvocationContext } from '@azure/functions';
 import type { Listing, WaitlistEntry } from '../../../shared/models.js';
 import { gistOf } from '../../../shared/notifications.js';
-import { allowsMultiple, fullRuleOf, isGoingAhead } from '../../../shared/preorder.js';
+import { fullRuleOf, isGoingAhead } from '../../../shared/preorder.js';
 import { can } from '../../../shared/stores.js';
 import { getAuthService } from '../auth/index.js';
 import { getRepository } from '../data/index.js';
 import { error, handler, json } from './http.js';
 import { notify, shopLink, storeCrew } from './notify.js';
 import {
-  askedUnits, editPreOrder, payFromOf, holdsPlace, isWaiting, reconcilePreOrder, rosterOf, sellerDecides, shopWaitlist,
+  askedUnits, awaitingUnits, editPreOrder, payFromOf, holdsPlace, isWaiting, reconcilePreOrder, rosterOf, sellerDecides, shopWaitlist,
   type PreOrderEdit, type SellerAction,
   roundRows,
 } from './preorder.js';
@@ -88,7 +88,7 @@ async function waitlist(request: HttpRequest, _context: InvocationContext) {
     // A bare tap: one place.
   }
 
-  const { entries } = await roundRows(repository, listing);
+  const { entries, orders } = await roundRows(repository, listing);
   const queued = entries.find((entry) => entry.userId === user.id && isWaiting(entry));
   if (queued) {
     // A second tap is leaving, and leaving is always allowed.
@@ -97,8 +97,15 @@ async function waitlist(request: HttpRequest, _context: InvocationContext) {
     if (entries.some((entry) => entry.userId === user.id && holdsPlace(entry))) {
       return error(409, 'preorder_accepted', 'The seller accepted you already - buy your spot to keep it.');
     }
-    if (!isGoingAhead(preOrder) || preOrder.filledCount < preOrder.fillThreshold) {
-      return error(409, 'preorder_open', 'There are spots left - buy one now.');
+    // Only once every spot is taken: paid for, or held for somebody accepted off the waitlist.
+    const held = entries.filter(holdsPlace).reduce((total, entry) => total + entry.units, 0);
+    const left = preOrder.fillThreshold - preOrder.filledCount - held;
+    if (!isGoingAhead(preOrder) || left > 0) {
+      if (Date.parse(preOrder.cutoffAt) <= Date.now()) return error(409, 'preorder_closed', 'Booking closed for this one.');
+      const unpaid = awaitingUnits(orders);
+      return error(409, 'preorder_open', unpaid >= left
+        ? 'The last spots are waiting on another buyer\'s payment. The waitlist opens once every spot is paid for.'
+        : 'There are spots left - buy one now.');
     }
     const rule = fullRuleOf(preOrder);
     if (rule === 'keep_open') return error(409, 'preorder_open', 'The seller is still taking bookings - buy one now.');
@@ -107,9 +114,8 @@ async function waitlist(request: HttpRequest, _context: InvocationContext) {
       return error(409, 'preorder_closed', 'Booking closed for this one.');
     }
 
-    // As many places as they would buy, where the seller lets one buyer have more than one.
+    // As many places as they would buy.
     const asked = typeof body.units === 'number' && Number.isFinite(body.units) ? Math.round(body.units) : 1;
-    if (asked > 1 && !allowsMultiple(preOrder)) return error(409, 'one_each', 'This pre-order is one spot per buyer.');
     const units = Math.min(MAX_WAIT_UNITS, Math.max(1, asked));
 
     const slow = await tooFast(user.id, 'waitlist');
@@ -195,7 +201,6 @@ async function edit(request: HttpRequest, _context: InvocationContext) {
     ...(body.whenFull !== undefined ? { whenFull: body.whenFull } : {}),
     ...(body.releaseAt !== undefined ? { releaseAt: body.releaseAt } : {}),
     ...(body.released !== undefined ? { released: body.released } : {}),
-    ...(body.allowMultiple !== undefined ? { allowMultiple: body.allowMultiple } : {}),
     ...(body.waitlistPayHours !== undefined ? { waitlistPayHours: body.waitlistPayHours } : {}),
     ...(body.slipRefund !== undefined ? { slipRefund: body.slipRefund } : {}),
   };

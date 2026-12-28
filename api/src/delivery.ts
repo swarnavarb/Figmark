@@ -176,6 +176,11 @@ export function countCompleted(order: Order, repository: Repo): () => Promise<vo
   };
 }
 
+/** An order that has arrived stamps its buyer's loyalty cards with this shop. */
+export async function stampCards(order: Order, repository: Repo): Promise<void> {
+  await import('./loyalty.js').then(({ syncLoyalty }) => syncLoyalty(repository, order.buyerId, order.sellerId)).catch(() => null);
+}
+
 /**
  * After an order has been marked delivered and saved: refresh the shop's
  * numbers and tell the buyer what to do next. It does not close the order.
@@ -195,7 +200,7 @@ export async function afterDelivered(
   // The shop's on-time and repeat numbers move with every arrival.
   await refreshSellerStats(repository, order.sellerId).catch(() => null);
   // A delivered order stamps the buyer's loyalty cards with this shop.
-  await import('./loyalty.js').then(({ syncLoyalty }) => syncLoyalty(repository, order.buyerId, order.sellerId)).catch(() => null);
+  await stampCards(order, repository);
   // The buyer's hobby leaderboards move with every arrival, not an hour later.
   await import('./functions/board-routes.js').then(({ refreshScores }) => refreshScores(repository, order.buyerId)).catch(() => null);
   if (options.quiet) return saved;
@@ -240,6 +245,8 @@ export async function releaseHeld(order: Order, reason: string, by: string, repo
     await syncLotDelivery(saved, repository);
     saved = (await repository.getOrder(saved.id)) ?? saved;
   }
+  // The buyer may say it arrived before the shop marks it delivered: it stamps then, not when they next look.
+  if (newlyDelivered) await stampCards(saved, repository);
   if (wasHeld) {
     // Figmark's platform fee comes out of the money on its way through the
     // gateway: nothing for the seller to settle later.
@@ -332,6 +339,7 @@ async function closeIfQuiet(order: Order, repository: Repo): Promise<Order> {
     await syncLotDelivery(saved, repository);
     saved = (await repository.getOrder(saved.id)) ?? saved;
   }
+  if (newlyDelivered) await stampCards(saved, repository);
   return saved;
 }
 

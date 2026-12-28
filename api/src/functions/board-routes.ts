@@ -79,7 +79,7 @@ async function activityOf(repository: Repo, member: User, boardId: string, listi
   };
   for (const order of placed) await check(order.listingId);
   const hobbyOrders = placed.filter((order) => onBoard.get(order.listingId));
-  const delivered = hobbyOrders.filter((order) => order.status === 'delivered').map(arrivedAt);
+  const delivered = hobbyOrders.filter((order) => order.status === 'delivered' && !order.buyerWonDispute).map(arrivedAt);
 
   const collected: string[] = [];
   for (const item of member.collection ?? []) {

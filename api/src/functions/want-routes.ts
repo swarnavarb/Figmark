@@ -3,6 +3,7 @@ import { app, type HttpRequest, type InvocationContext } from '@azure/functions'
 import { CONDITION_TAGS, type ConditionTag } from '../../../shared/enums.js';
 import type { Listing, Want, WantOffer } from '../../../shared/models.js';
 import { personRef, sellerRef } from '../../../shared/parties.js';
+import { isExpired } from '../../../shared/payments.js';
 import { can } from '../../../shared/stores.js';
 import { getAuthService } from '../auth/index.js';
 import { ownPhotos } from '../storage/index.js';
@@ -37,6 +38,9 @@ import { matchesSearch } from '../../../shared/catalog.js';
 const MAX_TITLE = 90;
 const MAX_DETAILS = 600;
 const MAX_CATEGORY = 40;
+
+/** Something a buyer could go and buy now. */
+const onSale = (listing: Listing): boolean => listing.status === 'active' && !listing.feeHold && !isExpired(listing);
 
 /** One hunt, as a card on the board reads it. */
 const MAX_PHOTOS = 4;
@@ -400,8 +404,8 @@ async function readWant(request: HttpRequest, _context: InvocationContext) {
         message: offer.message,
         priceMinor: offer.priceMinor,
         createdAt: offer.createdAt,
-        // Answers from before private deals were refused here may still name one.
-        listing: listing && !listing.privateFor
+        // Taken down since, or named before private deals and drafts were refused here.
+        listing: listing && !listing.privateFor && !listing.feeHold && (listing.status === 'active' || listing.status === 'sold_out')
           ? {
               id: listing.id,
               title: listing.title,
@@ -487,6 +491,8 @@ async function offer(request: HttpRequest, _context: InvocationContext) {
     }
     // The board is public and the answer is posted to the feed: a price made for one buyer goes on neither.
     if (listing.privateFor) return error(409, 'private_deal', 'A private deal cannot be shared. Answer with an item anybody can buy.');
+    // Drafts and items taken down are the shop's own business until they are on sale.
+    if (!onSale(listing)) return error(409, 'not_on_sale', 'That item is not on sale. Put it on sale first, or answer without it.');
     listingId = listing.id;
   }
 
@@ -665,7 +671,7 @@ async function alsoMe(request: HttpRequest, _context: InvocationContext) {
     // They are already on it, by having written it.
     return error(400, 'own_want', 'You posted this one.');
   }
-  if (want.status !== 'open') return error(409, 'want_closed', 'That hunt is over.');
+  if (want.status !== 'open' || want.expiresAt <= new Date().toISOString()) return error(409, 'want_closed', 'That hunt is over.');
 
   const seekers = await repository.listWantSeekers(want.id);
   const existing = seekers.find((seeker) => seeker.userId === user.id);
