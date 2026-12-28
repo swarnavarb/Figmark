@@ -3,6 +3,7 @@ import { affiliateCommissionMinor, affiliateStatus, affiliateUnitMinor } from '.
 import type { Order } from '../../../shared/models.js';
 import { rupees } from '../../../shared/payments.js';
 import { getAuthService } from '../auth/index.js';
+import { ordersAt } from '../data/batch.js';
 import { getRepository } from '../data/index.js';
 import { error, handler, json } from './http.js';
 import { notify } from './notify.js';
@@ -21,7 +22,7 @@ async function myAffiliate(request: HttpRequest, _context: InvocationContext) {
   const account = await repository.getUserById(user.id);
   const ids = account?.affiliateOrderIds ?? [];
 
-  const orders = (await Promise.all(ids.map((id) => repository.getOrder(id))))
+  const orders = (await ordersAt(repository, ids))
     .filter((order): order is Order => Boolean(order && order.affiliate?.referrerId === user.id));
   const sellers = await repository.listUsersByIds([...new Set(orders.map((order) => order.sellerId))]);
   const shopName = new Map(sellers.map((seller) => [seller.id, seller.sellerProfile?.storefrontName ?? seller.displayName]));

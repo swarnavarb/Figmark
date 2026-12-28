@@ -198,7 +198,7 @@ export async function mapLimit<T, R>(items: readonly T[], limit: number, fn: (it
 
 const READ_MANY = [
   'listOrdersForLot', 'listOrdersForBuyer', 'listOrdersForListing', 'listOrdersCommissionedFrom',
-  'listCheckoutDrafts', 'listOrdersAwaitingLot', 'listSellerOrdersIn',
+  'listCheckoutDrafts', 'listOrdersAwaitingLot', 'listSellerOrdersIn', 'listOrdersByIds',
 ] as const;
 
 /**

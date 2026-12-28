@@ -19,6 +19,7 @@ import { personRef, sellerRef, type PartyRef } from '../../../shared/parties.js'
 import { PERSON_FOLLOW, isPersonFollow, personFollowId } from '../../../shared/storefront.js';
 import { getAuthService } from '../auth/index.js';
 import { Refusal } from '../community.js';
+import { listingsAt } from '../data/batch.js';
 import { getRepository } from '../data/index.js';
 import { ownPhotos } from '../storage/index.js';
 import { claimPhotos, releasePostPhotos } from '../storage/release.js';
@@ -2461,7 +2462,7 @@ async function createPost(request: HttpRequest, _context: InvocationContext) {
   // loses the link: a shelf tour shows what somebody owns, not what is on sale.
   if (hotspots?.some((spot) => spot.listingId)) {
     const ids = [...new Set(hotspots.flatMap((spot) => spot.listingId ?? []))];
-    const tagged = await Promise.all(ids.map((id) => repository.getListing(id)));
+    const tagged = await listingsAt(repository, ids);
     // An item that never was is a mistake, and refused below; one that was and has gone is history.
     const gone = new Set(tagged.filter((listing): listing is Listing => Boolean(listing
       && (listing.privateFor || listing.status !== 'active'))).map((listing) => listing.id));
@@ -2471,7 +2472,7 @@ async function createPost(request: HttpRequest, _context: InvocationContext) {
     ...(hotspots ?? []).map((spot) => spot.listingId), ...(debateIds ?? []),
     ...(poll?.options ?? []).map((option) => option.listingId ?? null), guess?.listingId ?? null,
   ].filter((id): id is string => id !== null);
-  const listed = await Promise.all([...new Set(linked)].map((id) => repository.getListing(id)));
+  const listed = await listingsAt(repository, [...new Set(linked)]);
   if (listed.some((listing) => !listing || listing.privateFor || listing.status !== 'active')) {
     return error(404, 'not_found', 'One of the tagged items is not on Figmark any more.');
   }

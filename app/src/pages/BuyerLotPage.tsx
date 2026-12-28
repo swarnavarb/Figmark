@@ -38,7 +38,11 @@ export function BuyerLotPage() {
 
   const load = useCallback(async () => {
     try {
-      const found = (await api.myItems()).groups.find((row) => row.lot?.id === lotId) ?? null;
+      const inIt = (groups: ItemGroup[]) => groups.find((row) => row.lot?.id === lotId) ?? null;
+      const recent = await api.myItems();
+      // A box that arrived long ago is only in the full history.
+      const found = inIt(recent.groups)
+        ?? (recent.olderCount ? inIt((await api.myItems({ history: 'all' })).groups) : null);
       setGroup(found ? { ...found, items: found.items.filter((item) => item.placed) } : null);
       setMissing(!found);
     } catch (err) {

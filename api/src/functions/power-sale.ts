@@ -1,5 +1,6 @@
 import { randomUUID } from 'node:crypto';
 import type { Listing, Post, PowerSale, PowerSaleItem, User } from '../../../shared/models.js';
+import { listingsAt } from '../data/batch.js';
 import type { getRepository } from '../data/index.js';
 import { actorName } from '../../../shared/notifications.js';
 import { notify } from './notify.js';
@@ -667,7 +668,7 @@ export async function callOffAhead(repository: Repo, sale: PowerSale, now = new 
 export async function releaseItems(repository: Repo, sale: PowerSale, now = new Date()): Promise<void> {
   const stamp = now.toISOString();
   const pending = sale.items.filter((item) => item.listingId && !item.liftedAt);
-  const listings = await Promise.all(pending.map((item) => repository.getListing(item.listingId!)));
+  const listings = await listingsAt(repository, pending.map((item) => item.listingId!));
   for (const [index, item] of pending.entries()) {
     const listing = listings[index];
     if (!listing) continue;

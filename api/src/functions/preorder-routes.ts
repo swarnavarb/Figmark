@@ -7,6 +7,8 @@ import { gistOf } from '../../../shared/notifications.js';
 import { allowsMultiple, fullRuleOf, isGoingAhead } from '../../../shared/preorder.js';
 import { can } from '../../../shared/stores.js';
 import { getAuthService } from '../auth/index.js';
+import { listingsAt } from '../data/batch.js';
+import { mapLimit } from '../data/lot-view.js';
 import { getRepository } from '../data/index.js';
 import { error, handler, json } from './http.js';
 import { notify, shopLink, storeCrew } from './notify.js';
@@ -258,21 +260,19 @@ async function myWaitlist(request: HttpRequest, _context: InvocationContext) {
   const repository = await getRepository();
 
   const ids = [...new Set(await repository.listWaitlistListingIds(user.id))];
-  const rows = [];
-  for (const id of ids) {
-    const stored = await repository.getListing(id);
-    if (!stored?.preOrder || stored.preOrder.closedAt) continue;
+  const rows = (await mapLimit(await listingsAt(repository, ids), 6, async (stored) => {
+    if (!stored?.preOrder || stored.preOrder.closedAt) return [];
     // Brought up to date first, so a lapsed place is not shown and every
     // accepted one has the deadline its countdown runs to.
     const listing = (await reconcilePreOrder(repository, stored)).listing;
-    if (!listing.preOrder || listing.preOrder.closedAt) continue;
+    if (!listing.preOrder || listing.preOrder.closedAt) return [];
     const { entries } = await roundRows(repository, listing);
     const waiting = entries.filter(isWaiting).sort((a, b) => a.createdAt.localeCompare(b.createdAt));
     const mine = entries.find((entry) => entry.userId === user.id && (isWaiting(entry) || holdsPlace(entry)));
-    if (!mine) continue;
+    if (!mine) return [];
     const seller = await repository.getUserById(listing.sellerId);
     const photos = listing.photos ?? [];
-    rows.push({
+    return [{
       listingId: listing.id,
       title: listing.title,
       photo: (photos.find((photo) => photo.isPrimary) ?? photos[0])?.url ?? null,
@@ -288,8 +288,8 @@ async function myWaitlist(request: HttpRequest, _context: InvocationContext) {
       dueAt: holdsPlace(mine) ? mine.payBy ?? null : null,
       payFrom: holdsPlace(mine) ? payFromOf(mine) : null,
       joinedAt: mine.createdAt,
-    });
-  }
+    }];
+  })).flat();
   rows.sort((a, b) => b.joinedAt.localeCompare(a.joinedAt));
   return json(200, { entries: rows });
 }

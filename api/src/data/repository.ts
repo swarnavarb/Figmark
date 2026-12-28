@@ -233,6 +233,8 @@ export interface Repository {
   getListing(id: string): Promise<Listing | null>;
   /** Several listings at once, in no promised order; an id with nothing behind it is left out. */
   listListingsByIds(ids: readonly string[]): Promise<Listing[]>;
+  /** The orders with these ids, in one read and in no order (see `ordersAt`). */
+  listOrdersByIds(ids: readonly string[]): Promise<Order[]>;
   createListing(listing: Listing): Promise<Listing>;
   /** Pushes a listing back up the feed. Returns false when rate-limited. */
   bumpListing(sellerId: string, listingId: string): Promise<boolean>;

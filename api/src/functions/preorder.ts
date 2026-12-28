@@ -13,6 +13,7 @@ import {
   shortRuleOf, thresholdProblem, releaseProblem, releaseWindow, etaStartOf, monthIso, type PreOrderState, type PreOrderView,
   inRound, payDaysProblem,
 } from '../../../shared/preorder.js';
+import { mapLimit } from '../data/lot-view.js';
 import { StaleWriteError } from '../data/concurrency.js';
 import type { getRepository } from '../data/index.js';
 import { callOffOrder } from './call-off.js';
@@ -1468,14 +1469,13 @@ export interface ShopWaitlistGroup {
  * a closing window, then the longest wait.
  */
 export async function shopWaitlist(repository: Repo, listings: readonly Listing[]): Promise<ShopWaitlistGroup[]> {
-  const groups: ShopWaitlistGroup[] = [];
-  for (const listing of listings) {
+  const groups = (await mapLimit(listings, 6, async (listing): Promise<ShopWaitlistGroup[]> => {
     const pre = listing.preOrder;
-    if (!pre || pre.closedAt || !(pre.waitlistCount ?? 0)) continue;
+    if (!pre || pre.closedAt || !(pre.waitlistCount ?? 0)) return [];
     const { entries } = await roundRows(repository, listing);
     const waiting = entries.filter(isWaiting).sort((a, b) => a.createdAt.localeCompare(b.createdAt));
     const accepted = entries.filter(holdsPlace);
-    if (waiting.length === 0 && accepted.length === 0) continue;
+    if (waiting.length === 0 && accepted.length === 0) return [];
     const people = await repository.listUsersByIds([...new Set([...waiting, ...accepted].map((entry) => entry.userId))]);
     const personOf = new Map(people.map((person) => [person.id, person]));
     const toEntry = (entry: WaitlistEntry): WaitlistView => ({
@@ -1490,7 +1490,7 @@ export async function shopWaitlist(repository: Repo, listings: readonly Listing[
       unitsWas: entry.unitsWas ?? null,
     });
     const photos = listing.photos ?? [];
-    groups.push({
+    return [{
       listingId: listing.id,
       title: listing.title,
       photo: (photos.find((photo) => photo.isPrimary) ?? photos[0])?.url ?? null,
@@ -1500,8 +1500,8 @@ export async function shopWaitlist(repository: Repo, listings: readonly Listing[
       waitlistPayHours: pre.waitlistPayHours ?? 0,
       waiting: waiting.map(toEntry),
       accepted: accepted.map(toEntry),
-    });
-  }
+    }];
+  })).flat();
   return groups.sort((a, b) => (a.decideBy ?? '9').localeCompare(b.decideBy ?? '9')
     || (a.waiting[0]?.joinedAt ?? '9').localeCompare(b.waiting[0]?.joinedAt ?? '9'));
 }

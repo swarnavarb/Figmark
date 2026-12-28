@@ -13,6 +13,7 @@ import { personRef } from '../../../shared/parties.js';
 import { actorName, gistOf, stars, toWhom, whose } from '../../../shared/notifications.js';
 import { notify } from './notify.js';
 import { getAuthService } from '../auth/index.js';
+import { ordersAt } from '../data/batch.js';
 import { getRepository } from '../data/index.js';
 import { moderation } from '../moderation.js';
 import { joinedAt, worksFor } from '../crew.js';
@@ -337,7 +338,7 @@ async function tradeReviews(request: HttpRequest, _context: InvocationContext) {
 
   const [authors, orders] = await Promise.all([
     repository.listUsersByIds([...new Set(visible.map((entry) => entry.authorId))]),
-    Promise.all(visible.map((entry) => repository.getOrder(entry.orderId))),
+    ordersAt(repository, visible.map((entry) => entry.orderId)),
   ]);
   // A review of a seller was written by a buyer, so their name opens their own
   // page - where their record as a buyer is - rather than any shop they run.

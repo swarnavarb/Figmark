@@ -544,6 +544,10 @@ export class MemoryRepository implements Repository {
     this.orders.delete(order.id);
   }
 
+  async listOrdersByIds(ids: readonly string[]): Promise<Order[]> {
+    return [...new Set(ids)].flatMap((id) => this.orders.get(id) ?? []);
+  }
+
   async getOrder(id: string): Promise<Order | null> {
     return this.orders.get(id) ?? null;
   }

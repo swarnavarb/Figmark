@@ -18,6 +18,7 @@ import { personRef } from '../../../shared/parties.js';
 import { hasArrived, readyGated, supplierIdOf } from '../../../shared/services.js';
 import { getAuthService } from '../auth/index.js';
 import { claimForList } from '../storage/proofs.js';
+import { ordersAt } from '../data/batch.js';
 import { getRepository } from '../data/index.js';
 import { mapLimit } from '../data/lot-view.js';
 
@@ -341,8 +342,7 @@ async function sales(request: HttpRequest, _context: InvocationContext) {
     repository.listUsersByIds([...new Set(orders.map((order) => order.buyerId))]),
     Promise.all(lotIds.map((id) => repository.getLot(storeId, id))),
     scoped
-      ? mapLimit([...new Set(orders.map((order) => order.listingId))], 8, (id) => repository.getListing(id))
-        .then((rows) => rows.filter((row): row is Listing => row !== null))
+      ? repository.listListingsByIds(orders.map((order) => order.listingId))
       : repository.listListings({ sellerId: storeId, includeHidden: true, limit: 10_000 }),
     repository.listRoutes(storeId),
   ]);
@@ -860,7 +860,7 @@ function isFinished(order: Pick<Order, 'status' | 'checkpoints'>): boolean {
 
 /** These orders of the shop's, and every other order in the lots they ride in. */
 async function scopedOrders(repository: Repo, storeId: string, ids: readonly string[]): Promise<Order[]> {
-  const picked = (await mapLimit(ids, 8, (id) => repository.getOrder(id)))
+  const picked = (await ordersAt(repository, ids))
     .filter((order): order is Order => order !== null && order.sellerId === storeId && isPlaced(order));
   const lots = [...new Set(picked.filter(inLot).map((order) => order.lotId))];
   const mates = (await mapLimit(lots, 4, (lotId) => repository.listOrdersForLot(lotId))).flat();

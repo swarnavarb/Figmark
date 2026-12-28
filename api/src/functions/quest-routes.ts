@@ -8,6 +8,7 @@ import {
 } from '../../../shared/quest.js';
 import { currentBoards } from '../../../shared/boards.js';
 import { getAuthService } from '../auth/index.js';
+import { listingsAt } from '../data/batch.js';
 import { getRepository } from '../data/index.js';
 import { StaleWriteError } from '../data/concurrency.js';
 import { invitedSellerCount } from '../share.js';
@@ -57,15 +58,15 @@ export async function factsFor(repository: Repo, user: User): Promise<QuestFacts
 
   // A pre-order is a fact about the item, so it is read off the listing.
   const listingIds = [...new Set(orders.map((order) => order.listingId))];
-  const listings = await Promise.all(listingIds.map((id) => repository.getListing(id)));
+  const listings = await listingsAt(repository, listingIds);
   const preOrder = new Set(listings.filter((listing) => listing?.preOrder).map((listing) => listing!.id));
   const openedAt = new Map(listings.filter((listing) => listing).map((listing) => [listing!.id, Date.parse(listing!.createdAt)]));
 
-  // Reviews this person wrote live under whoever they wrote about, so they are
-  // found through the person's own orders - one small partition read each.
-  const written = (
-    await Promise.all(orders.map((order) => repository.listReviewsForOrder(order.id)))
-  ).flat().filter((review) => review.authorId === user.id);
+  // Reviews this person wrote live under whoever they wrote about: one search
+  // for all of them, where asking order by order was a request for each.
+  const theirs = new Set(orders.map((order) => order.id));
+  const written = theirs.size === 0 ? []
+    : (await repository.listReviewsByAuthor(user.id)).filter((review) => theirs.has(review.orderId));
 
   return {
     orders: orders.map((order) => {

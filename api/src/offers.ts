@@ -108,10 +108,7 @@ export async function priceBuyerBasket(
   for (const extra of options.include ?? []) byId.set(extra.id, extra);
   const orders = [...byId.values()].filter((order) => order.id !== options.without);
 
-  const listings = new Map<string, Listing | null>();
-  for (const order of orders) {
-    if (!listings.has(order.listingId)) listings.set(order.listingId, await repository.getListing(order.listingId));
-  }
+  const listings = new Map((await repository.listListingsByIds(orders.map((order) => order.listingId))).map((listing) => [listing.id, listing]));
   const repeatBuyer = mine.some((order) => order.trustCountedAt && !isStopped(order.status));
   const lines = orders.map((order) => {
     const listing = listings.get(order.listingId) ?? null;
@@ -178,6 +175,9 @@ export async function repriceBasket(
   const { orders, pricing } = await priceBuyerBasket(repository, sellerId, buyerId, { include: options.include });
   const changed: Order[] = [];
 
+  const live = new Map((await repository.listListingsByIds(
+    orders.filter((order) => order.placedAt === null && pricing.has(order.id) && !isStopped(order.status)).map((order) => order.listingId),
+  )).map((listing) => [listing.id, listing]));
   for (const order of orders) {
     const next = pricing.get(order.id);
     if (!next || isStopped(order.status)) continue;
@@ -186,7 +186,7 @@ export async function repriceBasket(
     const moved = (order.shippingMinor ?? 0) !== next.shippingMinor || (order.offerDiscountMinor ?? 0) !== next.discountMinor;
     const unplaced = order.placedAt === null;
     // Checkouts follow their item's shipping and offers as well as their basket.
-    const listing = unplaced ? await repository.getListing(order.listingId) : null;
+    const listing = unplaced ? live.get(order.listingId) ?? null : null;
     if (unplaced && listing && !priceHeld(order)) snapshotFromListing(order, listing);
     if (!moved && !unplaced) continue;
     if (!moved && JSON.stringify(order.appliedOffers ?? []) === JSON.stringify(next.applied)) continue;

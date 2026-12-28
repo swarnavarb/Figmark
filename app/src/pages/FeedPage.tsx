@@ -18,7 +18,7 @@ import {
 } from '@shared/catalog';
 import { isTakingBookings, preOrderView } from '@shared/preorder';
 import { RARITY_LABELS, XP, dayKey, listingRarity, type ListingRarity, type RarityTier } from '@shared/quest';
-import { api, feedPath, lastRead, type FeedListing, type FeedResponse, type PhotoBox, type PhotoItem, type PhotoSuggestion, type ShopCard } from '../api';
+import { api, feedPath, lastRead, withMore, type FeedListing, type FeedResponse, type PhotoBox, type PhotoItem, type PhotoSuggestion, type ShopCard } from '../api';
 import { useShopsForYou } from '../components/useShopsForYou';
 import {
   ServiceCard, ServiceGrid, ServiceStrip, placeServices, searchWants, useProviders, useStudioSearch,
@@ -265,6 +265,8 @@ export function useCatalog() {
     else pagesLeft.delete(viewKey);
   }, [viewKey, pages]);
 
+  /** The list on screen: the filters it answers, and the last item in it. */
+  const shownRef = useRef<{ filters: string; next?: string } | null>(null);
   useEffect(() => {
     if (photoId) return;
     let cancelled = false;
@@ -274,11 +276,14 @@ export function useCatalog() {
     const known = lastRead<FeedResponse>(feedPath(query));
     if (known) setData(known);
     setLoading(true);
+    // "Show more" asks only for what follows the list on screen.
+    const after = pages > 1 && !known && shownRef.current?.filters === filters ? shownRef.current.next : undefined;
     void api
-      .feed(query)
+      .feed({ ...query, after })
       .then((result) => {
         if (cancelled) return;
-        setData(result);
+        shownRef.current = { filters, next: result.next };
+        setData((held) => (result.more && held ? withMore(held, result, feedPath(query)) : result));
         setError(null);
       })
       .catch((err: Error) => !cancelled && setError(err.message))

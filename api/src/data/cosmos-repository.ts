@@ -398,6 +398,25 @@ export class CosmosRepository implements Repository {
     return resources[0] ? this.snapshots.remember(name, resources[0]) : null;
   }
 
+  /** `readById` for many: point reads for those seen before, one query for all the rest. */
+  private async readByIds<T extends { id: string }>(name: 'orders' | 'listings', ids: readonly string[]): Promise<T[]> {
+    const wanted = [...new Set(ids)];
+    if (wanted.length === 0) return [];
+    const known = wanted.filter((id) => this.snapshots.whereIs(name, id) !== undefined);
+    const unknown = wanted.filter((id) => this.snapshots.whereIs(name, id) === undefined);
+    const [read, found] = await Promise.all([
+      Promise.all(known.map((id) => this.readById<T>(name, id))),
+      unknown.length === 0 ? Promise.resolve([] as T[]) : this.container(name)
+        .items.query<T>({
+          query: 'SELECT * FROM c WHERE ARRAY_CONTAINS(@ids, c.id)',
+          parameters: [{ name: '@ids', value: unknown }],
+        })
+        .fetchAll()
+        .then(({ resources }) => this.snapshots.rememberAll(name, resources)),
+    ]);
+    return [...read.filter((row): row is NonNullable<typeof row> => row !== null), ...found];
+  }
+
   /**
    * Writes a document read earlier, only if nobody else wrote it in between.
    *
@@ -2527,20 +2546,11 @@ export class CosmosRepository implements Repository {
    * query again for every item on a page of posts.
    */
   async listListingsByIds(ids: readonly string[]): Promise<Listing[]> {
-    const wanted = [...new Set(ids)];
-    const known = wanted.filter((id) => this.snapshots.whereIs('listings', id) !== undefined);
-    const unknown = wanted.filter((id) => this.snapshots.whereIs('listings', id) === undefined);
-    const [read, found] = await Promise.all([
-      Promise.all(known.map((id) => this.readById<Listing>('listings', id))),
-      unknown.length === 0 ? Promise.resolve([] as Listing[]) : this.container('listings')
-        .items.query<Listing>({
-          query: 'SELECT * FROM c WHERE ARRAY_CONTAINS(@ids, c.id)',
-          parameters: [{ name: '@ids', value: unknown }],
-        })
-        .fetchAll()
-        .then(({ resources }) => this.snapshots.rememberAll('listings', resources)),
-    ]);
-    return [...read.filter((listing): listing is Listing => listing !== null), ...found].map((listing) => settleDeal(listing));
+    return (await this.readByIds<Listing>('listings', ids)).map((listing) => settleDeal(listing));
+  }
+
+  async listOrdersByIds(ids: readonly string[]): Promise<Order[]> {
+    return this.readByIds<Order>('orders', ids);
   }
 
   async createListing(listing: Listing): Promise<Listing> {

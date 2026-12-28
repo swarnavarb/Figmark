@@ -521,10 +521,11 @@ async function assignedRequests(request: HttpRequest, _context: InvocationContex
   const user = await auth.requireAuth(request);
   const repository = await getRepository();
   const rows = await repository.listServiceRequestsAssignedTo(user.id);
-  const owners = new Map<string, User | null>();
+  const ownerIds = [...new Set(rows.map((row) => row.ownerId))];
+  const read = await mapLimit(ownerIds, 8, (id) => repository.getUserById(id));
+  const owners = new Map(ownerIds.map((id, at) => [id, read[at]]));
   const visible: ServiceRequest[] = [];
   for (const row of rows) {
-    if (!owners.has(row.ownerId)) owners.set(row.ownerId, await repository.getUserById(row.ownerId));
     const owner = owners.get(row.ownerId);
     if (owner && rightsIn(owner, row.kind, user.id).includes('work')) visible.push(row);
   }

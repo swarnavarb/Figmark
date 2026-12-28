@@ -36,6 +36,7 @@ import { isPaymentWayEmpty, orderMoney, rupees, upiProblem } from '../../../shar
 import { can } from '../../../shared/stores.js';
 import { getAuthService } from '../auth/index.js';
 import { ratingIsNews, ratingRefusal } from '../rating-guard.js';
+import { listingsAt } from '../data/batch.js';
 import { getRepository } from '../data/index.js';
 import { withOwners } from '../data/lot-owners.js';
 import { forwarderTookLot } from '../service-access.js';
@@ -1890,7 +1891,7 @@ async function crewLot(request: HttpRequest, _context: InvocationContext) {
   const route = routeOf(lot);
   /* The piece's picture, for the tiles: the listing's lead photo, the same
      one the buyer bought from. Read once per listing, not once per order. */
-  const listings = await Promise.all([...new Set(orders.map((order) => order.listingId))].map((id) => repository.getListing(id)));
+  const listings = await listingsAt(repository, [...new Set(orders.map((order) => order.listingId))]);
   const leadPhoto = new Map(listings.flatMap((listing) => {
     if (!listing) return [];
     const lead = listing.photos.find((photo) => photo.isPrimary) ?? listing.photos[0];
