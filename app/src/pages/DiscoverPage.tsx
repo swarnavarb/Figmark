@@ -592,8 +592,10 @@ function DiscoverBody() {
     }) : []),
     [flowReady, flowShown, shown, shownFinds, user, narrowed, shopsForYou, rails.wants, rails.spotted],
   );
-  // Asked for with the page's other reads, not once the posts are up: it stands above them and would push them down.
+  // Asked for with the page's other reads, and its place held: it stands above the posts and would push them down.
   const products = useDnaTrending(category, lens === 'all' && !words.length);
+  // While the posts are on their way the room stays, unless there is nothing to put in it.
+  const labRoom = !products || products.length >= 2;
   // The finds and the lists are a bonus: the stream is ready once its posts are.
   const loading = lens === 'all' ? !flowReady : !stream || (lens === 'finds' && !findsReady);
 
@@ -739,7 +741,7 @@ function DiscoverBody() {
       )}
 
       {loading ? (
-        <>{lens === 'all' && !narrowed && <DeckSkeleton />}<DiscoverSkeleton /></>
+        <>{lens === 'all' && !narrowed && <DeckSkeleton />}{lens === 'all' && !words.length && labRoom && <LabSkeleton />}<DiscoverSkeleton /></>
       ) : lens === 'all' ? (
         <>
           {/* The lists come after the first posts: their place is held, so nothing jumps. */}
@@ -749,7 +751,7 @@ function DiscoverBody() {
             <SpreadChapter cards={spreads} onAll={() => setLens('spread')} />
           )}
           {/* Products people are after, each with its own Product DNA. */}
-          {!words.length && products && <DnaRail products={products} onAll={() => setLens('products')} />}
+          {!words.length && (products ? <DnaRail products={products} onAll={() => setLens('products')} /> : <LabSkeleton />)}
           {rails.topics.length > 0 && !narrowed && (
             <nav className="distopics" aria-label="Topics">
               {rails.topics.slice(0, TOPICS_INLINE).map((topic) => (
@@ -1758,6 +1760,11 @@ function WeeklyBest() {
 /** Where the spotlight goes, held open while it is read. */
 function DeckSkeleton() {
   return <div className="deckhold" aria-hidden="true"><span className="skel" /></div>;
+}
+
+/** The room the Product DNA row takes, until it is known. */
+function LabSkeleton() {
+  return <div className="labhold" aria-hidden="true"><span className="skel" /></div>;
 }
 
 function DiscoverSkeleton() {
