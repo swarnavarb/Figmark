@@ -195,3 +195,31 @@ test('the Shop goes on loading as it is scrolled, with nothing to press', async 
   await expect(again).toHaveCount(0);
   await page.context().close();
 });
+
+test('pressing the tab you are on goes back up to the top', async ({ browser, faults }) => {
+  const page = await person(browser, MEERA, faults);
+  // Short, so every one of these pages has somewhere to scroll to.
+  await page.setViewportSize({ width: 390, height: 240 });
+  const sections = page.getByRole('navigation', { name: 'Sections' });
+  // Social from one of its other views too: the tab opens the feed, at its top.
+  for (const [path, name] of [['/', 'Shop'], ['/discover', 'Discover'], ['/shop', 'Sell'], ['/social', 'Social'], ['/social?view=channels', 'Social']] as const) {
+    await page.goto(path);
+    const down = () => page.evaluate(() => window.scrollY);
+    // Going down slides the bar away. From the top each time: a page still opening may miss the first.
+    await expect(async () => {
+      await page.evaluate(() => window.scrollTo(0, 0));
+      await page.waitForTimeout(100);
+      await page.evaluate(() => window.scrollTo(0, 600));
+      expect(await down(), `${path} scrolls`).toBeGreaterThan(200);
+      await expect(page.locator('html')).toHaveAttribute('data-bars', 'hidden', { timeout: 500 });
+    }).toPass({ timeout: 30_000 });
+    // A little way up brings it back.
+    await page.evaluate(() => window.scrollBy(0, -80));
+    await expect(page.locator('html')).not.toHaveAttribute('data-bars', 'hidden');
+    expect(await down()).toBeGreaterThan(100);
+    await sections.getByRole('link', { name }).click();
+    await expect.poll(down, { message: `${path} is back at its top` }).toBe(0);
+    await expect(page).toHaveURL(new RegExp(`${path.split('?')[0]}$`));
+  }
+  await page.context().close();
+});

@@ -4,6 +4,7 @@ import { NavLink, useLocation } from 'react-router-dom';
 import { useSession } from '../session';
 import { loaders, warmTab } from '../pageLoaders';
 import { haptic } from '../haptics';
+import { reducedMotion } from '../motion';
 import { workHome } from './WorkSwitcher';
 
 const createSheet = () => import('./CreateSheet');
@@ -192,6 +193,11 @@ export function TabBar() {
         onClick={(event) => {
           if (user || !tab.members) {
             if (!on) haptic();
+            // Already on the page this opens: back up to its top. From any
+            // other page it opens there anyway (ScrollManager).
+            if (pathname === to.split(/[?#]/)[0]) {
+              window.scrollTo({ top: 0, behavior: reducedMotion() ? 'auto' : 'smooth' });
+            }
             return;
           }
           event.preventDefault();
