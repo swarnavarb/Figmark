@@ -3478,6 +3478,8 @@ export interface Post extends BaseDocument {
   hostShopId?: string | null;
   /** When each "ending soon" reminder went out. Stamped first, so it goes out once. */
   lastCalls?: Partial<Record<GameStage, string>>;
+  /** A pick the shop kept for itself: when it was reminded of it, and when it was told a day is left. */
+  pickNudges?: { remindedAt?: string; warnedAt?: string };
   /** Set when this post is somebody else's, passed on to the reposter's followers. */
   repostOf?: RepostRef | null;
   /** A short line set on one of the brand gradients. */

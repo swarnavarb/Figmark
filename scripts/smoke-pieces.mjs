@@ -153,6 +153,9 @@ await check('the profit book lists each piece of the order on its own line, cost
   assert.equal(lines[0].rowId, `${first.id}~${pieces[0].id}`);
   assert.equal(lines.reduce((sum, row) => sum + row.paidMinor + row.pendingMinor, 0), lines.reduce((sum, row) => sum + row.totalMinor, 0));
   const steps = [{ id: 'item', label: 'Item price', amountMinor: 90_000 }];
+  // Saving costs is part of Pro, in bulk as one by one.
+  const owner = await repository.getUserById(lot.sellerId);
+  await repository.updateUser({ ...owner, pro: { plan: 'monthly', startedAt: new Date().toISOString(), until: new Date(Date.now() + 9e8).toISOString(), expiresAt: new Date(Date.now() + 9e8).toISOString() } });
   const saved = await saveOrderCostsBatchRoute(req({ headers: shop, body: { changes: [{ orderId: first.id, pieceId: pieces[2].id, steps }] } }), ctx);
   assert.equal(saved.status, 200, JSON.stringify(saved.jsonBody));
   const after = await book();

@@ -60,6 +60,15 @@ export const PRIZE_MAX_MINOR = 5_000_000;
 /** Shortest and longest each phase can run, in hours. */
 export const PHASE_MIN_HOURS = 1;
 export const PHASE_MAX_HOURS = 24 * 30;
+/**
+ * How long a shop that kept the pick for itself has to make it. After this the
+ * people who played decide instead: a competition goes to an audience vote,
+ * the closest guess wins, the most-liked argument wins.
+ */
+export const PICK_DAYS = 7;
+/** Days in at which the shop is reminded once, and told once that a day is left. */
+export const PICK_REMIND_DAYS = 3;
+export const PICK_WARN_DAYS = 6;
 
 /** One prize: store credit, a line describing anything else, or both. */
 export interface ContestPrize {
@@ -135,8 +144,9 @@ export interface PostContest {
  */
 export type ContestPhase = 'entries' | 'shortlisting' | 'voting' | 'judging' | 'ended';
 
-export function contestPhase(contest: Pick<PostContest, 'entriesCloseAt' | 'endsAt' | 'judging' | 'shortlist' | 'winners'>, now = Date.now()): ContestPhase {
-  if (contest.winners?.length) return 'ended';
+export function contestPhase(contest: Pick<PostContest, 'entriesCloseAt' | 'endsAt' | 'judging' | 'shortlist' | 'winners' | 'settledAt'>, now = Date.now()): ContestPhase {
+  // Settled without a winner is over too: nobody entered, or nobody voted.
+  if (contest.winners?.length || contest.settledAt) return 'ended';
   if (now < Date.parse(contest.entriesCloseAt)) return 'entries';
   if (contest.judging === 'store') return 'judging';
   if (contest.judging === 'mixed' && !contest.shortlist?.length) return 'shortlisting';

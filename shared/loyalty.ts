@@ -167,6 +167,8 @@ export interface CardProgress {
   /** Rewards reached but not paid yet: they clashed with an offer, and come with a later order. */
   waiting: number;
   rewards: IssuedReward[];
+  /** The shop deleted the card: nothing more is stamped, and only what it had already earned them is left. */
+  ended?: boolean;
 }
 
 const int = (value: unknown): number | null => {

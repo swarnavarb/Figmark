@@ -11,6 +11,7 @@ import { blockedByHold, freeUnits, heldPieceIds, otherHolds } from '../../../sha
 import { isPieceSold, piecesLeft } from '../../../shared/pieces.js';
 import { BANNED_FROM_BUYING, isBanned } from '../../../shared/shop-bans.js';
 import { rupees } from '../../../shared/money.js';
+import { isExpired } from '../../../shared/payments.js';
 
 type Repo = Awaited<ReturnType<typeof getRepository>>;
 
@@ -287,12 +288,15 @@ function lowestLately(listing: Listing, now = Date.now()): number {
  * down again is not one - never on a private deal, and never to the shop itself.
  */
 export async function tellPriceDropped(repository: Repo, before: Listing, after: Listing): Promise<number> {
-  if (after.privateFor || after.feeHold || after.priceMinor >= lowestLately(before)) return 0;
+  if (after.privateFor || after.feeHold || after.unlisted || after.priceMinor >= lowestLately(before)) return 0;
+  // Only news while it can be bought: not sold out, a draft, taken down or past its time.
+  if (after.status !== 'active' || isExpired(after)) return 0;
   try {
-    const savers = [...new Set((await repository.listLikesForListings([after.id])).map((like) => like.userId))]
-      .filter((id) => id !== after.sellerId);
-    if (savers.length === 0 || await limited(after.id, 'price_news')) return 0;
     const shop = await repository.getUserById(after.sellerId);
+    // Somebody the shop does not sell to is not told it is cheaper.
+    const savers = [...new Set((await repository.listLikesForListings([after.id])).map((like) => like.userId))]
+      .filter((id) => id !== after.sellerId && !isBanned(shop, id, 'buy'));
+    if (savers.length === 0 || await limited(after.id, 'price_news')) return 0;
     const shopName = shop?.sellerProfile?.storefrontName ?? 'The shop';
     const off = Math.round(((before.priceMinor - after.priceMinor) / before.priceMinor) * 100);
     await notify(repository, savers, {

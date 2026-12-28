@@ -1401,6 +1401,9 @@ export class CosmosRepository implements Repository {
       query: 'SELECT * FROM c WHERE'
         + ' (IS_OBJECT(c.contest) AND NOT IS_STRING(c.contest.settledAt))'
         + ' OR (IS_OBJECT(c.guess) AND NOT IS_STRING(c.guess.revealedAt))'
+        // Revealed or closed, and still waiting on the shop's own pick.
+        + " OR (c.guess.prize.judge = 'store' AND NOT IS_STRING(c.guess.paidAt))"
+        + " OR (c.debate.prize.judge = 'store' AND NOT IS_OBJECT(c.debate.best))"
         + ' OR (IS_OBJECT(c.referral) AND NOT IS_STRING(c.referral.settledAt))'
         + ' OR (IS_STRING(c.poll.closesAt) AND (c.poll.closesAt >= @now'
         + ' OR (IS_OBJECT(c.debate) AND NOT IS_STRING(c.resultsSentAt))'

@@ -39,8 +39,9 @@ import { ratingIsNews, ratingRefusal } from '../rating-guard.js';
 import { getRepository } from '../data/index.js';
 import { withOwners } from '../data/lot-owners.js';
 import { forwarderTookLot } from '../service-access.js';
+import { tellForwarders } from '../forwarder-news.js';
 import { ownedLot } from './fulfilment-routes.js';
-import { asBuyerSees, isPendingUndo } from '../../../shared/fulfilment.js';
+import { asBuyerSees, isPendingUndo, lotIsDone } from '../../../shared/fulfilment.js';
 import { tooFast } from '../rate-limit.js';
 import { messagesBlocked } from './message-routes.js';
 import { joinedAt } from '../crew.js';
@@ -1340,13 +1341,20 @@ async function bookForwarder(request: HttpRequest, _context: InvocationContext) 
   if (!input) return error(400, 'invalid_body', 'Request body must be JSON.');
   const repository = await getRepository();
   const now = new Date().toISOString();
+  const before = lot.forwarder ?? null;
+  // Who moved a finished lot is settled; only the same booking's details may still be corrected.
+  if (lotIsDone(lot) && (input.storeOwnerId || null) !== (before?.forwarderUserId ?? null)) {
+    return error(409, 'lot_finished', 'This lot is finished, so its forwarder cannot be changed.');
+  }
 
   if (!input.storeOwnerId) {
     // Unbooking a store leaves a typed-in name, so the lot's history still
     // says who moved it; cover already bought stays on the orders.
     lot.forwarder = lot.forwarder ? { ...lot.forwarder, forwarderUserId: null, acceptance: undefined, insurancePlanIds: [] } : null;
     lot.updatedAt = now;
-    return json(200, { lot: await repository.updateLot(lot) });
+    const freed = await repository.updateLot(lot);
+    await tellForwarders(repository, before, freed, userId);
+    return json(200, { lot: freed });
   }
 
   const owner = await repository.getUserById(input.storeOwnerId);
@@ -1372,17 +1380,7 @@ async function bookForwarder(request: HttpRequest, _context: InvocationContext) 
   lot.updatedAt = now;
   const saved = await repository.updateLot(lot);
 
-  if (!same) {
-    const shop = await repository.getUserById(lot.sellerId);
-    await notify(repository, crewOf(owner, 'forwarder'), {
-      kind: 'service_store',
-      title: saved.forwarder?.acceptance === 'pending'
-        ? `${shop?.sellerProfile?.storefrontName ?? 'A shop'} wants you on ${lotTag(lot.name)}`
-        : `${shop?.sellerProfile?.storefrontName ?? 'A shop'} booked you on ${lotTag(lot.name)}`,
-      body: lane ? laneLabel(lane) : 'Open it to see the weight and pieces.',
-      link: `/services/store/forwarder/${owner.id}`,
-    }, { except: userId });
-  }
+  await tellForwarders(repository, before, saved, userId, lane ? laneLabel(lane) : '');
   return json(200, { lot: saved });
 }
 

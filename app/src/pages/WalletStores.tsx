@@ -198,7 +198,7 @@ export function WalletStores({ refunds }: { refunds: MyRefund[] }) {
                     {entry.cards.map((card) => (
                       <StampCard key={card.card.id} compact name={card.card.name} shopName={card.shopName} theme={card.card.theme}
                         rewards={card.card.rewards} stamps={card.stamps} round={card.round}
-                        footer={<span>{nextLine(card.stamps, card.next, card.waiting)}</span>} />
+                        footer={<span>{card.ended ? 'This card has ended. Rewards you already earned are still yours.' : nextLine(card.stamps, card.next, card.waiting)}</span>} />
                     ))}
                   </div>
                 )}
@@ -254,7 +254,7 @@ export function LoyaltyTab() {
           <section key={card.card.id} className="wloyal__card">
             <StampCard name={card.card.name} shopName={card.shopName} theme={card.card.theme} rewards={card.card.rewards}
               stamps={card.stamps} round={card.round}
-              footer={<span>{nextLine(card.stamps, card.next, card.waiting)}</span>} />
+              footer={<span>{card.ended ? 'This card has ended. Rewards you already earned are still yours.' : nextLine(card.stamps, card.next, card.waiting)}</span>} />
             {card.rewards.length > 0 && (
               <ul className="wloyal__rewards">
                 {[...card.rewards].reverse().map((entry) => (
