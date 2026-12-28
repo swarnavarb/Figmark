@@ -2950,14 +2950,15 @@ function Stars({ value }: { value: number }) {
 
 /** What a checkout for a pre-order spot is: when it comes, what if it does not fill, how full it is. */
 function PreOrderSummary({ pre }: { pre: OrderPreOrder }) {
-  const toGo = Math.max(0, pre.threshold - pre.joined);
+  const ahead = pre.stage === 'going';
+  const toGo = ahead ? 0 : Math.max(0, pre.threshold - pre.joined);
   return (
     <div className="card card--pad presum">
       <p className="presum__head">🎟 <b>Pre-order</b> · {pre.joined} of {pre.threshold} spots booked{toGo > 0 ? ` · ${toGo} to go` : ' · going ahead'}</p>
       <ul className="presum__list">
         <li>{pre.released ? 'Already released.' : pre.release ? <>Expected to release around <b>{pre.release}</b>.</> : 'Release date to be announced.'}</li>
         {toGo > 0 && <li>Bookings close <b>{formatDateTime(pre.cutoffAt)}</b>. If it does not fill, you are refunded in full.</li>}
-        <li>Your spot counts as booked once the seller confirms your payment.</li>
+        <li>Your spot is booked once the seller confirms your payment - an advance or the full price. After that it cannot be cancelled.</li>
       </ul>
     </div>
   );

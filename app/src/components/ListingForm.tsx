@@ -133,7 +133,7 @@ export const SHAPE_OPTIONS: { id: Shape; icon: string; title: string; note: stri
  */
 export function PreOrderBox({
   on, onToggle, units, onUnits, closes, onCloses, whenShort, onWhenShort, whenFull, onWhenFull,
-  allowMultiple, onAllowMultiple, release, onRelease, released, onReleased, delivery, eta, notice, onShowOffers,
+  release, onRelease, released, onReleased, delivery, eta, notice, onShowOffers,
   waitlistPayHours, onWaitlistPayHours, slipRefund, onSlipRefund,
 }: {
   /** How long accepted waitlist buyers get to pay, in hours after bookings close; 0 is until they close. */
@@ -153,9 +153,6 @@ export function PreOrderBox({
   onWhenShort: (next: PreOrderShortRule) => void;
   whenFull: PreOrderFullRule;
   onWhenFull: (next: PreOrderFullRule) => void;
-  /** Whether one buyer may book more than one place. */
-  allowMultiple: boolean;
-  onAllowMultiple: (next: boolean) => void;
   /** Tentative release month, as "2026-11", or empty. */
   release: string;
   onRelease: (next: string) => void;
@@ -233,7 +230,6 @@ export function PreOrderBox({
             </div>
 
             <div className="pob__toggles">
-              <MultipleToggle allowMultiple={allowMultiple} onAllowMultiple={onAllowMultiple} />
               <SlipRefundToggle slipRefund={slipRefund} onSlipRefund={onSlipRefund} />
             </div>
 
@@ -326,7 +322,7 @@ export function showOffers(): void {
 }
 
 /** The two choices a seller makes about a pre-order: when it is short, and the waitlist once it is full. */
-export function PreOrderRules({ whenShort, onWhenShort, whenFull, onWhenFull, allowMultiple, onAllowMultiple, disabled, waitlistPayHours, onWaitlistPayHours, slipRefund, onSlipRefund }: {
+export function PreOrderRules({ whenShort, onWhenShort, whenFull, onWhenFull, disabled, waitlistPayHours, onWaitlistPayHours, slipRefund, onSlipRefund }: {
   waitlistPayHours: number;
   onWaitlistPayHours: (next: number) => void;
   slipRefund: boolean;
@@ -335,8 +331,6 @@ export function PreOrderRules({ whenShort, onWhenShort, whenFull, onWhenFull, al
   onWhenShort: (next: PreOrderShortRule) => void;
   whenFull: PreOrderFullRule;
   onWhenFull: (next: PreOrderFullRule) => void;
-  allowMultiple: boolean;
-  onAllowMultiple: (next: boolean) => void;
   disabled?: boolean;
 }) {
   return (
@@ -349,23 +343,10 @@ export function PreOrderRules({ whenShort, onWhenShort, whenFull, onWhenFull, al
       </label>
       <FullRuleRow whenFull={whenFull} onWhenFull={onWhenFull} />
       {whenFull === 'waitlist' && <WaitlistPayRow hours={waitlistPayHours} onHours={onWaitlistPayHours} />}
-      <MultipleToggle allowMultiple={allowMultiple} onAllowMultiple={onAllowMultiple} />
       <SlipRefundToggle slipRefund={slipRefund} onSlipRefund={onSlipRefund} />
     </>
   );
 }
-
-/** More than one place per buyer, on by default. */
-export function MultipleToggle({ allowMultiple, onAllowMultiple }: {
-  allowMultiple: boolean;
-  onAllowMultiple: (next: boolean) => void;
-}) {
-  return (
-    <ToggleRow icon="🛒" title="Allow buying more than one" checked={allowMultiple} onChange={onAllowMultiple}
-      hint="A buyer can book several spots at once. Off, it is one spot per buyer." />
-  );
-}
-
 
 const FULL_RULE_HINTS: Record<PreOrderFullRule, string> = {
   waitlist: 'Newcomers join a waitlist. You accept or reject each one, and accepted buyers pay within the time you set.',

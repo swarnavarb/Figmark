@@ -7,6 +7,7 @@ import {
   currentStepOf, itemStepOn, renderStepText, routeOf, ticksOf, triggeredStep,
 } from '../../../shared/routes.js';
 import { isStopped } from '../../../shared/orders.js';
+import { sellerRef } from '../../../shared/parties.js';
 import { AuthError } from '../auth/errors.js';
 import { getAuthService } from '../auth/index.js';
 import { config } from '../config.js';
@@ -116,7 +117,7 @@ async function publicTracking(request: HttpRequest, _context: InvocationContext)
     repository.listUsersByIds([order.sellerId]),
     repository.getListing(order.listingId),
   ]);
-  const seller = sellers[0];
+  const shop = sellers[0] ? sellerRef(sellers[0]) : null;
   const vars = { origin: lot?.originCountry ?? null, destination: lot?.destinationCountry ?? null };
 
   // How long each step usually takes, as the system worked it out - the shop's own, or the market's.
@@ -155,7 +156,8 @@ async function publicTracking(request: HttpRequest, _context: InvocationContext)
     itemName: order.itemName,
     quantity: order.quantity,
     photo: lead ? { url: lead.url, thumbUrl: lead.thumbUrl ?? null } : null,
-    shop: seller ? { name: seller.displayName, handle: seller.username ?? null } : null,
+    // The shop as buyers know it, never its owner's own name.
+    shop: shop ? { name: shop.name, handle: shop.handle } : null,
     status: stopped ? 'cancelled' : order.status === 'delivered' ? 'delivered' : 'moving',
     steps,
     at: Math.min(Math.max(0, at), steps.length - 1),

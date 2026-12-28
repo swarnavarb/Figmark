@@ -272,8 +272,8 @@ const BUY: LearnTab = {
       body: 'In a pre-order, many buyers join together. The seller orders the item from abroad when enough people have booked.',
       steps: [
         step('Look at the numbers', '"2 of 20 booked" means 18 more people are needed. You also see when booking closes and when the item should come.', '/learn/buy-preorder.jpg', 'How many places are booked.'),
-        step('Buy a spot', 'Tap **Buy 1 spot** and pay like any other order. Your spot counts when the seller has your payment.'),
-        step('If it is full', 'Tap **Join the waitlist** if you see it. It is free. If the seller accepts you, pay before the date shown, or the next person gets the spot.'),
+        step('Buy a spot', 'Tap **Buy 1 spot** and pay like any other order. You can buy as many spots as you like. A spot is yours when the seller has your payment, and it cannot be cancelled after that.'),
+        step('If it is full', 'The waitlist opens only when every spot is booked. Tap **Join the waitlist** if you see it. It is free. If the seller accepts you, pay before the date shown, or the next person gets the spot.'),
         step('If not enough people book', 'The seller may cancel and return your money in full, or go ahead anyway. The item page tells you which.'),
         step('If the date moves', 'We tell you the new date. If the seller allows it, you can tap **I\'d like a refund instead** on your order.'),
       ],

@@ -110,8 +110,6 @@ export interface PreOrderView {
   acceptedCount: number;
   /** Units ordered and waiting on payment: not booked, but holding places meanwhile. */
   awaitingCount: number;
-  /** Whether one buyer may book more than one place. */
-  allowMultiple: boolean;
   whenShort: PreOrderShortRule;
   whenFull: PreOrderFullRule;
   decisionDueAt: string | null;
@@ -132,10 +130,13 @@ export interface PreOrderView {
 
 export const shortRuleOf = (preOrder: Pick<PreOrder, 'whenShort'>): PreOrderShortRule => preOrder.whenShort ?? 'cancel';
 export const fullRuleOf = (preOrder: Pick<PreOrder, 'whenFull'>): PreOrderFullRule => preOrder.whenFull ?? 'keep_open';
-/** Whether one buyer may book more than one place: on unless the seller turned it off. */
-export const allowsMultiple = (preOrder: Pick<PreOrder, 'allowMultiple'>): boolean => preOrder.allowMultiple !== false;
 
-/** The seller has said it goes ahead - by filling, or by choosing to with fewer. */
+/**
+ * It goes ahead - by filling, or by the seller choosing to with fewer.
+ *
+ * Final once it is: a paid spot cannot be cancelled by its buyer, and one spot
+ * the shop frees later is only that spot, for somebody else to book.
+ */
 export const isGoingAhead = (preOrder: PreOrder): boolean =>
   !preOrder.closedAt && Boolean(preOrder.filledAt || preOrder.proceededShortAt);
 
@@ -193,15 +194,13 @@ export function clockEndsAt(
 /**
  * The states, in the order they exclude each other.
  *
- * `going` when everything booked has been bought; `called` when it is full but
- * somebody accepted off the waitlist has still to buy their place. A campaign
- * the seller took ahead short is measured against what is in it rather than
- * the threshold it missed.
+ * `going` once it goes ahead, whatever is booked since: that is final, and a
+ * spot freed later does not make it short again.
  */
 export function stateOf(preOrder: PreOrder, filledCount: number, committed: number): PreOrderState {
   if (preOrder.closedAt) return 'closed';
   if (preOrder.decisionDueAt) return 'deciding';
-  if (preOrder.proceededShortAt) return filledCount >= committed ? 'going' : 'called';
+  if (isGoingAhead(preOrder)) return 'going';
   if (filledCount >= preOrder.fillThreshold) return 'going';
   if (committed >= preOrder.fillThreshold) return 'called';
   if (committed >= Math.ceil(preOrder.fillThreshold * NEARLY_FRACTION)) return 'nearly';
@@ -233,7 +232,6 @@ export function preOrderView(
     waitlistCount: counts?.waitlistCount ?? preOrder.waitlistCount ?? 0,
     acceptedCount: counts?.acceptedCount ?? 0,
     awaitingCount: counts?.awaitingCount ?? 0,
-    allowMultiple: allowsMultiple(preOrder),
     whenShort: shortRuleOf(preOrder),
     whenFull: fullRuleOf(preOrder),
     decisionDueAt: preOrder.decisionDueAt ?? null,

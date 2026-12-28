@@ -578,6 +578,7 @@ await check('a money-off reward comes straight off the price at checkout, once',
     body: { name: 'Off card', theme: 'violet', listingIds: [listing.id], rewards: [null, { kind: 'percent_off', bp: 1_500 }] },
   }), ctx);
   assert.equal(saved.status, 200, JSON.stringify(saved.jsonBody));
+  const cardId = saved.jsonBody.card.id;
   const make = async (tag) => {
     const order = {
       ...structuredClone(anyOrder), id: `ord_off_${tag}_${buyer.id.slice(-4)}`, sellerId: shop.id, buyerId: buyer.id, listingId: listing.id,
@@ -599,7 +600,7 @@ await check('a money-off reward comes straight off the price at checkout, once',
   await repository.updateOrder(first);
   await syncLoyalty(repository, buyer.id, shop.id);
   const issued = (await loyalty.shopRewardsRoute(req({ headers: shop.headers }), ctx)).jsonBody.rewards
-    .filter((entry) => entry.buyerId === buyer.id);
+    .filter((entry) => entry.buyerId === buyer.id && entry.cardId === cardId);
   assert.deepEqual(issued.map((entry) => [entry.status, entry.valueMinor]), [['used', 3_000]], 'written down; nothing for the shop to hand over');
   const second = await make('b');
   applyLoyaltyOff(second, await checkoutLoyalty(repository, second));

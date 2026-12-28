@@ -192,6 +192,9 @@ export const booking = (order: Order): boolean =>
 /** Placed and not called off, but no money received yet: waiting on payment. */
 const unpaidBooking = (order: Order): boolean =>
   order.placedAt !== null && !isStopped(order.status) && orderMoney(order).paidMinor === 0;
+/** How many spots are ordered and waiting on payment. */
+export const awaitingUnits = (orders: readonly Order[]): number =>
+  orders.filter(unpaidBooking).reduce((total, order) => total + order.quantity, 0);
 // Stopped, not just cancelled: a paid order called off waits on the seller to
 // return the money ('payment_reversal_pending'), and it no longer holds a spot.
 
@@ -238,7 +241,7 @@ function counts(entries: readonly WaitlistEntry[], orders: readonly Order[]) {
   // booking, and somebody who pulled out is not still holding a place.
   const filledCount = orders.filter(booking).reduce((total, order) => total + order.quantity, 0);
   // Ordered and waiting on payment: not booked, but holding places meanwhile.
-  const awaitingCount = orders.filter(unpaidBooking).reduce((total, order) => total + order.quantity, 0);
+  const awaitingCount = awaitingUnits(orders);
   return { live, waiting, acceptedCount, waitlistCount, filledCount, awaitingCount, committed: filledCount };
 }
 
@@ -573,7 +576,7 @@ async function closeCampaign(work: Working, how: 'short' | 'called_off' | 'undec
   }, { except: work.actorId });
 }
 
-/** Short, by the cutoff or by people dropping out: do what the seller chose. */
+/** Short at the cutoff: do what the seller chose. */
 async function whenShort(work: Working): Promise<void> {
   const { committed } = counts(work.entries, work.orders);
   const rule = shortRuleOf(work.next);
@@ -706,18 +709,20 @@ async function reconcileOnce(
     }
   }
 
-  let { committed } = counts(entries, orders);
+  const { committed } = counts(entries, orders);
 
-  // It had filled, and is no longer full: bookings cancelled or refunded, or
-  // filled under older rules that counted unpaid orders or entries. Before the
-  // cutoff it simply opens again - otherwise it would refuse every buyer as
-  // "full" while showing places left. After the cutoff, the short rule decides.
-  const cutoffPassed = Date.parse(next.cutoffAt) <= now.getTime();
-  if (next.filledAt && !next.proceededShortAt && !settled() && !next.decisionDueAt && committed < next.fillThreshold) {
-    if (!cutoffPassed) {
+  // Going ahead is final: everybody in it was told, and their spots are paid
+  // for. A spot the shop frees afterwards is only that spot, open to the next
+  // buyer - it never pauses or cancels everybody else's. Only one with nobody
+  // left in it at all, and bookings still open, starts filling afresh.
+  if (isGoingAhead(next)) {
+    next.decisionDueAt = null;
+    const { live, waiting, awaitingCount } = counts(entries, orders);
+    const empty = committed === 0 && awaitingCount === 0 && live.length === 0 && waiting.length === 0;
+    if (empty && Date.parse(next.cutoffAt) > now.getTime()) {
       next.filledAt = null;
-    } else {
-      await whenShort(work);
+      next.proceededShortAt = null;
+      next.fillRepricedAt = null;
     }
   }
 
@@ -980,6 +985,9 @@ async function reopenPreOrder(
     filledCount: 0, waitlistCount: 0,
     filledAt: null, closedAt: null, proceededShortAt: null, decisionDueAt: null,
     nearlyNotifiedAt: null, lastCallAt: null, waitlistNoticeAt: null, offerCheckAt: null,
+    // This run's buyers earn what filling gives when this run fills.
+    fillRepricedAt: null,
+    pastRuns: [...(preOrder.pastRuns ?? []), { until: iso, filledCount: preOrder.filledCount }],
   };
   const saved = await repository.updateListing({
     ...listing,
@@ -1026,7 +1034,7 @@ export async function sellerDecides(
 
   switch (decision.action) {
     case 'proceed': {
-      if (next.proceededShortAt || (next.filledAt && committed >= next.fillThreshold)) {
+      if (isGoingAhead(next)) {
         return { refusal: 'It is already going ahead.' };
       }
       if (committed === 0) return { refusal: 'Nobody has booked yet, so there is nothing to go ahead with.' };
@@ -1038,21 +1046,19 @@ export async function sellerDecides(
       break;
     }
     case 'extend': {
-      // Filled is settled. Going ahead with fewer can still take more time to fill.
-      if (next.filledAt && !next.proceededShortAt) return { refusal: 'It is already going ahead; there is nothing to extend.' };
+      // Going ahead with spots free can still take more time to fill them; it goes ahead either way.
+      if (isGoingAhead(next) && committed >= next.fillThreshold) return { refusal: 'It is already going ahead; there is nothing to extend.' };
       const problem = cutoffProblem(decision.cutoffAt, now.getTime());
       if (problem) return { refusal: problem };
       next.cutoffAt = new Date(decision.cutoffAt).toISOString();
       next.decisionDueAt = null;
-      next.proceededShortAt = null;
-      next.filledAt = null;
       next.waitlistNoticeAt = null;
       next.lastCallAt = null;
       keepOpenUntil(work, next.cutoffAt);
       tell(work, audienceOf(work), {
         kind: 'preorder_changed',
         title: `${names.item} at ${names.shop} has more time`,
-        body: `Bookings now close ${when(next.cutoffAt)}. ${committed} of ${next.fillThreshold} booked.`,
+        body: `Bookings now close ${when(next.cutoffAt)}. ${committed} of ${next.fillThreshold} booked.${isGoingAhead(next) ? ' It is still going ahead.' : ''}`,
         link: names.link,
       }, { except: actorId });
       break;
@@ -1236,8 +1242,6 @@ export interface PreOrderEdit {
   releaseAt?: string | null;
   /** Already released: clears any release date. */
   released?: boolean;
-  /** Whether one buyer may book more than one place. */
-  allowMultiple?: boolean;
   /** How long accepted waitlist buyers get to pay, in hours after bookings close (0: until they close). */
   waitlistPayHours?: number | null;
   /** Buyers may take a refund instead when the release moves later. */
@@ -1261,8 +1265,8 @@ export async function editPreOrder(
   if (preOrder.closedAt) return { refusal: 'That pre-order is over.' };
 
   const terms = edit.fillThreshold !== undefined || edit.cutoffAt !== undefined;
-  // Going ahead with fewer than the number is not settled: more time can still fill it.
-  const short = Boolean(preOrder.proceededShortAt) && preOrder.filledCount < preOrder.fillThreshold;
+  // Going ahead with spots still free: the date can move to fill them. It goes ahead either way.
+  const short = isGoingAhead(preOrder) && preOrder.filledCount < preOrder.fillThreshold;
   if (terms && isGoingAhead(preOrder) && !short) {
     return { refusal: 'It is already going ahead, so the number and the date are settled.' };
   }
@@ -1277,7 +1281,6 @@ export async function editPreOrder(
   if (edit.whenShort !== undefined && !SHORT_RULES.includes(edit.whenShort)) return { refusal: 'Pick what happens if it comes up short.' };
   if (edit.whenFull !== undefined && !FULL_RULES.includes(edit.whenFull)) return { refusal: 'Pick what happens once it fills.' };
   if (edit.released !== undefined && typeof edit.released !== 'boolean') return { refusal: 'Say whether it is already released.' };
-  if (edit.allowMultiple !== undefined && typeof edit.allowMultiple !== 'boolean') return { refusal: 'Say whether a buyer may book more than one.' };
   const payProblem = waitlistPayProblem(edit.waitlistPayHours);
   if (payProblem) return { refusal: payProblem };
   if (edit.slipRefund !== undefined && typeof edit.slipRefund !== 'boolean') return { refusal: 'Say whether buyers may take a refund if the release moves.' };
@@ -1289,12 +1292,7 @@ export async function editPreOrder(
   if (edit.cutoffAt !== undefined) {
     next.cutoffAt = new Date(edit.cutoffAt).toISOString();
     next.lastCallAt = null;
-    // A new close date takes a short campaign back to filling.
-    if (short) {
-      next.proceededShortAt = null;
-      next.filledAt = null;
-      next.waitlistNoticeAt = null;
-    }
+    if (short) next.waitlistNoticeAt = null;
   }
   // A new date answers the question a paused campaign was waiting on; a lower
   // number that is already met answers it too, when the reconcile below fills it.
@@ -1304,7 +1302,6 @@ export async function editPreOrder(
   if (edit.whenShort !== undefined) next.whenShort = edit.whenShort;
   if (edit.whenFull !== undefined) next.whenFull = edit.whenFull;
   if (edit.released !== undefined) next.released = edit.released;
-  if (edit.allowMultiple !== undefined) next.allowMultiple = edit.allowMultiple;
   if (edit.waitlistPayHours !== undefined) next.waitlistPayHours = edit.waitlistPayHours ? Math.round(edit.waitlistPayHours) : 0;
   if (edit.slipRefund !== undefined) next.slipRefund = edit.slipRefund;
   if (edit.releaseAt !== undefined) next.releaseAt = edit.releaseAt ? monthIso(new Date(edit.releaseAt).toISOString()) : null;
@@ -1343,19 +1340,25 @@ export async function editPreOrder(
       ...entries.filter((entry) => holdsPlace(entry) || isWaiting(entry)).map((entry) => entry.userId),
       ...orders.filter((order) => booking(order) || unpaidBooking(order)).map((order) => order.buyerId),
     ];
+    // Bought in an earlier run and still on its way: the release is theirs too, the number and the date are not.
+    const earlier = releaseMoved
+      ? (await repository.listOrdersForListing(saved.id)).filter((order) => !orders.some((other) => other.id === order.id)
+        && order.placedAt !== null && !isStopped(order.status) && !deliveredAtOf(order))
+      : [];
+    const releaseSaid = releaseMoved
+      ? next.released ? 'it is now released' : next.releaseAt ? `it is now expected to release around ${releaseWindow(next.releaseAt)?.label}` : 'the release month is to be confirmed'
+      : null;
     const said = [
       edit.fillThreshold !== undefined && next.fillThreshold !== preOrder.fillThreshold
         ? `it now needs ${next.fillThreshold}` : null,
       edit.cutoffAt !== undefined && next.cutoffAt !== preOrder.cutoffAt
         ? `bookings close ${when(next.cutoffAt)}` : null,
-      releaseMoved
-        ? next.released ? 'it is now released' : next.releaseAt ? `it is now expected to release around ${releaseWindow(next.releaseAt)?.label}` : 'the release month is to be confirmed'
-        : null,
+      releaseSaid,
     ].filter(Boolean);
     // The delivery time of every order still on its way counts from the new release.
     if (releaseMoved) {
       const from = etaStartOf(next);
-      const moving = orders.filter((order) => order.placedAt && !isCancelledLike(order.status) && !deliveredAtOf(order) && (order.etaFromAt ?? null) !== from);
+      const moving = [...orders, ...earlier].filter((order) => order.placedAt && !isCancelledLike(order.status) && !deliveredAtOf(order) && (order.etaFromAt ?? null) !== from);
       await Promise.all(moving.map((order) => repository.updateOrder({ ...order, etaFromAt: from })));
       // A slip is told to every buyer about their own order: the new date, and
       // the way out where the seller offers one.
@@ -1385,6 +1388,17 @@ export async function editPreOrder(
         kind: 'preorder_changed',
         title: `${names.shop} changed ${names.item}`,
         body: `${capital(said.join(', and '))}.`,
+        link: names.link,
+      }, { except: actorId });
+    }
+    // A slip has been told to each of them on their own order; other news of the release goes here.
+    const heard = new Set(audience);
+    const others = slipped ? [] : earlier.map((order) => order.buyerId).filter((id) => !heard.has(id));
+    if (releaseSaid && others.length > 0) {
+      await notify(repository, others, {
+        kind: 'preorder_changed',
+        title: `${names.shop} changed ${names.item}`,
+        body: `${capital(releaseSaid)}.`,
         link: names.link,
       }, { except: actorId });
     }

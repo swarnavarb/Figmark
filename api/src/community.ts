@@ -9,13 +9,14 @@ import {
 } from '../../shared/disputes.js';
 import type { ContentReport, ReportTarget } from '../../shared/moderation.js';
 import type {
-  CommunityStanding, Dispute, DisputeRound, DisputeSanction, FeePayment, Order, User,
+  CommunityStanding, Dispute, DisputeDecision, DisputeRound, DisputeSanction, FeePayment, Order, User,
 } from '../../shared/models.js';
 import { splitFee, type MarketSettings } from '../../shared/settings.js';
 import { gstFor, gstSplit, type GstTerms } from '../../shared/billing.js';
 import { loadPricing } from './billing.js';
 import type { getRepository } from './data/index.js';
 import { loadReports, changeReports } from './moderation.js';
+import { changeOrder } from './change.js';
 import { worksFor } from './crew.js';
 import { simulatedMoneyAllowed } from './simulated-money.js';
 import { marketSettings } from './settings.js';
@@ -585,6 +586,16 @@ export async function orderOf(repository: Repo, dispute: Dispute): Promise<Order
 }
 
 /**
+ * Whether this decision, for the buyer, undoes the sale: not when it only
+ * sends part of the held money back and leaves the rest with the shop.
+ */
+export function saleLost(order: Pick<Order, 'buyerId' | 'hold'>, dispute: Pick<Dispute, 'raisedBy' | 'againstUserId'>, decision: DisputeDecision): boolean {
+  const winnerId = decision.favour === 'raiser' ? dispute.raisedBy : dispute.againstUserId;
+  const partial = decision.refundMinor !== null && decision.refundMinor > 0 && decision.refundMinor < order.hold.amountMinor;
+  return winnerId === order.buyerId && !partial;
+}
+
+/**
  * Makes a decided dispute final, from the decision that stands.
  *
  * Counts the result on both records, queues the standing decision's requested
@@ -629,6 +640,12 @@ export async function finalizeDecided(repository: Repo, dispute: Dispute): Promi
   // ever made final once, however many readers arrive at the same moment.
   const saved = await commit(repository, dispute);
   await releaseOrderFromDispute(repository, saved, order);
+  if (order) {
+    const lost = saleLost(order, dispute, standing.decision);
+    if (lost || order.buyerWonDispute === dispute.id) {
+      await changeOrder(repository, order.id, (current) => ({ ...current, buyerWonDispute: lost ? dispute.id : null }));
+    }
+  }
   await bump(repository, loserId, 'disputesLost', order, dispute);
   // A win counts on a profile only if the other side took part. Otherwise a
   // second account that never answers would be a way to buy a record of wins.

@@ -535,6 +535,8 @@ async function answer(request: HttpRequest, _context: InvocationContext) {
   if (!mine || mine.method !== 'direct') return error(404, 'not_found', 'No such payment.');
   if (mine.status === 'received') return error(409, 'answered', 'You already said it arrived.');
   const status: StoreGift['status'] = input?.arrived === true ? 'received' : 'not_received';
+  // Pressed again: they said so already, and the store heard it.
+  if (mine.status === status) return json(200, { status });
   const now = new Date().toISOString();
   if (mine.fromCredit) {
     // Not here after all: it is their credit again. Here in the end: it comes off once more.
@@ -544,12 +546,17 @@ async function answer(request: HttpRequest, _context: InvocationContext) {
       return error(409, 'credit_spent', 'You have used that credit since. Ask the store about this payment.');
     }
   }
+  // The store hears it once, however many times it is pressed at the same moment.
+  let first = false;
   const change = (list: StoreGift[]) => list.map((gift) => (gift.id === id ? { ...gift, status, answeredAt: now } : gift));
   await Promise.all([
-    mutateGifts(repository, `${GIFTS_IN_PREFIX}${user.id}`, user.id, change),
+    mutateGifts(repository, `${GIFTS_IN_PREFIX}${user.id}`, user.id, (list) => {
+      first = list.some((gift) => gift.id === id && gift.status !== status);
+      return change(list);
+    }),
     mutateGifts(repository, `${GIFTS_PREFIX}${mine.ownerId}`, user.id, change),
   ]);
-  await notify(repository, [mine.ownerId], {
+  if (first) await notify(repository, [mine.ownerId], {
     kind: 'store_gift',
     title: status === 'received' ? `${mine.recipientName} got your ${rupees(mine.amountMinor)}` : `${mine.recipientName} says your ${rupees(mine.amountMinor)} has not arrived`,
     body: status === 'received' ? mine.reason : `Ref ${mine.reference ?? '-'}. Check it and send it again, or talk to them.`,

@@ -27,7 +27,11 @@ const anon = (route, params = {}) => route({ ...req({ method: 'GET', params }), 
 const codeOf = async (answer) => { const { status, jsonBody } = await answer; return status < 300 ? status : jsonBody.error; };
 const daysAgo = (days) => new Date(Date.now() - days * 86_400_000).toISOString();
 const notes = async (who, words) => (await repository.listNotifications(who.id, 300)).filter((note) => `${note.title} ${note.body}`.includes(words));
-const erase = (who, more = {}) => to(A.deleteMeRoute, who, {}, { password: 'longenough1', ...more });
+/** Closes an account. Platform fees are paid first: these checks are about everything else that holds one. */
+const erase = async (who, more = {}) => {
+  await to(B.payFeesRoute, who, {}, {});
+  return to(A.deleteMeRoute, who, {}, { password: 'longenough1', ...more });
+};
 const blockers = async (who) => (await deletionBlockers(who.id, repository)).blockers.join(' ');
 const givesUp = async (who) => (await deletionBlockers(who.id, repository)).givesUp.join(' ');
 const pro = { until: new Date(Date.now() + 9e9).toISOString(), grants: [], history: [] };
