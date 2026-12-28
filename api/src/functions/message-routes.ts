@@ -10,7 +10,7 @@ import type { StickerView } from '../../../shared/quest.js';
 import type { Listing, Message, MessageDeal, MessageItem, MessageLink, MessageParty, User } from '../../../shared/models.js';
 import { dealLength, dealLengthText, type DealState } from '../../../shared/deals.js';
 import { rupees } from '../../../shared/money.js';
-import { isExpired, isMultiple } from '../../../shared/payments.js';
+import { isExpired, isMultiple, isOffSale } from '../../../shared/payments.js';
 import { awaitingPaymentCheck, reviewRevealed } from '../../../shared/orders.js';
 import { isBanned } from '../../../shared/shop-bans.js';
 import {
@@ -1318,10 +1318,12 @@ async function publicProfile(request: HttpRequest, _context: InvocationContext) 
   // Out of stock only because a buyer says they paid and the shop has not
   // confirmed it: reserved, not sold - it comes back if the money never came.
   const checking = new Set(sales.filter(awaitingPaymentCheck).map((order) => order.listingId));
-  const stateOf = (listing: Listing): 'active' | 'reserved' | 'sold' | 'expired' =>
+  const stateOf = (listing: Listing): 'active' | 'reserved' | 'closed' | 'sold' | 'expired' =>
     listing.status === 'sold_out' || listing.quantityAvailable === 0 ? (checking.has(listing.id) ? 'reserved' : 'sold')
-      : listing.expiresAt && Date.parse(listing.expiresAt) <= now ? 'expired' : 'active';
-  const ORDER = { active: 0, reserved: 1, sold: 2, expired: 3 } as const;
+      : isExpired(listing, new Date(now)) ? 'expired'
+        // A pre-order past its cutoff: the Shop feed leaves it out, so it is not on sale here either.
+        : isOffSale(listing, new Date(now)) ? 'closed' : 'active';
+  const ORDER = { active: 0, reserved: 1, closed: 2, sold: 3, expired: 4 } as const;
   // Drafts, private deals and members-only drops are nobody else's business.
   const listings = all
     .filter((listing) => (listing.status === 'active' || listing.status === 'sold_out') && !listing.unlisted && !listing.feeHold && !listing.privateFor)
@@ -1406,8 +1408,8 @@ async function publicProfile(request: HttpRequest, _context: InvocationContext) 
     // How far toward the next sales step: the shop's own business, so only its own copy has it.
     salesCount: isStore && own ? sales.filter((order) => order.accepted).length : null,
     /** What the tabs and chips count, so neither has to guess. */
-    counts: { listings: listings.length, onSale: count('active'), reserved: count('reserved'), sold: count('sold'), expired: count('expired') },
-    // Active first, then sold out, then expired.
+    counts: { listings: listings.length, onSale: count('active'), reserved: count('reserved'), closed: count('closed'), sold: count('sold'), expired: count('expired') },
+    // Active first, then what cannot be bought: reserved, bookings closed, sold out, expired.
     listings: listings.map(({ listing, state }) => ({
       id: listing.id,
       title: listing.title,

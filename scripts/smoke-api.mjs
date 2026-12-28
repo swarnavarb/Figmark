@@ -5196,6 +5196,12 @@ await check('a pre-order whose bookings closed is off sale: out of the feed thou
   const id = await openCampaign(10);
   const inFeed = async () => (await cardsOf(repository, [await repository.getListing(id)], new Set())).some((c) => c.id === id);
   assert.ok(await inFeed(), 'open for bookings, it is on sale');
+  // The shop's own page says the same: on sale while bookings are open, "closed" after.
+  const { sellerId } = await repository.getListing(id);
+  const handle = (await repository.getUserById(sellerId)).sellerProfile.username;
+  const shelf = async () => (await publicProfile(req({ params: { handle } }), ctx)).jsonBody;
+  const open = await shelf();
+  assert.equal(open.listings.find((l) => l.id === id).state, 'active');
 
   // Bookings close with the listing itself still an hour from its end.
   const listing = await repository.getListing(id);
@@ -5204,6 +5210,12 @@ await check('a pre-order whose bookings closed is off sale: out of the feed thou
   const closed = await repository.getListing(id);
   assert.ok(isOffSale(closed), 'cutoff passed is off sale');
   assert.ok(!(await inFeed()), 'and out of the feed');
+  const shut = await shelf();
+  assert.equal(shut.listings.find((l) => l.id === id).state, 'closed', 'its shop page stops calling it live');
+  assert.equal(shut.counts.onSale, open.counts.onSale - 1);
+  assert.equal(shut.counts.closed, (open.counts.closed ?? 0) + 1);
+  const states = shut.listings.map((l) => l.state);
+  assert.ok(states.lastIndexOf('active') < states.indexOf('closed'), 'and puts it below what can be bought');
 
   const ahead = { expiresAt: closed.expiresAt, preOrder: { ...closed.preOrder, cutoffAt: new Date(Date.now() + 86_400_000).toISOString() } };
   assert.ok(!isOffSale(ahead), 'a cutoff still ahead is on sale');

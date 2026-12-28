@@ -3018,7 +3018,7 @@ export interface Thread {
 export type PageSide = 'store' | 'person';
 
 /** `reserved`: out of stock while the shop checks a buyer's "I paid" - not sold yet. */
-export type ShelfState = 'active' | 'reserved' | 'sold' | 'expired';
+export type ShelfState = 'active' | 'reserved' | 'closed' | 'sold' | 'expired';
 
 /** Confirms it is the account's owner: a fresh Google sign-in, or the password where Google is not set up. */
 export type OwnerProof = { credential: string } | { password: string };
@@ -3141,8 +3141,8 @@ export interface PublicProfile {
   /** Which checks the account behind the page passed; a shop's are its owner's. */
   verified?: VerifiedChecks;
   /** `reserved`: out of stock only while the shop checks a buyer's "I paid". */
-  counts: { listings: number; onSale: number; reserved?: number; sold: number; expired: number };
-  /** Active first, then sold out, then expired. */
+  counts: { listings: number; onSale: number; reserved?: number; closed?: number; sold: number; expired: number };
+  /** Active first, then reserved, bookings closed, sold out, expired. */
   listings: {
     id: string; title: string; priceMinor: number; currency: string; condition: string;
     quantityAvailable: number; likeCount: number; state: ShelfState;
