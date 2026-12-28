@@ -162,9 +162,6 @@ jobs:
       github.ref == 'refs/heads/main' &&
       (github.event_name == 'workflow_dispatch' || github.event_name == 'push')
     runs-on: ubuntu-latest
-    outputs:
-      # The clock app's deploy writes this in, for the site it keeps awake.
-      site: ${{ steps.deploy.outputs.static_web_app_url }}
     environment:
       name: production
       # Whichever app the production token belongs to, rather than a fixed
@@ -218,9 +215,6 @@ jobs:
     # token from the "production" environment instead.
     if: github.event_name == 'push' && github.ref == 'refs/heads/development'
     runs-on: ubuntu-latest
-    outputs:
-      # The clock app's deploy writes this in, for the site it keeps awake.
-      site: ${{ steps.deploy.outputs.static_web_app_url }}
     environment:
       name: development
       url: ${{ steps.deploy.outputs.static_web_app_url }}
@@ -308,7 +302,7 @@ jobs:
     permissions:
       contents: read
       id-token: write # Azure login over OIDC; no stored password
-    needs: [build, browsers, deploy]
+    needs: [build, browsers]
     # Same branches as the Static Web Apps deploy above.
     if: >-
       vars.CLOCK_APP_PRODUCTION != '' &&
@@ -324,12 +318,9 @@ jobs:
 
       - name: Start from the clock entry point
         working-directory: api
-        env:
-          SITE: ${{ needs.deploy.outputs.site }}
         run: |
           test -f dist/api/src/clock-host.js
           npm pkg set main=dist/api/src/clock-host.js
-          npm pkg set figmarkSite="$SITE"
 
       - uses: azure/login@a641126d1b8aa4d1fa005f4f92df94a3a4c4c906 # v3.1.0
         with:
@@ -348,7 +339,7 @@ jobs:
     permissions:
       contents: read
       id-token: write # Azure login over OIDC; no stored password
-    needs: [build, browsers, deploy_development]
+    needs: [build, browsers]
     if: >-
       vars.CLOCK_APP_DEVELOPMENT != '' &&
       github.event_name == 'push' && github.ref == 'refs/heads/development'
@@ -362,12 +353,9 @@ jobs:
 
       - name: Start from the clock entry point
         working-directory: api
-        env:
-          SITE: ${{ needs.deploy_development.outputs.site }}
         run: |
           test -f dist/api/src/clock-host.js
           npm pkg set main=dist/api/src/clock-host.js
-          npm pkg set figmarkSite="$SITE"
 
       - uses: azure/login@a641126d1b8aa4d1fa005f4f92df94a3a4c4c906 # v3.1.0
         with:

@@ -268,7 +268,6 @@ One timer, `clock`, runs every five minutes and does each of these in turn:
 | `push-clock` | 5 minutes | sends notices whose undo window has ended |
 | `preorder-clock` | 5 minutes | settles pre-orders past their cutoff or decision deadline |
 | `games-clock` | 5 minutes | debate results, poll rewards, guess reveals, competition stages and prizes, "ending soon" reminders |
-| `keep-awake` | 5 minutes | asks the site's API for its health, so Azure does not put it to sleep and no visitor waits seven to ten seconds for it to start |
 | `dispute-clock` | hour (the run at :00) | applies dispute deadlines and releases held money |
 
 One failing clock is logged and the rest still run. Five minutes, not one:
@@ -388,11 +387,6 @@ Then, in the repository:
 
 A clock job is skipped while its variable is empty. Once the variable is set,
 missing credentials fail the run rather than skipping it.
-
-Each clock job waits for its site's deploy and writes that site's address into
-the clock app's `package.json` (`figmarkSite`), which is what `keep-awake`
-asks. There is no setting to add. The preview site has no clock app, so it
-still sleeps, and so does production until it has one.
 
 To check it works, open the Function App's **Functions** list in the portal. It
 should show `clock`, plus `push-wake` once the wake-up queue is set up (see
