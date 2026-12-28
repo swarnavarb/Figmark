@@ -1,7 +1,7 @@
 import { app, type HttpRequest, type InvocationContext } from '@azure/functions';
 import type { Listing } from '../../../shared/models.js';
 import { isExpired } from '../../../shared/payments.js';
-import { isCancelledLike } from '../../../shared/orders.js';
+import { countsAsSale, isCancelledLike } from '../../../shared/orders.js';
 import { affinity, cleanIdentity, shopMatchScore, tagFromSlug, tagKey } from '../../../shared/shop-tags.js';
 import { getAuthService } from '../auth/index.js';
 import { getRepository } from '../data/index.js';
@@ -157,7 +157,8 @@ async function tagInsights(request: HttpRequest, _context: InvocationContext) {
   const others = live(market).filter((row) => row.sellerId !== sellerId);
   const sold = new Map<string, number>();
   for (const order of orders) {
-    if (!isCancelledLike(order.status)) sold.set(order.listingId, (sold.get(order.listingId) ?? 0) + 1);
+    // Sales kept: not called off, not given back, not an "I paid" nobody has checked.
+    if (countsAsSale(order) && order.status !== 'cancelled_reversed' && order.status !== 'payment_reversal_pending') sold.set(order.listingId, (sold.get(order.listingId) ?? 0) + 1);
   }
   const byKey = (rows: Listing[], key: string) => rows.filter((row) => keysOf(row).has(key));
   const likesPer = (rows: Listing[]) => (rows.length ? rows.reduce((sum, row) => sum + (row.likeCount ?? 0), 0) / rows.length : 0);

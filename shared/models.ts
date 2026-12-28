@@ -4034,6 +4034,8 @@ export interface PowerSaleItem {
   attributes?: Record<string, string>;
   /** Shipping per item: 0 is free; absent says nothing. */
   shippingMinor?: number | null;
+  /** Shipping by quantity (shared/shipping-bands.ts); absent is per item. */
+  shippingBands?: number[] | null;
   /** The shop's offers on the item. */
   offers?: ListingOffer[];
 }

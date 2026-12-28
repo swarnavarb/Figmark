@@ -17,6 +17,7 @@ import { isShareCaption } from '../../../shared/share-captions.js';
 import { MAX_THINGS } from '../../../shared/photo-things.js';
 import { itemsHeld } from '../suspension.js';
 import { listedInShop, sellerRefusal, shopStatusOf } from '../../../shared/shop-status.js';
+import { proRefusal } from '../billing.js';
 import { isProActive } from '../../../shared/billing.js';
 import { PRIME_DAYS, PRIME_STEP, primeAfter } from '../../../shared/prime.js';
 import { lockTimedOffers, repriceBasket, snapshotFromListing } from '../offers.js';
@@ -1245,6 +1246,8 @@ async function createListing(request: HttpRequest, _context: InvocationContext) 
   } catch (err) {
     return error(400, 'invalid_listing', (err as Error).message);
   }
+  // Without Pro the item is still listed, only without its costs.
+  if (costSheet && await proRefusal(repository, sellerId, 'costs')) costSheet = null;
   // The lead photo, and the places the seller's phone found things in it.
   const leadBlob = (photos.find((photo) => photo.isPrimary) ?? photos[0])?.blobName ?? null;
   const seen = (Array.isArray(body.seen) ? body.seen : []).slice(0, 120).map(cleanBox).filter((box): box is RegionBox => box !== null);

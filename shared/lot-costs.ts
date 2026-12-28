@@ -42,8 +42,8 @@ export interface LotCostLine {
   revenueMinor: number;
   /** Per unit; zero when not known. */
   unitWeightGrams: number;
-  /** The item's own cost per unit from its listing's cost sheet, or null when it has none. */
-  unitCostMinor: number | null;
+  /** What the goods on this line cost the shop in all, in paise, or null when that is not known. */
+  costMinor: number | null;
 }
 
 export interface LotCostRow extends LotCostLine {
@@ -84,7 +84,7 @@ export function splitLotCosts(
   }
   const rows = lines.map((line, index) => {
     const shareMinor = shares[index] ?? 0;
-    const landedMinor = shareMinor + (line.unitCostMinor ?? 0) * line.quantity;
+    const landedMinor = shareMinor + (line.costMinor ?? 0);
     return { ...line, shareMinor, landedMinor, marginMinor: line.revenueMinor - landedMinor };
   });
   return {
@@ -95,7 +95,7 @@ export function splitLotCosts(
       revenueMinor: rows.reduce((sum, row) => sum + row.revenueMinor, 0),
       landedMinor: rows.reduce((sum, row) => sum + row.landedMinor, 0),
       marginMinor: rows.reduce((sum, row) => sum + row.marginMinor, 0),
-      unknownCost: rows.filter((row) => row.unitCostMinor === null).length,
+      unknownCost: rows.filter((row) => row.costMinor === null).length,
     },
   };
 }

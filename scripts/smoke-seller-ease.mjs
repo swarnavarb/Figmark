@@ -147,7 +147,7 @@ await check('a long step name becomes a short button in its own words', () => {
 console.log('lot costs');
 
 const line = (id, revenue, weight, unitCost = null, quantity = 1) => ({
-  orderId: id, itemName: id, buyerName: 'B', quantity, revenueMinor: revenue, unitWeightGrams: weight, unitCostMinor: unitCost,
+  orderId: id, itemName: id, buyerName: 'B', quantity, revenueMinor: revenue, unitWeightGrams: weight, costMinor: unitCost === null ? null : unitCost * quantity,
 });
 
 await check('shares add back up to the costs typed, to the paisa', () => {
@@ -156,7 +156,7 @@ await check('shares add back up to the costs typed, to the paisa', () => {
   assert.equal(out.rows.reduce((sum, row) => sum + row.shareMinor, 0), 1001);
 });
 
-await check('by weight when every item has one, by price otherwise, and the own cost counts per unit', () => {
+await check('by weight when every item has one, by price otherwise, and the own cost counts', () => {
   const byWeight = costs.splitLotCosts({ freightMinor: 900, splitBy: 'weight' }, [line('a', 1000, 100, 200, 2), line('b', 1000, 100)]);
   assert.equal(byWeight.split, 'weight');
   assert.deepEqual(byWeight.rows.map((row) => row.shareMinor), [600, 300]);

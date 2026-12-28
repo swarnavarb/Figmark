@@ -1651,6 +1651,7 @@ export interface PowerSaleDraft {
     priceMinor: number;
     listPriceMinor: number;
     shippingMinor?: number | null;
+    shippingBands?: number[] | null;
     offers?: ListingOffer[];
     quantity: number;
     allowMultiple: boolean;
@@ -2666,6 +2667,8 @@ export interface LotItem {
   itemName: string;
   condition: string;
   quantity: number;
+  /** What everything on it cost the shop, as the profit book counts it; null while that is not known. */
+  costMinor?: number | null;
   status: string;
   buyerId: string;
   buyerName: string;

@@ -1,6 +1,6 @@
 import { app, type HttpRequest, type InvocationContext } from '@azure/functions';
 import { tally } from '../../../shared/board.js';
-import { isCancelledLike } from '../../../shared/orders.js';
+import { isStopped } from '../../../shared/orders.js';
 import type { FreightLane, Lot, Order, User } from '../../../shared/models.js';
 import {
   SERVICES,
@@ -284,7 +284,7 @@ async function consignments(request: HttpRequest, _context: InvocationContext) {
 
   const rows = await Promise.all(
     (await lotsNaming(repository, user.id, 'forwarder')).map(async ({ owner, lot }) => {
-      const orders = await repository.listOrdersForLot(lot.id);
+      const orders = (await repository.listOrdersForLot(lot.id)).filter((order) => !isStopped(order.status));
       return {
         store: storeCard(owner),
         lot: {
@@ -318,7 +318,7 @@ async function distribution(request: HttpRequest, _context: InvocationContext) {
   const rows = await Promise.all(
     (await lotsNaming(repository, user.id, 'handler')).map(async ({ owner, lot }) => {
       const orders = await repository.listOrdersForLot(lot.id);
-      const live = orders.filter((order) => !isCancelledLike(order.status));
+      const live = orders.filter((order) => !isStopped(order.status));
       const buyers = new Set(live.map((order) => order.buyerId));
       const gone = new Set(
         live.filter((order) => order.checkpoints?.dispatched).map((order) => order.buyerId),
@@ -361,7 +361,7 @@ async function distributionDetail(request: HttpRequest, _context: InvocationCont
   if (!found) return error(403, 'forbidden', 'That lot is not yours to distribute.');
 
   const orders = (await repository.listOrdersForLot(lotId)).filter(
-    (order) => !isCancelledLike(order.status),
+    (order) => !isStopped(order.status),
   );
   const buyers = await repository.listUsersByIds([...new Set(orders.map((o) => o.buyerId))]);
   const byId = new Map(buyers.map((buyer) => [buyer.id, buyer]));

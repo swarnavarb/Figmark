@@ -10,6 +10,7 @@ import type { StoreDraft } from '../api';
 import { checkUsername, USERNAME_PROBLEMS } from '@shared/handles';
 import { isPaymentWayEmpty, paymentFromWays, paymentWays, upiProblem } from '@shared/payments';
 import { formatMoney } from '../format';
+import { DecimalInput } from './DecimalInput';
 import { Icon } from './ui';
 import { PictureField } from './PageFields';
 import type { DraftUploads } from '../draft-uploads';
@@ -306,8 +307,8 @@ function LaneEditor({ lane, onChange }: { lane: FreightLane; onChange: (patch: P
           <MoneyInput label="Rate per kilogram" value={lane.ratePerKgMinor} onChange={(ratePerKgMinor) => onChange({ ratePerKgMinor })} />
           <FeeHint kind="forwarder" perKg /></label>
         <label className="field"><span>Minimum kg *</span>
-          <input inputMode="decimal" required aria-invalid={!(lane.minChargeKg > 0)} value={lane.minChargeKg || ''} placeholder="5"
-            onChange={(e) => onChange({ minChargeKg: Number(e.target.value) || 0 })} />
+          <DecimalInput required aria-invalid={!(lane.minChargeKg > 0)} value={lane.minChargeKg} placeholder="5"
+            onChange={(minChargeKg) => onChange({ minChargeKg })} />
           <span className="field__hint">{lane.minChargeKg > 0 ? `Parcels under ${lane.minChargeKg} kg are billed as ${lane.minChargeKg} kg.` : 'Required — the least weight you bill on this route.'}</span></label>
         <label className="field"><span>Days (min–max)</span>
           <span className="sf-pair">
@@ -354,7 +355,7 @@ function LaneEditor({ lane, onChange }: { lane: FreightLane; onChange: (patch: P
                 </select></label>
               {lane.volumetric.mode === 'over' && (
                 <label className="field"><span>Factor</span>
-                  <input inputMode="decimal" value={lane.volumetric.overFactor ?? 1.5} onChange={(e) => onChange({ volumetric: { ...lane.volumetric!, overFactor: Number(e.target.value) || 1 } })} /></label>
+                  <DecimalInput value={lane.volumetric.overFactor ?? 1.5} onChange={(factor) => onChange({ volumetric: { ...lane.volumetric!, overFactor: factor || 1 } })} /></label>
               )}
             </div>
             <label className="field"><span>Anything else about size</span>
@@ -484,6 +485,9 @@ export function CoverSection({ draft, set }: SectionProps) {
   const plans = draft.insurance ?? [];
   const update = (id: string, patch: Partial<InsurancePlan>) =>
     set({ insurance: plans.map((plan) => (plan.id === id ? { ...plan, ...patch } : plan)) });
+  // Plans being priced: emptying a box to type another figure is not the same as making the plan free.
+  const [paidPlans, setPaidPlans] = useState<string[]>([]);
+  const priced = (plan: InsurancePlan) => plan.premiumBasisPoints > 0 || plan.minPremiumMinor > 0 || paidPlans.includes(plan.id);
   return (
     <div className="stack">
       <p className="sf-lede">
@@ -520,15 +524,19 @@ export function CoverSection({ draft, set }: SectionProps) {
                   <input inputMode="numeric" value={plan.coverPercent || ''} onChange={(e) => update(plan.id, { coverPercent: Number(e.target.value) || 0 })} /></label>
               </div>
               <label className="tick">
-                <input type="checkbox" checked={!plan.premiumBasisPoints && !plan.minPremiumMinor}
-                  onChange={(e) => update(plan.id, e.target.checked ? { premiumBasisPoints: 0, minPremiumMinor: 0 } : { premiumBasisPoints: 150, minPremiumMinor: 4_900 })} />
+                <input type="checkbox" checked={!priced(plan)}
+                  onChange={(e) => {
+                    const free = e.target.checked;
+                    setPaidPlans((now) => (free ? now.filter((id) => id !== plan.id) : now));
+                    update(plan.id, free ? { premiumBasisPoints: 0, minPremiumMinor: 0 } : { premiumBasisPoints: 150, minPremiumMinor: 4_900 });
+                  }} />
                 <span>Free — included on every parcel</span>
               </label>
-              {plan.premiumBasisPoints > 0 || plan.minPremiumMinor > 0 ? (
-              <div className="sf-cols3">
+              {priced(plan) ? (
+              <div className="sf-cols3" onFocus={() => setPaidPlans((now) => (now.includes(plan.id) ? now : [...now, plan.id]))}>
                 <label className="field"><span>Premium (% of value)</span>
-                  <input inputMode="decimal" value={plan.premiumBasisPoints ? plan.premiumBasisPoints / 100 : ''}
-                    onChange={(e) => update(plan.id, { premiumBasisPoints: Math.round((Number(e.target.value) || 0) * 100) })} /></label>
+                  <DecimalInput value={plan.premiumBasisPoints / 100}
+                    onChange={(percent) => update(plan.id, { premiumBasisPoints: Math.round(percent * 100) })} /></label>
                 <label className="field"><span>Least premium</span>
                   <MoneyInput label="Least premium" value={plan.minPremiumMinor} onChange={(minPremiumMinor) => update(plan.id, { minPremiumMinor })} /></label>
                 <label className="field"><span>Pays up to</span>
