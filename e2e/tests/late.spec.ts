@@ -87,7 +87,7 @@ test('Home draws nothing under its loading skeleton, where it would be thrown up
       if (document.querySelector('#root .qrow__head')) seen.both = true;
     }).observe(document, { childList: true, subtree: true });
   });
-  await page.route((url) => url.pathname === '/api/showcase/drops', async (route) => {
+  await page.route((url) => url.pathname === '/api/home', async (route) => {
     await new Promise((resolve) => setTimeout(resolve, 1800));
     await route.continue();
   });
@@ -114,18 +114,36 @@ test('a read stuck behind a server still starting is asked again, once', async (
   expect(asked, 'answered, so not asked a third time').toBe(then);
 });
 
-test('so are the other reads a page opens with, but never one that changes something', async ({ page }) => {
-  const asked: Record<string, number> = { '/api/showcase/lots': 0, '/api/showcase/drops': 0 };
-  // Each one's first ask is never answered.
-  await page.route((url) => url.pathname in asked, async (route) => {
-    const path = new URL(route.request().url()).pathname;
-    asked[path]! += 1;
-    if (asked[path]! > 1) await route.continue();
+test('Home asks for its shelves in one request, and again when it is stuck', async ({ page }) => {
+  const asked: string[] = [];
+  page.on('request', (request) => {
+    const path = new URL(request.url()).pathname;
+    if (/^\/api\/(home|showcase|service-search|shops)/.test(path)) asked.push(path);
+  });
+  // The first is never answered.
+  let stuck = true;
+  await page.route((url) => url.pathname === '/api/home', async (route) => {
+    if (stuck) stuck = false;
+    else await route.continue();
   });
   await page.addInitScript(beenHere);
-  const answered = page.waitForResponse((response) => new URL(response.url()).pathname === '/api/showcase/lots');
   await page.goto('/');
-  expect((await answered).ok()).toBe(true);
+  await expect(page.locator('#root .qloot').first()).toBeVisible({ timeout: 15_000 });
   await page.waitForTimeout(2000);
-  expect(asked).toEqual({ '/api/showcase/lots': 2, '/api/showcase/drops': 1 });
+  expect(asked).toEqual(['/api/home', '/api/home']);
+});
+
+test('without that one request, each shelf asks for itself', async ({ page }) => {
+  const asked = new Set<string>();
+  page.on('request', (request) => {
+    const path = new URL(request.url()).pathname;
+    if (/^\/api\/(showcase|service-search|shops)/.test(path)) asked.add(path);
+  });
+  await page.route((url) => url.pathname === '/api/home', (route) => route.fulfill({ status: 404, body: '{}' }));
+  await page.addInitScript(beenHere);
+  await page.goto('/');
+  await expect(page.locator('#root .qloot').first()).toBeVisible({ timeout: 15_000 });
+  await expect.poll(() => [...asked].sort()).toEqual([
+    '/api/service-search/artist', '/api/service-search/forwarder', '/api/shops/for-you', '/api/showcase/drops', '/api/showcase/lots',
+  ]);
 });

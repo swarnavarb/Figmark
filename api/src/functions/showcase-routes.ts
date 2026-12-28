@@ -6,6 +6,7 @@ import type { Lot, Post, PowerSale, User } from '../../../shared/models.js';
 import { referralPhase } from '../../../shared/referral.js';
 import { getAuthService } from '../auth/index.js';
 import { getRepository } from '../data/index.js';
+import { mapLimit } from '../data/lot-view.js';
 import { advancePowerSale, asOf, finishesAt, firstDropAt, nextDropAt, remindOne } from './power-sale.js';
 import { error, handler, json } from './http.js';
 
@@ -29,6 +30,8 @@ import { error, handler, json } from './http.js';
 /** No one shop fills a shelf: two of its boxes or drops at most. */
 const PER_SHOP = 2;
 const SHELF = 12;
+/** Lots asked about at the same time. */
+const LOTS_AT_ONCE = 12;
 
 function shopOf(user: User | undefined) {
   return {
@@ -52,20 +55,17 @@ async function fillingLots(_request: HttpRequest, _context: InvocationContext) {
   const repository = await getRepository();
   const lots = (await repository.listLots()).filter((lot) => !lotIsDone(lot) && lotTakesOrders(lotPhase(lot)));
 
-  const rows: {
-    lot: Lot;
-    listings: { id: string; title: string; priceMinor: number; currency: string; photoUrl: string | null }[];
-    people: number;
-    orders: number;
-  }[] = [];
-  for (const lot of lots) {
+  // Several lots at once, both questions about each together: one lot after
+  // another, each a trip or two to a database a country away, took seconds.
+  const rows = (await mapLimit(lots, LOTS_AT_ONCE, async (lot) => {
+    const [inLot, placed] = await Promise.all([repository.listListingsInLot(lot.id), repository.listOrdersForLot(lot.id)]);
     // Only what a buyer can actually press Buy on: a box with nothing for
     // sale in it is a dead end on a shelf.
-    const listings = (await repository.listListingsInLot(lot.id))
+    const listings = inLot
       .filter((listing) => listing.status === 'active' && !listing.unlisted && !listing.feeHold && !listing.privateFor);
-    if (listings.length === 0) continue;
-    const orders = (await repository.listOrdersForLot(lot.id)).filter((order) => !isCancelledLike(order.status));
-    rows.push({
+    if (listings.length === 0) return null;
+    const orders = placed.filter((order) => !isCancelledLike(order.status));
+    return {
       lot,
       listings: listings.slice(0, 6).map((listing) => ({
         id: listing.id,
@@ -76,8 +76,8 @@ async function fillingLots(_request: HttpRequest, _context: InvocationContext) {
       })),
       people: new Set(orders.map((order) => order.buyerId)).size,
       orders: orders.length,
-    });
-  }
+    };
+  })).filter((row) => row !== null);
 
   // Busiest first: a box with people in it is the stronger invitation.
   rows.sort((a, b) => b.people - a.people || b.lot.createdAt.localeCompare(a.lot.createdAt));

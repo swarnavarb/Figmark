@@ -206,6 +206,7 @@ const {
   addressAskRoute, shipToRequestRoute, shipToDecideRoute, pinPlaceRoute,
 } = await import(new URL('shipping-routes.js', apiRoot));
 const { bootstrapRoute } = await import(new URL('bootstrap-routes.js', apiRoot));
+const { homeRoute } = await import(new URL('home-routes.js', apiRoot));
 
 const routes = [
   ['GET', '/api/health', healthRoute],
@@ -218,6 +219,7 @@ const routes = [
   ['POST', '/api/me/password', changePasswordRoute],
   ['GET', '/api/me/export', exportMineRoute],
   ['GET', '/api/bootstrap', bootstrapRoute],
+  ['GET', '/api/home', homeRoute],
   ['POST', '/api/client-errors', clientErrorRoute],
   ['POST', '/api/me/mfa/setup', mfaSetupRoute],
   ['POST', '/api/me/mfa/enable', mfaEnableRoute],
