@@ -518,6 +518,27 @@ await check('a shop and a person without a photo get drawn pictures too', async 
   if (person.username) await cardAt(tag(await preview(`/s/p/${person.username}`), 'og:image'));
 });
 
+await check('a WebP photo is drawn on its card, which the renderer cannot do by itself', async () => {
+  const { getPhotoStore } = await import(new URL('../api/dist/api/src/storage/index.js', import.meta.url));
+  const { encodeWebp, loadWebp } = await import(new URL('../api/dist/api/src/storage/webp.js', import.meta.url));
+  const { decodeJpeg } = await import(new URL('../api/dist/api/src/storage/compress.js', import.meta.url));
+  await loadWebp();
+  // One plain colour nothing else on a card has.
+  const data = new Uint8Array(600 * 600 * 4);
+  for (let i = 0; i < data.length; i += 4) data.set([230, 20, 200, 255], i);
+  const stored = await (await getPhotoStore()).upload(encodeWebp({ data, width: 600, height: 600 }, 80), 'image/webp', shop.id);
+  const before = await repository.getListing(deal.id);
+  await repository.updateListing({ ...before, photos: [{ id: 'pho_webp', url: stored.url, blobName: stored.blobName, isPrimary: true }] });
+  try {
+    const card = decodeJpeg(new Uint8Array(await cardAt(tag(await preview(`/listing/${deal.id}`), 'og:image'))));
+    let pink = 0;
+    for (let i = 0; i < card.data.length; i += 4) if (card.data[i] > 200 && card.data[i + 1] < 60 && card.data[i + 2] > 170) pink += 1;
+    assert.ok(pink > 20_000, `${pink} pixels of the photo`);
+  } finally {
+    await repository.updateListing({ ...(await repository.getListing(deal.id)), photos: before.photos });
+  }
+});
+
 await check('a Figmark link posted inside the app reads as its card, with no picture stored for it', async () => {
   const ask = (u) => linkPreview(req({ headers: { host: 'figmark.example' }, query: { u } }), ctx);
   const item = await ask(`https://figmark.example/s/l/${deal.id}?m=fill`);

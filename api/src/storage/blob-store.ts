@@ -4,7 +4,8 @@ import { CHAT_PHOTO_CONTAINER_NAME, PHOTO_CONTAINER_NAME } from '../../../shared
 import type { StorageConfig } from '../config.js';
 import { randomUUID } from 'node:crypto';
 import { extensionFor } from './memory-store.js';
-import { isThumbName, thumbNameOf, type BlobEntry, type PhotoScope, type PhotoStore, type PrivatePhotoInfo, type PublicPhotoInfo, type StoredPhoto, type StorageStatus } from './types.js';
+import { loadWebp } from './webp.js';
+import { isThumbName, thumbNameOf, thumbType, type BlobEntry, type PhotoScope, type PhotoStore, type PrivatePhotoInfo, type PublicPhotoInfo, type StoredPhoto, type StorageStatus } from './types.js';
 
 /** Azure Blob Storage implementation for listing and condition photos. */
 export class BlobPhotoStore implements PhotoStore {
@@ -68,7 +69,7 @@ export class BlobPhotoStore implements PhotoStore {
     // The small copy first: a photo that says it has one always does.
     if (thumb) {
       await container.getBlockBlobClient(thumbNameOf(blobName)).uploadData(thumb, {
-        blobHTTPHeaders: { blobContentType: 'image/jpeg', blobCacheControl: cacheControl },
+        blobHTTPHeaders: { blobContentType: thumbType(thumb), blobCacheControl: cacheControl },
       });
     }
     await container.getBlockBlobClient(blobName).uploadData(bytes, {
@@ -85,6 +86,7 @@ export class BlobPhotoStore implements PhotoStore {
       const blob = this.client.getContainerClient(PHOTO_CONTAINER_NAME).getBlockBlobClient(blobName);
       const buffer = await blob.downloadToBuffer();
       const properties = await blob.getProperties();
+      if (properties.contentType === 'image/webp') await loadWebp();
       return {
         bytes: new Uint8Array(buffer),
         contentType: properties.contentType ?? 'image/jpeg',

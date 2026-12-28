@@ -1,6 +1,7 @@
 import { join } from 'node:path';
 import { Worker } from 'node:worker_threads';
 import { decode, encode } from 'jpeg-js';
+import { decodeWebp, encodeWebp, loadWebp, webpLoaded, webpSize } from './webp.js';
 
 /**
  * What every stored photo is brought down to: 70-90 KB.
@@ -8,12 +9,12 @@ import { decode, encode } from 'jpeg-js';
  * The browser does the heavy lifting before upload (`app/src/imageCompress.ts`),
  * but the API cannot trust that it did - a script or an old client sends
  * whatever it likes - so this is the check that actually holds. It is plain
- * JavaScript on purpose, like the share-card renderer: nothing native, so the
- * Functions host needs no binaries.
+ * JavaScript and WebAssembly on purpose, like the share-card renderer: nothing
+ * native, so the Functions host needs no binaries.
  *
- * It can only recompress JPEG. Decoding PNG, WebP and GIF would each need
- * another library, and the browser already turns every picture into a JPEG, so
- * the server's rule for the rest is simple: small enough as sent, or refused.
+ * It reads JPEG and WebP, which are what the browser makes of every picture.
+ * PNG and GIF would each need another library, so the server's rule for those
+ * is simple: small enough as sent, or refused.
  */
 export const PHOTO_MAX_BYTES = 90 * 1024;
 export const PHOTO_MIN_BYTES = 70 * 1024;
@@ -35,7 +36,7 @@ export interface CompressedPhoto {
   originalBytes: number;
   /** True when the recompressed picture was the smaller one and is the one kept. */
   recompressed: boolean;
-  /** Set when a JPEG could not be decoded - which a real photo always can. */
+  /** Set when a JPEG or a still WebP could not be decoded - which a real photo always can. */
   undecodable?: true;
   /** With `undecodable`: a whole picture, only with more pixels than are read here. */
   tooManyPixels?: true;
@@ -49,11 +50,12 @@ export interface CompressedPhoto {
 export const THUMB_EDGE = 480;
 const THUMB_QUALITY = 72;
 
-/** The small copy of decoded pixels, or nothing when the photo is already that small. */
+/** The small copy of decoded pixels, or nothing when the photo is already that small. WebP: a third fewer bytes on every grid. */
 function thumbOf(raw: Raw): Uint8Array | undefined {
   const edge = Math.max(raw.width, raw.height);
   if (edge <= THUMB_EDGE) return undefined;
-  return encodeAt(shrinkRaw(raw, THUMB_EDGE / edge), THUMB_QUALITY);
+  const small = shrinkRaw(raw, THUMB_EDGE / edge);
+  return webpLoaded() ? encodeWebp(small, THUMB_QUALITY) : encodeAt(small, THUMB_QUALITY);
 }
 
 export interface Raw {
@@ -100,17 +102,17 @@ export const encodeJpeg = encodeAt;
  * encoding there is when none does. Highest, not lowest: stopping as soon as it
  * fits is what keeps a photo near 90 KB instead of far under it.
  */
-function bestFit(raw: Raw, limit: number): { bytes: Uint8Array; fits: boolean } {
+function bestFit(raw: Raw, limit: number, encodeAs: typeof encodeAt): { bytes: Uint8Array; fits: boolean } {
   let low = FLOOR_QUALITY;
   let high = CEILING_QUALITY;
   let best: Uint8Array | null = null;
-  let smallest = encodeAt(raw, low);
+  let smallest = encodeAs(raw, low);
   if (smallest.byteLength > limit) return { bytes: smallest, fits: false };
   best = smallest;
   // Quality is monotonic enough in size that a binary search finds the edge.
   while (high - low > 1) {
     const mid = Math.floor((low + high) / 2);
-    const tried = encodeAt(raw, mid);
+    const tried = encodeAs(raw, mid);
     if (tried.byteLength <= limit) { best = tried; low = mid; } else { high = mid; }
   }
   smallest = best;
@@ -121,18 +123,20 @@ function bestFit(raw: Raw, limit: number): { bytes: Uint8Array; fits: boolean } 
  * Compress a photo and keep whichever is smaller: what was sent, or the
  * recompressed picture.
  *
- * Anything that is not a JPEG, or is one the decoder cannot read, comes back
- * untouched for the caller to size-check.
+ * Anything that is not a JPEG or a WebP, or is one the decoder cannot read,
+ * comes back untouched for the caller to size-check. So does a moving WebP.
  */
 export function compressPhoto(input: Uint8Array, contentType: string): CompressedPhoto {
   const untouched: CompressedPhoto = {
     bytes: input, contentType, originalBytes: input.byteLength, recompressed: false,
   };
-  if (contentType !== 'image/jpeg') return untouched;
+  if (!canDecode(contentType)) return untouched;
+  const webp = contentType === 'image/webp';
+  if (webp && webpSize(input)?.animated) return untouched;
 
   let raw: Raw;
   try {
-    raw = decodeJpeg(input);
+    raw = decodePhoto(input, contentType);
   } catch (err) {
     // The decoder's own words for its two caps, on pixels and on memory.
     const big = /limit exceeded/.test(err instanceof Error ? err.message : '');
@@ -141,7 +145,10 @@ export function compressPhoto(input: Uint8Array, contentType: string): Compresse
 
   let candidate: Uint8Array | null = null;
   let kept: Raw = raw;
-  if (input.byteLength <= PHOTO_MAX_BYTES) {
+  if (webp && input.byteLength <= PHOTO_MAX_BYTES) {
+    // The app made it, and once is enough: again would only lose more of it.
+    candidate = null;
+  } else if (input.byteLength <= PHOTO_MAX_BYTES) {
     // Already small enough: one gentle pass, kept only if it really is smaller.
     candidate = encodeAt(raw, 75);
   } else {
@@ -151,14 +158,14 @@ export function compressPhoto(input: Uint8Array, contentType: string): Compresse
     // A scale too big to fit costs one encoding at the floor quality to rule out (see bestFit).
     for (const scale of SCALES) {
       const shrunk = shrinkRaw(base, scale);
-      const { bytes, fits } = bestFit(shrunk, PHOTO_MAX_BYTES);
+      const { bytes, fits } = bestFit(shrunk, PHOTO_MAX_BYTES, webp ? encodeWebp : encodeAt);
       if (!candidate || bytes.byteLength < candidate.byteLength) { candidate = bytes; kept = shrunk; }
       if (fits) { candidate = bytes; kept = shrunk; break; }
     }
   }
 
   if (candidate && candidate.byteLength < input.byteLength) {
-    return { bytes: candidate, contentType: 'image/jpeg', originalBytes: input.byteLength, recompressed: true, pixels: kept, thumb: thumbOf(kept) };
+    return { bytes: candidate, contentType, originalBytes: input.byteLength, recompressed: true, pixels: kept, thumb: thumbOf(kept) };
   }
   return { ...untouched, pixels: raw, thumb: thumbOf(raw) };
 }
@@ -173,6 +180,19 @@ export function decodeJpeg(bytes: Uint8Array): Raw {
     useTArray: true, formatAsRGBA: true, maxResolutionInMP: MAX_MEGAPIXELS, maxMemoryUsageInMB: 128,
   });
   return { data: decoded.data as unknown as Uint8Array, width: decoded.width, height: decoded.height };
+}
+
+/** The kinds `decodePhoto` reads. WebP only once its reader is loaded, which reading a photo from the store does. */
+export const canDecode = (contentType: string): boolean =>
+  contentType === 'image/jpeg' || (contentType === 'image/webp' && webpLoaded());
+
+/** A JPEG's or a WebP's pixels, with the same cap on how many. */
+export function decodePhoto(bytes: Uint8Array, contentType: string): Raw {
+  if (contentType !== 'image/webp') return decodeJpeg(bytes);
+  const size = webpSize(bytes);
+  if (!size) throw new Error('not a WebP');
+  if (size.width * size.height > MAX_MEGAPIXELS * 1_000_000) throw new Error('pixel limit exceeded');
+  return decodeWebp(bytes);
 }
 
 /* ── Off the request thread ─────────────────────────────────────────────── */
@@ -211,13 +231,13 @@ function compressWorker(): Worker | null {
 }
 
 /**
- * `compressPhoto`, on a worker thread when it is a JPEG - the only kind that
- * costs anything - and on this one if no worker can be had.
+ * `compressPhoto`, on a worker thread when it is a JPEG or a WebP - the kinds
+ * that cost anything - and on this one if no worker can be had.
  */
 export async function compressPhotoAsync(input: Uint8Array, contentType: string): Promise<CompressedPhoto> {
-  if (contentType !== 'image/jpeg') return compressPhoto(input, contentType);
+  if (contentType !== 'image/jpeg' && contentType !== 'image/webp') return compressPhoto(input, contentType);
   const thread = compressWorker();
-  if (!thread) return compressPhoto(input, contentType);
+  if (!thread) return compressHere(input, contentType);
   const id = nextJob++;
   try {
     return await new Promise<CompressedPhoto>((resolve, reject) => {
@@ -230,6 +250,11 @@ export async function compressPhotoAsync(input: Uint8Array, contentType: string)
       thread.postMessage({ id, bytes: input, contentType });
     });
   } catch {
-    return compressPhoto(input, contentType);
+    return compressHere(input, contentType);
   }
+}
+
+async function compressHere(input: Uint8Array, contentType: string): Promise<CompressedPhoto> {
+  await loadWebp();
+  return compressPhoto(input, contentType);
 }

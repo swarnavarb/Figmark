@@ -76,7 +76,8 @@ import {
  coversNamed, cropPixels, overlapOfBoxes, isolatedFingerprints, itemColour, printsOfPixels, readBox, regionFingerprint,
   storedPrintsAt, tiltedFingerprints,
 } from '../image-hash.js';
-import { decodeJpeg, encodeJpeg, type Raw } from '../storage/compress.js';
+import { canDecode, decodePhoto, encodeJpeg, type Raw } from '../storage/compress.js';
+import { loadWebp } from '../storage/webp.js';
 import {
   PHOTO_RESULTS, leadPhotoName, looksBesideMatches, namedBoxes, onlyAlike, pictureLooksEach, rankMatches, relatedItems, suggestionsFor,
   type LearnedHash,
@@ -631,8 +632,9 @@ async function photoSearch(request: HttpRequest, _context: InvocationContext) {
     .map(readBox).filter((box): box is RegionBox => box !== null);
 
   let raw: Raw | null = null;
-  if (contentType === 'image/jpeg') {
-    try { raw = decodeJpeg(bytes); } catch { raw = null; }
+  if (contentType === 'image/webp') await loadWebp();
+  if (canDecode(contentType)) {
+    try { raw = decodePhoto(bytes, contentType); } catch { raw = null; }
   }
   if (region && !raw) return error(422, 'unreadable_photo', 'Could not read that photo to pick an item in it. Try a JPEG.');
 

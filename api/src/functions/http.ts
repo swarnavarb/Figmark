@@ -324,9 +324,10 @@ export function handler<Args extends unknown[]>(
       withRequestId(id, () => answered(context.functionName, method, response.status ?? 200, performance.now() - from));
       void getRepository().then((repository) => flushTimes(repository)).catch(() => undefined);
     }
+    const timing = startTiming();
+    if (!context?.functionName && !timing) return compressed(args[0], response);
     const headers = new Headers(response.headers as ConstructorParameters<typeof Headers>[0]);
     headers.set('X-Request-Id', id);
-    const timing = startTiming();
     if (timing) headers.set('Server-Timing', timing);
     return compressed(args[0], { ...response, headers });
   };

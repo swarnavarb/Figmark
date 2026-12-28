@@ -6,7 +6,13 @@ const named = () => `Test figure ${test.info().project.name} ${Date.now()}`;
 /** Arjun puts an item up for ₹450 and lands on its page. */
 async function list(arjun: Page, title: string) {
   await arjun.goto('/sell');
+  const stored = arjun.waitForResponse((response) => response.url().endsWith('/api/uploads') && response.request().method() === 'POST');
   await arjun.locator('input[type=file]').first().setInputFiles(PHOTO);
+  // Chrome makes the photo a WebP; Safari cannot, and sends a JPEG. The small copy is a WebP from either.
+  const kind = test.info().project.name === 'android-chrome' ? 'webp' : 'jpg';
+  const { url, thumbUrl } = await (await stored).json() as { url: string; thumbUrl: string };
+  expect(url).toMatch(new RegExp(`\\.${kind}$`));
+  expect((await arjun.request.get(thumbUrl)).headers()['content-type']).toBe('image/webp');
   await arjun.getByRole('textbox', { name: 'Title' }).fill(title);
   // The photo is scanned on the phone first, with no way past it: 15 seconds and
   // more in Safari's engine on a CI machine.
