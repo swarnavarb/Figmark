@@ -3,7 +3,7 @@ import { MAX_PIECES } from '../../shared/pieces.js';
 import { sameness } from '../../shared/photo-things.js';
 import { focusOf, scanPhoto, type PhotoAnalysis, type PhotoScan } from '../../shared/photo-scan.js';
 import { distinctCount, maybeSameThing, thingsInPhoto } from './photo-things.js';
-import { decodeJpeg, type Raw } from './storage/compress.js';
+import { decodePhoto, type Raw } from './storage/compress.js';
 import { getPhotoStore } from './storage/index.js';
 import { visionAvailable } from './vision.js';
 import { getRepository } from './data/index.js';
@@ -45,7 +45,7 @@ async function read(blobName: string): Promise<Stored> {
   if (!found) return { reading: { pieces: [], method: 'none' }, raw: null, bytes: null, contentType: '' };
   let raw: Raw | null = null;
   try {
-    raw = decodeJpeg(found.bytes);
+    raw = decodePhoto(found.bytes, found.contentType);
   } catch {
     raw = null;
   }

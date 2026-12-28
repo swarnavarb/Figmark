@@ -52,6 +52,7 @@ import { cleanCostSheet } from '../../../shared/profit.js';
 import { BUMP_GUARD_MS, emptyQuestState, tidyQuestState } from '../../../shared/quest.js';
 import { emptyGrowth, tidyGrowth } from '../../../shared/store-growth.js';
 import { getAuthService } from '../auth/index.js';
+import { listingsAt } from '../data/batch.js';
 import { getRepository } from '../data/index.js';
 import type { SellerCardSource } from '../data/repository.js';
 import { loadReports, moderation, changeReports } from '../moderation.js';
@@ -77,7 +78,8 @@ import {
  coversNamed, cropPixels, overlapOfBoxes, isolatedFingerprints, itemColour, printsOfPixels, readBox, regionFingerprint,
   storedPrintsAt, tiltedFingerprints,
 } from '../image-hash.js';
-import { decodeJpeg, encodeJpeg, type Raw } from '../storage/compress.js';
+import { canDecode, decodePhoto, encodeJpeg, type Raw } from '../storage/compress.js';
+import { loadWebp } from '../storage/webp.js';
 import {
   PHOTO_RESULTS, leadPhotoName, looksBesideMatches, namedBoxes, onlyAlike, pictureLooksEach, rankMatches, relatedItems, suggestionsFor,
   type LearnedHash,
@@ -174,8 +176,10 @@ async function feed(request: HttpRequest, _context: InvocationContext) {
   // The catalog does not depend on who is reading, so it is asked for at once,
   // alongside the session; the reader's follows and saves follow the session.
   // "Show more" asks for a longer list rather than the next page: "newest"
-  // merges two orderings (listed and bumped), and a longer list of it is the
-  // only page that never skips or repeats an item. Capped, so it stays a read.
+  // merges two orderings (listed and bumped), which only a longer list of it
+  // keeps straight. What the reader already holds is not worked out or sent
+  // again, though: `after` names the last item they were given, and the answer
+  // is what follows it. Capped, so it stays a read.
   const limit = Math.min(FEED_MAX, Math.max(FEED_PAGE, Math.ceil((Number(request.query.get('limit')) || FEED_PAGE) / FEED_PAGE) * FEED_PAGE));
   // "Original" and "copies" are the two questions buyers actually ask, and each
   // is several stored values (Original and Official; First copy, 7A and so on),
@@ -227,12 +231,17 @@ async function feed(request: HttpRequest, _context: InvocationContext) {
   // Every feed load is a chance to settle campaigns whose cutoff passed unseen.
   closeDuePreOrdersSoon(repository);
   const viewer = await auth.getCurrentUser(request);
-  const [followedSellerIds, liked, { found: catalog, near }] = await Promise.all([
+  const [followedSellerIds, liked, { found, near }] = await Promise.all([
     viewer ? repository.listFollowedSellerIds(viewer.id) : Promise.resolve([] as string[]),
     viewer ? repository.listLikedListingIds(viewer.id) : Promise.resolve([] as string[]),
     catalogRead,
   ]);
   const likedIds = new Set(liked);
+  // Sold or taken down since, the last item they hold is not in the list to
+  // go on from: the whole of it is sent, and takes the place of what they have.
+  const after = request.query.get('after');
+  const held = after ? found.findIndex((listing) => listing.id === after) : -1;
+  const catalog = held >= 0 ? found.slice(held + 1) : found;
   // Expired is read off the clock, so it is filtered here rather than stored.
   const listings = catalog.filter((listing) => listing.status === 'active' && !isOffSale(listing));
   const ended = searching ? catalog.filter((listing) => !listings.includes(listing)) : [];
@@ -276,7 +285,11 @@ async function feed(request: HttpRequest, _context: InvocationContext) {
     // Under a page's worth: this is every match there is, so a search typed
     // further can narrow these on the device instead of asking again. Close
     // matches are never complete: typing further may yet match exactly.
-    complete: !near && catalog.length < limit,
+    complete: !near && found.length < limit,
+    // What to ask for the next part `after`, while there may be one.
+    ...(!near && found.length >= limit ? { next: found.at(-1)!.id } : {}),
+    // Only what follows `after`, to be added to what the reader holds.
+    ...(held >= 0 ? { more: true } : {}),
     // Nothing matched the term as typed; these are what it most likely meant.
     ...(near ? { near: true } : {}),
   });
@@ -633,8 +646,9 @@ async function photoSearch(request: HttpRequest, _context: InvocationContext) {
     .map(readBox).filter((box): box is RegionBox => box !== null);
 
   let raw: Raw | null = null;
-  if (contentType === 'image/jpeg') {
-    try { raw = decodeJpeg(bytes); } catch { raw = null; }
+  if (contentType === 'image/webp') await loadWebp();
+  if (canDecode(contentType)) {
+    try { raw = decodePhoto(bytes, contentType); } catch { raw = null; }
   }
   if (region && !raw) return error(422, 'unreadable_photo', 'Could not read that photo to pick an item in it. Try a JPEG.');
 
@@ -2210,7 +2224,7 @@ async function mySaved(request: HttpRequest, _context: InvocationContext) {
   const user = await auth.requireAuth(request);
   const repository = await getRepository();
   const ids = await repository.listLikedListingIds(user.id);
-  const listings = (await Promise.all(ids.map((id) => repository.getListing(id))))
+  const listings = (await listingsAt(repository, ids))
     .filter((listing): listing is Listing => listing !== null && listing.status !== 'archived' && !listing.privateFor);
   const sellers = await repository.listUsersByIds([...new Set(listings.map((l) => l.sellerId))]);
   const sellerById = new Map(sellers.map((s) => [s.id, toSellerCard(s)]));

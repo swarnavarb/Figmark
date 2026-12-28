@@ -9,6 +9,7 @@ import { linkDiscountMinor } from '../../../shared/affiliate.js';
 import { offersAffiliate, resolveShortCode } from '../affiliate.js';
 import { PAGE_HEADERS } from '../page-headers.js';
 import { getRepository } from '../data/index.js';
+import { decodePhoto, encodeJpeg } from '../storage/compress.js';
 import { getPhotoStore, ownPhotoName } from '../storage/index.js';
 import { resolveInvite } from '../share.js';
 import { moderation } from '../moderation.js';
@@ -360,13 +361,17 @@ function personCardUrl(origin: string, handle: string, user: User): string {
  */
 async function inlinePhoto(_origin: string, url: string | null | undefined): Promise<string | null> {
   if (!url) return null;
-  if (/^data:image\/(png|jpe?g|gif|webp)[;,]/i.test(url)) return url;
+  if (/^data:image\/(png|jpe?g|gif)[;,]/i.test(url)) return url;
   const name = await ownPhotoName(url);
   if (!name) return null;
   try {
     const photo = await (await getPhotoStore()).read(name);
     if (!photo || !/^image\/(png|jpe?g|gif|webp)/i.test(photo.contentType)) return null;
     if (photo.bytes.byteLength > 2_000_000) return null;
+    // The renderer draws nothing for a WebP, so it is handed the same picture as a JPEG.
+    if (/^image\/webp/i.test(photo.contentType)) {
+      return `data:image/jpeg;base64,${Buffer.from(encodeJpeg(decodePhoto(photo.bytes, 'image/webp'), 88)).toString('base64')}`;
+    }
     return `data:${photo.contentType.split(';')[0]};base64,${Buffer.from(photo.bytes).toString('base64')}`;
   } catch {
     return null;

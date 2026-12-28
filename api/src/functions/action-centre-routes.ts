@@ -18,6 +18,7 @@ import { emailUsage } from '../verification/email-providers.js';
 import { audited, loadAudit, recordAudit } from '../audit.js';
 import { dailyOpsStat, loadOpsInbox, loadWarningsSent, markOpsRead, resolveOpsAlerts, type OpsAlert } from '../ops-inbox.js';
 import { involves, voicesOf } from '../voices.js';
+import { BANDS_MS, speedReport } from '../latency.js';
 import { error, handler, json } from './http.js';
 
 /**
@@ -155,7 +156,7 @@ async function actionCentre(request: HttpRequest, context: InvocationContext) {
 
   const [
     reviewIndex, disputes, actions, reports, dnaOpen, owners, verifyAsks, businessAsks, cancels, email, ledger, signups,
-    warningsSent, alertsRaised, decisions, people, inbox,
+    warningsSent, alertsRaised, decisions, people, inbox, speed,
   ] = await Promise.all([
     settle(context, 'warnings', () => loadReviewIndex(repository)),
     settle(context, 'disputes', () => repository.listDisputes()),
@@ -175,6 +176,7 @@ async function actionCentre(request: HttpRequest, context: InvocationContext) {
     settle(context, 'decisions', () => dailyOpsStat(repository, 'decisions', CHART_DAYS, now)),
     settle(context, 'people', async () => (await repository.pageUsers({ limit: 1 })).total),
     settle(context, 'inbox', () => loadOpsInbox(repository)),
+    settle(context, 'speed', () => speedReport(repository, new Date(now))),
   ]);
 
   const items: ActionItem[] = [];
@@ -384,6 +386,19 @@ async function actionCentre(request: HttpRequest, context: InvocationContext) {
     : { label: 'Payments', state: feesNow < feesBefore ? 'watch' : 'good',
       says: `${plural(feesNow, 'payment')} to Figmark in the last 30 days${feesBefore ? ` (${feesBefore} the 30 days before)` : ''}.`,
       ...(feesNow < feesBefore ? { todo: 'Compare the two months and see what dropped.', link: 'payments' } : {}) });
+
+  // Said only once there is enough to go on; a quiet site is not a slow one.
+  if (speed) {
+    const words = speed.p95 === Infinity ? `more than ${BANDS_MS.at(-1)! / 1000} seconds` : speed.p95 < 1000 ? 'less than a second' : `${speed.p95 / 1000} seconds or less`;
+    const often = speed.failed / speed.answers >= 0.01;
+    const state = often || speed.p95 > 5000 ? 'bad' : speed.p95 > 2000 ? 'watch' : 'good';
+    health.push({
+      label: 'Speed',
+      state,
+      says: `95 of every 100 answers take ${words}${speed.failed ? `, and ${plural(speed.failed, 'answer')} of ${speed.answers} failed` : ''}, today and yesterday.`
+        + (state === 'good' || speed.slowest.length === 0 ? '' : ` Slowest: ${speed.slowest.map((row) => row.route).join(', ')}.`),
+    });
+  }
 
   const score = health.some((item) => item.state === 'bad') ? 'bad' : health.some((item) => item.state === 'watch') ? 'watch' : 'good';
 

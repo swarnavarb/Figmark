@@ -44,6 +44,13 @@ function revocationId(token: string): string {
 }
 
 /**
+ * Longest one trip to the database is waited on. Left unsaid the SDK waits a
+ * minute, past what Static Web Apps allows a whole request; a trip normally
+ * takes a tenth of a second, and a thousand rows a second or two.
+ */
+const CONNECTION = { requestTimeout: 15_000 };
+
+/**
  * Rows a query brings back per trip: the most Cosmos sends at once. Left
  * unsaid, the SDK reads a query sorted across partitions ten rows at a time,
  * each trip waiting for the last - a second and more for one page of the feed,
@@ -115,10 +122,11 @@ export class CosmosRepository implements Repository {
     // A key is used when supplied; otherwise managed identity, which is the
     // preferred path once the Static Web App has an identity assigned.
     this.client = cosmosConfig.key
-      ? new CosmosClient({ endpoint: cosmosConfig.endpoint, key: cosmosConfig.key })
+      ? new CosmosClient({ endpoint: cosmosConfig.endpoint, key: cosmosConfig.key, connectionPolicy: CONNECTION })
       : new CosmosClient({
           endpoint: cosmosConfig.endpoint,
           aadCredentials: new DefaultAzureCredential(),
+          connectionPolicy: CONNECTION,
         });
 
     this.state = {
@@ -390,6 +398,25 @@ export class CosmosRepository implements Repository {
       })
       .fetchAll();
     return resources[0] ? this.snapshots.remember(name, resources[0]) : null;
+  }
+
+  /** `readById` for many: point reads for those seen before, one query for all the rest. */
+  private async readByIds<T extends { id: string }>(name: 'orders' | 'listings', ids: readonly string[]): Promise<T[]> {
+    const wanted = [...new Set(ids)];
+    if (wanted.length === 0) return [];
+    const known = wanted.filter((id) => this.snapshots.whereIs(name, id) !== undefined);
+    const unknown = wanted.filter((id) => this.snapshots.whereIs(name, id) === undefined);
+    const [read, found] = await Promise.all([
+      Promise.all(known.map((id) => this.readById<T>(name, id))),
+      unknown.length === 0 ? Promise.resolve([] as T[]) : this.container(name)
+        .items.query<T>({
+          query: 'SELECT * FROM c WHERE ARRAY_CONTAINS(@ids, c.id)',
+          parameters: [{ name: '@ids', value: unknown }],
+        })
+        .fetchAll()
+        .then(({ resources }) => this.snapshots.rememberAll(name, resources)),
+    ]);
+    return [...read.filter((row): row is NonNullable<typeof row> => row !== null), ...found];
   }
 
   /**
@@ -2524,20 +2551,11 @@ export class CosmosRepository implements Repository {
    * query again for every item on a page of posts.
    */
   async listListingsByIds(ids: readonly string[]): Promise<Listing[]> {
-    const wanted = [...new Set(ids)];
-    const known = wanted.filter((id) => this.snapshots.whereIs('listings', id) !== undefined);
-    const unknown = wanted.filter((id) => this.snapshots.whereIs('listings', id) === undefined);
-    const [read, found] = await Promise.all([
-      Promise.all(known.map((id) => this.readById<Listing>('listings', id))),
-      unknown.length === 0 ? Promise.resolve([] as Listing[]) : this.container('listings')
-        .items.query<Listing>({
-          query: 'SELECT * FROM c WHERE ARRAY_CONTAINS(@ids, c.id)',
-          parameters: [{ name: '@ids', value: unknown }],
-        })
-        .fetchAll()
-        .then(({ resources }) => this.snapshots.rememberAll('listings', resources)),
-    ]);
-    return [...read.filter((listing): listing is Listing => listing !== null), ...found].map((listing) => settleDeal(listing));
+    return (await this.readByIds<Listing>('listings', ids)).map((listing) => settleDeal(listing));
+  }
+
+  async listOrdersByIds(ids: readonly string[]): Promise<Order[]> {
+    return this.readByIds<Order>('orders', ids);
   }
 
   async createListing(listing: Listing): Promise<Listing> {
@@ -2888,6 +2906,21 @@ export class CosmosRepository implements Repository {
   async saveSiteContent(content: SiteContent): Promise<SiteContent> {
     const { resource } = await this.container('siteContent').items.upsert<SiteContent>(content);
     return (resource as SiteContent | undefined) ?? content;
+  }
+
+  async claimSiteContent(content: SiteContent): Promise<SiteContent | null> {
+    for (let attempt = 0; attempt < 3; attempt += 1) {
+      try {
+        await this.container('siteContent').items.create<SiteContent>(content);
+        return null;
+      } catch (error) {
+        if (!isConflict(error)) throw error;
+      }
+      const there = await this.getSiteContent(content.id);
+      // Gone again between the two: free after all.
+      if (there) return there;
+    }
+    throw new Error(`${content.id} is too busy to claim right now. Try again.`);
   }
 
   async mutateSiteContent(id: string, change: (current: SiteContent | null) => SiteContent): Promise<SiteContent> {

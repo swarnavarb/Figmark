@@ -1,5 +1,6 @@
 import { randomUUID } from 'node:crypto';
-import { isThumbName, thumbNameOf, type BlobEntry, type PhotoScope, type PhotoStore, type PrivatePhotoInfo, type PublicPhotoInfo, type StoredPhoto, type StorageStatus } from './types.js';
+import { isThumbName, thumbNameOf, thumbType, type BlobEntry, type PhotoScope, type PhotoStore, type PrivatePhotoInfo, type PublicPhotoInfo, type StoredPhoto, type StorageStatus } from './types.js';
+import { loadWebp } from './webp.js';
 
 /**
  * Used when no storage account is configured.
@@ -41,12 +42,14 @@ export class MemoryPhotoStore implements PhotoStore {
     this.blobs.set(blobName, { bytes, contentType, createdAt, uploadedBy: uploadedBy ?? null, attachedTo: null });
     if (!thumb) return { blobName, url: this.urlFor(blobName)! };
     const small = thumbNameOf(blobName);
-    this.blobs.set(small, { bytes: thumb, contentType: 'image/jpeg', createdAt, uploadedBy: uploadedBy ?? null, attachedTo: null });
+    this.blobs.set(small, { bytes: thumb, contentType: thumbType(thumb), createdAt, uploadedBy: uploadedBy ?? null, attachedTo: null });
     return { blobName, url: this.urlFor(blobName)!, thumbUrl: this.urlFor(small)! };
   }
 
   async read(blobName: string): Promise<{ bytes: Uint8Array; contentType: string } | null> {
-    return this.blobs.get(blobName) ?? null;
+    const found = this.blobs.get(blobName) ?? null;
+    if (found?.contentType === 'image/webp') await loadWebp();
+    return found;
   }
 
   async publicInfo(blobName: string): Promise<PublicPhotoInfo | null> {

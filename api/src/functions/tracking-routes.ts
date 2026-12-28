@@ -13,6 +13,7 @@ import { isMultiple, methodOf, orderMoney } from '../../../shared/payments.js';
 import { lineCount, orderLines } from '../../../shared/pieces.js';
 import { AuthError, getAuthService } from '../auth/index.js';
 import { forwarderWorks } from '../service-access.js';
+import { listingsAt } from '../data/batch.js';
 import { getRepository } from '../data/index.js';
 import { StaleWriteError } from '../data/concurrency.js';
 import { followsItsLot, mapLimit, tellLot } from '../data/lot-view.js';
@@ -1202,7 +1203,26 @@ async function stepItem(request: HttpRequest, _context: InvocationContext) {
 
 /* ── What the buyer sees ───────────────────────────────────────────────── */
 
-/** The buyer's own items, grouped by the lot they travel in. */
+/** How many days an arrived purchase stays on the page before "Show older". */
+const ARRIVED_DAYS = 90;
+
+/** Arrived a while ago, with nothing left for the buyer to pay, answer or wait for. */
+function longDone(order: Order, buyerId: string, since: string): boolean {
+  if (order.status !== 'delivered' || order.updatedAt >= since) return false;
+  if (order.hold.state === 'held' || order.hold.state === 'disputed') return false;
+  if (orderMoney(order).outstandingMinor > 0) return false;
+  const actions = actionsFor(order, buyerId);
+  return !(['pay', 'pay_more', 'confirm'] as const).some((action) => actions.includes(action));
+}
+
+/**
+ * The buyer's own items, grouped by the lot they travel in.
+ *
+ * What arrived long ago and needs nothing is counted in `olderCount` rather
+ * than sent, unless asked for with `?history=all`: every page reads this for
+ * the cart's count, and a two-year buyer's whole past rode along each time. A
+ * lot with anything still open in it is kept whole.
+ */
 async function myItems(request: HttpRequest, _context: InvocationContext) {
   const auth = await getAuthService();
   const user = await auth.requireAuth(request);
@@ -1211,9 +1231,14 @@ async function myItems(request: HttpRequest, _context: InvocationContext) {
   // Settled first, so an item whose protection window ran out reads as
   // delivered here too, and not only on its own page.
   // A dispatch the seller can still take back has not happened yet here.
-  const orders = (await settleAll(await repository.listOrdersForBuyer(user.id), repository))
+  const everything = (await settleAll(await repository.listOrdersForBuyer(user.id), repository))
     .map((order) => asBuyerSees(order))
     .filter((order) => !isCancelledLike(order.status));
+  const since = new Date(Date.now() - ARRIVED_DAYS * 86_400_000).toISOString();
+  const older = new Set(request.query.get('history') === 'all' ? []
+    : everything.filter((order) => longDone(order, user.id, since)).map((order) => order.id));
+  const openLots = new Set(everything.filter((order) => inLot(order) && !older.has(order.id)).map((order) => order.lotId));
+  const orders = everything.filter((order) => !older.has(order.id) || (inLot(order) && openLots.has(order.lotId)));
   // One read per lot rather than one per item: three items in one lot are
   // one journey, and asking three times would be three chances to disagree.
   // Lots, their head-counts and the listings are read side by side, a few at
@@ -1233,7 +1258,7 @@ async function myItems(request: HttpRequest, _context: InvocationContext) {
       ]);
       return { lotId: order.lotId, lot, people };
     }),
-    mapLimit(listingIds, 8, (id) => repository.getListing(id)),
+    listingsAt(repository, listingIds),
   ]);
   const collected = new Set((owner?.collection ?? []).map((item) => item.orderId));
   const lots = new Map<string, Lot | null>(lotRows.map((row) => [row.lotId, row.lot]));
@@ -1386,7 +1411,8 @@ async function myItems(request: HttpRequest, _context: InvocationContext) {
   const rank = (kind: string) => (kind === 'awaiting' ? 0 : kind === 'lot' ? 1 : 2);
   rows.sort((a, b) => rank(a.kind) - rank(b.kind));
 
-  return json(200, { groups: rows });
+  /** Arrived purchases left out above, for "Show older". */
+  return json(200, { groups: rows, olderCount: everything.length - orders.length });
 }
 
 /* ── Registration ──────────────────────────────────────────────────────── */

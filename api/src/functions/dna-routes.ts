@@ -11,6 +11,8 @@ import { REVIEW_PHOTO_MAX, type Listing, type Order, type Post, type StoreReview
 import { reviewRevealed } from '../../../shared/orders.js';
 import { getAuthService } from '../auth/index.js';
 import { ratingRefusal } from '../rating-guard.js';
+import { listingsAt } from '../data/batch.js';
+import { mapLimit } from '../data/lot-view.js';
 import { getRepository } from '../data/index.js';
 import {
   addLink, deleteDna, dnaForItem, dnaForWant, dnaIndex, dnasForListing, dnasForPost, dnasLinked, findBackground, foldDna, getDna, isShown,
@@ -95,7 +97,7 @@ async function reviewsOf(repository: Repo, dna: ProductDna): Promise<StoreReview
 async function freshFor(repository: Repo, catalogue: Listing[], dnas: readonly ProductDna[], extra: Listing[] = []): Promise<Listing[]> {
   const ids = [...new Set(dnas.flatMap((dna) => dna.links.filter((entry) => entry.kind === 'listing').map((entry) => entry.id)))]
     .slice(0, LISTINGS_READ * 2);
-  const read = await Promise.all(ids.map((id) => repository.getListing(id).catch(() => undefined)));
+  const read = await listingsAt(repository, ids).catch((): (Listing | null | undefined)[] => []);
   const byId = new Map(catalogue.map((listing) => [listing.id, listing]));
   ids.forEach((id, at) => {
     const listing = read[at];
@@ -917,6 +919,11 @@ async function remove(request: HttpRequest, _context: InvocationContext) {
 async function thingsOf(repository: Repo, dna: ProductDna, byId: Map<string, Listing>): Promise<DnaThing[]> {
   const shops = new Map((await repository.listUsersByIds([...new Set(dna.links
     .filter((entry) => entry.kind === 'listing').map((entry) => entry.partition))])).map((user) => [user.id, user]));
+  // Posts and hunts have no read for several at once: side by side, a few at a time.
+  const posts = new Map(await mapLimit(dna.links.filter((entry) => entry.kind === 'post'), 8, async (entry) =>
+    [entry, await repository.getPost(entry.partition, entry.id).catch(() => null)] as const));
+  const wants = new Map(await mapLimit(dna.links.filter((entry) => entry.kind !== 'listing' && entry.kind !== 'post'), 8, async (entry) =>
+    [entry, await repository.getWant(entry.id, entry.partition).catch(() => null)] as const));
   const things: DnaThing[] = [];
   for (const entry of dna.links) {
     const base = { kind: entry.kind, id: entry.id, partition: entry.partition, piece: entry.piece ?? null, by: entry.by };
@@ -935,14 +942,14 @@ async function thingsOf(repository: Repo, dna: ProductDna, byId: Map<string, Lis
         onSale: item ? itemOnSale(item) : false,
       });
     } else if (entry.kind === 'post') {
-      const post = await repository.getPost(entry.partition, entry.id).catch(() => null);
+      const post = posts.get(entry);
       if (!post) continue;
       things.push({
         ...base, title: post.body.slice(0, 80) || 'A post', photoUrl: post.photoUrl ?? post.photoUrls?.[0] ?? null,
         photoBox: null, who: post.authorName ?? null, priceMinor: null, currency: 'INR', onSale: false,
       });
     } else {
-      const want = await repository.getWant(entry.id, entry.partition).catch(() => null);
+      const want = wants.get(entry);
       if (!want) continue;
       things.push({
         ...base, title: want.title, photoUrl: want.photoUrls?.[0] ?? null, photoBox: null, who: null,

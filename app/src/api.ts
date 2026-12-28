@@ -68,6 +68,7 @@ import type { BoardInfo, BoardScope, BoardView } from '@shared/boards';
 import type { CollectionGroup, CollectionItem, ShareEvent, ShareKind } from '@shared/models';
 import type { LearnDoc } from '@shared/learn';
 import { fetchOpening } from './askAgain';
+import { askOnce, onceFor } from './once';
 import type { AffiliateEarningStatus } from '@shared/affiliate';
 
 /** Somebody named on a screen, and the page their name opens. */
@@ -450,18 +451,20 @@ async function send<T>(path: string, init?: RequestInit): Promise<T> {
     throw new ApiRequestError(0, 'runaway_loop', 'Something on this screen kept repeating, so it was stopped. Reload the page.');
   }
   let response: Response;
+  const once = onceFor(method, path, init?.body);
   try {
     // A request that never answers must end, so a screen waiting on it can say
     // something instead of showing a spinner or nothing for ever.
     const give = init?.signal || method !== 'GET' ? null : new AbortController();
     const timer = give ? setTimeout(() => give.abort(), REQUEST_TIMEOUT_MS) : null;
     try {
-      response = await (method === 'GET' ? fetchOpening : fetch)(`/api${path}`, {
+      const ask = () => (method === 'GET' ? fetchOpening : fetch)(`/api${path}`, {
         credentials: 'same-origin',
-        headers: { 'Content-Type': 'application/json', ...(init?.headers ?? {}) },
         ...(give ? { signal: give.signal } : {}),
         ...init,
+        headers: { 'Content-Type': 'application/json', ...(init?.headers ?? {}), ...(once ? { 'Idempotency-Key': once.key } : {}) },
       });
+      response = once ? await askOnce(ask, once) : await ask();
     } finally {
       if (timer) clearTimeout(timer);
     }
@@ -593,6 +596,10 @@ export interface FeedResponse {
   complete?: boolean;
   /** Nothing matched the search as typed: these are close matches for it, typos allowed. */
   near?: boolean;
+  /** The last item this goes up to, while more may follow it. */
+  next?: string;
+  /** Only the part after what was asked for: added to what is held, not in place of it. */
+  more?: boolean;
 }
 
 export type { PreOrderView };
@@ -3584,6 +3591,21 @@ export function feedPath(params: Record<string, string | undefined>): string {
   return `/feed${suffix ? `?${suffix}` : ''}`;
 }
 
+/** What is held of the catalogue with the part that follows it, kept as if it had all been asked for at once. */
+export function withMore(held: FeedResponse, more: FeedResponse, path: string): FeedResponse {
+  const had = new Set(held.listings.map((listing) => listing.id));
+  const all = [...held.listings, ...more.listings.filter((listing) => !had.has(listing.id))];
+  const { more: _part, ...rest } = more;
+  const joined: FeedResponse = {
+    ...rest,
+    // What cannot be bought stays after everything that can.
+    listings: [...all.filter((listing) => !listing.ended), ...all.filter((listing) => listing.ended)],
+    categories: [...new Set([...held.categories, ...more.categories])].sort(),
+  };
+  answers.set(path, joined);
+  return joined;
+}
+
 /** The window event every Follow button listens to, so one follow shows everywhere on screen. */
 export const FOLLOW_EVENT = 'figmark:follow';
 export interface FollowEventDetail { key: string; following: boolean }
@@ -4173,7 +4195,9 @@ export const api = {
   /** Move one item on its own, or note something about it. Omit `to` to just note. */
   stepItem: (id: string, body: { to?: number; note?: string; at?: number; trackingId?: string; shipper?: string; undoOf?: string }) =>
     post<{ order: Order; undo?: UndoOffer & { to: number } }>(`/orders/${encodeURIComponent(id)}/step`, body),
-  myItems: () => request<{ groups: ItemGroup[] }>('/me/items'),
+  /** `history: 'all'` brings what arrived long ago too; without it, `olderCount` says how many were left out. */
+  myItems: (options: { history?: 'all' } = {}) =>
+    request<{ groups: ItemGroup[]; olderCount?: number }>(`/me/items${options.history ? '?history=all' : ''}`),
   /** Every pre-order waitlist this buyer is on: where they stand, or accepted and when to buy by. */
   myWaitlist: () => request<{ entries: MyWaitlistEntry[] }>('/me/waitlist'),
   /** Every waitlist in the shop that needs the seller: who is waiting, and who was accepted and has not paid. */

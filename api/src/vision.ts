@@ -2,6 +2,7 @@ import Anthropic from '@anthropic-ai/sdk';
 import { CATEGORIES } from '../../shared/catalog.js';
 import type { RegionBox } from '../../shared/models.js';
 import { config } from './config.js';
+import { logWarn } from './log.js';
 
 /**
  * What is in a photo, in the words a buyer would type into search.
@@ -179,7 +180,7 @@ async function askAbout(pictures: Picture[], system: string, schema: object, que
   } catch (error) {
     // A search that cannot read the photo still searches; the reason goes to
     // the log rather than to the shopper.
-    console.warn(`photo search: Claude could not describe the photo: ${error instanceof Error ? error.message : String(error)}`);
+    logWarn('Photo search: Claude could not describe the photo', error);
     return null;
   }
 }

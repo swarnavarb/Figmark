@@ -79,7 +79,8 @@ jobs:
           path: |
             app/dist
             api
-          retention-days: 5
+          # Long enough to roll back to after a quiet month.
+          retention-days: 30
 
       # The demo world, for the browser tests only: kept apart so nothing that
       # is deployed carries it.
@@ -126,7 +127,12 @@ jobs:
         working-directory: e2e
         run: |
           npm ci
-          npx playwright install --with-deps ${{ matrix.engine }}
+          # A download that hangs is started again rather than left to use up the job.
+          for try in 1 2 3; do
+            timeout 240 npx playwright install --with-deps ${{ matrix.engine }} && exit 0
+            echo "::warning::Installing the browser did not finish (try $try)."
+          done
+          exit 1
 
       - name: Use the app as people do
         working-directory: e2e
@@ -146,6 +152,7 @@ jobs:
     name: Deploy to Static Web Apps
     permissions:
       contents: read
+      actions: read # finding the last good build, to roll back to
     needs: [build, browsers]
     # main is the production branch: only a push to it, or a manual run of it,
     # deploys here. Other branches are built and verified above but never
@@ -200,14 +207,23 @@ jobs:
           production_branch: main
 
       - name: Check the site answers
+        id: check
         env:
           SITE: ${{ steps.deploy.outputs.static_web_app_url }}
         run: node scripts/check-live-site.mjs "$SITE"
+
+      - name: Put the last working version back
+        if: failure() && steps.check.outcome == 'failure'
+        uses: ./.github/actions/roll-back
+        with:
+          token: ${{ secrets.AZURE_STATIC_WEB_APPS_API_TOKEN }}
+          production_branch: main
 
   deploy_development:
     name: Deploy to Static Web Apps (development)
     permissions:
       contents: read
+      actions: read # finding the last good build, to roll back to
     needs: [build, browsers]
     # Every push to development deploys here: the production slot of the
     # development app (stapp-figuremarket-dev, the repository's token), the
@@ -243,14 +259,23 @@ jobs:
           production_branch: development
 
       - name: Check the site answers
+        id: check
         env:
           SITE: ${{ steps.deploy.outputs.static_web_app_url }}
         run: node scripts/check-live-site.mjs "$SITE"
+
+      - name: Put the last working version back
+        if: failure() && steps.check.outcome == 'failure'
+        uses: ./.github/actions/roll-back
+        with:
+          token: ${{ secrets.AZURE_STATIC_WEB_APPS_API_TOKEN }}
+          production_branch: development
 
   deploy_preview:
     name: Deploy to Static Web Apps (preview)
     permissions:
       contents: read
+      actions: read # finding the last good build, to roll back to
     needs: build
     # The preview branch only: a named branch environment on the development
     # app (the repository's token), at its own address beside the development
@@ -287,9 +312,18 @@ jobs:
           production_branch: development
 
       - name: Check the site answers
+        id: check
         env:
           SITE: ${{ steps.deploy.outputs.static_web_app_url }}
         run: node scripts/check-live-site.mjs "$SITE"
+
+      - name: Put the last working version back
+        if: failure() && steps.check.outcome == 'failure'
+        uses: ./.github/actions/roll-back
+        with:
+          token: ${{ secrets.AZURE_STATIC_WEB_APPS_API_TOKEN }}
+          deployment_environment: preview
+          production_branch: development
 
   # The timers. Static Web Apps' managed functions run HTTP triggers only, so
   # the same API build also goes to a plain Function App started from
@@ -302,7 +336,8 @@ jobs:
     permissions:
       contents: read
       id-token: write # Azure login over OIDC; no stored password
-    needs: [build, browsers]
+    # After the site, and only if it stayed: one put back must not get the newer clocks.
+    needs: [build, browsers, deploy]
     # Same branches as the Static Web Apps deploy above.
     if: >-
       vars.CLOCK_APP_PRODUCTION != '' &&
@@ -339,7 +374,8 @@ jobs:
     permissions:
       contents: read
       id-token: write # Azure login over OIDC; no stored password
-    needs: [build, browsers]
+    # After the site, and only if it stayed: one put back must not get the newer clocks.
+    needs: [build, browsers, deploy_development]
     if: >-
       vars.CLOCK_APP_DEVELOPMENT != '' &&
       github.event_name == 'push' && github.ref == 'refs/heads/development'

@@ -233,6 +233,8 @@ export interface Repository {
   getListing(id: string): Promise<Listing | null>;
   /** Several listings at once, in no promised order; an id with nothing behind it is left out. */
   listListingsByIds(ids: readonly string[]): Promise<Listing[]>;
+  /** The orders with these ids, in one read and in no order (see `ordersAt`). */
+  listOrdersByIds(ids: readonly string[]): Promise<Order[]>;
   createListing(listing: Listing): Promise<Listing>;
   /** Pushes a listing back up the feed. Returns false when rate-limited. */
   bumpListing(sellerId: string, listingId: string): Promise<boolean>;
@@ -574,6 +576,8 @@ export interface Repository {
   /** A page the operators write (the Learn guide), or null before anybody has saved one. */
   getSiteContent(id: string): Promise<SiteContent | null>;
   saveSiteContent(content: SiteContent): Promise<SiteContent>;
+  /** Write a document only if its id is free: null when it was, or the one already there. */
+  claimSiteContent(content: SiteContent): Promise<SiteContent | null>;
   /** Read, change and write back one document without losing a write made in between. */
   mutateSiteContent(id: string, change: (current: SiteContent | null) => SiteContent): Promise<SiteContent>;
   deleteSiteContent(id: string): Promise<void>;

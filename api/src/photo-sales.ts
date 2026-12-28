@@ -7,7 +7,7 @@ import { isFingerprinted, overlapOfBoxes, printsFor, printsOfPixels, storedPrint
 import { describedScore, onlyAlike, pictureLooksEach, pictureScore, type LearnedHash, type PictureLook } from './photo-search.js';
 import { thingsInPhoto, type ServerThing } from './photo-things.js';
 import { readingOrder } from '../../shared/photo-things.js';
-import { decodeJpeg, type Raw } from './storage/compress.js';
+import { canDecode, decodePhoto, type Raw } from './storage/compress.js';
 import { getPhotoStore } from './storage/index.js';
 import type { PhotoDescription } from './vision.js';
 import { readPicture, sharpSubject, type PictureKind, type PictureReading } from './photo-kind.js';
@@ -207,8 +207,8 @@ export function alreadyRead(_blobName: string, _vision: boolean): boolean {
  */
 async function scanItems(blobName: string, bytes: Uint8Array, contentType: string): Promise<ScannedItem[] | null> {
   let raw: Raw | null = null;
-  if (contentType === 'image/jpeg') {
-    try { raw = decodeJpeg(bytes); } catch { raw = null; }
+  if (canDecode(contentType)) {
+    try { raw = decodePhoto(bytes, contentType); } catch { raw = null; }
   }
   if (verdicts.size >= READINGS_MAX) verdicts.delete(verdicts.keys().next().value!);
   if (!raw) {

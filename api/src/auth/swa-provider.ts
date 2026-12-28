@@ -14,6 +14,7 @@ import { config } from '../config.js';
 import { AuthError } from './errors.js';
 import { toAuthUser } from './mock-provider.js';
 import type { AuthService } from './types.js';
+import { logError } from '../log.js';
 
 /**
  * The real-auth swap-in target.
@@ -61,7 +62,7 @@ export class StaticWebAppsAuthProvider implements AuthService {
 
   async requireAuth(request: HttpRequest): Promise<AuthUser> {
     if (!this.trust) {
-      console.error(
+      logError(
         'Sign-in is off: AUTH_MODE=swa trusts the x-ms-client-principal header, and this deployment has not said ' +
           'why it cannot be forged. Set SWA_PRINCIPAL_TRUST=managed or linked. See docs/AUTH.md.',
       );

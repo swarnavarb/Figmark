@@ -1,0 +1,49 @@
+name: Roll back
+description: >-
+  Puts back the last build of this branch that worked, after a deploy whose
+  site did not answer. The run still fails, so somebody looks at why.
+
+  The code goes back, the data does not: anything the failed version wrote
+  stays, which is why a change to stored data must be readable by the version
+  before it.
+inputs:
+  token:
+    description: The Static Web App's deployment token.
+    required: true
+  production_branch:
+    description: As the deploy had it.
+    required: true
+  deployment_environment:
+    description: As the deploy had it.
+    default: ''
+runs:
+  using: composite
+  steps:
+    - name: Find the last build that worked
+      shell: bash
+      env:
+        GH_TOKEN: ${{ github.token }}
+      run: bash scripts/last-good-build.sh rollback
+
+    - name: Deploy it
+      id: deploy
+      uses: Azure/static-web-apps-deploy@1a947af9992250f3bc2e68ad0754c0b0c11566c9 # v1
+      with:
+        azure_static_web_apps_api_token: ${{ inputs.token }}
+        repo_token: ${{ github.token }}
+        action: upload
+        app_location: rollback/app/dist
+        api_location: rollback/api
+        output_location: ''
+        skip_app_build: true
+        skip_api_build: true
+        deployment_environment: ${{ inputs.deployment_environment }}
+        production_branch: ${{ inputs.production_branch }}
+
+    - name: Check the site answers again
+      shell: bash
+      env:
+        SITE: ${{ steps.deploy.outputs.static_web_app_url }}
+      run: |
+        node scripts/check-live-site.mjs "$SITE"
+        echo "::warning::This version did not answer, so the last one that did was put back. Fix it and push again."

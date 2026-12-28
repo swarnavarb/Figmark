@@ -8,12 +8,13 @@ import {
 import { getRepository } from './data/index.js';
 import { hasPieces, isPieceSold, MAX_PIECES } from '../../shared/pieces.js';
 import { cropPixels, overlapOfBoxes, printsOfPixels } from './image-hash.js';
-import { decodeJpeg, encodeJpeg } from './storage/compress.js';
+import { canDecode, decodePhoto, encodeJpeg } from './storage/compress.js';
 import { sameProductInPhotos, visionAvailable } from './vision.js';
 import { everListed, findSales, onSale, textSales } from './photo-sales.js';
 import { isCardPost } from './photo-dna-gate.js';
 import { listingHashes, pictureLooks, type PictureLook } from './photo-search.js';
 import { getPhotoStore, ownPhotoName } from './storage/index.js';
+import { askOutside } from './outside.js';
 
 /**
  * Product DNA on the server: where each DNA is kept, how things are linked to
@@ -531,8 +532,8 @@ async function scanOf(listing: Listing, item: ListingItem): Promise<string[]> {
   if (!scan) {
     scan = (async () => {
       const photo = await (await getPhotoStore()).read(lead.blobName);
-      if (!photo || photo.contentType !== 'image/jpeg') return [];
-      const prints = printsOfPixels(decodeJpeg(photo.bytes), item.boxes);
+      if (!photo || !canDecode(photo.contentType)) return [];
+      const prints = printsOfPixels(decodePhoto(photo.bytes, photo.contentType), item.boxes);
       return prints?.regions.map((region) => region.imageHash) ?? [];
     })().catch(() => []);
     if (pieceScans.size > 2_000) pieceScans.delete(pieceScans.keys().next().value!);
@@ -550,8 +551,8 @@ async function pictureOf(listing: Listing, item: ListingItem): Promise<Picture |
   const photo = await (await getPhotoStore()).read(lead.blobName);
   if (!photo) return null;
   if (item.boxes.length === 0) return { bytes: photo.bytes, contentType: photo.contentType };
-  if (photo.contentType !== 'image/jpeg') return null;
-  return { bytes: encodeJpeg(cropPixels(decodeJpeg(photo.bytes), item.boxes[0]!), 85), contentType: 'image/jpeg' };
+  if (!canDecode(photo.contentType)) return null;
+  return { bytes: encodeJpeg(cropPixels(decodePhoto(photo.bytes, photo.contentType), item.boxes[0]!), 85), contentType: 'image/jpeg' };
 }
 
 /** Who looks at two pictures and says whether they are one product: Claude, unless a test says otherwise. */
@@ -1106,7 +1107,7 @@ export async function findBackground(repository: Repo, dna: ProductDna): Promise
 
   const headers = { 'User-Agent': 'Figmark/1.0 (product pages; https://figmark.in)', Accept: 'application/json' };
   const ask = async (url: string) => {
-    const response = await fetch(url, { headers, signal: AbortSignal.timeout(4000) });
+    const response = await askOutside('wikipedia', url, { headers }, 4000);
     return response.ok ? (await response.json()) as unknown : null;
   };
   try {

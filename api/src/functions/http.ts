@@ -6,9 +6,12 @@ import { AuthError } from '../auth/errors.js';
 import { BodyShapeError, withCheckedBody } from '../body-check.js';
 import { StaleWriteError } from '../data/concurrency.js';
 import { getRepository } from '../data/index.js';
+import { once } from '../once.js';
 import { readBackstop, writeBackstop } from '../rate-limit.js';
 import { syncRouteWords } from '../route-library.js';
 import { startTiming } from '../start-times.js';
+import { answered, flushTimes } from '../latency.js';
+import { logError, newRequestId, requestId, shortId, withRequestId } from '../log.js';
 
 /**
  * JSON response with optional Set-Cookie values.
@@ -124,7 +127,7 @@ export function toErrorResponse(err: unknown, context: InvocationContext): HttpR
   // A body of the wrong shape, on a route that does not answer that itself.
   if (err instanceof BodyShapeError) return error(400, 'invalid_body', err.message);
 
-  context.error('Unhandled error in request handler', err);
+  logError('Unhandled error in request handler', err, { route: context.functionName });
 
   // A 404 escaping to here came from a query, not a point read - those are
   // caught where they are made - so the container itself is absent. That is a
@@ -138,7 +141,8 @@ export function toErrorResponse(err: unknown, context: InvocationContext): HttpR
     );
   }
 
-  return error(500, 'internal_error', 'Something went wrong. Please try again.');
+  const id = requestId();
+  return error(500, 'internal_error', `Something went wrong. Please try again.${id ? ` (Ref ${shortId(id)})` : ''}`);
 }
 
 /**
@@ -311,16 +315,34 @@ export function handler<Args extends unknown[]>(
   return async (...args) => {
     // Called from inside another route: answer as before, for that route to read.
     if (answering.getStore()) return answer(...args);
+    const from = performance.now();
+    const context = args[args.length - 1] as InvocationContext | undefined;
+    const id = newRequestId(context);
+    const response = await withRequestId(id, () => outermost(args));
+    // Only what the runtime runs: a test calling a route by hand is not an answer to anybody.
+    if (context?.functionName) {
+      const method = ((args[0] as { method?: string } | undefined)?.method ?? 'GET').toUpperCase();
+      withRequestId(id, () => answered(context.functionName, method, response.status ?? 200, performance.now() - from));
+      void getRepository().then((repository) => flushTimes(repository)).catch(() => undefined);
+    }
+    const timing = startTiming();
+    if (!context?.functionName && !timing) return compressed(args[0], response);
+    const headers = new Headers(response.headers as ConstructorParameters<typeof Headers>[0]);
+    headers.set('X-Request-Id', id);
+    if (timing) headers.set('Server-Timing', timing);
+    return compressed(args[0], { ...response, headers });
+  };
+
+  async function outermost(args: [...Args, InvocationContext]): Promise<HttpResponseInit> {
     const tooMany = readCeiling(args[0]);
     if (tooMany) return tooMany;
     const sized = await measured(args[0]);
     if (sized === null) return error(413, 'body_too_large', 'That is more than Figmark accepts in one go. Send something smaller.');
     // Only what came over the network: a route calling another keeps the request it made, which a batch is known by.
-    const response = await answering.run(true, () => answer(...([withCheckedBody(sized), ...args.slice(1)] as unknown as typeof args)));
-    const timing = startTiming();
-    if (!timing) return compressed(args[0], response);
-    const headers = new Headers(response.headers as ConstructorParameters<typeof Headers>[0]);
-    headers.set('Server-Timing', timing);
-    return compressed(args[0], { ...response, headers });
-  };
+    return answering.run(true, () => {
+      const request = withCheckedBody(sized);
+      const work = () => answer(...([request, ...args.slice(1)] as unknown as typeof args));
+      return once(request as HttpRequest, work).catch((err: unknown) => toErrorResponse(err, args[args.length - 1] as InvocationContext));
+    });
+  }
 }

@@ -8,6 +8,7 @@ import { notifyOperators } from './community.js';
 import type { getRepository } from './data/index.js';
 import { notify } from './functions/notify.js';
 import { noteWarningSent } from './ops-inbox.js';
+import { logError } from './log.js';
 
 /**
  * Noting repeated behaviour outside shop orders, and saying so once it is a
@@ -123,7 +124,7 @@ export async function noteHabit(repository: Repo, userId: string | null | undefi
       });
     }
   } catch (err) {
-    console.error(`Could not note ${note.kind}:`, err);
+    logError('Could not note a habit', err, { kind: note.kind });
   }
 }
 
@@ -134,7 +135,7 @@ export async function forgetHabit(repository: Repo, userId: string, kind: HabitK
     if (!(await loadHabits(repository, userId)).events[kind]?.some((row) => row.ref === ref)) return;
     await changeHabits(repository, userId, (record) => dropHabit(record, kind, ref));
   } catch (err) {
-    console.error(`Could not clear ${kind}:`, err);
+    logError('Could not clear a habit', err, { kind });
   }
 }
 
@@ -202,7 +203,7 @@ export async function tipReviewer(repository: Repo, authorId: string, stars: num
       link: '/purchases',
     });
   } catch (err) {
-    console.error('Could not check for a feedback tip:', err);
+    logError('Could not check for a feedback tip', err);
   }
 }
 
@@ -224,6 +225,6 @@ export async function watchPageRatings(
       detail: `${store.name} got ${burst.count} ${burst.stars}-star page ratings in ${limits.burstHours} hours, ${burst.fresh} from accounts under ${limits.newAccountDays} days old.`,
     }, now);
   } catch (err) {
-    console.error('Could not check page ratings:', err);
+    logError('Could not check page ratings', err);
   }
 }

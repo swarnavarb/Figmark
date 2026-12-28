@@ -13,6 +13,7 @@ import { mapLimit } from './data/lot-view.js';
 import { loadFeeIndex, loadPricing } from './billing.js';
 import { notify } from './functions/notify.js';
 import { bumpOpsStat, noteWarningSent, resolveOpsAlerts } from './ops-inbox.js';
+import { logError } from './log.js';
 
 /**
  * Warning signs, checked when something that counts happens: a payment claim
@@ -345,7 +346,7 @@ export async function settleUnpaidHolds(repository: Repo, order: Order): Promise
     await tellHoldsBought(repository, order.buyerId, order.itemName);
   } catch (err) {
     // Looked for again when the shop confirms the money, or they open the bell.
-    console.error('Could not clear an unpaid warning after a purchase:', err);
+    logError('Could not clear an unpaid warning after a purchase', err);
   }
 }
 
@@ -394,7 +395,7 @@ export async function settlePieceHolds(repository: Repo, userId: string, pieceId
     await repository.updateUser({ ...user, unpaidHolds: (user.unpaidHolds ?? []).map((hold) => (mine(hold) ? { ...hold, boughtAt } : hold)) });
     await tellHoldsBought(repository, userId, title);
   } catch (err) {
-    console.error('Could not clear an unpaid artwork after a purchase:', err);
+    logError('Could not clear an unpaid artwork after a purchase', err);
   }
 }
 
@@ -422,7 +423,7 @@ export async function catchUpUnpaidHolds(repository: Repo, userId: string, now =
     await answerStandingWarning(repository, userId, paid, now);
   } catch (err) {
     caughtUp.delete(userId); // Looked for again next time.
-    console.error('Could not look back over unpaid warnings:', err);
+    logError('Could not look back over unpaid warnings', err);
   }
 }
 

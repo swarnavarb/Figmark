@@ -47,7 +47,10 @@ const { sendEmail, emailUsage, EmailUnavailableError } = await import(new URL('v
 const { MemoryRepository } = await import(new URL('data/memory-repository.js', dist));
 
 let passed = 0;
+const { forgetCircuits } = await import(new URL('outside.js', dist));
 const check = async (name, fn) => {
+  // Each check starts with every provider answering: smoke-outside.mjs is where one is left alone.
+  forgetCircuits();
   await fn();
   passed += 1;
   console.log(`  ok  ${name}`);
@@ -123,7 +126,13 @@ await check('a provider that never answers is given up on, whichever it is, and 
   // Not taken out for the day, and nothing counted that was not sent.
   const usage = await emailUsage(fresh, day);
   assert.deepEqual(usage.map((entry) => [entry.today, entry.exhaustedToday]), [[0, null], [1, null], [1, null]]);
-  assert.equal(await sendEmail(fresh, message('back@x.example'), day), 'brevo');
+  // Three in a row left unanswered: it is not waited on again until it has rested, then it is first once more.
+  waits.length = 0;
+  assert.equal(await sendEmail(fresh, message('soon@x.example'), day), 'mailjet');
+  assert.equal(waits.length, 1, 'only the one that sent was asked');
+  const realNow = Date.now;
+  Date.now = () => realNow() + 31_000;
+  try { assert.equal(await sendEmail(fresh, message('back@x.example'), day), 'brevo'); } finally { Date.now = realNow; }
 });
 
 await check('monthly allowances carry across days and reset with the month', async () => {

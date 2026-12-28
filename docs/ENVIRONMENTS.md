@@ -298,3 +298,14 @@ send email from it.
 Every release must work with the data the release before it wrote: add
 fields, and remove old ones a release later. The API brings stored data up to
 date on start-up, and rolling the code back does not roll the data back.
+
+## When a deploy goes wrong
+
+After each deploy the workflow asks the site whether it answers. If it does
+not, the last build of that branch that did is put back (the "Put the last
+working version back" step, `.github/actions/roll-back`). The run still fails,
+so somebody looks at why, and the clock app is left on its old version too.
+
+That catches a version that will not start or cannot reach its data, not one
+that answers wrongly. To go back from one of those, revert the commit and push.
+Builds are kept 30 days; with none left nothing is put back, and the run says so.

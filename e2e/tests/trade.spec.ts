@@ -6,7 +6,13 @@ const named = () => `Test figure ${test.info().project.name} ${Date.now()}`;
 /** Arjun puts an item up for ₹450 and lands on its page. */
 async function list(arjun: Page, title: string) {
   await arjun.goto('/sell');
+  const stored = arjun.waitForResponse((response) => response.url().endsWith('/api/uploads') && response.request().method() === 'POST');
   await arjun.locator('input[type=file]').first().setInputFiles(PHOTO);
+  // Chrome makes the photo a WebP; Safari cannot, and sends a JPEG. The small copy is a WebP from either.
+  const kind = test.info().project.name === 'android-chrome' ? 'webp' : 'jpg';
+  const { url, thumbUrl } = await (await stored).json() as { url: string; thumbUrl: string };
+  expect(url).toMatch(new RegExp(`\\.${kind}$`));
+  expect((await arjun.request.get(thumbUrl)).headers()['content-type']).toBe('image/webp');
   await arjun.getByRole('textbox', { name: 'Title' }).fill(title);
   // The photo is scanned on the phone first, with no way past it: 15 seconds and
   // more in Safari's engine on a CI machine.
@@ -22,10 +28,32 @@ async function list(arjun: Page, title: string) {
   await expect(arjun).toHaveURL(/\/listing\//);
 }
 
+/**
+ * The next order reaches Figmark, and its answer is lost on the way back. The
+ * app sends it again with the same key, and is given the order already placed.
+ */
+async function loseFirstOrder(page: Page) {
+  const keys: (string | undefined)[] = [];
+  const placed: string[] = [];
+  await page.route((url) => url.pathname === '/api/orders', async (route) => {
+    if (route.request().method() !== 'POST') return route.fallback();
+    keys.push(route.request().headers()['idempotency-key']);
+    const response = await route.fetch();
+    const { order } = await response.json() as { order: { id: string } };
+    placed.push(order.id);
+    if (keys.length === 1) return route.abort('connectionreset');
+    expect(keys[0], 'the same key both times').toBeTruthy();
+    expect(keys[1]).toBe(keys[0]);
+    expect(placed[1], 'one order, not two').toBe(placed[0]);
+    return route.fulfill({ response });
+  });
+}
+
 /** Meera buys what is at `item`, pays Arjun directly and says so. Resolves to the order's address. */
-async function buy(meera: Page, item: string, title: string): Promise<string> {
+async function buy(meera: Page, item: string, title: string, lost = false): Promise<string> {
   await meera.goto(item);
   await expect(meera.getByRole('heading', { name: title })).toBeVisible();
+  if (lost) await loseFirstOrder(meera);
   await meera.getByRole('button', { name: /^Buy now/ }).click();
   await expect(meera).toHaveURL(/\/order\//);
   await meera.getByRole('button', { name: /^Buy directly/ }).click();
@@ -79,7 +107,7 @@ test('a payment the shop says never came can be disputed at once', async ({ brow
   const words = 'I sent it by UPI this morning, please check your account again.';
   const [arjun, meera] = await Promise.all([person(browser, ARJUN, faults), person(browser, MEERA, faults)]);
   await list(arjun, title);
-  const order = await buy(meera, new URL(arjun.url()).pathname, title);
+  const order = await buy(meera, new URL(arjun.url()).pathname, title, true);
 
   await test.step('Arjun says it did not arrive', async () => {
     await arjun.goto(order);

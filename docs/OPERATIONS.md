@@ -101,6 +101,37 @@ The API logs every unhandled error, and browsers report theirs to
 `POST /api/client-errors`, which logs them as `Client error: {…}`. Both reach
 Application Insights.
 
+**Finding one request.** Every answer carries `X-Request-Id`, and the message
+of an unexpected failure ends with the start of it: `(Ref 0a1b2c3d)`. Its log
+lines are JSON with that id in `requestId`:
+
+```kusto
+union requests, traces, exceptions
+| where operation_Id == "<id>" or message has "0a1b2c3d" or tostring(customDimensions.InvocationId) == "<id>"
+| order by timestamp asc
+```
+
+Failures, reads over 2 seconds and every write get a line with the route,
+method, status and time taken; quick reads do not. Never the query string, the
+body or who asked.
+
+**How fast the site is.** The console's Action centre shows a Speed line: the
+P95 (what 95 answers in 100 beat) for today and yesterday, with the slowest
+routes when it is over 2 seconds. It is counted by the API itself
+(`api/src/latency.ts`), so it needs no Application Insights, and it leaves out
+the time Azure takes to start a new copy and the network. For those too:
+
+```kusto
+requests | where timestamp > ago(1d)
+| summarize answers = count(), p50 = percentile(duration, 50), p95 = percentile(duration, 95) by name
+| order by p95 desc
+```
+
+**Outside services that are down.** After three failures in a row a service
+(email, WhatsApp, captcha, AI and the rest) is left alone for 30 seconds and
+its fallback used at once (`api/src/outside.ts`). It logs
+`An outside service is not answering`, with the service's name.
+
 Create, in Application Insights for the Static Web App:
 
 1. **Availability test**: standard test, `GET https://your-domain/api/health`,
@@ -115,6 +146,16 @@ Create, in Application Insights for the Static Web App:
    `Total Requests` filtered to `StatusCode = 429`, more than 0 for 5 minutes.
 
 Send all of them to an action group that pages a person, not only an inbox.
+
+### Work done behind an answer
+
+Telling a shop's followers about an announcement, and the email that warns an
+old address its account moved, are written down as `job-…` rows in
+`siteContent` and started at once. What does not finish is picked up by the
+clock app within five minutes and tried six times over about seventeen hours.
+`A job was given up` in the logs names one that never worked. A new kind of job
+is a function in `api/src/job-kinds.ts` and a call to `runLater`. Emailed codes
+stay in the request, so whoever is waiting for one hears if it did not go.
 
 ## 5. Load test
 

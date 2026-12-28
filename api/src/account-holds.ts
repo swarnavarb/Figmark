@@ -9,6 +9,7 @@ import { STORE_KINDS, storeOf } from '../../shared/service-stores.js';
 import { refundPending, refundToSend, type StudioRefund } from '../../shared/studio-refund.js';
 import { statementFor } from './billing.js';
 import { simulatedMoneyAllowed } from './simulated-money.js';
+import { ordersAt } from './data/batch.js';
 import type { getRepository } from './data/index.js';
 import { giftsFrom } from './functions/billing-routes.js';
 
@@ -173,7 +174,7 @@ export async function accountHolds(repository: Repo, id: string, now = Date.now(
   const credit = refundCredit(owner?.storeCredits, () => true)
     + bought.flatMap((order) => order.credits ?? []).filter((entry) => entry.status === 'held').reduce((sum, entry) => sum + creditLeft(entry), 0);
   if (credit > 0) owed.push(`You have ${rupees(credit)} of refund money kept as store credit.`);
-  const earned = (await Promise.all((owner?.affiliateOrderIds ?? []).map((orderId) => repository.getOrder(orderId))))
+  const earned = (await ordersAt(repository, owner?.affiliateOrderIds ?? []))
     .filter((order): order is Order => Boolean(order && order.affiliate?.referrerId === id && ['pending', 'earned'].includes(affiliateStatus(order))))
     .reduce((sum, order) => sum + affiliateCommissionMinor(order), 0);
   if (earned > 0) owed.push(`You are owed ${rupees(earned)} in commission that has not been paid to you yet.`);
