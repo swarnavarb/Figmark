@@ -515,13 +515,27 @@ export function DnaTile({ summary, index = 0 }: { summary: DnaSummary; index?: n
   );
 }
 
-/** Discover's row of products people are after. Draws nothing until there are some. */
-export function DnaRail({ category, onAll }: { category?: string | null; onAll: () => void }) {
-  const [products, setProducts] = useState<DnaSummary[]>([]);
-  const story = useStory('lab');
+/**
+ * The products DnaRail shows: null until the first answer, empty when they
+ * could not be read. Asked for by the page rather than by the rail, so they
+ * come with the page's other reads and not after the posts are on screen.
+ */
+export function useDnaTrending(category: string | null, on: boolean): DnaSummary[] | null {
+  const [products, setProducts] = useState<DnaSummary[] | null>(null);
   useEffect(() => {
-    void api.dnaTrending(category).then((answer) => setProducts(answer.products.slice(0, 12))).catch(() => undefined);
-  }, [category]);
+    if (!on) return undefined;
+    let alive = true;
+    void api.dnaTrending(category)
+      .then((answer) => { if (alive) setProducts(answer.products.slice(0, 12)); })
+      .catch(() => { if (alive) setProducts((was) => was ?? []); });
+    return () => { alive = false; };
+  }, [category, on]);
+  return products;
+}
+
+/** Discover's row of products people are after. Draws nothing until there are some. */
+export function DnaRail({ products, onAll }: { products: DnaSummary[]; onAll: () => void }) {
+  const story = useStory('lab');
   if (products.length < 2) return null;
   return (
     <section ref={story.ref} className={`dnak__rail ${story.className}`} aria-label="Products">
