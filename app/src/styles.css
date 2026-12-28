@@ -5918,6 +5918,7 @@ html:has(.shell--room), html:has(.shell--room) body { overscroll-behavior-y: non
 .qloot__endedfoot > span:last-child { display: inline-flex; align-items: center; gap: 4px; }
 .qloot--ended-sold .qloot__endedfoot > span:first-child { color: #F87171; }
 .qloot--ended-reserved .qloot__endedfoot > span:first-child { color: var(--warn); }
+.qloot--ended-closed .qloot__endedfoot > span:first-child { color: var(--violet-text); }
 
 /* A tap lights the card in its own colour, from the bottom up and round the
    edge. It comes on at once and goes slowly, so a quick tap is seen too. */

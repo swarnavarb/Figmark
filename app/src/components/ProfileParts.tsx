@@ -391,7 +391,7 @@ export function StoreLevelCard({ level, stickers, page = null, whose = 'theirs',
 
 /* ── The shelf ─────────────────────────────────────────────────────────── */
 
-const STAMPS = { reserved: 'Reserved', sold: 'Sold out', expired: 'Expired' } as const;
+const STAMPS = { reserved: 'Reserved', closed: 'Bookings closed', sold: 'Sold out', expired: 'Expired' } as const;
 
 export function ShelfCard({ listing, index }: { listing: PublicProfile['listings'][number]; index: number }) {
   const over = listing.state !== 'active';
@@ -426,7 +426,7 @@ export function ShelfCard({ listing, index }: { listing: PublicProfile['listings
  * rather than a bare card stretched to its neighbour's height.
  */
 export function EndedLootCard({ listing, index }: { listing: PublicProfile['listings'][number]; index: number }) {
-  const state = listing.state === 'sold' || listing.state === 'reserved' ? listing.state : 'expired';
+  const state = listing.state === 'active' ? 'expired' : listing.state;
   return (
     <Link to={`/listing/${listing.id}`} style={{ ['--i' as string]: Math.min(index, 12) }}
       className={`qloot qloot--plain qloot--ended qloot--ended-${state}`}>
@@ -439,10 +439,11 @@ export function EndedLootCard({ listing, index }: { listing: PublicProfile['list
         <span className="qloot__price qloot__price--ended">{formatMoney(listing.priceMinor, listing.currency)}</span>
         <span className="qloot__meta">
           {state === 'reserved' ? 'Reserved - the shop is checking a payment'
+            : state === 'closed' ? 'Pre-order - not taking new bookings'
             : state === 'sold' ? 'Sold out - ask the shop about a restock' : 'Ended - no longer on sale'}
         </span>
         <span className="qloot__foot qloot__endedfoot">
-          <span>{STAMPS[state]}</span>
+          <span>{state === 'closed' ? 'Closed' : STAMPS[state]}</span>
           <span><Icon name="heart" size={12} /> {formatCount(listing.likeCount)}</span>
         </span>
       </div>
