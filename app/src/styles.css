@@ -595,10 +595,11 @@ code, kbd, samp, pre {
 
 .shell { position: relative; min-height: 100vh; min-height: 100dvh; display: flex; flex-direction: column; }
 /* The header's colour carries on into the page as a little light under it, so
-   the top of a page is lit by its section rather than flat black. Starts below
-   the header: the strip under a phone's clock has to stay one plain colour. */
+   the top of a page is lit by its section rather than flat black. Starts behind
+   the header, whatever its height, so no edge shows; and below the strip under
+   a phone's clock, which has to stay one plain colour. */
 .shell:not(.shell--social, .shell--room)::before {
-  content: ''; position: absolute; z-index: -1; inset: var(--nav-h) 0 auto; height: 420px; pointer-events: none;
+  content: ''; position: absolute; z-index: -1; inset: calc(env(safe-area-inset-top, 0px) + 32px) 0 auto; height: 450px; pointer-events: none;
   background:
     radial-gradient(75% 100% at 18% 0%, rgb(var(--top-rgb) / 0.13), transparent 72%),
     radial-gradient(60% 80% at 92% 0%, rgba(124, 58, 237, 0.12), transparent 72%);
