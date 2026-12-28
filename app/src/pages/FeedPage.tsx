@@ -1,4 +1,5 @@
 import { advanceLabel, hasAdvance } from '@shared/payments';
+import { LoadsMore } from '../components/LoadsMore';
 import { ProBadge } from '../components/ProBadge';
 import { HeartPop, PixelHeart } from '../components/PixelHeart';
 import { ShippingChip, WholesaleChip } from '../components/OfferChips';
@@ -249,7 +250,7 @@ export function useCatalog() {
     return { listings, categories: [...new Set(listings.map((l) => l.category))].sort(), followedSellerIds: [] };
   }, [photoFound, group, category, condition, type, size, authenticity, kind, maxPrice, minPrice, minTrust, maxDays, sort]);
 
-  // How many pages of the catalogue are asked for: "Show more" adds one, and
+  // How many pages of the catalogue are asked for: reaching the end adds one, and
   // any change of filter starts again from the first.
   const [pages, setPages] = useState(() => pagesLeft.get(params.toString()) ?? 1);
   const filters = `${search}|${group}|${category}|${condition}|${type}|${size}|${authenticity}|${kind}|${sort}|${maxPrice}|${minPrice}|${minTrust}|${maxDays}`;
@@ -258,7 +259,11 @@ export function useCatalog() {
     setPagesFor(filters);
     setPages(1);
   }
-  const showMore = useCallback(() => setPages((count) => Math.min(CATALOG_MAX_PAGES, count + 1)), []);
+  // A part that did not arrive is asked for again, rather than the one after it.
+  const [attempt, setAttempt] = useState(0);
+  const showMore = useCallback(() => (error
+    ? setAttempt((count) => count + 1)
+    : setPages((count) => Math.min(CATALOG_MAX_PAGES, count + 1))), [error]);
   const viewKey = params.toString();
   useEffect(() => {
     if (pages > 1) pagesLeft.set(viewKey, pages);
@@ -276,7 +281,7 @@ export function useCatalog() {
     const known = lastRead<FeedResponse>(feedPath(query));
     if (known) setData(known);
     setLoading(true);
-    // "Show more" asks only for what follows the list on screen.
+    // The next part asks only for what follows the list on screen.
     const after = pages > 1 && !known && shownRef.current?.filters === filters ? shownRef.current.next : undefined;
     void api
       .feed({ ...query, after })
@@ -292,7 +297,7 @@ export function useCatalog() {
       cancelled = true;
     };
   // eslint-disable-next-line react-hooks/exhaustive-deps -- every filter the query is built from is listed
-  }, [photoId, search, group, category, condition, type, size, authenticity, kind, sort, maxPrice, minPrice, minTrust, maxDays, pages]);
+  }, [photoId, search, group, category, condition, type, size, authenticity, kind, sort, maxPrice, minPrice, minTrust, maxDays, pages, attempt]);
 
   /** Back to the ordinary catalogue, with the filters as they are. */
   const clearPhoto = useCallback(() => {
@@ -365,7 +370,7 @@ export function useCatalog() {
   return {
     params, setParams, data: photoId ? photoData : data, error, loading, setData,
     // More to come: the server said this is not every match, and there is room to ask for more.
-    canShowMore: !photoId && data?.complete === false && !data.near && pages < CATALOG_MAX_PAGES, showMore,
+    canShowMore: !photoId && data?.complete === false && !data.near && (pages < CATALOG_MAX_PAGES || loading || error !== null), showMore,
     search, group, category, condition, type, size, authenticity, kind, sort, maxPrice, minPrice, minTrust, maxDays,
     photo, clearPhoto, photoItems, photoRegion, pickRegion, photoSuggested, takeScan,
     toggle, chooseGroup, chooseKind, set, activeFilters,
@@ -735,11 +740,7 @@ export function FeedPage() {
         </div>
       )}
       {drawn >= shown.length && canShowMore && (
-        <div className="qgrid__showmore">
-          <button type="button" className="btn btn--ghost" onClick={showMore} disabled={loading}>
-            {loading ? 'Loading…' : 'Show more'}
-          </button>
-        </div>
+        <LoadsMore onReach={showMore} busy={loading} failed={error !== null} ahead={2000} />
       )}
       </>
       )}
