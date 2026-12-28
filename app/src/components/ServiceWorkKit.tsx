@@ -29,6 +29,7 @@ import { formatMoney, timeAgo } from '../format';
 import { EmptyState, ErrorNotice, Icon, Modal } from './ui';
 import { JobFee } from './Billing';
 import { Spinner } from './Spinner';
+import { DecimalInput } from './DecimalInput';
 import { MoneyInput, Picture } from './StoreKit';
 import { markSeen } from './channelSeen';
 import { Lightbox } from './Lightbox';
@@ -253,8 +254,8 @@ function DimensionsInput({ value, onChange }: { value: Dimensions | null; onChan
     <span className="svk-dims">
       {(['l', 'w', 'h'] as const).map((side, index) => (
         <span key={side} className="svk-dims__cell">
-          <input inputMode="decimal" value={d[side] || ''} placeholder={['L', 'W', 'H'][index]} aria-label={['Length', 'Width', 'Height'][index]}
-            onChange={(e) => onChange({ ...d, [side]: Number(e.target.value) || 0 })} />
+          <DecimalInput value={d[side]} placeholder={['L', 'W', 'H'][index]} aria-label={['Length', 'Width', 'Height'][index]}
+            onChange={(next) => onChange({ ...d, [side]: next })} />
           {index < 2 && <span aria-hidden="true">×</span>}
         </span>
       ))}
@@ -297,7 +298,7 @@ export function FieldInput({ field, value, onChange }: { field: ServiceFormField
     case 'longtext':
       return <label className="field">{label}{hint}<textarea rows={3} value={(value as string) ?? ''} onChange={(e) => onChange(e.target.value)} /></label>;
     case 'number':
-      return <label className="field">{label}{hint}<DecimalInput value={value as number | null} onChange={onChange} /></label>;
+      return <label className="field">{label}{hint}<DecimalInput value={value as number | null} onChange={(next) => onChange(next || null)} /></label>;
     case 'date':
       return <label className="field">{label}{hint}<input type="date" value={(value as string) ?? ''} onChange={(e) => onChange(e.target.value)} /></label>;
     default:
@@ -314,21 +315,6 @@ export function FormFields({ fields, answers, onChange }: { fields: ServiceFormF
         </div>
       ))}
     </div>
-  );
-}
-
-/**
- * A number field that keeps what is typed - "3." on the way to "3.2" - and
- * reports the number. Reading it straight back from the number drops the point.
- */
-function DecimalInput({ value, onChange }: { value: number | null; onChange: (next: number | null) => void }) {
-  const [text, setText] = useState(value ? String(value) : '');
-  return (
-    <input inputMode="decimal" value={text} onChange={(e) => {
-      const next = e.target.value.replace(',', '.').replace(/[^0-9.]/g, '');
-      setText(next);
-      onChange(Number(next) || null);
-    }} />
   );
 }
 
@@ -1210,8 +1196,8 @@ function BillForm({ request, busy, onSend }: {
       <div className="field"><span>Box (cm) · if charged by size</span>
         <span className="svk-billform__box">
           {(['l', 'w', 'h'] as const).map((side) => (
-            <input key={side} inputMode="numeric" aria-label={side === 'l' ? 'Length' : side === 'w' ? 'Width' : 'Height'} placeholder={side.toUpperCase()}
-              value={box[side] || ''} onChange={(e) => setBox({ ...box, [side]: Number(e.target.value) || 0 })} />
+            <DecimalInput key={side} aria-label={side === 'l' ? 'Length' : side === 'w' ? 'Width' : 'Height'} placeholder={side.toUpperCase()}
+              value={box[side]} onChange={(next) => setBox({ ...box, [side]: next })} />
           ))}
         </span>
       </div>

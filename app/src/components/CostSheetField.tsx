@@ -11,6 +11,7 @@ import { formatMoney, formatRupees } from '../format';
 import { STAGE_TONES } from './stageTones';
 import { CalcIcon } from './CalcIcon';
 import { InfoTip } from './InfoTip';
+import { DecimalInput } from './DecimalInput';
 
 import '../styles/FloatingCalc.css';
 import { Select } from './Select';
@@ -170,9 +171,8 @@ function CostSheetOpen({ value, onChange, sellingPriceMinor, shop, collapsible =
           </Select>
           <label className="pc__stepamt">
             <span>₹</span>
-            <input type="number" inputMode="decimal" min={0} step={0.01} aria-label="Amount per item"
-              value={step.amountMinor ? step.amountMinor / 100 : ''} placeholder="0"
-              onChange={(e) => change(at, { amountMinor: Math.round((Number(e.target.value) || 0) * 100) })} />
+            <DecimalInput aria-label="Amount per item" value={step.amountMinor / 100} placeholder="0"
+              onChange={(amount) => change(at, { amountMinor: Math.round(amount * 100) })} />
           </label>
           <button type="button" className="btn btn--ghost btn--sm" aria-label={`Remove ${step.label}`}
             onClick={() => setSteps(steps.filter((_, index) => index !== at))}>✕</button>
@@ -222,19 +222,18 @@ export function CalcInputs({ template, input, onChange, withSelling = false, sho
 }) {
   const set = (patch: Partial<ProfitInput>) => onChange({ ...input, ...patch });
   const sized = template.lines.some((line) => line.enabled && line.kind === 'per_kg' && line.volumetric);
-  const num = (label: string, value: number | undefined, patch: (value: number) => Partial<ProfitInput>, step = 0.01) => (
+  const num = (label: string, value: number | undefined, patch: (value: number) => Partial<ProfitInput>) => (
     <label className="field">
       <span>{label}</span>
-      <input type="number" inputMode="decimal" min={0} step={step} value={value ? value : ''} placeholder="0"
-        onChange={(e) => set(patch(e.target.value === '' ? 0 : Number(e.target.value)))} />
+      <DecimalInput value={value ?? 0} placeholder="0" onChange={(next) => set(patch(next))} />
     </label>
   );
   return (
     <>
       <div className="costfield__fill">
         {num(`Price abroad (${symbolOf(template.currency).trim()} ${template.currency})`, input.itemPrice, (itemPrice) => ({ itemPrice }))}
-        {num('Items in this order', input.quantity, (quantity) => ({ quantity: Math.max(1, Math.round(quantity)) }), 1)}
-        {num('Weight per item (kg)', input.weightKg, (weightKg) => ({ weightKg }), 0.05)}
+        {num('Items in this order', input.quantity, (quantity) => ({ quantity: Math.max(1, Math.round(quantity)) }))}
+        {num('Weight per item (kg)', input.weightKg, (weightKg) => ({ weightKg }))}
         {withSelling && num('Selling price (₹ each)', input.sellingPrice, (sellingPrice) => ({ sellingPrice }))}
       </div>
       {sized && (

@@ -136,8 +136,6 @@
 .pc__calc .pc__fields--three { gap: var(--s2); }
 .pc__price { display: grid; grid-template-columns: minmax(0, 1fr); gap: 6px; }
 .pc__pricebox:focus-within { box-shadow: inset 0 0 0 1.5px rgba(251, 191, 36, 0.7), 0 0 0 4px rgba(251, 191, 36, 0.12); }
-.pc__pricebox input::-webkit-inner-spin-button, .pc__pricebox input::-webkit-outer-spin-button { -webkit-appearance: none; margin: 0; }
-.pc__pricebox input[type="number"] { -moz-appearance: textfield; appearance: textfield; }
 .pc__route { display: grid; gap: 10px; }
 .pc__receipt { display: grid; gap: 3px; margin: 0; padding: var(--s2) 10px; border-radius: var(--r-md); border: 1px dashed var(--border-strong); }
 .pc__links { display: flex; gap: 6px; }

@@ -1,4 +1,5 @@
 import { randomUUID } from 'node:crypto';
+import { orderCostMinor } from '../profit-book.js';
 import { app, type HttpRequest, type InvocationContext } from '@azure/functions';
 import { ORDER_CHECKPOINTS, type OrderCheckpoint } from '../../../shared/enums.js';
 import { byCustomer, tally } from '../../../shared/board.js';
@@ -621,6 +622,11 @@ async function lotContents(request: HttpRequest, _context: InvocationContext) {
   // names, so the two screens agree about whose parcel is whose.
   const buyers = await repository.listUsersByIds([...new Set(orders.map((o) => o.buyerId))]);
   const byId = new Map(buyers.map((buyer) => [buyer.id, buyer]));
+  // An order can travel in a lot its item was never put in: those items are read for their costs too.
+  const inLotToo = new Set(listings.map((listing) => listing.id));
+  const elsewhere = [...new Set(orders.map((order) => order.listingId))].filter((listingId) => !inLotToo.has(listingId));
+  const costed = new Map([...listings, ...(elsewhere.length ? await repository.listListingsByIds(elsewhere) : [])]
+    .map((listing) => [listing.id, listing]));
   const route = routeOf(lot);
   const step = currentStepOf(lot);
 
@@ -653,6 +659,8 @@ async function lotContents(request: HttpRequest, _context: InvocationContext) {
       itemName: order.itemName,
       condition: order.condition,
       quantity: order.quantity,
+      /** What everything on it cost the shop, as the profit book counts it; null while that is not known. */
+      costMinor: orderCostMinor(order, costed.get(order.listingId)),
       status: order.status,
       buyerId: order.buyerId,
       buyerName: byId.get(order.buyerId)?.displayName ?? 'Unknown',
@@ -1213,7 +1221,8 @@ async function lotBoard(request: HttpRequest, _context: InvocationContext) {
   const lot = await repository.getLot(sellerId, lotId);
   if (!lot) return error(404, 'not_found', 'No such lot.');
 
-  const orders = await repository.listOrdersForLot(lot.id);
+  // Only what is still going out: one called off or refunded takes no tick, so it is no work.
+  const orders = (await repository.listOrdersForLot(lot.id)).filter((order) => !isStopped(order.status));
   const grouped = byCustomer(orders);
   const buyers = await repository.listUsersByIds([...grouped.keys()]);
   const byId = new Map(buyers.map((buyer) => [buyer.id, buyer]));

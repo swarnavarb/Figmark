@@ -1,9 +1,8 @@
 import { useMemo, useState } from 'react';
 import { LOT_COST_FIELDS, splitLotCosts, type LotCostKey, type LotCostLine, type LotSplit } from '@shared/lot-costs';
 import { isStopped } from '@shared/orders';
-import { sheetTotal } from '@shared/profit';
 import { orderTotalMinor } from '@shared/service-stores';
-import type { Listing, Lot, Order } from '@shared/models';
+import type { Lot, Order } from '@shared/models';
 import { ApiRequestError, api, type LotItem } from '../api';
 import { formatMoney } from '../format';
 import { ErrorNotice } from './ui';
@@ -20,13 +19,12 @@ const SPLITS: { id: LotSplit; label: string }[] = [
  *
  * Freight and duty arrive as one bill for the whole run; this is where they
  * stop being a number on paper and become a landed cost and a margin beside
- * every buyer's item. An item whose listing carries a cost sheet counts its
- * own price too; one without says so instead of pretending it was free.
+ * every buyer's item. An item's own costs count too, the same ones the profit
+ * book has for that order; one without says so instead of pretending it was free.
  */
-export function LotCostCard({ lot, orders, listings, items, onSaved }: {
+export function LotCostCard({ lot, orders, items, onSaved }: {
   lot: Lot;
   orders: readonly Order[];
-  listings: readonly Listing[];
   items: readonly LotItem[];
   onSaved: () => void;
 }) {
@@ -40,21 +38,20 @@ export function LotCostCard({ lot, orders, listings, items, onSaved }: {
   const [saved, setSaved] = useState(false);
 
   const lines = useMemo<LotCostLine[]>(() => {
-    const byListing = new Map(listings.map((listing) => [listing.id, listing]));
-    const names = new Map(items.map((item) => [item.id, item.buyerName]));
+    const byId = new Map(items.map((item) => [item.id, item]));
     return orders.filter((order) => !isStopped(order.status)).map((order) => {
-      const sheet = byListing.get(order.listingId)?.costSheet;
+      const item = byId.get(order.id);
       return {
         orderId: order.id,
         itemName: order.itemName,
-        buyerName: names.get(order.id) ?? 'Buyer',
+        buyerName: item?.buyerName ?? 'Buyer',
         quantity: order.quantity,
         revenueMinor: orderTotalMinor(order),
         unitWeightGrams: order.unitWeightGrams ?? 0,
-        unitCostMinor: sheet && sheet.steps.length > 0 ? sheetTotal(sheet) : null,
+        costMinor: item?.costMinor ?? null,
       };
     });
-  }, [orders, listings, items]);
+  }, [orders, items]);
 
   const typed = Object.fromEntries(LOT_COST_FIELDS.map((field) => {
     const rupees = Number(draft[field.key] || 0);
@@ -131,7 +128,7 @@ export function LotCostCard({ lot, orders, listings, items, onSaved }: {
               <div key={row.orderId} className="lotcost__row" role="row">
                 <span role="cell" className="lotcost__item">
                   <b>{row.itemName}</b>{row.quantity > 1 ? ` ×${row.quantity}` : ''}
-                  <small>{row.buyerName}{row.unitCostMinor === null ? ' · item cost not set' : ''}</small>
+                  <small>{row.buyerName}{row.costMinor === null ? ' · item cost not set' : ''}</small>
                 </span>
                 <span role="cell" data-label="Sold for">{money(row.revenueMinor)}</span>
                 <span role="cell" data-label="Lot share">{money(row.shareMinor)}</span>
@@ -150,8 +147,8 @@ export function LotCostCard({ lot, orders, listings, items, onSaved }: {
         )}
         {result.totals.unknownCost > 0 && (
           <p className="field__hint">
-            {result.totals.unknownCost === 1 ? '1 item has' : `${result.totals.unknownCost} items have`} no cost sheet on
-            its listing, so its margin is before what the item itself cost you. Add one from the listing&apos;s Edit.
+            {result.totals.unknownCost === 1 ? '1 item has' : `${result.totals.unknownCost} items have`} no costs
+            set, so the margin is before what the item itself cost you. Add them in your shop&apos;s Profit book.
           </p>
         )}
 

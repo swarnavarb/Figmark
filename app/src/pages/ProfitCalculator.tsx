@@ -15,6 +15,7 @@ import { SavedCalcList, useFloatingCalc } from '../components/FloatingCalc';
 import { BackBar, scrollToTopOf, useGoBack } from '../components/ScrollManager';
 import { CalcIcon } from '../components/CalcIcon';
 import { PriceRoute } from '../components/CostSheetField';
+import { DecimalInput } from '../components/DecimalInput';
 import { Select } from '../components/Select';
 import { STAGE_TONES } from '../components/stageTones';
 
@@ -237,16 +238,16 @@ export function ProfitCalculator({ store }: { store: StoreAccess }) {
                 <span>Price abroad</span>
                 <span className="pc__pricebox">
                   <span className="pc__sym" aria-hidden="true">{symbolOf(active.currency).trim()}</span>
-                  <input type="number" inputMode="decimal" min={0} step={0.01} aria-label={`Price abroad (${active.currency})`}
-                    value={input.itemPrice || ''} placeholder="0" onChange={(e) => set({ itemPrice: e.target.value === '' ? 0 : Number(e.target.value) })} />
+                  <DecimalInput aria-label={`Price abroad (${active.currency})`}
+                    value={input.itemPrice} placeholder="0" onChange={(itemPrice) => set({ itemPrice })} />
                   <span className="pc__code">{active.currency}</span>
                 </span>
               </label>
               <PriceRoute template={active} input={input} result={result} />
               <div className="pc__fields pc__fields--three">
                 <Num label="Selling price ₹" value={input.sellingPrice} onChange={(sellingPrice) => set({ sellingPrice })} />
-                <Num label="Items in this order" value={input.quantity} step={1} onChange={(quantity) => set({ quantity: Math.max(1, Math.round(quantity)) })} />
-                <Num label="Weight kg" value={input.weightKg} step={0.05} onChange={(weightKg) => set({ weightKg })} />
+                <Num label="Items in this order" value={input.quantity} onChange={(quantity) => set({ quantity: Math.max(1, Math.round(quantity)) })} />
+                <Num label="Weight kg" value={input.weightKg} onChange={(weightKg) => set({ weightKg })} />
               </div>
               <div className="pc__links">
                 <button type="button" className="btn btn--quiet btn--sm" onClick={() => setSizeOpen((open) => !open)}>
@@ -436,10 +437,10 @@ function Rates({ sheet, onChange }: { sheet: ProfitTemplate; onChange: (patch: P
           </Select>
         </label>
         {via && (
-          <Num label={`${sheet.currency} for 1 ${pay}`} value={sheet.payRate ?? 0} step={0.01} onChange={(payRate) => onChange({ payRate })} />
+          <Num label={`${sheet.currency} for 1 ${pay}`} value={sheet.payRate ?? 0} onChange={(payRate) => onChange({ payRate })} />
         )}
-        <Num label={`₹ for 1 ${pay || '…'}`} value={sheet.rate} step={0.01} onChange={(rate) => onChange({ rate })} />
-        <Num label="Target margin %" value={sheet.targetMarginPercent} step={1} onChange={(targetMarginPercent) => onChange({ targetMarginPercent })} />
+        <Num label={`₹ for 1 ${pay || '…'}`} value={sheet.rate} onChange={(rate) => onChange({ rate })} />
+        <Num label="Target margin %" value={sheet.targetMarginPercent} onChange={(targetMarginPercent) => onChange({ targetMarginPercent })} />
       </div>
     </section>
   );
@@ -477,14 +478,13 @@ function Breakdown({ result }: { result: ProfitResult }) {
   );
 }
 
-function Num({ label, value, onChange, step = 0.01 }: {
-  label: string; value: number; onChange: (value: number) => void; step?: number;
+function Num({ label, value, onChange }: {
+  label: string; value: number; onChange: (value: number) => void;
 }) {
   return (
     <label className="field">
       <span>{label}</span>
-      <input type="number" inputMode="decimal" min={0} step={step} value={value === 0 ? '' : value} placeholder="0"
-        onChange={(e) => onChange(e.target.value === '' ? 0 : Number(e.target.value))} />
+      <DecimalInput value={value} placeholder="0" onChange={onChange} />
     </label>
   );
 }
@@ -635,9 +635,8 @@ function Charges({ sheet, result, onChange }: {
                     <input className="pc__label" value={line.label} maxLength={80} aria-label="Charge name"
                       onChange={(e) => setLine(line.id, { label: e.target.value })} />
                     <span className="pc__amount">
-                      <input type="number" inputMode="decimal" min={0} step={0.01} aria-label={`${line.label} amount`}
-                        value={line.amount === 0 ? '' : line.amount} placeholder="0"
-                        onChange={(e) => setLine(line.id, { amount: e.target.value === '' ? 0 : Number(e.target.value) })} />
+                      <DecimalInput aria-label={`${line.label} amount`} value={line.amount} placeholder="0"
+                        onChange={(amount) => setLine(line.id, { amount })} />
                       <span className="pc__unit">{unitOf(line)}</span>
                     </span>
                     <button type="button" className="btn btn--quiet btn--sm" aria-label={`Switch off ${line.label}`}
@@ -687,10 +686,10 @@ function Charges({ sheet, result, onChange }: {
                           : ''}
                       </summary>
                       <span className="pc__kg">
-                        <label>Min kg <input type="number" inputMode="decimal" min={0} step={0.5} value={line.minKg ?? 0}
-                          onChange={(e) => setLine(line.id, { minKg: Number(e.target.value) || 0 })} /></label>
-                        <label>Round up to <input type="number" inputMode="decimal" min={0} step={0.5} value={line.stepKg ?? 0}
-                          onChange={(e) => setLine(line.id, { stepKg: Number(e.target.value) || 0 })} /> kg</label>
+                        <label>Min kg <DecimalInput value={line.minKg ?? 0} placeholder="0"
+                          onChange={(minKg) => setLine(line.id, { minKg })} /></label>
+                        <label>Round up to <DecimalInput value={line.stepKg ?? 0} placeholder="0"
+                          onChange={(stepKg) => setLine(line.id, { stepKg })} /> kg</label>
                         <label className="pc__check"><input type="checkbox" checked={Boolean(line.volumetric)}
                           onChange={(e) => setLine(line.id, { volumetric: e.target.checked })} /> Volumetric if heavier</label>
                       </span>
@@ -706,7 +705,7 @@ function Charges({ sheet, result, onChange }: {
 
       {sized && (
         <div className="pc__fields">
-          <Num label="Volumetric divisor (L×W×H ÷)" value={sheet.volumetricDivisor} step={100}
+          <Num label="Volumetric divisor (L×W×H ÷)" value={sheet.volumetricDivisor}
             onChange={(volumetricDivisor) => onChange({ volumetricDivisor })} />
         </div>
       )}

@@ -83,6 +83,8 @@ export interface TemplateTerms {
    * the affiliate commission and link discount. Absent on older templates.
    */
   shippingMinor?: number | null;
+  /** Shipping for the whole parcel by quantity (shared/shipping-bands.ts); absent or null is per item. */
+  shippingBands?: number[] | null;
   offers?: ListingOffer[];
   affiliateMinor?: number | null;
   affiliateOffMinor?: number | null;

@@ -29,7 +29,7 @@ import { crewButtons, photosFor, readyGated, supplierIdOf, type CrewRole } from 
 import {
   currentStepOf, lotEndIndex, lotNo, lotNumberFrom, lotOffset, lotTag, renderStepText, routeOf, stepTickKey, ticksOf,
 } from '../../../shared/routes.js';
-import { isCancelledLike, protectionFeeMinor } from '../../../shared/orders.js';
+import { isCancelledLike, isStopped, protectionFeeMinor } from '../../../shared/orders.js';
 import { marketSettings } from '../settings.js';
 import { availableManagers, feeGst, managerName, pickManager, quoteFee, recordFee } from '../community.js';
 import { isPaymentWayEmpty, orderMoney, rupees, upiProblem } from '../../../shared/payments.js';
@@ -733,7 +733,7 @@ async function storeWork(request: HttpRequest, _context: InvocationContext) {
 
   if (kind === 'forwarder') {
     const rows = await Promise.all((await lotsBooking(repository, owner.id)).map(async ({ owner: shop, lot }) => {
-      const orders = (await repository.listOrdersForLot(lot.id)).filter((order) => !isCancelledLike(order.status));
+      const orders = (await repository.listOrdersForLot(lot.id)).filter((order) => !isStopped(order.status));
       const covered = orders.filter((order) => liveAddOns(order).some((addOn) => addOn.providerId === owner.id));
       return {
         store: storeCardOf(shop),
@@ -1342,7 +1342,7 @@ async function lotForwarderOptions(request: HttpRequest, _context: InvocationCon
   if (!id) return error(400, 'invalid_request', 'A lot id is required.');
   const { lot } = await ownedLot(request, id);
   const repository = await getRepository();
-  const orders = (await repository.listOrdersForLot(lot.id)).filter((order) => !isCancelledLike(order.status));
+  const orders = (await repository.listOrdersForLot(lot.id)).filter((order) => !isStopped(order.status));
   const weightGrams = orders.reduce((sum, order) => sum + order.quantity * order.unitWeightGrams, 0);
   const stores = (await liveStores(repository, 'forwarder')).map((owner) => publicStore(owner, 'forwarder'));
   return json(200, { weightGrams, current: lot.forwarder ?? null, stores });
@@ -1574,7 +1574,7 @@ async function commission(request: HttpRequest, _context: InvocationContext) {
   if (jobIsLive(order.artistJob)) return error(409, 'already', 'This item already has a commission running.');
   // A new one takes its place on the order, and would take the money owed with it.
   if (refundPending(order.artistJob?.refund)) return error(409, 'refund_owed', 'Finish the refund on the last commission first.');
-  if (['cancelled', 'refunded', 'rejected'].includes(order.status) || isCancelledLike(order.status)) {
+  if (isCancelledLike(order.status) || order.status === 'refunded') {
     return error(409, 'order_stopped', 'This order was called off.');
   }
   if (order.placedAt === null) return error(409, 'not_placed', 'Place the order first, then ask an artist to work on it.');
@@ -1866,7 +1866,7 @@ async function myServices(request: HttpRequest, _context: InvocationContext) {
 
   const seats = (await seatsOf(repository, user.id)).filter(({ role }) => role !== 'forwarder');
   const crew = await Promise.all(seats.map(async ({ role, owner, lot }) => {
-    const orders = (await repository.listOrdersForLot(lot.id)).filter((order) => !isCancelledLike(order.status));
+    const orders = (await repository.listOrdersForLot(lot.id)).filter((order) => !isStopped(order.status));
     const buttons = buttonsFor(lot, role);
     const toPress = orders.filter((order) => {
       const ticks = ticksOf(order);
@@ -1911,7 +1911,7 @@ async function crewLot(request: HttpRequest, _context: InvocationContext) {
   if (!seat) return error(403, 'forbidden', 'That lot is not yours to work.');
 
   const { lot, role, owner } = seat;
-  const orders = (await repository.listOrdersForLot(lot.id)).filter((order) => !isCancelledLike(order.status));
+  const orders = (await repository.listOrdersForLot(lot.id)).filter((order) => !isStopped(order.status));
   const buyers = role === 'handler' ? await repository.listUsersByIds([...new Set(orders.map((order) => order.buyerId))]) : [];
   const byId = new Map(buyers.map((buyer) => [buyer.id, buyer]));
   const route = routeOf(lot);

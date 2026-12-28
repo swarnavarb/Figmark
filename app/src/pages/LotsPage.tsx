@@ -2093,7 +2093,7 @@ export function LotDetail({ lotId, storeId, onBack, customers }: {
       )}
 
       {section === 'costs' && (
-        <LotCostCard lot={lot} orders={data.orders} listings={listings} items={items} onSaved={() => void load()} />
+        <LotCostCard lot={lot} orders={data.orders} items={items} onSaved={() => void load()} />
       )}
 
       {section === 'settings' && (

@@ -4201,7 +4201,7 @@ a.ocard__buyer:hover { color: var(--accent-text); }
 .pc__rowbody select, .pc__rowbody .fmselect { max-width: 100%; }
 .pc__amount input { width: 84px; text-align: right; }
 .pc__kg label { display: inline-flex; align-items: center; gap: 6px; }
-.pc__kg input[type="number"] { width: 70px; }
+.pc__kg input[type="text"] { width: 70px; }
 
 /* ── Nudges ───────────────────────────────────────────────────────────── */
 .nudge { display: inline-flex; flex-direction: column; align-items: flex-start; gap: 2px; }

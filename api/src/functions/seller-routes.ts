@@ -395,7 +395,7 @@ async function sales(request: HttpRequest, _context: InvocationContext) {
    */
   /** Orders in a lot that would hold it back from moving to `to`. */
   const uncheckedIn = (lotId: string, steps: readonly RouteStep[], to: number) => orders.filter((order) => order.lotId === lotId
-    && !isCancelledLike(order.status) && order.status !== 'delivered'
+    && !isStopped(order.status) && order.status !== 'delivered'
     && holdsLotBack(withReceivedAs(steps, order.receivedAs), to, ticksOf(order)) !== null).length;
 
   const lotNextFor = (lot: Awaited<ReturnType<typeof repository.getLot>>) => {

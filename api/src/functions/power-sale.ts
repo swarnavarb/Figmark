@@ -184,6 +184,7 @@ function listingFor(sale: PowerSale, item: PowerSaleItem, index: number, showAt:
     condition: item.condition,
     ...(item.attributes ? { attributes: item.attributes } : {}),
     ...(item.shippingMinor != null ? { shippingMinor: item.shippingMinor } : {}),
+    ...(item.shippingBands?.length ? { shippingBands: item.shippingBands } : {}),
     ...(item.offers?.length ? { offers: item.offers } : {}),
     status: 'active',
     // Opens at the members' price. The public price is what it moves to when

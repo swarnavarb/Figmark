@@ -1,3 +1,4 @@
+import { shippingBandsProblem } from '../../../shared/shipping-bands.js';
 import { proRefusal } from '../billing.js';
 import { randomUUID } from 'node:crypto';
 import { app, type HttpRequest, type InvocationContext } from '@azure/functions';
@@ -183,7 +184,11 @@ function readItem(raw: unknown): { item: PowerSaleItem } | { why: string } {
 
   const offers = cleanOffers(entry.offers, priceMinor);
   if (offers.error) return { why: `${title}: ${offers.error}` };
-  const shipping = entry.shippingMinor == null ? null : Math.round(Number(entry.shippingMinor));
+  const bandsProblem = shippingBandsProblem(entry.shippingBands);
+  if (bandsProblem) return { why: `${title}: ${bandsProblem}` };
+  const bands = Array.isArray(entry.shippingBands) && entry.shippingBands.length > 0 ? entry.shippingBands as number[] : null;
+  // The first step is what one piece costs to ship, as on any listing.
+  const shipping = bands ? bands[0]! : entry.shippingMinor == null ? null : Math.round(Number(entry.shippingMinor));
 
   return {
     item: {
@@ -196,6 +201,7 @@ function readItem(raw: unknown): { item: PowerSaleItem } | { why: string } {
       ...(Object.keys(attributes).length > 0 ? { attributes } : {}),
       ...(shipping !== null && Number.isFinite(shipping) && shipping >= 0
         ? { shippingMinor: Math.min(10_000_000, shipping) } : {}),
+      ...(bands ? { shippingBands: bands } : {}),
       ...(offers.offers.length > 0 ? { offers: offers.offers } : {}),
       priceMinor,
       listPriceMinor,
@@ -275,6 +281,7 @@ async function create(request: HttpRequest, _context: InvocationContext) {
     return error(400, 'invalid_sale', `A run carries at most ${MAX_SALE_ITEMS} items.`);
   }
 
+  const costsLocked = Boolean(await proRefusal(repository, shop.sellerId, 'costs'));
   const items: PowerSaleItem[] = [];
   for (const raw of rawItems) {
     const read = readItem(raw);
@@ -290,7 +297,7 @@ async function create(request: HttpRequest, _context: InvocationContext) {
       sellerId: shop.sellerId, actorId: user.id, kept: [], repository, unread: true,
     });
     if (!photos) return error(400, 'invalid_photo', `${read.item.title}: add photos you uploaded here. Links to other pictures are not accepted.`);
-    items.push({ ...read.item, photos });
+    items.push({ ...read.item, photos, ...(costsLocked ? { costSheet: null } : {}) });
   }
 
   const now = new Date();
