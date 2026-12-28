@@ -5728,6 +5728,7 @@ html:has(.shell--room), html:has(.shell--room) body { overscroll-behavior-y: non
    as fit (TREND_ROW in FeedPage.tsx is a row's height, its gap included). */
 .qloot {
   --qr: var(--border); --qr-glow: transparent; --qr-text: var(--violet-text);
+  --qt: 139, 92, 246;
   display: flex; flex-direction: column; position: relative; overflow: hidden;
   border-radius: var(--r-lg); background: var(--surface); color: var(--text); text-decoration: none;
   border: 1px solid var(--qr);
@@ -5738,11 +5739,11 @@ html:has(.shell--room), html:has(.shell--room) body { overscroll-behavior-y: non
   .qloot:hover { transform: translateY(-4px); box-shadow: 0 14px 30px -10px rgba(0, 0, 0, 0.7), 0 0 22px -4px var(--qr-glow); }
   .qloot--plain:hover, .qloot--new:hover { border-color: var(--border-strong); }
 }
-.qloot--legendary { --qr: var(--q-gold); --qr-glow: rgba(245, 197, 66, 0.6); --qr-text: var(--q-gold); }
-.qloot--epic { --qr: var(--q-epic-line); --qr-glow: rgba(168, 85, 247, 0.5); --qr-text: var(--q-epic-text); }
+.qloot--legendary { --qr: var(--q-gold); --qr-glow: rgba(245, 197, 66, 0.6); --qr-text: var(--q-gold); --qt: 245, 197, 66; }
+.qloot--epic { --qr: var(--q-epic-line); --qr-glow: rgba(168, 85, 247, 0.5); --qr-text: var(--q-epic-text); --qt: 192, 90, 255; }
 /* New is said by its ribbon alone: with most of a feed new, a lime frame on
    each card was a page of lime frames, and the rare ones did not stand out. */
-.qloot--new { --qr-text: var(--lime); }
+.qloot--new { --qr-text: var(--lime); --qr-glow: rgba(163, 230, 53, 0.25); --qt: 163, 230, 53; }
 
 /* Square, as people photograph what they sell: 4:3 cut the head off a figure. */
 .thumb.qloot__art { aspect-ratio: 1; overflow: hidden; }
@@ -5893,13 +5894,17 @@ html:has(.shell--room), html:has(.shell--room) body { overscroll-behavior-y: non
 .qloot__body > .qloot__foot { margin-top: auto; }
 .qloot__body > .qloot__price, .qloot__body > .pricerow { margin-top: 1px; }
 
-/* On the two rare tiers the body takes a glow in the card's own colour. */
+/* The body takes a glow in the card's own colour (violet on a plain one) and
+   a fine dot grid, so the card is one object rather than a picture on a slab. */
 .qloot__body {
   position: relative; flex: 1 1 auto; display: flex; flex-direction: column;
-  background: radial-gradient(120% 70% at 50% 115%, var(--qb-glow, transparent), transparent 70%);
+  background:
+    radial-gradient(130% 85% at 50% 112%, var(--qb-glow, rgba(139, 92, 246, 0.36)), transparent 72%),
+    radial-gradient(rgba(255, 255, 255, 0.09) 1px, transparent 1.3px) 0 0 / 7px 7px;
 }
-.qloot--legendary { --qb-glow: rgba(245, 197, 66, 0.2); }
-.qloot--epic { --qb-glow: rgba(168, 85, 247, 0.24); }
+.qloot--legendary { --qb-glow: rgba(245, 197, 66, 0.3); }
+.qloot--epic { --qb-glow: rgba(192, 90, 255, 0.38); }
+.qloot--new { --qb-glow: rgba(163, 230, 53, 0.26); }
 
 /* An ended item among live loot cards (EndedLootCard): same frame, greyed, stamped. */
 .qloot--ended { --qr: var(--border); --qb-glow: rgba(148, 163, 184, 0.06); }
@@ -5914,6 +5919,16 @@ html:has(.shell--room), html:has(.shell--room) body { overscroll-behavior-y: non
 .qloot--ended-sold .qloot__endedfoot > span:first-child { color: #F87171; }
 .qloot--ended-reserved .qloot__endedfoot > span:first-child { color: var(--warn); }
 
+/* A tap lights the card in its own colour, from the bottom up and round the
+   edge. It comes on at once and goes slowly, so a quick tap is seen too. */
+.qloot::after {
+  content: ''; position: absolute; inset: 0; z-index: 3; pointer-events: none; border-radius: inherit;
+  background: radial-gradient(120% 75% at 50% 105%, rgba(var(--qt), 0.42), transparent 72%);
+  box-shadow: inset 0 0 0 1.5px rgba(var(--qt), 0.9), inset 0 0 26px rgba(var(--qt), 0.35);
+  opacity: 0; transition: opacity 620ms var(--ease-out);
+}
+.qloot:active::after { opacity: 1; transition-duration: 90ms; }
+.qloot--ended { --qt: 148, 163, 184; }
 /* A tap presses the card in, springs it back, and the stamp wobbles. */
 .qloot { -webkit-tap-highlight-color: transparent; animation: qloot-in 460ms var(--ease) backwards; }
 /* In reading order, a row at a time: left to right, top to bottom. */
@@ -5923,7 +5938,7 @@ html:has(.shell--room), html:has(.shell--room) body { overscroll-behavior-y: non
 .qgrid > .qloot:nth-child(5) { animation-delay: 160ms; }
 .qgrid > .qloot:nth-child(6) { animation-delay: 200ms; }
 .qgrid > .qloot:nth-child(n+7) { animation-delay: 240ms; }
-.qloot:active { transform: scale(0.965); transition-duration: 90ms; }
+.qloot:active { transform: scale(0.965); box-shadow: 0 0 34px -2px rgba(var(--qt), 0.6); transition-duration: 90ms; }
 .qloot:active .qgrade { transform: scale(1.06); }
 .qgrade { transition: transform var(--spring-bouncy-dur) var(--spring-bouncy); }
 @keyframes qloot-in {
