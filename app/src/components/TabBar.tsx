@@ -5,6 +5,7 @@ import { useSession } from '../session';
 import { loaders, warmTab } from '../pageLoaders';
 import { haptic } from '../haptics';
 import { reducedMotion } from '../motion';
+import { refreshPage } from '../refreshPage';
 import { workHome } from './WorkSwitcher';
 
 const createSheet = () => import('./CreateSheet');
@@ -163,7 +164,7 @@ const CREATE_COLUMN = 2;
  * palette into a bar that is otherwise two colours.
  */
 export function TabBar() {
-  const { pathname } = useLocation();
+  const { pathname, search, hash } = useLocation();
   const { user, promptAuth } = useSession();
   const [creating, setCreating] = useState(false);
   // A page outside the six reads as Shop, as the header's colour does.
@@ -193,9 +194,13 @@ export function TabBar() {
         onClick={(event) => {
           if (user || !tab.members) {
             if (!on) haptic();
-            // Already on the page this opens: back up to its top. From any
-            // other page it opens there anyway (ScrollManager).
-            if (pathname === to.split(/[?#]/)[0]) {
+            // Already on the page this opens: back up to its top, and from
+            // the top, a refresh. From any other page it opens at the top
+            // anyway (ScrollManager).
+            if (`${pathname}${search}${hash}` === to && window.scrollY < 1) {
+              event.preventDefault();
+              refreshPage();
+            } else if (pathname === to.split(/[?#]/)[0]) {
               window.scrollTo({ top: 0, behavior: reducedMotion() ? 'auto' : 'smooth' });
             }
             return;
