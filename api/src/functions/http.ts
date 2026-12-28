@@ -6,6 +6,7 @@ import { AuthError } from '../auth/errors.js';
 import { BodyShapeError, withCheckedBody } from '../body-check.js';
 import { StaleWriteError } from '../data/concurrency.js';
 import { getRepository } from '../data/index.js';
+import { once } from '../once.js';
 import { readBackstop, writeBackstop } from '../rate-limit.js';
 import { syncRouteWords } from '../route-library.js';
 import { startTiming } from '../start-times.js';
@@ -338,6 +339,10 @@ export function handler<Args extends unknown[]>(
     const sized = await measured(args[0]);
     if (sized === null) return error(413, 'body_too_large', 'That is more than Figmark accepts in one go. Send something smaller.');
     // Only what came over the network: a route calling another keeps the request it made, which a batch is known by.
-    return answering.run(true, () => answer(...([withCheckedBody(sized), ...args.slice(1)] as unknown as typeof args)));
+    return answering.run(true, () => {
+      const request = withCheckedBody(sized);
+      const work = () => answer(...([request, ...args.slice(1)] as unknown as typeof args));
+      return once(request as HttpRequest, work).catch((err: unknown) => toErrorResponse(err, args[args.length - 1] as InvocationContext));
+    });
   }
 }

@@ -68,6 +68,7 @@ import type { BoardInfo, BoardScope, BoardView } from '@shared/boards';
 import type { CollectionGroup, CollectionItem, ShareEvent, ShareKind } from '@shared/models';
 import type { LearnDoc } from '@shared/learn';
 import { fetchOpening } from './askAgain';
+import { askOnce, onceFor } from './once';
 import type { AffiliateEarningStatus } from '@shared/affiliate';
 
 /** Somebody named on a screen, and the page their name opens. */
@@ -450,18 +451,20 @@ async function send<T>(path: string, init?: RequestInit): Promise<T> {
     throw new ApiRequestError(0, 'runaway_loop', 'Something on this screen kept repeating, so it was stopped. Reload the page.');
   }
   let response: Response;
+  const once = onceFor(method, path, init?.body);
   try {
     // A request that never answers must end, so a screen waiting on it can say
     // something instead of showing a spinner or nothing for ever.
     const give = init?.signal || method !== 'GET' ? null : new AbortController();
     const timer = give ? setTimeout(() => give.abort(), REQUEST_TIMEOUT_MS) : null;
     try {
-      response = await (method === 'GET' ? fetchOpening : fetch)(`/api${path}`, {
+      const ask = () => (method === 'GET' ? fetchOpening : fetch)(`/api${path}`, {
         credentials: 'same-origin',
-        headers: { 'Content-Type': 'application/json', ...(init?.headers ?? {}) },
         ...(give ? { signal: give.signal } : {}),
         ...init,
+        headers: { 'Content-Type': 'application/json', ...(init?.headers ?? {}), ...(once ? { 'Idempotency-Key': once.key } : {}) },
       });
+      response = once ? await askOnce(ask, once) : await ask();
     } finally {
       if (timer) clearTimeout(timer);
     }

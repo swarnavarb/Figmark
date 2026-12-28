@@ -2893,6 +2893,21 @@ export class CosmosRepository implements Repository {
     return (resource as SiteContent | undefined) ?? content;
   }
 
+  async claimSiteContent(content: SiteContent): Promise<SiteContent | null> {
+    for (let attempt = 0; attempt < 3; attempt += 1) {
+      try {
+        await this.container('siteContent').items.create<SiteContent>(content);
+        return null;
+      } catch (error) {
+        if (!isConflict(error)) throw error;
+      }
+      const there = await this.getSiteContent(content.id);
+      // Gone again between the two: free after all.
+      if (there) return there;
+    }
+    throw new Error(`${content.id} is too busy to claim right now. Try again.`);
+  }
+
   async mutateSiteContent(id: string, change: (current: SiteContent | null) => SiteContent): Promise<SiteContent> {
     // Optimistic, like mutatePost: on losing a race, read again and redo the
     // change against what won, so an appended fee or action is never dropped.

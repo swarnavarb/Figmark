@@ -644,6 +644,13 @@ export class MemoryRepository implements Repository {
     return content;
   }
 
+  async claimSiteContent(content: SiteContent): Promise<SiteContent | null> {
+    const there = this.siteContent.get(content.id);
+    if (there) return there;
+    this.siteContent.set(content.id, content);
+    return null;
+  }
+
   async mutateSiteContent(id: string, change: (current: SiteContent | null) => SiteContent): Promise<SiteContent> {
     const next = change(this.siteContent.get(id) ?? null);
     this.siteContent.set(id, next);
