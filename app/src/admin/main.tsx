@@ -87,6 +87,17 @@ function Console() {
     void refresh();
   }, [refresh]);
 
+  const [stuck, setStuck] = useState<string | null>(null);
+  const signOut = async () => {
+    setStuck(null);
+    try {
+      await admin.signOut();
+      await refresh();
+    } catch (err) {
+      setStuck(`You are still signed in. ${err instanceof ApiRequestError ? err.message : 'Could not sign out. Try again.'}`);
+    }
+  };
+
   // The phone's menu closes on the way to wherever it was used to go.
   useEffect(() => setMenuOpen(false), [path]);
   useEffect(() => {
@@ -115,9 +126,10 @@ function Console() {
         </p>
         <a className="btn" style={{ justifySelf: 'start' }} href="/">Back to Figmark</a>
         <button className="btn btn--quiet" style={{ justifySelf: 'start' }}
-          onClick={() => void admin.signOut().then(refresh)}>
+          onClick={() => void signOut()}>
           Sign out
         </button>
+        {stuck && <p className="notice notice--error">{stuck}</p>}
       </main>
     );
   }
@@ -188,9 +200,10 @@ function Console() {
         </nav>
         <div className="opsx__foot">
           <span className="opsx__who" title={user.email}>{user.email}</span>
-          <button className="btn btn--ghost btn--sm" onClick={() => void admin.signOut().then(refresh)}>
+          <button className="btn btn--ghost btn--sm" onClick={() => void signOut()}>
             Sign out
           </button>
+          {stuck && <p className="notice notice--error">{stuck}</p>}
         </div>
       </aside>
 

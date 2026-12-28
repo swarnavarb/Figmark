@@ -9,7 +9,7 @@ import {
   BUILT_IN_ROUTE, coarseStage, currentStepOf, learnedStepDays, lotNo, lotNumberFrom, lotRefOf, lotTag, itemStepOn, lotEndIndex, lotOffset, normaliseSteps, renderStepText, routeJoinsLot, routeOf, sameSteps, stepForStage, stepId, type LotRoute, type StageIcon, type StepAssignee, type StepSide, type StepTrigger, type TrackingRoute, ticksOf
 } from '../../../shared/routes.js';
 import { actionsFor, canJoinLot, filedStatus, isCancelledLike, isStopped, shippingOwedMinor, shippingToComeMinor, travellingStatus } from '../../../shared/orders.js';
-import { isMultiple, methodOf, orderMoney } from '../../../shared/payments.js';
+import { creditIsLive, isMultiple, methodOf, orderMoney } from '../../../shared/payments.js';
 import { lineCount, orderLines } from '../../../shared/pieces.js';
 import { AuthError, getAuthService } from '../auth/index.js';
 import { forwarderWorks } from '../service-access.js';
@@ -1211,6 +1211,8 @@ function longDone(order: Order, buyerId: string, since: string): boolean {
   if (order.status !== 'delivered' || order.updatedAt >= since) return false;
   if (order.hold.state === 'held' || order.hold.state === 'disputed') return false;
   if (orderMoney(order).outstandingMinor > 0) return false;
+  // Money of theirs the shop still holds, or says it sent back.
+  if (order.credits?.some((credit) => creditIsLive(credit) || credit.status === 'refund_pending')) return false;
   const actions = actionsFor(order, buyerId);
   return !(['pay', 'pay_more', 'confirm'] as const).some((action) => actions.includes(action));
 }

@@ -16,7 +16,7 @@ import { Select } from './Select';
 import { InfoTip } from './InfoTip';
 import { CapField } from './Offers';
 import { StampCard } from './LoyaltyCard';
-import { useConfirm } from './ui';
+import { LoadFailed, useConfirm } from './ui';
 import '../styles/LoyaltyManager.css';
 
 /**
@@ -172,10 +172,11 @@ function CardEditor({ draft: start, settings, onCancel, onSaved }: {
   const [listings, setListings] = useState<Listing[] | null>(null);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  const [listingsFailed, setListingsFailed] = useState(false);
   useEffect(() => {
     // Always: the item picker needs them, and so does the clash check against the shop's offers.
-    if (!listings) api.myListings().then((body) => setListings(body.listings)).catch(() => setListings([]));
-  }, [listings]);
+    if (!listings && !listingsFailed) api.myListings().then((body) => setListings(body.listings)).catch(() => setListingsFailed(true));
+  }, [listings, listingsFailed]);
   // The offers on the items this card covers, by what they give.
   const offersByPerk = new Map<Perk, string[]>();
   for (const listing of listings ?? []) {
@@ -262,7 +263,7 @@ function CardEditor({ draft: start, settings, onCancel, onSaved }: {
           <span>Every item in the shop stamps it</span>
         </label>
         {!draft.everything && (
-          !listings ? <SkelRows n={3} /> : (
+          listingsFailed ? <LoadFailed what="your items" onRetry={() => setListingsFailed(false)} /> : !listings ? <SkelRows n={3} /> : (
             <div className="loyman__items">
               {listings.filter((listing) => listing.status !== 'archived').map((listing) => (
                 <label key={listing.id} className="loyman__item">

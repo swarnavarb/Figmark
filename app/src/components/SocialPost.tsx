@@ -6,7 +6,7 @@ import { useNow } from '../clock';
 import { useSession } from '../session';
 import { Suspense, lazy, memo, useCallback, useMemo, useEffect, useRef, useState, type KeyboardEvent, type PointerEvent, type ReactNode } from 'react';
 import { Link, useLocation } from 'react-router-dom';
-import { ApiRequestError, FOLLOW_EVENT, announceFollow, api, type FollowEventDetail, type PostBoost, type PostCard } from '../api';
+import { ApiRequestError, FOLLOW_EVENT, announceFollow, api, messageOf, type FollowEventDetail, type PostBoost, type PostCard } from '../api';
 import { noteAway, noteCard } from '../cardMemory';
 import {
   BLUR_LABELS, POST_BLURS, REACTIONS, REACTION_META, VIBE_MAX_CHARS,
@@ -1521,6 +1521,7 @@ function Comment({ comment, fresh, card, onReply, onChanged, small = false }: {
   const [likes, setLikes] = useState(comment.likeCount);
   const { channelId, id } = card.post;
   const { voice } = useVoice();
+  const toast = useToast();
 
   useEffect(() => {
     setLiked(comment.likedByMe);
@@ -1542,6 +1543,8 @@ function Comment({ comment, fresh, card, onReply, onChanged, small = false }: {
     setPicking(true);
     try {
       onChanged(await api.acceptAnswer(channelId, id, comment.accepted ? null : comment.id, voice.storeId));
+    } catch (err) {
+      toast(messageOf(err, 'Could not mark that answer. Try again.'), 'error');
     } finally {
       setPicking(false);
     }
@@ -1553,7 +1556,8 @@ function Comment({ comment, fresh, card, onReply, onChanged, small = false }: {
       await api.judge(channelId, id, { action: 'best', commentId: comment.id });
       const detail = await api.socialPost(channelId, id, voice.storeId);
       onChanged(detail);
-    } catch {
+    } catch (err) {
+      toast(messageOf(err, 'Could not pick that. Try again.'), 'error');
       setPicking(false);
     }
   }
@@ -1565,9 +1569,10 @@ function Comment({ comment, fresh, card, onReply, onChanged, small = false }: {
       const result = await api.likePostComment(channelId, id, comment.id, voice.storeId);
       setLiked(result.liked);
       setLikes(result.likeCount);
-    } catch {
+    } catch (err) {
       setLiked(liked);
       setLikes(likes);
+      toast(messageOf(err, 'Could not save that like. Try again.'), 'error');
     }
   }
 
@@ -1575,8 +1580,8 @@ function Comment({ comment, fresh, card, onReply, onChanged, small = false }: {
     if (!(await confirm({ title: 'Delete this comment?', body: 'Replies to it go with it.', action: 'Delete', danger: true }))) return;
     try {
       onChanged(await api.deletePostComment(channelId, id, comment.id, voice.storeId));
-    } catch {
-      /* It stays; the list is still the truth. */
+    } catch (err) {
+      toast(messageOf(err, 'Could not delete that comment. Try again.'), 'error');
     }
   }
 

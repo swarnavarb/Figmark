@@ -148,7 +148,7 @@ export function SocialTop({ view, onView }: { view: SocialView; onView: (view: S
               </button>
               {user && <span className="soctop__voice"><VoicePicker size={36} switchOnly /></span>}
               {user && <Notifications />}
-              {user && <ProfileMenu name={user.displayName} onSignOut={() => void signOut()} />}
+              {user && <ProfileMenu name={user.displayName} onSignOut={signOut} />}
             </div>
           </div>
 

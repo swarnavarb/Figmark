@@ -9,10 +9,12 @@ const MAX_PER_PAGE_LOAD = 10;
 
 export function reportError(kind: string, error: unknown): void {
   if (sent >= MAX_PER_PAGE_LOAD) return;
-  sent += 1;
   const err = error instanceof Error ? error : new Error(String(error));
   // A chunk that went missing in a deploy is handled by reloading (freshness.ts): not news.
   if (/Failed to fetch dynamically imported module|Importing a module script failed/.test(err.message)) return;
+  // A box that changed another's size: the browser tells it a frame later, and nothing went wrong.
+  if (/^ResizeObserver loop/.test(err.message)) return;
+  sent += 1;
   void fetch('/api/client-errors', {
     method: 'POST',
     headers: { 'Content-Type': 'application/json' },

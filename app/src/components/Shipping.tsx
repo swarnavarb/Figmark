@@ -8,8 +8,9 @@ import {
 import { ApiRequestError, api, type AddressBook, type PinPlace } from '../api';
 import { formatMoney, timeAgo } from '../format';
 import { Icon } from './Icon';
+import { SkelInline } from './PageSkeletons';
 import { Select } from './Select';
-import { ErrorNotice, Modal } from './ui';
+import { ErrorNotice, LoadFailed, Modal } from './ui';
 import '../styles/Shipping.css';
 
 /**
@@ -235,7 +236,12 @@ export function ShipToPicker({ orderId, shipTo, check = null, change = null, off
   /* The shop's offer needs these items to ship together: moving one is asked, not done. */
   const [tied, setTied] = useState<{ address: ShippingAddress; offers: string[]; together: string[]; shop: string } | null>(null);
   const [requested, setRequested] = useState<AddressChangeRequest | null>(null);
-  useEffect(() => { void api.addresses().then(setBook).catch(() => undefined); }, []);
+  const [bookFailed, setBookFailed] = useState(false);
+  const loadBook = () => {
+    setBookFailed(false);
+    void api.addresses().then(setBook).catch(() => setBookFailed(true));
+  };
+  useEffect(loadBook, []);
   const request = requested ?? change;
   const pending = request?.status === 'pending' ? request : null;
 
@@ -336,7 +342,7 @@ export function ShipToPicker({ orderId, shipTo, check = null, change = null, off
           <button type="button" className="btn btn--sm btn--quiet" onClick={() => setChoosing(true)}>Change</button>
         )}
       </header>
-      {shown ? <AddressText address={shown} /> : (
+      {shown ? <AddressText address={shown} /> : bookFailed ? <LoadFailed what="your addresses" onRetry={loadBook} /> : !book ? <SkelInline w="70%" /> : (
         <p className="muted shipto__none">
           No delivery address yet. <Link to="/shipping">Add one</Link> so the shop knows where to send it.
         </p>

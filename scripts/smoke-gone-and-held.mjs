@@ -16,6 +16,8 @@ const [A, B, D, PN, PO, PS, PW, SH, SW, PT, AF] = await Promise.all([
   'auth-routes.js', 'billing-routes.js', 'dispute-routes.js', 'pro-routes.js', 'preorder-routes.js', 'power-sale-routes.js', 'power-sale.js',
   'showcase-routes.js', 'service-work-routes.js', 'public-track-routes.js', 'affiliate-routes.js',
 ].map(load));
+const { factsFor } = await load('quest-routes.js');
+const { myItemsRoute } = await load('tracking-routes.js');
 const { deletionBlockers } = await import(new URL('api/src/account-deletion.js', dist));
 const { sweepRefundsToNobody } = await import(new URL('api/src/given-up.js', dist));
 const { setSuspended } = await import(new URL('api/src/suspension.js', dist));
@@ -195,6 +197,33 @@ await check('commission is owed until it is paid, or until its earner closes the
   assert.equal(await codeOf(to(AF.markAffiliatePaidRoute, shop, { id: one }, {})), 'not_earned');
   await good(to(AF.markAffiliatePaidRoute, shop, { id: two }, {}));
   assert.equal(await codeOf(erase(shop)), 200);
+});
+
+await check('a sale that was called off, or lost to a dispute, earns no referral XP', 1, async () => {
+  const [shop, buyer, sharer] = [await newShop(), await newBuyer(), await newBuyer()];
+  const affiliate = { referrerId: sharer.id, referrerName: 'S', referrerHandle: null, amountMinor: 10_000, paidAt: null };
+  const [kept, off, lost] = [await orderAt(shop, buyer, { ...finished(), affiliate }), await orderAt(shop, buyer, { affiliate }),
+    await orderAt(shop, buyer, { ...finished(), affiliate, buyerWonDispute: true })];
+  const counted = async () => (await factsFor(repository, await repository.getUserById(sharer.id))).referredSales;
+  assert.equal(await counted(), 0);
+  await changeUser(sharer.id, { affiliateOrderIds: [kept, off, lost] });
+  assert.equal(await counted(), 2);
+  await good(cancelAt(shop, off));
+  assert.equal(await counted(), 1);
+});
+await check('an old purchase stays in sight while a refund on it waits', 1, async () => {
+  const [shop, buyer] = [await newShop(), await newBuyer()];
+  const id = await orderAt(shop, buyer, finished());
+  const seen = async () => { const { groups, olderCount } = await good(to(myItemsRoute, buyer, {})); return [groups.flatMap((group) => group.items).length, olderCount]; };
+  const aged = async (credits) => repository.updateOrder({ ...await repository.getOrder(id), credits, updatedAt: daysAgo(120) });
+  await aged([]);
+  assert.deepEqual(await seen(), [0, 1]);
+  for (const status of ['open', 'held', 'refund_pending']) {
+    await aged([extra('old', 5_000, { status, ...(status === 'refund_pending' ? { pendingRefund: { amountMinor: 5_000, reference: 'U', sentAt: now(), sentBy: shop.id } } : {}) })]);
+    assert.deepEqual(await seen(), [1, 0], status);
+  }
+  await aged([extra('old', 5_000, { status: 'refunded', refundedMinor: 5_000 })]);
+  assert.deepEqual(await seen(), [0, 1]);
 });
 
 console.log('A place in line');

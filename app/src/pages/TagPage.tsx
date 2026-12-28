@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react';
+import { useCallback, useEffect, useState } from 'react';
 import { SkelGrid, SkelPosts } from '../components/PageSkeletons';
 import { Link, useParams } from 'react-router-dom';
 import { ApiRequestError, api, type PostCard, type ShopCard } from '../api';
@@ -6,7 +6,7 @@ import { SocialPostCard } from '../components/SocialPost';
 import { VoiceProvider } from '../components/SocialVoice';
 import { ShopTile } from '../components/ShopCards';
 import { BackLink } from '../components/ScrollManager';
-import { EmptyState, ErrorNotice } from '../components/ui';
+import { EmptyState, ErrorNotice, LoadFailed } from '../components/ui';
 
 import '../styles/TagPage.css';
 
@@ -24,16 +24,22 @@ export function TagPage() {
   const [error, setError] = useState<string | null>(null);
   // Null until the posts answer, so "Nothing here yet" waits for both lists.
   const [posts, setPosts] = useState<PostCard[] | null>(null);
+  const [postsFailed, setPostsFailed] = useState(false);
+
+  const loadPosts = useCallback(() => {
+    setPosts(null);
+    setPostsFailed(false);
+    void api.topicPosts(slug).then((found) => setPosts(found.posts)).catch(() => setPostsFailed(true));
+  }, [slug]);
 
   useEffect(() => {
     setData(null);
     setError(null);
-    setPosts(null);
     void api.shopsByTag(slug).then(setData).catch((err: unknown) =>
       setError(err instanceof ApiRequestError ? err.message : 'Could not load this tag.'));
     // The posts are extra: a tag with no posts is still a page of shops.
-    void api.topicPosts(slug).then((found) => setPosts(found.posts)).catch(() => setPosts([]));
-  }, [slug]);
+    loadPosts();
+  }, [slug, loadPosts]);
 
   return (
     <main className="page">
@@ -59,7 +65,7 @@ export function TagPage() {
               {data.shops.map((shop) => <ShopTile key={shop.id} shop={shop} />)}
             </div>
           )}
-          {posts === null && <SkelPosts n={data.shops.length === 0 ? 2 : 1} />}
+          {postsFailed ? <LoadFailed what="the posts" onRetry={loadPosts} /> : posts === null && <SkelPosts n={data.shops.length === 0 ? 2 : 1} />}
           {posts && posts.length > 0 && (
             <section className="tagpage__posts">
               <h2 className="tagpage__sub">Posts about {data.tag.label}</h2>

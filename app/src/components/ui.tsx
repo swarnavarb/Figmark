@@ -144,6 +144,19 @@ export function ErrorNotice({ message }: { message: string }) {
 }
 
 /**
+ * Part of a page that could not load, and a way to ask for it again. Never
+ * "nothing here": a list that did not arrive is not an empty one.
+ */
+export function LoadFailed({ what, onRetry }: { what: string; onRetry: () => void }) {
+  return (
+    <div className="notice notice--error row" role="alert" style={{ justifyContent: 'space-between', gap: 10 }}>
+      <span>Could not load {what}.</span>
+      <button type="button" className="btn btn--quiet btn--sm" onClick={onRetry}>Try again</button>
+    </div>
+  );
+}
+
+/**
  * A whole page that could not load: what went wrong, and two ways on.
  *
  * Used to be the message alone, a dead end short of reloading by hand. Trying

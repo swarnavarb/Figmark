@@ -15,8 +15,9 @@ import { EditListingDialog } from '../components/Buy';
 import { AdvanceStrip, DropTag, ExpiryChip, StockChip } from '../components/MoneyParts';
 import type { StoreAccess } from '@shared/stores';
 import type { SavedCalc } from '@shared/profit';
-import { ApiRequestError, api, type DraftCard } from '../api';
-import { EmptyState, ErrorNotice, Icon, Modal, Thumb, leadPhoto } from '../components/ui';
+import { ApiRequestError, api, messageOf, type DraftCard } from '../api';
+import { useToast } from '../components/Feedback';
+import { EmptyState, ErrorNotice, Icon, LoadFailed, Modal, Thumb, leadPhoto } from '../components/ui';
 import { SkelCards } from '../components/PageSkeletons';
 import { formatMoney, timeAgo } from '../format';
 import { Svg } from '../components/BlockIcons';
@@ -57,8 +58,10 @@ const FINDS: Record<string, { label: string; test: (listing: Listing) => boolean
  * items. Everything a shop does to several at once is behind Select.
  */
 export function MyItems({ store }: { store: StoreAccess }) {
+  const toast = useToast();
   const [data, setData] = useState<{ listings: Listing[] } | null>(null);
   const [drafts, setDrafts] = useState<DraftCard[] | null>(null);
+  const [draftsFailed, setDraftsFailed] = useState(false);
   const [error, setError] = useState<string | null>(null);
   // "Add to a power sale" from a saved calculation lands here, with it.
   const saleCalcs = (useLocation().state as { saleCalcs?: SavedCalc[] } | null)?.saleCalcs;
@@ -106,7 +109,8 @@ export function MyItems({ store }: { store: StoreAccess }) {
       .catch((err: unknown) =>
         setError(err instanceof ApiRequestError ? err.message : 'Could not load your listings.'),
       );
-    void api.drafts(store.ownerId).then((result) => setDrafts(result.drafts)).catch(() => setDrafts([]));
+    setDraftsFailed(false);
+    void api.drafts(store.ownerId).then((result) => setDrafts(result.drafts)).catch(() => setDraftsFailed(true));
   }, [store.ownerId]);
   useEffect(load, [load]);
 
@@ -175,7 +179,10 @@ export function MyItems({ store }: { store: StoreAccess }) {
       action: 'Delete draft',
     })) return;
     setDeletingDrafts((current) => new Set(current).add(draft.id));
-    const gone = await api.deleteDraft(draft.id, store.ownerId).then(() => true, () => false);
+    const gone = await api.deleteDraft(draft.id, store.ownerId).then(() => true, (err: unknown) => {
+      toast(messageOf(err, 'Could not delete that draft. Try again.'), 'error');
+      return false;
+    });
     // Drop the row as soon as the server says it is gone, rather than
     // waiting on the reload; on a failure the row comes back to life.
     if (gone) setDrafts((current) => current?.filter((each) => each.id !== draft.id) ?? current);
@@ -305,7 +312,7 @@ export function MyItems({ store }: { store: StoreAccess }) {
       {shelf === 'drops' ? (
         <Later><PowerSalePanel storeId={store.ownerId} storeName={store.name} startWith={saleCalcs} /></Later>
       ) : shelf === 'drafts' ? (
-        !drafts ? <SkelCards n={2} h={72} /> : shownDrafts.length + unpublished.length === 0 ? (
+        !drafts ? (draftsFailed ? <LoadFailed what="your drafts" onRetry={load} /> : <SkelCards n={2} h={72} />) : shownDrafts.length + unpublished.length === 0 ? (
           <EmptyState title={query ? 'No draft matches that' : 'No drafts'}>
             A listing you start and leave is kept here, on every device, for 3 months. You can keep up to {MAX_LISTING_DRAFTS}.
           </EmptyState>
