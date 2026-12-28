@@ -60,6 +60,16 @@ export function ProAdminView() {
     }
   }
 
+  async function toggle(code: string) {
+    setError(null);
+    try {
+      await admin.toggleVoucher(code);
+      await load();
+    } catch (err) {
+      setError(message(err, 'Could not switch that code on or off.'));
+    }
+  }
+
   async function give() {
     setBusy(true);
     setError(null);
@@ -163,7 +173,7 @@ export function ProAdminView() {
                   Edit words
                 </button>
               )}
-              <button type="button" className="btn btn--quiet btn--sm" onClick={() => void admin.toggleVoucher(voucher.code).then(load)}>
+              <button type="button" className="btn btn--quiet btn--sm" onClick={() => void toggle(voucher.code)}>
                 {voucher.disabled ? 'Switch on' : 'Switch off'}
               </button>
             </div>

@@ -7,8 +7,8 @@
  */
 import assert from 'node:assert/strict';
 import {
-  O, P, R, repository, StaleWriteError, ctx, req, call, good, together, wins, check, later, storesOwn, seller, newBuyer,
-  order, changeOrder, changeUser, wallet, listing, cart, claim, settle, cancel, paidOrder, delivered, won, extra, paidOn, owedBack, PROOF, TEXT, passed,
+  O, P, R, fns, dist, repository, StaleWriteError, ctx, req, call, good, together, wins, check, later, storesOwn, seller, newBuyer,
+  order, changeOrder, changeUser, wallet, listing, cart, claim, settle, cancel, paidOrder, delivered, won, extra, paidOn, owedBack, PROOF, TEXT, now, passed,
 } from './race-kit.mjs';
 
 console.log('Money, two requests at once');
@@ -185,6 +185,51 @@ await check('every report filed at the same moment is kept', 2, async () => {
   assert.deepEqual(statuses, reviews.map(() => 201));
   const kept = [...repository.siteContent.values()].flatMap((entry) => entry.data?.reports ?? []).map((report) => report.reporterId);
   for (const { by } of filed) assert.ok(kept.includes(by.id), 'a report was dropped');
+});
+
+console.log('Where to send it');
+const SH = await import(new URL('shipping-routes.js', fns));
+const { threadIdFor } = await import(new URL('shared/handles.js', dist));
+const chat = async (buyer) => {
+  const handles = [(await repository.getUserById(seller.id)).sellerProfile.username, (await repository.getUserById(buyer.id)).username];
+  return repository.listMessages(threadIdFor(...handles.map((handle) => handle.toLowerCase())));
+};
+const askAddress = (buyer) => SH.addressAskRoute(req({ headers: seller.headers, params: { buyerId: buyer.id }, body: {} }), ctx);
+await check('a shop asks for an address once, however many times it is pressed at once', 3, async () => {
+  const buyer = await newBuyer();
+  const ids = [await paidOrder(buyer, await listing()), await paidOrder(buyer, await listing())];
+  for (const id of ids) await changeOrder(id, { shipTo: null, addressCheck: null });
+  const before = (await chat(buyer)).length;
+  const statuses = await together(askAddress(buyer), askAddress(buyer), askAddress(buyer));
+  assert.deepEqual(statuses.sort(), [200, 429, 429]);
+  assert.equal((await chat(buyer)).length, before + 1);
+  for (const id of ids) assert.ok((await order(id)).addressCheck.askedAt);
+});
+await check('a request for an address that cannot be sent leaves nothing asked', 1, async () => {
+  const buyer = await newBuyer();
+  const id = await paidOrder(buyer, await listing());
+  await changeOrder(id, { shipTo: null, addressCheck: null });
+  const { username } = await repository.getUserById(buyer.id);
+  await changeUser(buyer.id, { username: null });
+  assert.equal((await askAddress(buyer)).status, 409);
+  assert.equal((await order(id)).addressCheck, null);
+  await changeUser(buyer.id, { username });
+  assert.equal((await askAddress(buyer)).status, 200);
+});
+await check('a buyer asks for another address once, however many times it is pressed at once', 3, async () => {
+  const buyer = await newBuyer();
+  const id = await paidOrder(buyer, await listing());
+  const at = now();
+  await changeUser(buyer.id, { shippingAddresses: [{
+    id: 'adr_race', label: 'Office', name: 'Racer', phone: '+919000071377', line1: '1 Road', line2: '', locality: 'Bellandur', city: 'Bengaluru',
+    state: 'Karnataka', pincode: '560103', isDefault: true, createdAt: at, updatedAt: at,
+  }] });
+  const before = (await chat(buyer)).length;
+  const ask = () => call(SH.shipToRequestRoute, buyer, id, { addressId: 'adr_race' });
+  assert.deepEqual((await together(ask(), ask())).sort(), [200, 409]);
+  assert.equal((await chat(buyer)).length, before + 1);
+  const { addressChange } = await order(id);
+  assert.deepEqual([addressChange.status, Boolean(addressChange.messageId)], ['pending', true]);
 });
 
 console.log(`\n${passed} race checks passed`);

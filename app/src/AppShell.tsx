@@ -10,11 +10,11 @@ import { ScrollManager } from './components/ScrollManager';
 import { TabBar, tabFor, type TabId } from './components/TabBar';
 import { PageTitle } from './components/PageTitle';
 import { ViewportSync } from './components/ViewportSync';
-import { Avatar, Icon, Modal } from './components/ui';
+import { Avatar, ErrorNotice, Icon, Modal } from './components/ui';
 import type { IconName } from './components/Icon';
 import { createPortal } from 'react-dom';
 import { fullyVerified } from '@shared/verification';
-import { api } from './api';
+import { api, messageOf } from './api';
 import { VoicePicker } from './components/SocialVoice';
 import { useSession } from './session';
 import { DriveWelcome, rememberDriveWelcome } from './components/DriveWelcome';
@@ -191,7 +191,7 @@ export function AppShell() {
             </div>
           )}
           {user ? (
-            <ProfileMenu name={user.displayName} onSignOut={() => void signOut()} />
+            <ProfileMenu name={user.displayName} onSignOut={signOut} />
           ) : (
             <button type="button" className="btn btn--sm navlogin" onClick={() => promptAuth(undefined, 'signin')}>Log in</button>
           )}
@@ -362,12 +362,27 @@ const MENU_TILES: { to: string; label: string; icon: IconName; tone: string }[] 
  * away, then settings and the way out. It slides back on the scrim, on
  * Escape, on the close button, or on a swipe to the right.
  */
-export function ProfileMenu({ name, onSignOut }: { name: string; onSignOut: () => void }) {
+export function ProfileMenu({ name, onSignOut }: { name: string; onSignOut: () => Promise<void> }) {
   const [open, setOpen] = useState(false);
   const { pathname } = useLocation();
   const { signOutEverywhere, user, refresh } = useSession();
   // One Sign Out, and then the question of where: just here, or everywhere.
   const [choosing, setChoosing] = useState(false);
+  const [leaving, setLeaving] = useState(false);
+  const [stuck, setStuck] = useState<string | null>(null);
+  /** Stays open until it is done: on a shared phone, "signed out" must be true. */
+  const leave = async (signOut: () => Promise<void>) => {
+    setLeaving(true);
+    setStuck(null);
+    try {
+      await signOut();
+      setChoosing(false);
+    } catch (err) {
+      setStuck(`You are still signed in. ${messageOf(err, 'Could not sign out. Try again.')}`);
+    } finally {
+      setLeaving(false);
+    }
+  };
   const isPro = isProActive(user?.pro ?? null);
   // Only somebody who actually sells - a shop, a forwarder, or fees on the books - sees the Selling block;
   // being allowed to sell (verified) is not the same as having a store.
@@ -603,7 +618,7 @@ export function ProfileMenu({ name, onSignOut }: { name: string; onSignOut: () =
             </Link>
           </section>
 
-          <button type="button" className="pmenu__out" onClick={() => { setOpen(false); setChoosing(true); }}>
+          <button type="button" className="pmenu__out" onClick={() => { setOpen(false); setStuck(null); setChoosing(true); }}>
             <Icon name="logout" size={18} /> Sign out
           </button>
         </div>
@@ -625,13 +640,14 @@ export function ProfileMenu({ name, onSignOut }: { name: string; onSignOut: () =
             <p className="muted" style={{ margin: 0 }}>
               Sign out of this device only, or of every phone and computer this account is signed in on?
             </p>
-            <button type="button" className="btn" onClick={() => { setChoosing(false); onSignOut(); }}>
+            <button type="button" className="btn" disabled={leaving} onClick={() => void leave(onSignOut)}>
               Sign out from this device
             </button>
-            <button type="button" className="btn btn--danger" onClick={() => { setChoosing(false); void signOutEverywhere(); }}>
+            <button type="button" className="btn btn--danger" disabled={leaving} onClick={() => void leave(signOutEverywhere)}>
               Sign out from everywhere
             </button>
             <button type="button" className="btn btn--quiet" onClick={() => setChoosing(false)}>Cancel</button>
+            {stuck && <ErrorNotice message={stuck} />}
           </div>
         </Modal>
       )}

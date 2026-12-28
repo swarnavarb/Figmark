@@ -1,6 +1,6 @@
 import { firstNameOf, fullNameOf } from '../../../shared/names';
 import { TEXT_SIZES, readTextSize, setTextSize, type TextSize } from '../textSize';
-import { useEffect, useRef, useState, type FormEvent } from 'react';
+import { useCallback, useEffect, useRef, useState, type FormEvent } from 'react';
 import { Link, Navigate, useLocation, useNavigate, useSearchParams } from 'react-router-dom';
 import { labelFor } from '@shared/fulfilment';
 import { actionsFor } from '@shared/orders';
@@ -15,7 +15,7 @@ import { isRestoringScroll, stillLoading } from '../components/ScrollManager';
 import { SkelCards, SkelGrid, SkelRows } from '../components/PageSkeletons';
 import { CollectionPreview, CollectorHeader, PurchasedCollection, WinsTab, useStuck } from './CollectorProfile';
 import { SocialPostCard } from '../components/SocialPost';
-import { Avatar, EmptyState, ErrorNotice, LevelChip, Thumb, TrustBadge, leadPhoto } from '../components/ui';
+import { Avatar, EmptyState, ErrorNotice, LevelChip, LoadFailed, Thumb, TrustBadge, leadPhoto } from '../components/ui';
 import { formatMoney, timeAgo } from '../format';
 import { useSession } from '../session';
 import { verifiedChecks } from '@shared/verification';
@@ -144,12 +144,17 @@ export function ProfilePage() {
   const tab: Tab = named ?? (waiting ? 'collection' : 'posts');
   const deciding = !named && waiting === null;
   const [posts, setPosts] = useState<PostCard[] | null>(null);
+  const [postsFailed, setPostsFailed] = useState(false);
   const [publicPage, setPublicPage] = useState<PublicProfile | null>(null);
+  const [pageFailed, setPageFailed] = useState(false);
   const [podiums, setPodiums] = useState<CollectorPage['podiums'] | null>(null);
-  useEffect(() => {
-    if (!user?.username) return;
-    void api.profile(user.username).then(setPublicPage).catch(() => setPublicPage(null));
-  }, [user?.username]);
+  const username = user?.username;
+  const loadPage = useCallback(() => {
+    if (!username) return;
+    setPageFailed(false);
+    void api.profile(username).then(setPublicPage).catch(() => { setPublicPage(null); setPageFailed(true); });
+  }, [username]);
+  useEffect(loadPage, [loadPage]);
   const setTab = (next: Tab) => setParams({ tab: next }, { replace: true });
   const [tabsRef, stuck, tabsAttach] = useStuck<HTMLDivElement>();
   const verify = useVerifyStatus();
@@ -207,10 +212,11 @@ export function ProfilePage() {
 
   // Posts are read when first wanted: most visits to this page are not for them.
   useEffect(() => {
-    if ((tab === 'posts' || tab === 'photos') && posts === null) {
-      void api.myPosts().then((result) => setPosts(result.posts)).catch(() => setPosts([]));
+    if ((tab === 'posts' || tab === 'photos') && posts === null && !postsFailed) {
+      void api.myPosts().then((result) => setPosts(result.posts)).catch(() => setPostsFailed(true));
     }
-  }, [tab, posts]);
+  }, [tab, posts, postsFailed]);
+  const postsAgain = <LoadFailed what="your posts" onRetry={() => setPostsFailed(false)} />;
 
   // Purchases have their own page now; old links to the tab still land there.
   if (asked === 'purchases') return <Navigate to="/purchases" replace />;
@@ -237,6 +243,7 @@ export function ProfilePage() {
           lastSeenAt: null,
         }}
         page={publicPage}
+        onRetryPage={pageFailed ? loadPage : undefined}
         isMe
         onReviews={() => user.username && navigate(`/${user.username}`)}
         onWins={() => {
@@ -356,7 +363,7 @@ export function ProfilePage() {
           <MyPageSettings />
           <UsernameSettings />
           <EmailSettings verify={verify} />
-          <PhoneNumberSettings status={verify.status} />
+          <PhoneNumberSettings verify={verify} />
           <PasswordSettings />
           <TwoFactorSettings />
           {/* Notifications for this device and what reaches it, with a test,
@@ -370,7 +377,7 @@ export function ProfilePage() {
           <DeleteAccount />
         </>
       ) : tab === 'posts' ? (
-        posts === null ? <SkelCards n={2} h={160} />
+        postsFailed ? postsAgain : posts === null ? <SkelCards n={2} h={160} />
           : posts.length === 0 ? (
             <EmptyState icon="📝" title="No posts yet">
               Say hi to your followers — <Link to="/social">write your first post</Link>.
@@ -384,7 +391,7 @@ export function ProfilePage() {
             </div>
           )
       ) : tab === 'photos' ? (
-        <PhotoGrid posts={posts} listings={data?.listings ?? null} />
+        postsFailed ? postsAgain : <PhotoGrid posts={posts} listings={data?.listings ?? null} />
       ) : !data ? (
         <SkelGrid n={4} />
       ) : tab === 'listings' ? (
@@ -754,8 +761,13 @@ function SavedItems() {
   useEffect(() => {
     void api.saved().then((result) => setItems(result.listings))
       .catch((err: unknown) => setError(err instanceof ApiRequestError ? err.message : 'Could not load your saves.'));
-    void api.savedStores().then((result) => setStores(result.stores)).catch(() => setStores([]));
   }, []);
+  const [storesFailed, setStoresFailed] = useState(false);
+  const loadStores = () => {
+    setStoresFailed(false);
+    void api.savedStores().then((result) => setStores(result.stores)).catch(() => setStoresFailed(true));
+  };
+  useEffect(loadStores, []);
 
   async function unsave(store: SavedStoreCard) {
     setStores((list) => list?.filter((entry) => entry.key !== store.key) ?? list);
@@ -795,7 +807,7 @@ function SavedItems() {
               ))}
             </div>
           )
-      ) : !stores ? <SkelRows n={3} /> : stores.length === 0 ? (
+      ) : storesFailed ? <LoadFailed what="your saved shops" onRetry={loadStores} /> : !stores ? <SkelRows n={3} /> : stores.length === 0 ? (
         <EmptyState icon="♥" title="No shops saved yet">
           Tap the heart on a shop, a <Link to="/services/forwarder">forwarder</Link> or
           an <Link to="/services/artist">artist</Link> to keep them here.
@@ -847,9 +859,12 @@ function SavedItems() {
 function BlockedList() {
   const toast = useToast();
   const [rows, setRows] = useState<BlockedRow[] | null>(null);
-  useEffect(() => {
-    void api.blocked().then((result) => setRows(result.blocked)).catch(() => setRows([]));
-  }, []);
+  const [failed, setFailed] = useState(false);
+  const load = () => {
+    setFailed(false);
+    void api.blocked().then((result) => setRows(result.blocked)).catch(() => setFailed(true));
+  };
+  useEffect(load, []);
   async function unblock(row: BlockedRow) {
     try {
       await api.unblock(row.id);
@@ -863,7 +878,7 @@ function BlockedList() {
     <section className="card card--pad stack" style={{ marginTop: 18 }}>
       <span className="card__title">Blocked people and shops</span>
       <p className="faint" style={{ margin: 0 }}>Blocking someone blocks their shop too. Neither of you can message the other.</p>
-      {!rows ? <SkelRows n={2} /> : rows.length === 0 ? <p className="muted">You have not blocked anyone.</p> : (
+      {failed ? <LoadFailed what="who you blocked" onRetry={load} /> : !rows ? <SkelRows n={2} /> : rows.length === 0 ? <p className="muted">You have not blocked anyone.</p> : (
         <ul className="followlist">
           {rows.map((row) => (
             <li key={row.id} className="followlist__row">
@@ -887,7 +902,11 @@ function BlockedList() {
 function RestrictedList() {
   const [rows, setRows] = useState<ShopBanRow[] | null>(null);
   const [editing, setEditing] = useState<ShopBanRow | null>(null);
-  const load = () => void api.shopBans().then((result) => setRows(result.bans)).catch(() => setRows([]));
+  const [failed, setFailed] = useState(false);
+  const load = () => {
+    setFailed(false);
+    void api.shopBans().then((result) => setRows(result.bans)).catch(() => setFailed(true));
+  };
   useEffect(load, []);
   return (
     <section id="restricted" className="card card--pad stack" style={{ marginTop: 18 }}>
@@ -895,7 +914,7 @@ function RestrictedList() {
       <p className="faint" style={{ margin: 0 }}>
         People you keep out of buying, messaging or commenting. Restrict someone from their customer card or from your chat with them.
       </p>
-      {!rows ? <SkelRows n={2} /> : rows.length === 0 ? <p className="muted">Nobody is restricted.</p> : (
+      {failed ? <LoadFailed what="who you restricted" onRetry={load} /> : !rows ? <SkelRows n={2} /> : rows.length === 0 ? <p className="muted">Nobody is restricted.</p> : (
         <ul className="followlist">
           {rows.map((row) => (
             <li key={row.userId} className="followlist__row">

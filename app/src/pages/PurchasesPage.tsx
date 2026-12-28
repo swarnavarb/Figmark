@@ -7,7 +7,7 @@ import { LoadsMore } from '../components/LoadsMore';
 import { QuoteRowCard, RequestRowCard } from '../components/ServiceWorkKit';
 import { BuyerLotBox, ItemRow, LotPeek, ShelfTrack, dueOf } from '../components/BuyerLots';
 import { Modal } from '../components/LotFields';
-import { EmptyState, ErrorNotice, Thumb } from '../components/ui';
+import { EmptyState, ErrorNotice, LoadFailed, Thumb } from '../components/ui';
 import { ItemCard, PriceChangeNote } from '../components/ListingBlocks';
 import { Svg } from '../components/BlockIcons';
 import { formatMoney, timeAgo } from '../format';
@@ -94,15 +94,21 @@ export function PurchasesPage() {
   }, [allHistory]);
   useEffect(() => { void load(); }, [load]);
   // Pre-orders they joined the waitlist of: not orders yet, but theirs to follow.
-  useEffect(() => {
-    void api.myWaitlist().then((result) => setWaitlists(result.entries)).catch(() => setWaitlists([]));
+  const [waitlistsFailed, setWaitlistsFailed] = useState(false);
+  const loadWaitlists = useCallback(() => {
+    setWaitlistsFailed(false);
+    void api.myWaitlist().then((result) => setWaitlists(result.entries)).catch(() => setWaitlistsFailed(true));
   }, []);
+  useEffect(loadWaitlists, [loadWaitlists]);
   // Parcels sent with a forwarder and work asked of an artist: tracked here with everything else bought.
-  useEffect(() => {
+  const [servicesFailed, setServicesFailed] = useState(false);
+  const loadServices = useCallback(() => {
+    setServicesFailed(false);
     void Promise.all([api.myServiceRequests(), api.myServiceQuotes()])
       .then(([requests, quotes]) => setServices({ requests: requests.requests, quotes: quotes.quotes }))
-      .catch(() => setServices({ requests: [], quotes: [] }));
+      .catch(() => setServicesFailed(true));
   }, []);
+  useEffect(loadServices, [loadServices]);
   useEffect(() => {
     if (!payFor || !groups) return;
     const group = groups.find((entry) => entry.items.some((item) => item.id === payFor && item.canPayMore));
@@ -231,17 +237,20 @@ export function PurchasesPage() {
       )}
 
       {error && <ErrorNotice message={error} />}
+      {/* Said above the rest: an accepted place has a clock running, and must not just go missing. */}
+      {waitlistsFailed && <LoadFailed what="the waitlists you are on" onRetry={loadWaitlists} />}
+      {servicesFailed && <LoadFailed what="your shipping and services" onRetry={loadServices} />}
       {/* Every list this page draws from is asked for at once; the skeleton
           stays until all of them answer, so "No purchases yet" never flashes
           before a waitlist or a service request shows up. */}
-      {!groups || !services || !waitlists ? (
+      {!groups || !(services || servicesFailed) || !(waitlists || waitlistsFailed) ? (
         !error && <SkelPurchases />
       ) : groups.length === 0 && olderCount === 0 && (hasServices || waits.length > 0) ? (
         <div className="stack purch">
           {waitlistSection}
           {serviceSection}
         </div>
-      ) : groups.length === 0 && olderCount === 0 ? (
+      ) : groups.length === 0 && olderCount === 0 ? !waitlistsFailed && !servicesFailed && (
         <EmptyState icon="🛍️" title="No purchases yet">
           Orders you pay for or book show up here.{' '}
           {cartCount > 0 ? <Link to="/cart">Finish what is in your cart →</Link> : <Link to="/">Go find something fun →</Link>}

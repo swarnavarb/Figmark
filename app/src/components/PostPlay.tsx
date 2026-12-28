@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState, type ReactNode } from 'react';
 import { Link } from 'react-router-dom';
-import { ApiRequestError, api, type PostCard } from '../api';
+import { ApiRequestError, api, messageOf, type PostCard } from '../api';
+import { useToast } from './Feedback';
 import { percentages, ratingOf, type PollView } from '@shared/social';
 import {
   JUDGING_LABELS, PLACE_LABELS, PICK_DAYS, PLACE_MEDALS, SHORTLIST_MAX, SHORTLIST_MIN, contestPhase,
@@ -511,6 +512,7 @@ export function ContestPlay({ card, disabled, vote, onCard }: {
   const mine = contest.entries.find((entry) => entry.userId === me) ?? null;
   const [entering, setEntering] = useState(false);
   const [sending, setSending] = useState<number | null>(null);
+  const toast = useToast();
   const until = phase === 'entries' ? contest.entriesCloseAt : phase === 'voting' ? contest.endsAt : null;
   const left = useLeft(until);
 
@@ -540,6 +542,8 @@ export function ContestPlay({ card, disabled, vote, onCard }: {
                       setSending(prize.place);
                       try {
                         onCard((await api.judge(card.post.channelId, card.post.id, { action: 'sent', place: prize.place })).card);
+                      } catch (err) {
+                        toast(messageOf(err, 'Could not mark that as sent. Try again.'), 'error');
                       } finally {
                         setSending(null);
                       }

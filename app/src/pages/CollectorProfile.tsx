@@ -15,7 +15,7 @@ import { SocialPostCard } from '../components/SocialPost';
 import { shrink } from '../components/PhotoManager';
 import { ManagerTag } from '../components/ManagerBadge';
 import { VerifiedChips, VerifiedTick } from '../components/VerifiedChips';
-import { Avatar, EmptyState, ErrorNotice, LevelChip, Modal, Thumb } from '../components/ui';
+import { Avatar, EmptyState, LevelChip, LoadFailed, Modal, Thumb } from '../components/ui';
 import { brandHueFor, formatDate, timeAgo, formatCount } from '../format';
 import {
   Bio, FollowCounts, HonoursCard, LEVELS_EXPLAINED, PageActions, RatingSheet, RatingSlab, ReviewsTab,
@@ -58,13 +58,15 @@ export type ProfilePart = Pick<PublicProfile,
  * Used on anybody's page and on your own hub at /me, so the two always look
  * the same - the only difference is the buttons under the name.
  */
-export function CollectorHeader({ person, actions, page, onReviews, onWins, onLoaded, isMe = false }: {
+export function CollectorHeader({ person, actions, page, onRetryPage, onReviews, onWins, onLoaded, isMe = false }: {
   person: Person;
   actions: ReactNode;
   /** Your own page: honours read as yours. */
   isMe?: boolean;
   /** The public page: its one rating and follower count. Absent until loaded. */
   page: ProfilePart | null;
+  /** The public page did not load: asks for it again. */
+  onRetryPage?: () => void;
   onReviews: () => void;
   /** The leaderboard count was tapped: open the Wins tab, where the medals are. */
   onWins: () => void;
@@ -72,19 +74,23 @@ export function CollectorHeader({ person, actions, page, onReviews, onWins, onLo
   onLoaded?: (collector: CollectorPage) => void;
 }) {
   const [collector, setCollector] = useState<CollectorPage | null>(null);
-  const [error, setError] = useState<string | null>(null);
+  const [failed, setFailed] = useState(false);
+  const [asked, setAsked] = useState(0);
   const [ratingOpen, setRatingOpen] = useState(false);
+  // Someone with no username yet has no page to wait for.
+  const waiting = !page && !onRetryPage && Boolean(person.handle);
 
   useEffect(() => {
     setCollector(null);
+    setFailed(false);
     void api.collector(person.userId)
       .then((next) => {
         setCollector(next);
         onLoaded?.(next);
       })
-      .catch((err: unknown) => setError(err instanceof ApiRequestError ? err.message : 'Could not load their record.'));
+      .catch(() => setFailed(true));
   // eslint-disable-next-line react-hooks/exhaustive-deps -- only when the person changes; the callback is whoever is listening now
-  }, [person.userId]);
+  }, [person.userId, asked]);
 
   const stats = collector?.stats;
 
@@ -116,8 +122,8 @@ export function CollectorHeader({ person, actions, page, onReviews, onWins, onLo
           </div>
           <div className="phead__details">
             {/* Held until the page is read: the line and the ticks it will show. */}
-            {!page && !person.memberSince && <SkelInline w={130} />}
-            {!page && <span className="row" style={{ gap: 6 }}><SkelInline w={60} h={22} /><SkelInline w={82} h={22} /><SkelInline w={72} h={22} /></span>}
+            {waiting && !person.memberSince && <SkelInline w={130} />}
+            {waiting && <span className="row" style={{ gap: 6 }}><SkelInline w={60} h={22} /><SkelInline w={82} h={22} /><SkelInline w={72} h={22} /></span>}
             {(person.memberSince || person.lastSeenAt) && (
               <p className="phead__since">
                 {person.memberSince && `Here since ${formatDate(person.memberSince)}`}
@@ -132,7 +138,8 @@ export function CollectorHeader({ person, actions, page, onReviews, onWins, onLo
 
         {actions}
 
-        {!page && (
+        {onRetryPage && <LoadFailed what="this profile" onRetry={onRetryPage} />}
+        {waiting && (
           <div className="pstats" aria-hidden="true">
             {['followers', 'following', 'orders', 'leaderboard'].map((label) => (
               <span key={label} className={`pstat${label === 'leaderboard' ? ' pstat--long' : ''}`}><b><SkelInline w={24} h={20} /></b><small>{label}</small></span>
@@ -165,12 +172,10 @@ export function CollectorHeader({ person, actions, page, onReviews, onWins, onLo
           </section>
         )}
 
-        {error && <ErrorNotice message={error} />}
-
-        {page ? <RatingSlab rating={page.rating} side="person" onOpen={() => setRatingOpen(true)} /> : <SkelBlock h={76} />}
+        {page ? <RatingSlab rating={page.rating} side="person" onOpen={() => setRatingOpen(true)} /> : waiting && <SkelBlock h={76} />}
 
         {/* The same card a shop shows: level, XP, every honour; the count opens them all. Wins have their own tab. */}
-        {!collector ? (
+        {failed ? <LoadFailed what="this record" onRetry={() => setAsked((n) => n + 1)} /> : !collector ? (
           <SkelBlock h={300} />
         ) : (
           <HonoursCard level={collector.level} title={collector.title} progress={collector.progress}
@@ -440,6 +445,7 @@ export function PurchasedCollection({ userId, isMe, owner = null }: {
 }) {
   const toast = useToast();
   const [shelf, setShelf] = useState<CollectionShelf | null>(null);
+  const [failed, setFailed] = useState(false);
   const [candidates, setCandidates] = useState<CollectionCandidate[]>([]);
   const [filter, setFilter] = useState<string>('all');
   const [viewing, setViewing] = useState<string | null>(null);
@@ -447,6 +453,7 @@ export function PurchasedCollection({ userId, isMe, owner = null }: {
   const [managing, setManaging] = useState(false);
 
   const load = useCallback(async () => {
+    setFailed(false);
     try {
       if (isMe) {
         const result = await api.myCollection();
@@ -456,7 +463,7 @@ export function PurchasedCollection({ userId, isMe, owner = null }: {
         setShelf(await api.collection(userId));
       }
     } catch {
-      setShelf({ groups: [], items: [] });
+      setFailed(true);
     }
   }, [isMe, userId]);
 
@@ -487,7 +494,7 @@ export function PurchasedCollection({ userId, isMe, owner = null }: {
     if (ok) void load();
   }
 
-  if (!shelf) return <SkeletonText lines={3} />;
+  if (!shelf) return failed ? <LoadFailed what="this collection" onRetry={() => void load()} /> : <SkeletonText lines={3} />;
 
   const unsorted = shelf.items.filter((item) => item.groupId === null);
   // "All" reads shelf by shelf, each under its own name, with the unsorted last.
@@ -757,6 +764,7 @@ export function CollectorProfile({ profile, isMe, onFollow, reload }: {
   reload: () => void;
 }) {
   const [posts, setPosts] = useState<PostCard[] | null>(null);
+  const [postsFailed, setPostsFailed] = useState(false);
   // Feed first: the shelf above the tabs already shows the collection -
   // unless the news of a badge brought them here, which opens it under Wins.
   const [params] = useSearchParams();
@@ -773,13 +781,14 @@ export function CollectorProfile({ profile, isMe, onFollow, reload }: {
   // Posts are read when the tab is first opened: most visits are not for them.
   useEffect(() => {
     setPosts(null);
+    setPostsFailed(false);
     setTab(badgeAsked ? 'wins' : 'feed');
     // eslint-disable-next-line react-hooks/exhaustive-deps -- only a new person resets the tab.
   }, [profile.sellerId]);
   useEffect(() => {
-    if (tab !== 'feed' || posts !== null) return;
-    void api.personPosts(profile.sellerId).then((result) => setPosts(result.posts)).catch(() => setPosts([]));
-  }, [tab, posts, profile.sellerId]);
+    if (tab !== 'feed' || posts !== null || postsFailed) return;
+    void api.personPosts(profile.sellerId).then((result) => setPosts(result.posts)).catch(() => setPostsFailed(true));
+  }, [tab, posts, postsFailed, profile.sellerId]);
 
   const person: Person = {
     userId: profile.sellerId,
@@ -822,7 +831,9 @@ export function CollectorProfile({ profile, isMe, onFollow, reload }: {
         {tab === 'collection' ? (
           <PurchasedCollection userId={profile.sellerId} isMe={isMe} owner={{ name: profile.displayName, handle: profile.handle }} />
         ) : tab === 'feed' ? (
-          posts === null ? (
+          postsFailed ? (
+            <LoadFailed what="these posts" onRetry={() => setPostsFailed(false)} />
+          ) : posts === null ? (
             <SkeletonText lines={3} />
           ) : posts.length === 0 ? (
             <EmptyState title="Nothing posted yet">

@@ -1,7 +1,7 @@
-import { useEffect, useState, type FormEvent } from 'react';
+import { useCallback, useEffect, useState, type FormEvent } from 'react';
 import { ApiRequestError, api } from '../api';
 import { BAN_SCOPES, BAN_SCOPE_LABELS, isFullBan, type BanScope } from '@shared/shop-bans';
-import { Modal } from './ui';
+import { LoadFailed, Modal } from './ui';
 import { Spinner } from './Spinner';
 import { useToast } from './Feedback';
 
@@ -28,14 +28,18 @@ export function RestrictDialog({ userId, name, onClose, onDone }: {
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
-  useEffect(() => {
+  // Shown as a failure, not as "nothing ticked": saving that would lift what is there.
+  const [failed, setFailed] = useState(false);
+  const load = useCallback(() => {
+    setFailed(false);
     void api.shopBans().then(({ bans }) => {
       const mine = bans.find((ban) => ban.userId === userId);
       setWas(mine?.scopes ?? []);
       setScopes(new Set(mine?.scopes ?? []));
       setReason(mine?.reason ?? '');
-    }).catch(() => setScopes(new Set()));
+    }).catch(() => setFailed(true));
   }, [userId]);
+  useEffect(load, [load]);
 
   async function save(next: BanScope[]) {
     setBusy(true);
@@ -60,7 +64,7 @@ export function RestrictDialog({ userId, name, onClose, onDone }: {
 
   return (
     <Modal title={`Restrict ${name}`} onClose={onClose}>
-      {!scopes ? <Spinner label="Loading" /> : (
+      {failed ? <LoadFailed what="what they are restricted from" onRetry={load} /> : !scopes ? <Spinner label="Loading" /> : (
         <form className="form" onSubmit={submit}>
           <p className="muted" style={{ margin: 0 }}>
             Choose what {name} cannot do with your shop. They are not told why.
