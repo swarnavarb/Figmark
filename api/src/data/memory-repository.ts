@@ -347,7 +347,8 @@ export class MemoryRepository implements Repository {
   async listLots(query: CatalogQuery = {}): Promise<Lot[]> {
     const all = [...this.lots.values()];
     const filtered = query.sellerId ? all.filter((l) => l.sellerId === query.sellerId) : all;
-    return filtered.sort((a, b) => b.createdAt.localeCompare(a.createdAt));
+    // Cut where the real database cuts it.
+    return filtered.sort((a, b) => b.createdAt.localeCompare(a.createdAt)).slice(0, query.limit ?? (query.sellerId ? 10_000 : 100));
   }
 
   async listLotsNaming(userId: string): Promise<Lot[]> {

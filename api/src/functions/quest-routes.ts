@@ -2,6 +2,7 @@ import { app, type HttpRequest, type InvocationContext } from '@azure/functions'
 import { isPersonFollow, reviewSide } from '../../../shared/storefront.js';
 import type { Dispute, QuestState, User } from '../../../shared/models.js';
 import { countsAsSale, reviewRevealed, scoreFrom } from '../../../shared/orders.js';
+import { moderation } from '../moderation.js';
 import {
   DETAILED_REVIEW_CHARS, EARLY_BACK_HOURS, autoCollect, claimKey, dayKey, emptyQuestState, questView, streakRepairFor,
   tidyQuestState, currentWantTally, wantTallyFrom, type QuestFacts, type QuestView,
@@ -39,7 +40,7 @@ async function saveQuest(repository: Repo, user: User): Promise<void> {
 
 /** Everything the rules count, read from the rows rather than from a tally. */
 export async function factsFor(repository: Repo, user: User): Promise<QuestFacts> {
-  const [allOrders, likes, follows, posts, wants, reviewsAbout, pageReviews, invitedSellers] = await Promise.all([
+  const [allOrders, likes, follows, posts, wants, reviewsAbout, pageReviews, invitedSellers, moderated] = await Promise.all([
     repository.listOrdersForBuyer(user.id),
     repository.listLikesBy(user.id),
     repository.listFollowsBy(user.id),
@@ -49,6 +50,7 @@ export async function factsFor(repository: Repo, user: User): Promise<QuestFacts
     repository.listReviewsAbout(user.id),
     repository.listStoreReviews(user.id),
     invitedSellerCount(repository, user),
+    moderation(repository),
   ]);
 
   // Pressing Buy is not an order, and an order called off is not one either -
@@ -90,7 +92,7 @@ export async function factsFor(repository: Repo, user: User): Promise<QuestFacts
       .map((review) => review.rating),
     // The person's page only: what people said about their shop is the shop's.
     pageRatings: pageReviews
-      .filter((review) => reviewSide(review, Boolean(user.sellerProfile)) === 'person')
+      .filter((review) => reviewSide(review, Boolean(user.sellerProfile)) === 'person' && !moderated.isRemoved('store_review', review.id))
       .map((review) => review.rating),
     likes: likes.map((like) => ({ createdAt: like.createdAt })),
     follows: follows.filter((follow) => !isPersonFollow(follow.sellerId)).map((follow) => ({ createdAt: follow.createdAt })),

@@ -1,5 +1,6 @@
-import { useState } from 'react';
+import { useContext, useState } from 'react';
 import { ApiRequestError, api, type NudgeRequest } from '../api';
+import { MayWriteToBuyers } from '../mayWrite';
 
 /**
  * One tap to send a buyer a friendly reminder through their bell.
@@ -10,6 +11,7 @@ import { ApiRequestError, api, type NudgeRequest } from '../api';
 export function NudgeButton({ request, shop, label = '🔔 Remind' }: {
   request: NudgeRequest; shop?: string; label?: string;
 }) {
+  const mayWrite = useContext(MayWriteToBuyers);
   const [state, setState] = useState<'idle' | 'busy' | 'sent'>('idle');
   const [note, setNote] = useState<string | null>(null);
 
@@ -26,6 +28,7 @@ export function NudgeButton({ request, shop, label = '🔔 Remind' }: {
     }
   }
 
+  if (!mayWrite) return null;
   return (
     <span className="nudge">
       <button type="button" className="btn btn--ghost btn--sm" disabled={state !== 'idle'} onClick={() => void send()}>

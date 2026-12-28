@@ -22,6 +22,7 @@ import { app, type HttpRequest, type InvocationContext } from '@azure/functions'
 import type { Listing, Order, Post, User } from '../../../shared/models.js';
 import type { PartyRef } from '../../../shared/parties.js';
 import { countsAsSale, reviewRevealed } from '../../../shared/orders.js';
+import { can } from '../../../shared/stores.js';
 import {
   GONE_STATUSES, ORDER_SOURCES, PATH_STEPS, VALUE_LABELS, furthestStep, interestOf, matchScore, nextOrderDue, orderSource,
   owedBy, placedOf, reliabilityOf, reliabilityWord, replyTimes, valueLabel, valueOf, vipCutoff,
@@ -131,8 +132,11 @@ function ordersByBuyer(orders: readonly Order[]): Map<string, Order[]> {
   return byBuyer;
 }
 
+/** Money kept, or on its way: not called off, and not an "I paid" the shop has yet to confirm. */
+const isSale = (order: Order) => !GONE_STATUSES.has(order.status) && countsAsSale(order);
+
 function spendOf(buyerId: string, rows: readonly Order[]): Spend | null {
-  const kept = rows.filter((order) => !GONE_STATUSES.has(order.status));
+  const kept = rows.filter(isSale);
   if (kept.length === 0) return null;
   return {
     buyerId,
@@ -209,7 +213,7 @@ async function customers(request: HttpRequest, _context: InvocationContext) {
   }).sort((a, b) => b.lastAt.localeCompare(a.lastAt)).slice(0, MAX_ROWS);
 
   /* The summary: this period's customers, and the shop's standing figures. */
-  const inPeriod = data.orders.filter((order) => Date.parse(placedOf(order)) >= since && !GONE_STATUSES.has(order.status));
+  const inPeriod = data.orders.filter((order) => Date.parse(placedOf(order)) >= since && isSale(order));
   const periodBuyers = new Set(inPeriod.map((order) => order.buyerId));
   const newInPeriod = [...periodBuyers].filter((id) => Date.parse(placedOf(byBuyer.get(id)![0]!)) >= since).length;
   const repeaters = spends.filter((row) => row.orders > 1).length;
@@ -385,13 +389,15 @@ const total = (entry: { votes: number; comments: number; entries: number; guesse
 /* ── GET /api/me/customers/{buyerId} ───────────────────────────────────── */
 
 async function customer(request: HttpRequest, _context: InvocationContext) {
-  const { repository, shopId } = await open(request);
+  const { user, repository, shopId } = await open(request);
   if (!shopId) return error(403, 'forbidden', 'You cannot read the customers of that shop.');
   const buyerId = request.params.buyerId;
   if (!buyerId) return error(400, 'invalid_request', 'Say which customer.');
   const now = Date.now();
   const data = await gather(repository, shopId);
   if (data.staff.has(buyerId)) return error(404, 'not_found', 'That is somebody who works this shop.');
+  // The numbers do not come with where somebody lives: that is for whoever runs the shop or sends its parcels.
+  const seesAddress = shopId === user.id || Boolean(data.shop && (can(data.shop, user.id, 'admin') || can(data.shop, user.id, 'lots')));
   const listingById = new Map(data.listings.map((listing) => [listing.id, listing]));
   const rows = data.orders.filter((order) => order.buyerId === buyerId).sort((a, b) => placedOf(b).localeCompare(placedOf(a)));
   const saves = data.likes.filter((like) => like.userId === buyerId);
@@ -467,7 +473,7 @@ async function customer(request: HttpRequest, _context: InvocationContext) {
       owedMinor: GONE_STATUSES.has(order.status) ? 0 : orderMoney(order).outstandingMinor,
       punctuality: punctuality(order, new Date(now)),
       /* Where it goes: the shop groups its open orders by address. */
-      shipTo: order.shipTo ?? null,
+      shipTo: seesAddress ? order.shipTo ?? null : null,
       /* Pieces in it, counted the way the orders list counts them (a bundle is its parts). */
       pieces: lineCount(orderLines(order, listingById.get(order.listingId))),
       /* When the shop last asked the buyer about the address, and whether they answered. */
@@ -502,6 +508,10 @@ async function customer(request: HttpRequest, _context: InvocationContext) {
 async function messageGroup(request: HttpRequest, _context: InvocationContext) {
   const { user, repository, shopId } = await open(request);
   if (!shopId) return error(403, 'forbidden', 'You cannot message the customers of that shop.');
+  if (shopId !== user.id) {
+    const owner = await repository.getUserById(shopId);
+    if (!owner || !can(owner, user.id, 'posts')) return error(403, 'forbidden', 'Only people who post as the shop can write to its buyers.');
+  }
   const locked = await proRefusal(repository, shopId, 'customers');
   if (locked) return locked;
   let body: { buyerIds?: unknown; text?: unknown; listingId?: unknown };
