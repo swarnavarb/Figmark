@@ -168,12 +168,19 @@ async function orderShipTo(request: HttpRequest, _context: InvocationContext) {
   // Choosing for itself also settles any request still waiting on the shop.
   const addressChange = order.addressChange?.status === 'pending' ? null : order.addressChange ?? null;
   const saved = await repository.updateOrder({ ...order, shipTo: shipToFrom(address, now), addressCheck, addressChange, updatedAt: now });
-  if (order.addressCheck?.askedAt && !order.addressCheck.confirmedAt) {
+  const from = order.shipTo;
+  const sameAddress = Boolean(from && saved.shipTo) && (['name', 'phone', 'line1', 'line2', 'locality', 'city', 'state', 'pincode'] as const)
+    .every((key) => (from as unknown as Record<string, unknown>)[key] === (saved.shipTo as unknown as Record<string, unknown>)[key]);
+  // The shop packs by this address, so it hears of every change to a placed order's - asked for or not.
+  const answered = Boolean(order.addressCheck?.askedAt && !order.addressCheck.confirmedAt);
+  if (order.placedAt !== null && (answered || !sameAddress)) {
     await notify(repository, [order.sellerId], {
       kind: 'address_check',
-      title: `${person.displayName} changed the delivery address`,
+      title: `${person.displayName} ${from ? 'changed' : 'added'} the delivery address`,
       body: `${order.itemName} now goes to ${address.locality}, ${address.city} ${address.pincode}.`,
       link: `/order/${encodeURIComponent(order.id)}`,
+      // One line per order, however often they change their mind before it goes.
+      group: { key: `addr:${order.id}`, actor: person.displayName, title: () => `${person.displayName} changed the delivery address` },
     });
   }
   return json(200, { shipTo: saved.shipTo ?? null, addressCheck: saved.addressCheck ?? null });

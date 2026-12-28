@@ -22,7 +22,8 @@ import {
 import { autoReleaseDays } from '../settings.js';
 import { capital, notifyBuyers } from './notify.js';
 import { error, handler, json } from './http.js';
-import { ownedLot } from './fulfilment-routes.js';
+import { lotsStoreFor, ownedLot } from './fulfilment-routes.js';
+import { can } from '../../../shared/stores.js';
 import { UNDO_EXPIRED, canUndo, undoTag, withdrawNotices, withoutUndo } from './undo.js';
 import { checkButtons, holdsLotBack, withButtons } from '../../../shared/buttons.js';
 import { commonSteps, readButtonLibrary, routeSamples } from '../route-library.js';
@@ -72,8 +73,11 @@ async function listRoutes(request: HttpRequest, _context: InvocationContext) {
   const auth = await getAuthService();
   const user = await auth.requireCapability(request, ['sell']);
   const repository = await getRepository();
+  // A team member opening a lot picks from the shop's routes, not their own.
+  const sellerId = await lotsStoreFor(request, user, request.query.get('store') ?? undefined);
+  if (!sellerId) return error(403, 'forbidden', 'You cannot work the lots in that store.');
   const [routes, lots, samples, common, buttonLibrary] = await Promise.all([
-    repository.listRoutes(user.id), repository.listLots({ sellerId: user.id }), routeSamples(repository),
+    repository.listRoutes(sellerId), repository.listLots({ sellerId }), routeSamples(repository),
     commonSteps(repository), readButtonLibrary(repository),
   ]);
 
@@ -647,7 +651,7 @@ async function setLotRoute(request: HttpRequest, _context: InvocationContext) {
      not rewrite a timeline somebody has been reading for three weeks. */
   let next: LotRoute = BUILT_IN_ROUTE;
   if (body.routeId) {
-    const template = await repository.getRoute(userId, body.routeId);
+    const template = await repository.getRoute(lot.sellerId, body.routeId);
     if (!template) return error(404, 'not_found', 'No such route.');
     if (!routeJoinsLot(template)) return error(400, 'invalid_route', NEVER_JOINS);
     next = { routeId: template.id, name: template.name, steps: withButtons(template.steps) };
@@ -1028,7 +1032,9 @@ async function ownedOrder(request: HttpRequest, orderId: string) {
   const user = await auth.requireCapability(request, ['sell']);
   const repository = await getRepository();
   const order = await repository.getOrder(orderId);
-  if (!order || order.sellerId !== user.id) {
+  const owner = order && order.sellerId !== user.id ? await repository.getUserById(order.sellerId) : null;
+  // The shop's own, or somebody on its team who works its lots.
+  if (!order || (order.sellerId !== user.id && !(owner?.sellerProfile && can(owner, user.id, 'lots')))) {
     throw AuthError.forbidden('That order is not yours.');
   }
   const lot = inLot(order) ? await repository.getLot(order.sellerId, order.lotId) : null;

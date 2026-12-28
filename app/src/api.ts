@@ -3949,7 +3949,9 @@ export const api = {
       }[];
       supplierHandle?: string; handlerUserId?: string; handlerHandle?: string; handlerName?: string;
     },
-  ) => post<{ lot: Lot }>('/lots', body),
+    /** The shop it is opened in, when it is one you work for. */
+    storeId?: string,
+  ) => post<{ lot: Lot }>(`/lots${storeId ? `?store=${encodeURIComponent(storeId)}` : ''}`, body),
   updateLotDetails: (id: string, body: Partial<LotDetails>) =>
     post<{ lot: Lot }>(`/lots/${encodeURIComponent(id)}/details`, body),
   /** A link to this order's journey that opens without an account. */
@@ -4102,7 +4104,7 @@ export const api = {
   removeOrderPhoto: (orderId: string, photoId: string) =>
     post<{ photos: OrderPhoto[] }>(`/orders/${encodeURIComponent(orderId)}/photos/${encodeURIComponent(photoId)}`, { remove: true }),
 
-  routes: () => request<RoutesResponse>('/routes'),
+  routes: (storeId?: string) => request<RoutesResponse>(`/routes${storeId ? `?store=${encodeURIComponent(storeId)}` : ''}`),
   stepDays: (sellerId: string) => request<ShopDays>(`/step-days?seller=${encodeURIComponent(sellerId)}`),
   saveRoute: (body: {
     id?: string;

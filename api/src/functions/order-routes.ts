@@ -44,7 +44,6 @@ import {
   nothingAtStake,
   disputeOpensAt,
   owedMinor,
-  scoreFrom,
   sideOf,
 } from '../../../shared/orders.js';
 import { asBuyerSees } from '../../../shared/fulfilment.js';
@@ -70,6 +69,9 @@ import { checkBehaviour, settleUnpaidHolds } from '../behaviour-watch.js';
 import { ownPhotoName, ownPhotos } from '../storage/index.js';
 import { dropPublicCopy, keepInlineProof, keepUploadedProof, orderProof } from '../storage/proofs.js';
 import { StaleWriteError } from '../data/concurrency.js';
+import { rescore } from '../review-standing.js';
+import { ASK_AGAIN_MS } from '../studio-refunds.js';
+import { BANNED_FROM_COMMENTING, isBanned } from '../../../shared/shop-bans.js';
 import { stableId } from '../stable-id.js';
 import { changeOrder, changeUser } from '../change.js';
 import { claimPhotos } from '../storage/release.js';
@@ -79,7 +81,7 @@ import { badgeIdOf, badgePagePath, milestone } from '../play.js';
 import { tellRestocked } from './stock-alert-routes.js';
 import { parcelClosesAt, requestActions, type ServiceRequest } from '../../../shared/service-work.js';
 import { awbOn } from './service-work-routes.js';
-import { MAX_DENIED_CLAIMS, reviewRevealed } from '../../../shared/orders.js';
+import { MAX_DENIED_CLAIMS } from '../../../shared/orders.js';
 import { dealMovedOn } from '../../../shared/deals.js';
 import { blockedByHold, holdsStock, keepPriceForClaim, soonestHoldEnd } from '../../../shared/stock-holds.js';
 import { SALE_MILESTONES, SALE_TIER_NAMES } from '../../../shared/play.js';
@@ -621,6 +623,11 @@ async function review(request: HttpRequest, _context: InvocationContext) {
     return error(409, 'already_reviewed', 'You have already reviewed this order.');
   }
 
+  // Taken down by Figmark: that is the end of it, not a chance to say it again.
+  if (order.reviewsRemoved?.includes(user.id)) {
+    return error(409, 'review_removed', 'Figmark removed your review of this order, so it cannot be reviewed again.');
+  }
+
   const now = new Date().toISOString();
   const bought = await repository.getListing(order.listingId);
   const written: Review = {
@@ -723,6 +730,7 @@ async function unboxing(request: HttpRequest, _context: InvocationContext) {
   if (sideOf(order, user.id) !== 'buyer') return error(403, 'forbidden', 'Only the buyer shares what arrived.');
   if (!order.completedAt) return error(409, 'not_delivered', 'Share it once the order is complete.');
   if (order.unboxingPostId) return error(409, 'already_shared', 'You already shared this one.');
+  if (isBanned(await repository.getUserById(order.sellerId), user.id, 'comment')) return error(403, 'banned', BANNED_FROM_COMMENTING);
 
   let body: { body?: unknown; photoUrls?: unknown };
   try {
@@ -737,7 +745,9 @@ async function unboxing(request: HttpRequest, _context: InvocationContext) {
   const slow = await tooFast(user.id, 'post');
   if (slow) return slow;
 
-  const [buyer, listing] = await Promise.all([repository.getUserById(user.id), repository.getListing(order.listingId)]);
+  const [buyer, sold] = await Promise.all([repository.getUserById(user.id), repository.getListing(order.listingId)]);
+  // A private deal is between the two of them: the post shows what arrived, never the deal it came from.
+  const listing = sold?.privateFor ? null : sold;
   const now = new Date().toISOString();
   // Written on the order first: of two sent at once only one gets past here, so
   // there is only ever one post.
@@ -785,43 +795,6 @@ async function unboxing(request: HttpRequest, _context: InvocationContext) {
   }, { except: user.id });
   return json(201, { post });
 }
-
-/**
- * Recomputes one person's trust score from the reviews now visible about them.
- *
- * Only revealed ratings count, so a score cannot move before the review behind
- * it can be read. An account with none keeps whatever it had rather than
- * dropping to zero: unrated is not the same as badly rated.
- */
-async function rescore(subjectId: string, repository: Repo): Promise<void> {
-  // Several buyers can review one shop at the same moment. The review is
-  // already written, so a lost race is worked out again from every review
-  // there is by then, and never shown to the person who wrote theirs.
-  for (let attempt = 1; attempt <= RESCORE_TRIES; attempt += 1) {
-    const person = await repository.getUserById(subjectId);
-    if (!person) return;
-    const reviews = await repository.listReviewsAbout(subjectId);
-    for (const direction of ['buyer_to_seller', 'seller_to_buyer'] as const) {
-      const ratings = reviews.filter((r) => reviewRevealed(r) && r.direction === direction).map((r) => r.rating);
-      const score = scoreFrom(ratings);
-      if (score === null) continue;
-      // A review of a seller scores their seller side; of a buyer, their buyer side.
-      const signals = direction === 'buyer_to_seller' ? person.sellerTrust : person.buyerTrust;
-      signals.score = score;
-      signals.computedAt = new Date().toISOString();
-    }
-    person.updatedAt = new Date().toISOString();
-    try {
-      await repository.updateUser(person);
-      return;
-    } catch (err) {
-      // Out of tries, the score catches up with the next review.
-      if (!(err instanceof StaleWriteError)) throw err;
-    }
-  }
-}
-
-const RESCORE_TRIES = 10;
 
 /**
  * GET /api/orders/{id}/state - everything the order screen needs to decide.
@@ -874,7 +847,7 @@ async function orderState(request: HttpRequest, _context: InvocationContext) {
     // Which page their name opens is which side of the trade they are on: a
     // seller's name goes to the shop, a buyer's to the person.
     counterparty: side === 'buyer' ? sellerRef(other) : personRef(other, 'the buyer'),
-    actions: actionsFor(order, user.id, mine !== null)
+    actions: actionsFor(order, user.id, mine !== null || Boolean(order.reviewsRemoved?.includes(user.id)))
       .filter((action) => action !== 'review' || !(side === 'buyer' && other && workedForWhen(other, user.id, 'shop', order.placedAt ?? order.createdAt))),
     /** Rejections of a payment this viewer made, that they could dispute. */
     disputable: disputeSubjects(order, user.id),
@@ -2465,7 +2438,7 @@ async function pendingReviews(request: HttpRequest, _context: InvocationContext)
     order, reviews: await repository.listReviewsForOrder(order.id),
   })));
   const unrated = awaiting.filter(({ order, reviews }) => !isOpenUnpaid(order) && !awaitingBuyerConfirm(order)
-    && !reviews.some((entry) => entry.authorId === user.id));
+    && !reviews.some((entry) => entry.authorId === user.id) && !order.reviewsRemoved?.includes(user.id));
   // Nobody is asked to rate a shop they work for: it would be refused.
   const shops = new Map((await repository.listUsersByIds([...new Set(unrated.map(({ order }) => order.sellerId))])).map((shop) => [shop.id, shop]));
   const owed = unrated.filter(({ order }) => {
@@ -2998,6 +2971,11 @@ async function requestReversalDetails(request: HttpRequest, _context: Invocation
 
   if (!actionsFor(order, user.id).includes('request_reversal_details')) {
     return error(409, 'not_applicable', 'Nothing on this order is owed back to the buyer.');
+  }
+  // Once is asking; again before they have had time to answer is nagging. An answer starts it over.
+  if (order.detailsCheck?.requestedAt && !order.detailsCheck.confirmedAt
+    && Date.now() - Date.parse(order.detailsCheck.requestedAt) < ASK_AGAIN_MS) {
+    return error(409, 'asked_already', 'You asked them a little while ago. Give them time to answer, or message them.');
   }
 
   const body = await bodyOf<{ message: string }>(request);

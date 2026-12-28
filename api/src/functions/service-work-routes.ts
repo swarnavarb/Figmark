@@ -147,6 +147,7 @@ async function submitRequest(request: HttpRequest, _context: InvocationContext) 
   if (!found || !isLive(found.store) || found.owner.suspended) return error(404, 'not_found', 'No such store.');
   const { kind, owner, store, key } = found;
   if (worksFor(owner, user.id, kind)) return error(400, 'own_store', 'This is your own store.');
+  if (await messagesBlocked(owner.id, user.id, repository)) return blockedHere();
   const input = await body<{
     subjectId?: string; optionId?: string | null; planId?: string | null; answers?: Record<string, unknown>;
     addonIds?: string[]; external?: boolean; quoteId?: string | null;
@@ -1216,6 +1217,7 @@ async function createLink(request: HttpRequest, _context: InvocationContext) {
 }
 
 /** Said to a store that cannot reach somebody, whichever side shut it: who blocked whom is not theirs to know. */
+const blockedHere = () => error(403, 'blocked', 'You cannot do this here: one of you has blocked the other.');
 const NOT_REACHABLE = 'You cannot send this person anything right now.';
 
 const holdEnds = () => new Date(Date.now() + PIECE_HOLD_HOURS * 3_600_000).toISOString();
@@ -1270,6 +1272,7 @@ async function buyPiece(request: HttpRequest, _context: InvocationContext) {
   if (!found || !isLive(found.store) || found.owner.suspended) return error(404, 'not_found', 'No such studio.');
   const { owner, store, key } = found;
   if (rightsIn(owner, 'artist', user.id).length > 0) return error(400, 'own_store', 'This is your own studio.');
+  if (await messagesBlocked(owner.id, user.id, repository)) return blockedHere();
   const profile = store as ArtistProfile;
   const piece = (profile.portfolio ?? []).find((row) => row.id === request.params.pieceId);
   if (!piece) return error(404, 'no_piece', 'That piece is not in this portfolio any more.');
@@ -1361,6 +1364,7 @@ async function postChannel(request: HttpRequest, _context: InvocationContext) {
   const { owner, kind, store, key } = found;
   const rights = rightsIn(owner, kind, user.id);
   if ((!isLive(store) || owner.suspended) && rights.length === 0) return error(404, 'not_found', 'No such store.');
+  if (rights.length === 0 && await messagesBlocked(owner.id, user.id, repository)) return blockedHere();
   const input = await body<{ body?: string; asCompany?: boolean; announcement?: boolean; toSocial?: boolean; photoUrls?: unknown }>(request);
   const words = text(input?.body, CHANNEL_MAX_CHARS);
   if (!words) return error(400, 'empty', 'Write something first.');
@@ -1772,6 +1776,7 @@ async function askQuote(request: HttpRequest, _context: InvocationContext) {
   if (!found || found.kind !== 'forwarder' || !isLive(found.store) || found.owner.suspended) return error(404, 'not_found', 'No such store.');
   const { kind, owner, store, key } = found;
   if (worksFor(owner, user.id, kind)) return error(400, 'own_store', 'This is your own store.');
+  if (await messagesBlocked(owner.id, user.id, repository)) return blockedHere();
   const input = await body<{
     laneId?: string | null; originCountry?: string; destinationCountry?: string; mode?: string;
     what?: string; weightKg?: number; battery?: string; notes?: string;

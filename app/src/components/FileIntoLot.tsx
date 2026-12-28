@@ -92,7 +92,7 @@ export function FileIntoLot({ rows, ownerId, from, onClose, onDone }: {
       <Modal title="New lot" onClose={onClose}>
         {busy ? <p className="muted">{one ? 'Adding it' : 'Adding them'} to the new lot…</p> : (
           <Suspense fallback={<p className="muted">Loading…</p>}>
-            <NewLotForm bare onCancel={() => setCreating(false)} onDone={(lot: Lot) => void file(lot)} />
+            <NewLotForm bare storeId={ownerId} onCancel={() => setCreating(false)} onDone={(lot: Lot) => void file(lot)} />
           </Suspense>
         )}
       </Modal>

@@ -17,6 +17,7 @@ import { loadPricing } from './billing.js';
 import type { getRepository } from './data/index.js';
 import { loadReports, changeReports } from './moderation.js';
 import { changeOrder } from './change.js';
+import { rescore, takeDownReview } from './review-standing.js';
 import { worksFor } from './crew.js';
 import { simulatedMoneyAllowed } from './simulated-money.js';
 import { marketSettings } from './settings.js';
@@ -853,7 +854,11 @@ export async function holdSubject(repository: Repo, dispute: Dispute, byId: stri
   const up = staysUp(target) && !hide;
   if (target === 'review' && !up) {
     const review = (await repository.listReviewsAbout(subject.parentId)).find((entry) => entry.id === subject.id);
-    if (review) await repository.updateReview({ ...review, heldFor: dispute.id, updatedAt: now });
+    if (review) {
+      await repository.updateReview({ ...review, heldFor: dispute.id, updatedAt: now });
+      // Hidden from everybody, so not counted either, until it is put back.
+      await rescore(subject.parentId, repository, review.direction as 'buyer_to_seller' | 'seller_to_buyer');
+    }
   }
   const hold: ContentReport = {
     id: `rpt_${randomUUID().slice(0, 12)}`,
@@ -981,7 +986,10 @@ export async function settleSubject(repository: Repo, dispute: Dispute, byId: st
 async function republish(repository: Repo, target: ReportTarget, id: string, parentId: string, now: string): Promise<void> {
   if (target === 'review') {
     const review = (await repository.listReviewsAbout(parentId)).find((entry) => entry.id === id);
-    if (review) await repository.updateReview({ ...review, heldFor: null, createdAt: now, updatedAt: now });
+    if (review) {
+      await repository.updateReview({ ...review, heldFor: null, createdAt: now, updatedAt: now });
+      await rescore(parentId, repository);
+    }
     return;
   }
   if (target === 'store_review') {
@@ -1072,7 +1080,7 @@ export async function applySanction(
       const subject = dispute.subjectRef;
       const reportTarget = subject ? reportTargetOf(subject.type) : null;
       if (!subject || !reportTarget) return;
-      if (reportTarget === 'review') await repository.deleteReview(subject.parentId, subject.id);
+      if (reportTarget === 'review') await takeDownReview(repository, subject.parentId, subject.id);
       if (reportTarget === 'post' || reportTarget === 'forum_post') await repository.deletePost(subject.parentId, subject.id);
       if (options.hold) return;
       // Recorded as a removal the moderation index reads, so whatever cannot

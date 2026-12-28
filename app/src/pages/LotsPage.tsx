@@ -365,12 +365,14 @@ export function RouteSheet({ onSaved, onClose }: {
  * The countries of the shop's last lot are where the next one starts, since
  * most shops run the same lane again; its route is marked in the list.
  */
-export function NewLotForm({ onDone, onCancel, bare = false }: {
+export function NewLotForm({ onDone, onCancel, bare = false, storeId }: {
   /** Handed the lot just opened, for a caller that has something to put in it. */
   onDone: (lot: Lot) => void;
   onCancel: () => void;
   /** Inside a dialog that already says "New lot": no card, no heading of its own. */
   bare?: boolean;
+  /** The shop it is opened in, when it is one they work for: its routes, written by its owner. */
+  storeId?: string;
 }) {
   const navigate = useNavigate();
   const location = useLocation();
@@ -400,7 +402,7 @@ export function NewLotForm({ onDone, onCancel, bare = false }: {
   useEffect(() => {
     // Read; the draft has done its job once the form is back on screen.
     if (draft) clearLotDraft();
-    void Promise.all([api.routes(), api.myLots().catch(() => null)]).then(([routes, lots]) => {
+    void Promise.all([api.routes(storeId), api.myLots(storeId).catch(() => null)]).then(([routes, lots]) => {
       setLibrary(routes);
       const last = lots?.lots[0]?.lot;
       const usable = routes.routes.filter(routeJoinsLot);
@@ -592,9 +594,13 @@ export function NewLotForm({ onDone, onCancel, bare = false }: {
         {library && picking && (
           <>
             {routes.map((route) => pickRow(route.id, route))}
-            <button type="button" className="btn btn--quiet" style={{ justifySelf: 'start' }} onClick={createRoute}>
-              <Icon name="plus" size={14} /> Create a new route
-            </button>
+            {storeId
+              ? routes.length === 0 && <p className="field__hint">The shop has no route for lots yet. Its owner writes them.</p>
+              : (
+                <button type="button" className="btn btn--quiet" style={{ justifySelf: 'start' }} onClick={createRoute}>
+                  <Icon name="plus" size={14} /> Create a new route
+                </button>
+              )}
           </>
         )}
       </section>
@@ -638,8 +644,9 @@ export function NewLotForm({ onDone, onCancel, bare = false }: {
  * Where the lot has got to comes across with it: that is a fact about the
  * shipment rather than about the list describing it.
  */
-function ChangeRouteDialog({ lot, current, onSaved, onCancel }: {
+function ChangeRouteDialog({ lot, storeId, current, onSaved, onCancel }: {
   lot: Lot;
+  storeId?: string;
   current: LotRouteView;
   onSaved: () => void;
   onCancel: () => void;
@@ -653,13 +660,13 @@ function ChangeRouteDialog({ lot, current, onSaved, onCancel }: {
 
   const load = useCallback(async (pick?: string) => {
     try {
-      const result = await api.routes();
+      const result = await api.routes(storeId);
       setLibrary(result);
       setRouteId((existing) => pick ?? existing);
     } catch {
       setLibrary(null);
     }
-  }, []);
+  }, [storeId]);
   useEffect(() => { void load(); }, [load]);
 
   /** Only routes a lot can travel: one with nothing in its lot lane has nothing for a lot to move. */
@@ -716,14 +723,16 @@ function ChangeRouteDialog({ lot, current, onSaved, onCancel }: {
           </label>
         ) : (
           <p className="field__hint">
-            {library ? 'You have no route for lots yet.' : <SkelInline w={170} />}
+            {library ? (storeId ? 'The shop has no route for lots yet. Its owner writes them.' : 'You have no route for lots yet.') : <SkelInline w={170} />}
           </p>
         )}
 
-        <button type="button" className="silkcta silkcta--sm" style={{ justifySelf: 'start' }}
-          onClick={() => setDesigning(true)}>
-          <span className="silkcta__label">+ Write your own route</span>
-        </button>
+        {!storeId && (
+          <button type="button" className="silkcta silkcta--sm" style={{ justifySelf: 'start' }}
+            onClick={() => setDesigning(true)}>
+            <span className="silkcta__label">+ Write your own route</span>
+          </button>
+        )}
 
         {picked && <p className="field__hint" style={{ margin: 0 }}>{summarise(picked.steps, vars)}</p>}
         {picked && <Ladder steps={picked.steps} current={-1} vars={vars} locks />}
@@ -1101,8 +1110,10 @@ function notYet(key: string, step: string, lane: Lane): { short: string; fix: st
  * page nobody could find anything on. They are four questions with four
  * answers, and a lot is worked one question at a time.
  */
-export function LotDetail({ lotId, onBack, customers }: {
+export function LotDetail({ lotId, storeId, onBack, customers }: {
   lotId: string;
+  /** The shop it belongs to, when it is one they work for rather than their own. */
+  storeId?: string;
   onBack: () => void;
   /**
    * The Customers & Orders section: the shop's own order cards, scoped to this
@@ -1194,7 +1205,7 @@ export function LotDetail({ lotId, onBack, customers }: {
     try {
       const [contents, lots] = await Promise.all([
         api.lotContents(lotId),
-        withLots ? api.myLots() : Promise.resolve(null),
+        withLots ? api.myLots(storeId) : Promise.resolve(null),
       ]);
       setData(contents);
       if (lots) {
@@ -1203,17 +1214,17 @@ export function LotDetail({ lotId, onBack, customers }: {
     } catch (err) {
       setError(err instanceof ApiRequestError ? err.message : 'Could not load this lot.');
     }
-  }, [lotId]);
+  }, [lotId, storeId]);
 
   useEffect(() => { void load(); }, [load]);
 
   useEffect(() => {
     if (section !== 'people' || people || customers) return;
-    void api.lotBoard(lotId)
+    void api.lotBoard(lotId, storeId)
       .then(setPeople)
       .catch((err: unknown) =>
         setError(err instanceof ApiRequestError ? err.message : 'Could not load who is in this lot.'));
-  }, [section, people, lotId, customers]);
+  }, [section, people, lotId, storeId, customers]);
 
   /* Landed from a Move lot button: scroll to the rung it moves to, and if the
      lot is still taking orders, say that it has to be closed first. */
@@ -2086,7 +2097,7 @@ export function LotDetail({ lotId, onBack, customers }: {
       )}
 
       {section === 'settings' && (
-        <LotSettings lot={lot} routeName={route.name} routeSummary={summarise(route.steps, lane)}
+        <LotSettings lot={lot} storeId={storeId} routeName={route.name} routeSummary={summarise(route.steps, lane)}
           stepCount={route.steps.length} status={status} done={done}
           listings={listings} orders={data.orders} busy={busy} run={run}
           onEdit={() => setEditing(true)} onReroute={() => setRerouting(true)}
@@ -2099,7 +2110,7 @@ export function LotDetail({ lotId, onBack, customers }: {
       )}
 
       {rerouting && (
-        <ChangeRouteDialog lot={lot} current={route}
+        <ChangeRouteDialog lot={lot} storeId={storeId} current={route}
           onCancel={() => setRerouting(false)}
           onSaved={() => { setRerouting(false); void load(); }} />
       )}
@@ -2114,8 +2125,9 @@ export function LotDetail({ lotId, onBack, customers }: {
  * a seller has open on this page is "what belongs in this lot", and listings
  * that feed it only answer it for orders not yet made.
  */
-function LotSettings({ lot, routeName, routeSummary, stepCount, status, done, listings, orders, busy, run, onEdit, onReroute, onMoved, onDeleted }: {
+function LotSettings({ lot, storeId, routeName, routeSummary, stepCount, status, done, listings, orders, busy, run, onEdit, onReroute, onMoved, onDeleted }: {
   lot: Lot;
+  storeId?: string;
   routeName: string;
   routeSummary: string;
   stepCount: number;
@@ -2291,7 +2303,7 @@ function LotSettings({ lot, routeName, routeSummary, stepCount, status, done, li
         </Modal>
       )}
       {deleting === 'move' && (
-        <FileIntoLot rows={inside} from={{ id: lot.id, name: lotTag(lot.name, lot.lotNumber) }}
+        <FileIntoLot rows={inside} ownerId={storeId} from={{ id: lot.id, name: lotTag(lot.name, lot.lotNumber) }}
           onClose={() => setDeleting(null)}
           onDone={(said: string) => { toast(said, 'ok'); setDeleting('ask'); onMoved(); }} />
       )}

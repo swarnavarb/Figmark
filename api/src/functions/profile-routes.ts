@@ -12,6 +12,7 @@ import { reviewRevealed, scoreFrom } from '../../../shared/orders.js';
 import { personRef } from '../../../shared/parties.js';
 import { actorName, gistOf, stars, toWhom, whose } from '../../../shared/notifications.js';
 import { notify } from './notify.js';
+import { messagesBlocked } from './message-routes.js';
 import { getAuthService } from '../auth/index.js';
 import { getRepository } from '../data/index.js';
 import { moderation } from '../moderation.js';
@@ -88,7 +89,8 @@ function creditFrom(
       disputesWon: trust.seller.disputesWon ?? 0,
     },
     asBuyer: {
-      bought: orders.asBuyer.length,
+      // Bought is an order placed and not called off: a checkout left open, or cancelled, is neither.
+      bought: orders.asBuyer.filter((order) => order.placedAt !== null && !GONE_STATUSES.has(order.status)).length,
       completed: done(orders.asBuyer),
       praised: praised('seller_to_buyer'),
       rated: rated('seller_to_buyer'),
@@ -257,6 +259,12 @@ async function writePageReview(request: HttpRequest, _context: InvocationContext
   const side = body.side === 'store' && subject.sellerProfile ? 'store' : 'person';
   if (side === 'store' && await onlyStaff(repository, subject, user.id)) {
     return error(400, 'own_store', 'You work for this shop, so you cannot review it.');
+  }
+  // Blocked, they may not speak on this page - unless they traded: nobody blocks their way out of an honest review.
+  if (await messagesBlocked(id, user.id, repository)) {
+    const traded = [...await repository.listOrdersForBuyer(user.id), ...await repository.listOrdersForSeller(user.id)]
+      .some((order) => (order.sellerId === id || order.buyerId === id) && order.completedAt);
+    if (!traded) return error(403, 'blocked', 'You cannot do this here: one of you has blocked the other.');
   }
   const existing = (await repository.listStoreReviews(id))
     .find((entry) => entry.authorId === user.id && reviewSide(entry, Boolean(subject.sellerProfile)) === side);

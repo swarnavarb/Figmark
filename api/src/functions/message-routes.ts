@@ -529,7 +529,7 @@ async function mute(request: HttpRequest, _context: InvocationContext) {
  * Who hears about a message to `party`: the person, or everybody who speaks
  * for the store - minus anybody who muted this conversation.
  */
-async function listenersFor(party: MessageParty, threadId: string, repository: Repo): Promise<string[]> {
+async function listenersFor(party: MessageParty, threadId: string, repository: Repo, evenMuted = false): Promise<string[]> {
   let ids = [party.userId];
   if (party.service) {
     const owner = await repository.getUserById(party.service.ownerId);
@@ -543,8 +543,53 @@ async function listenersFor(party: MessageParty, threadId: string, repository: R
     if (owner?.sellerProfile) ids = storeCrew(owner, 'posts');
   }
   const people = await repository.listUsersByIds(ids);
-  return people.filter((person) => !(person.mutedThreads ?? []).includes(threadId)).map((person) => person.id);
+  return people.filter((person) => evenMuted || !(person.mutedThreads ?? []).includes(threadId)).map((person) => person.id);
 }
+
+/**
+ * A message taken back leaves the other side's bell too: the notice it wrote
+ * carries its words. The only one waiting, the notice goes; one of a run, the
+ * notice counts one fewer and shows the last message still there.
+ */
+async function untellMessage(message: Message, from: MessageParty, to: MessageParty, repository: Repo): Promise<void> {
+  try {
+    const said = noticeBody(message);
+    const left = (await repository.listMessages(message.threadId))
+      .filter((entry) => entry.from.handle === from.handle && entry.id !== message.id)
+      .sort((a, b) => a.createdAt.localeCompare(b.createdAt));
+    const last = left[left.length - 1];
+    // Everybody who hears for them, muted since or not: the notice may be older than the mute.
+    for (const userId of await listenersFor(to, message.threadId, repository, true)) {
+      const row = (await repository.listNotifications(userId, 60)).find((entry) => entry.group === messageGroup(message.threadId));
+      if (!row) continue;
+      const count = row.count ?? 1;
+      const unread = row.readAt === null;
+      // Read, or already showing a newer message: only a notice that repeats these words has to change.
+      if (row.body !== said) {
+        if (unread && count > 1 && message.createdAt >= row.createdAt) await repository.saveNotification({ ...row, count: count - 1, updatedAt: new Date().toISOString() });
+        continue;
+      }
+      if (count <= 1 || !last) {
+        await repository.deleteNotification(userId, row.id);
+        continue;
+      }
+      const sender = actorName(from.displayName, nameOf(from));
+      const recipient = toWhom(to.isStore ? to.displayName : null);
+      await repository.saveNotification({
+        ...row,
+        body: noticeBody(last),
+        count: count - 1,
+        title: count - 1 === 1 ? `${sender} messaged ${recipient}` : `${sender} sent ${recipient} ${count - 1} messages`,
+        updatedAt: new Date().toISOString(),
+      });
+    }
+  } catch {
+    // The message itself is gone, which is what was asked for.
+  }
+}
+
+/** A message as its notice says it. */
+const noticeBody = (message: Message) => gistOf(message.body, /^\s*$/.test(message.body) ? 'Sent a photo' : 'New message');
 
 /** One conversation's notices, folded together: see `notify`. */
 const messageGroup = (threadId: string) => `msg:${threadId}`;
@@ -565,11 +610,10 @@ async function announceMessage(message: Message, from: MessageParty, to: Message
     : message.deal?.kind === 'request'
       ? `${sender} asked ${recipient} for a private deal`
       : `${sender} messaged ${recipient}`;
-  const photo = /^\s*$/.test(message.body) ? 'Sent a photo' : '';
   await notify(repository, await listenersFor(to, message.threadId, repository), {
     kind: 'message',
     title: first,
-    body: gistOf(message.body, photo || 'New message'),
+    body: noticeBody(message),
     // Opens the conversation in the voice it reached, not whichever is default.
     link: `/messages/${encodeURIComponent(nameOf(from))}?as=${encodeURIComponent(nameOf(to))}`,
     group: {
@@ -1093,6 +1137,7 @@ async function deleteMessage(request: HttpRequest, _context: InvocationContext) 
   if (message.from.handle !== us.handle) return error(403, 'forbidden', 'You can only delete what you sent.');
 
   await repository.deleteMessage(threadId, message.id);
+  await untellMessage(message, us, them, repository);
   if (message.photos?.length) {
     const store = await getPhotoStore();
     const key = threadKeyOf(threadId);
