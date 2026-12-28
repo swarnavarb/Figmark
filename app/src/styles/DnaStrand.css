@@ -1,0 +1,2 @@
+/* The drawn double helix (components/DnaStrand.tsx). */
+.dstrand { display: block; flex: none; pointer-events: none; }

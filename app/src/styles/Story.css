@@ -24,33 +24,27 @@
           mask: radial-gradient(3px at 0 50%, #0000 97%, #000) left / 51% 100% no-repeat, radial-gradient(3px at 100% 50%, #0000 97%, #000) right / 51% 100% no-repeat;
   opacity: 0; animation: sc-float var(--t) linear var(--d) infinite;
 }
-.sc-grid {
-  inset: 0; opacity: 0.5;
+/* The lab's far wall, out of focus, darkened where the heading is read over it. */
+.sc-room {
+  inset: 0 0 72px;
   background:
-    linear-gradient(rgba(103, 232, 249, 0.07) 1px, transparent 1px) 0 0 / 22px 22px,
-    linear-gradient(90deg, rgba(103, 232, 249, 0.07) 1px, transparent 1px) 0 0 / 22px 22px;
+    linear-gradient(180deg, rgba(4, 16, 22, 0.5) 0, rgba(4, 16, 22, 0.62) 96px, rgba(4, 16, 22, 0.3) 190px, rgba(4, 14, 20, 0.86) 100%),
+    url('../assets/lab-room.webp') 30% 0 / auto 390px;
 }
-.sc-helix { right: 3%; top: calc(var(--hem) + 12px); width: 50%; height: 60px; display: flex; justify-content: space-between; opacity: 0.55; }
-.sc-helix i {
-  position: relative; width: 2px; height: 100%;
-  background: linear-gradient(180deg, transparent 4px, rgba(186, 230, 253, 0.35) 4px calc(100% - 4px), transparent calc(100% - 4px));
-  animation: sc-turn 3.2s ease-in-out infinite; animation-delay: calc(var(--n) * -0.16s);
+/* Laid on its side along the top, fading out before the heading's words. */
+.sc-strand {
+  right: -24px; top: 14px; width: 300px; height: 60px; opacity: 0.6;
+  -webkit-mask: linear-gradient(90deg, transparent 4%, #000 46%); mask: linear-gradient(90deg, transparent 4%, #000 46%);
 }
-.sc-helix i::before, .sc-helix i::after {
-  content: ''; position: absolute; left: 50%; width: 8px; height: 8px; margin-left: -4px; border-radius: 50%;
-}
-.sc-helix i::before { top: 0; background: #22D3EE; box-shadow: 0 0 8px #22D3EE; }
-.sc-helix i::after { bottom: 0; background: var(--pink-text); box-shadow: 0 0 8px var(--pink-text); }
-.sc-scan {
-  left: 0; right: 0; top: 0; height: 2px; opacity: 0;
-  background: linear-gradient(90deg, transparent, rgba(103, 232, 249, 0.8), transparent);
-  box-shadow: 0 0 14px rgba(103, 232, 249, 0.7);
-  animation: sc-scan 7s ease-in-out infinite;
-}
-.sc-bubble {
-  left: var(--x); bottom: 10px; width: var(--s); height: var(--s); border-radius: 50%;
-  border: 1px solid rgba(186, 230, 253, 0.6); opacity: 0;
-  animation: sc-bubble 5s ease-in var(--d) infinite;
+.sc-strand > .dstrand { position: absolute; left: 120px; top: -120px; rotate: 90deg; }
+/* The bench the beakers stand on: dark resin, a lit back edge, the room's light lying on it. */
+.sc-bench {
+  left: 0; right: 0; bottom: 0; height: 84px;
+  background:
+    radial-gradient(60% 90% at 26% 0, rgba(165, 225, 240, 0.2), transparent 70%),
+    radial-gradient(50% 80% at 82% 0, rgba(165, 225, 240, 0.12), transparent 70%),
+    linear-gradient(180deg, #1B3039 0, #101F27 34%, #0A151B 100%);
+  box-shadow: inset 0 1px 0 rgba(190, 235, 246, 0.32), 0 -10px 22px rgba(2, 9, 13, 0.6);
 }
 .sc-caustics {
   left: 0; top: 0; width: calc(100% + 160px); height: 54px; opacity: 0.4;

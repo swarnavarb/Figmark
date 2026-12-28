@@ -9,6 +9,7 @@ import { useToast } from './Feedback';
 import { Icon } from './Icon';
 import { Modal } from './ui';
 import { StoryTag, useStory } from './Story';
+import { DnaStrand, type StrandShape } from './DnaStrand';
 import '../styles/DnaKit.css';
 
 /**
@@ -542,7 +543,7 @@ export function DnaRail({ products, onAll }: { products: DnaSummary[]; onAll: ()
       {story.scene}
       <StoryTag>Chapter · The lab</StoryTag>
       <h2 className="dnak__railhead">
-        <DnaHelix rungs={6} still /> Product DNA
+        <DnaStrand shape={HEAD_STRAND} still sharpness={3} /> Product DNA
         <span className="dnak__railsub">what people are after</span>
         <button type="button" className="dnak__railall" onClick={onAll}>See all <Icon name="right" size={12} /></button>
       </h2>
@@ -553,28 +554,38 @@ export function DnaRail({ products, onAll }: { products: DnaSummary[]; onAll: ()
   );
 }
 
+/** The strand by itself in a beaker, the one in front of a photo, and the small mark in the heading. */
+const LONE_STRAND: StrandShape = { width: 132, height: 116, axis: 64, radius: 25, turns: 1.3, rungs: 12, tube: 6.4, lean: 13 };
+const PHOTO_STRAND: StrandShape = { width: 132, height: 116, axis: 29, radius: 16.5, turns: 1.45, rungs: 12, tube: 4.8, lean: -4 };
+const HEAD_STRAND: StrandShape = { width: 22, height: 30, radius: 7, turns: 1.1, rungs: 6, tube: 2.4, lean: 14 };
+
 /**
- * A product on the lab bench: kept in a glass beaker - rim and spout, sheen,
- * measuring marks, a tinted liquid sloshing with bubbles rising, the product
- * floating in it - with what it is written on a specimen label stuck to the
- * glass. The lab rail's tile; the Products lens keeps the plain one.
+ * A product on the lab bench: kept in a glass beaker - a pouring lip, thick
+ * walls and base, enamel measuring marks - in a liquid of its category's
+ * colour, with the double helix turning in it. A product with a photo has it
+ * hanging in there too, the strand turning just in front of its edge.
+ * What it is is on the specimen label stuck to the glass. The lab rail's tile;
+ * the Products lens keeps the plain one.
  */
 function DnaJar({ summary, index }: { summary: DnaSummary; index: number }) {
   const span = priceSpan(summary);
   const theme = themeOf(summary.category);
+  // No two neighbours at the same point of their turn.
+  const phase = (index * 0.37) % 1;
   return (
     <Link to={dnaHref(summary.id)} className="dnak__tile dnak__jar" data-theme={theme.key}
       style={{ ['--i' as string]: index } as CSSProperties}>
-      <span className="dnak__jarrim" aria-hidden="true" />
+      <span className="dnak__jarpool" aria-hidden="true" />
       <span className="dnak__jarglass">
         <span className="dnak__jarliquid" aria-hidden="true"><i /></span>
+        <span className="dnak__jarbubbles" aria-hidden="true">{[0, 1, 2, 3, 4].map((n) => <i key={n} />)}</span>
         <span className="dnak__jarspecimen">
-          {summary.cover ? <CropPic src={summary.cover} box={summary.coverBox} /> : <DnaHelix rungs={10} />}
+          {summary.cover && <span className="dnak__jarphoto"><CropPic src={summary.cover} box={summary.coverBox} /></span>}
+          <DnaStrand shape={summary.cover ? PHOTO_STRAND : LONE_STRAND} phase={phase} />
         </span>
-        <span className="dnak__jarbubbles" aria-hidden="true">{[0, 1, 2, 3].map((n) => <i key={n} />)}</span>
         <span className="dnak__jarticks" aria-hidden="true"><i>250</i><i>150</i><i>50</i></span>
         <span className="dnak__jarlabel">
-          <span className="dnak__jarno">No. {sequenceOf(summary.id)} <span aria-hidden="true">{theme.glyph}</span></span>
+          <span className="dnak__jarno">No. {sequenceOf(summary.id)} <span className="dnak__jarcode" aria-hidden="true" /></span>
           <span className="dnak__tilecat">{summary.category}</span>
           <span className="dnak__tilename">{summary.name}</span>
           {span && <span className="dnak__tileprice">{span}</span>}
@@ -586,7 +597,23 @@ function DnaJar({ summary, index }: { summary: DnaSummary; index: number }) {
         </span>
         <span className="dnak__jarsheen" aria-hidden="true" />
       </span>
+      <JarLip />
     </Link>
+  );
+}
+
+/** The beaker's open mouth, seen from a little above: the far lip, the near one, and the spout on the left. */
+function JarLip() {
+  return (
+    <svg className="dnak__jarlip" viewBox="0 0 168 26" preserveAspectRatio="none" aria-hidden="true">
+      <path d="M1 7.5 C6 7 9 5 16 3.8 C34 1.6 58 1 86 1 C132 1 167 5.4 167 12 C167 18.6 132 23 86 23 C46 23 16 19.8 8.5 14.4 C6 12 1.5 9.6 1 7.5Z" fill="rgba(190, 226, 238, 0.1)" />
+      <path d="M9 8 C22 5 52 3.6 86 3.6 C130 3.6 162 7 162 11.6" fill="none" stroke="rgba(220, 243, 250, 0.42)" strokeWidth="1.2" />
+      <path d="M1 7.5 C6 7 9 5 16 3.8 C34 1.6 58 1 86 1 C132 1 167 5.4 167 12" fill="none" stroke="rgba(226, 246, 252, 0.6)" strokeWidth="1" />
+      <path d="M1 7.5 C1.5 9.6 6 12 8.5 14.4 C16 19.8 46 22.6 86 22.6 C132 22.6 167 18.6 167 12" fill="none" stroke="rgba(6, 18, 26, 0.5)" strokeWidth="4.4" />
+      <path d="M1 7.5 C1.5 9.6 6 12 8.5 14.4 C16 19.8 46 22.6 86 22.6 C132 22.6 167 18.6 167 12" fill="none" stroke="rgba(196, 230, 241, 0.62)" strokeWidth="2.6" />
+      <path d="M12 16 C24 19.4 44 21.2 70 21.7" fill="none" stroke="#fff" strokeWidth="1.5" strokeLinecap="round" />
+      <path d="M128 20.6 C140 19.5 150 18 157 16" fill="none" stroke="#fff" strokeOpacity="0.75" strokeWidth="1.1" strokeLinecap="round" />
+    </svg>
   );
 }
 

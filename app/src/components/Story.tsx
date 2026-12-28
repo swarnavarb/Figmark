@@ -1,4 +1,5 @@
 import { useEffect, useId, useState, type CSSProperties, type ReactNode } from 'react';
+import { DnaStrand, type StrandShape } from './DnaStrand';
 import '../styles/Story.css';
 
 /**
@@ -150,18 +151,16 @@ function Carnival() {
   );
 }
 
-/** The lab: a strand of DNA turning over, a flask bubbling, a scanner sweeping the bench. */
+/** The strand over the lab's heading: drawn small and shown large, so it stays out of focus. */
+const LAB_STRAND: StrandShape = { width: 60, height: 300, radius: 18, turns: 3.5, rungs: 32, tube: 4.6 };
+
+/** The lab: the shelves behind the bench, out of focus, and a strand of DNA turning in front of them. */
 function Lab() {
   return (
     <>
-      <span className="sc-grid" />
-      <span className="sc-helix">
-        {Array.from({ length: 20 }, (_, n) => <i key={n} style={at({ '--n': String(n) })} />)}
-      </span>
-      <span className="sc-scan" />
-      {[8, 13, 18, 11, 16].map((x, n) => (
-        <span key={n} className="sc-bubble" style={at({ '--x': `${x}%`, '--d': `${n * -1.3}s`, '--s': `${4 + (n % 3) * 2}px` })} />
-      ))}
+      <span className="sc-room" />
+      <span className="sc-strand"><DnaStrand shape={LAB_STRAND} sharpness={0.8} /></span>
+      <span className="sc-bench" />
     </>
   );
 }
