@@ -14,6 +14,9 @@ export function watch(page: Page, faults: string[]) {
     if (/due to access control checks/.test(error.message)) return;
     // The same for a look in the browser's cache (readHandoff in Notifications.tsx, which catches it too).
     if (error.message === 'Context is stopped') return;
+    // Safari's engine alone counts this as an error. A card in the grid changed height, which changed the
+    // page's, which the band at the top also watches: the browser tells it a frame later.
+    if (error.message === 'ResizeObserver loop completed with undelivered notifications.') return;
     faults.push(`page error on ${page.url()}: ${error.message}`);
   });
   page.on('response', (response) => {

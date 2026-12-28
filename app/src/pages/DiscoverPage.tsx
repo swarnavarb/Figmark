@@ -1,4 +1,5 @@
 import { seasonLabel } from '@shared/boards';
+import { nearEnd } from '../components/LoadsMore';
 import { PeriodTag } from '../components/WinStrip';
 import {
   useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type ReactNode,
@@ -933,7 +934,7 @@ function MoreSentinel({ busy, onReach }: { busy: boolean; onReach: () => void })
     if (!element || typeof IntersectionObserver === 'undefined') return;
     const watcher = new IntersectionObserver((seen) => {
       if (seen.some((entry) => entry.isIntersecting)) onReach();
-    }, { rootMargin: '600px 0px' });
+    }, { rootMargin: nearEnd(600) });
     watcher.observe(element);
     return () => watcher.disconnect();
   }, [onReach]);
