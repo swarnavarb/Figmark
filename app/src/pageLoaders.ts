@@ -1,4 +1,4 @@
-import { FEED_PAGE, api, warmReads } from './api';
+import { FEED_PAGE, api, primeHomeReads, warmReads } from './api';
 import { viewSourceFor } from './cameFrom';
 import { remembered as rememberedVoice } from './components/SocialVoice';
 import { hasVisit } from './discoverVisit';
@@ -224,14 +224,8 @@ function warmOrderReads(path: string): void {
 
 /** What the catalogue asks for as it draws (FeedPage, Showcase, ShopCards, ServiceCards), with the same arguments. */
 function warmShopReads(): void {
-  warmReads([
-    () => api.feed({ sort: 'newest' }),
-    api.drops,
-    api.fillingLots,
-    api.shopsForYou,
-    () => api.searchRoutes({}),
-    () => api.searchStudios(''),
-  ]);
+  warmReads([() => api.feed({ sort: 'newest' })]);
+  primeHomeReads();
 }
 
 /**
