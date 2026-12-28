@@ -105,11 +105,27 @@ test('a read stuck behind a server still starting is asked again, once', async (
   const started = Date.now();
   await page.route((url) => url.pathname === '/api/social/discover' && url.search === '?stream=1', async (route) => {
     asked += 1;
-    if (Date.now() - started > 3500) await route.continue();
+    if (Date.now() - started > 2500) await route.continue();
   });
   await page.goto('/discover');
   await expect(page.locator(POST).first()).toBeVisible({ timeout: 15_000 });
   const then = asked;
   await page.waitForTimeout(5000);
   expect(asked, 'answered, so not asked a third time').toBe(then);
+});
+
+test('so are the other reads a page opens with, but never one that changes something', async ({ page }) => {
+  const asked: Record<string, number> = { '/api/showcase/lots': 0, '/api/showcase/drops': 0 };
+  // Each one's first ask is never answered.
+  await page.route((url) => url.pathname in asked, async (route) => {
+    const path = new URL(route.request().url()).pathname;
+    asked[path]! += 1;
+    if (asked[path]! > 1) await route.continue();
+  });
+  await page.addInitScript(beenHere);
+  const answered = page.waitForResponse((response) => new URL(response.url()).pathname === '/api/showcase/lots');
+  await page.goto('/');
+  expect((await answered).ok()).toBe(true);
+  await page.waitForTimeout(2000);
+  expect(asked).toEqual({ '/api/showcase/lots': 2, '/api/showcase/drops': 1 });
 });

@@ -6,15 +6,20 @@
  * start, while its neighbours are answered in half a second. Asked a second
  * time, the same read almost always lands on a copy already running.
  *
- * Only for reads that every visit opens with and that change nothing: not an
- * item's page, which counts a view.
+ * Only for reads that a visit opens with and that are safe to send twice: not
+ * an item's page, which counts a view, nor the live drops, the trending products
+ * or the shops for you, which write as they are read.
  */
-const OPENING_READS = /^\/api\/(bootstrap$|feed\?|social\/discover\?(stream|lists|finds)=1)/;
+const OPENING_READS = new RegExp('^/api/('
+  + 'bootstrap$|health$|route-words$|feed\\?|social/discover\\?(stream|lists|finds)=1'
+  + '|showcase/lots$|service-search/(artist|forwarder)\\??$)');
 /**
  * Longer than a busy copy takes, so a server that is only slow is not sent twice
  * the requests; far quicker than a request stuck behind a new copy is answered.
+ * Running copies answer these in under a second, and in a rush within two and a
+ * half; one stuck behind a new copy takes three to eight.
  */
-const LATE_MS = 4000;
+const LATE_MS = 3000;
 
 export function fetchOpening(url: string, init: RequestInit = {}): Promise<Response> {
   if (!OPENING_READS.test(url)) return fetch(url, init);
