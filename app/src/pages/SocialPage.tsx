@@ -1,6 +1,6 @@
 import { HAS_KEYBOARD } from '../keyboard';
 import { useCallback, useEffect, useRef, useState, type FormEvent } from 'react';
-import { LoadsMore } from '../components/LoadsMore';
+import { LoadsMore, nearEnd } from '../components/LoadsMore';
 import { CommunityNotices } from '../components/CommunityAlerts';
 import { Link, useParams, useSearchParams } from 'react-router-dom';
 import { ApiRequestError, FEED_PAGE, api, followingPath, lastRead, type FollowingKind, type FollowingPage, type ForumRow, type ForumsResponse, type PostCard } from '../api';
@@ -82,7 +82,7 @@ const FILTERS: { id: FeedFilter; label: string }[] = [
 /** How often the feed asks whether anything new has been posted, while it is open and on screen. */
 const NEW_POSTS_EVERY_MS = 60_000;
 /** How far ahead of the bottom the next page is asked for, so scrolling never meets the end. */
-const AHEAD = '900px 0px';
+const AHEAD = nearEnd(900);
 /** Posts from one channel this close together are one run. */
 const RUN_MS = 6 * 3_600_000;
 /** Fewer than this in a row are shown one by one. */

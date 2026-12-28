@@ -2,6 +2,13 @@ import { useEffect, useRef, useState } from 'react';
 import { Spinner } from './Spinner';
 
 /**
+ * How near the end of a list counts as reaching it: within `ahead` pixels
+ * below the screen, or anywhere above it. A fling lands on the footer, past
+ * the end, and the list has to go on from there too.
+ */
+export const nearEnd = (ahead: number): string => `1000000px 0px ${ahead}px 0px`;
+
+/**
  * The end of a list that has more to it: asks for the next part by itself as
  * the reader comes near, with a ring turning if they get there first. There is
  * something to press only when a part did not arrive.
@@ -25,7 +32,7 @@ export function LoadsMore({ onReach, busy, failed = false, ahead = 900 }: {
     // end is still in sight - so a short part carries straight on to the next.
     const watch = new IntersectionObserver(([entry]) => {
       if (entry?.isIntersecting) reach.current();
-    }, { rootMargin: `${ahead}px 0px` });
+    }, { rootMargin: nearEnd(ahead) });
     watch.observe(node);
     return () => watch.disconnect();
   }, [node, ready, ahead]);
