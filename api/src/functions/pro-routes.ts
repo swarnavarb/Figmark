@@ -14,6 +14,7 @@ import { inBatches } from '../data/concurrency.js';
 import { error, handler, json } from './http.js';
 import { names, shopFor } from './insight-routes.js';
 import { messagesBlocked } from './message-routes.js';
+import { isStopped } from '../../../shared/orders.js';
 import { notify } from './notify.js';
 import { proRefusal } from '../billing.js';
 
@@ -779,7 +780,8 @@ async function nudge(request: HttpRequest, _context: InvocationContext) {
     buyerId = order.buyerId;
     if (body.kind === 'payment') {
       const { outstandingMinor } = orderMoney(order);
-      if (outstandingMinor <= 0) return error(409, 'nothing_due', 'Nothing is owed on that order.');
+      // Nothing is owed on an order called off, or a checkout never placed.
+      if (outstandingMinor <= 0 || order.placedAt === null || isStopped(order.status)) return error(409, 'nothing_due', 'Nothing is owed on that order.');
       title = `A reminder from ${shopName}`;
       text = `₹${(outstandingMinor / 100).toLocaleString('en-IN')} is still due on ${order.itemName}.`;
       link = `/order/${order.id}`;

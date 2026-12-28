@@ -30,7 +30,7 @@ import { slipRefundOpen } from './preorder.js';
 import { AuthError } from '../auth/errors.js';
 import { getAuthService } from '../auth/index.js';
 import { bookingFor, forwarderWorks } from '../service-access.js';
-import { tellForwarders } from '../forwarder-news.js';
+import { tellCrew, tellForwarders } from '../forwarder-news.js';
 import { getRepository } from '../data/index.js';
 import { mapLimit } from '../data/lot-view.js';
 import {
@@ -194,8 +194,8 @@ async function updateLotDetails(request: HttpRequest, _context: InvocationContex
   }
 
   const repository = await getRepository();
-  // Scoped to the caller's partition, so one seller cannot edit another's lot.
-  const lot = await repository.getLot(user.id, lotId);
+  // Their own, or one of a shop whose lots they work: never another seller's.
+  const lot = await workableLot(repository, user.id, lotId);
   if (!lot) return error(404, 'not_found', 'No such lot.');
 
   if (body.name !== undefined) {
@@ -370,6 +370,8 @@ export async function buildLot(
   userId: string,
   body: NewLotBody,
   repository: Awaited<ReturnType<typeof getRepository>>,
+  /** Who is opening it, when that is somebody on the shop's team. */
+  openedBy: string = userId,
 ): Promise<LotOrRefusal> {
   const refuse = (status: number, code: string, message: string): LotOrRefusal =>
     ({ lot: null, refusal: { status, code, message } });
@@ -506,7 +508,7 @@ export async function buildLot(
         enteredAt: now,
         kind: 'note',
         note: 'Lot opened.',
-        recordedBy: userId,
+        recordedBy: openedBy,
       },
     ],
     estimatedDispatchAt: leaves,
@@ -529,7 +531,8 @@ export async function buildLot(
   };
 
   const opened = await repository.createLot(lot);
-  await tellForwarders(repository, null, opened, userId);
+  await tellForwarders(repository, null, opened, openedBy);
+  await tellCrew(repository, null, opened, openedBy);
   return { lot: opened, refusal: null };
 }
 
@@ -545,12 +548,14 @@ async function createLot(request: HttpRequest, _context: InvocationContext) {
   }
 
   const repository = await getRepository();
-  const made = await buildLot(user.id, body, repository);
+  // A team member opens it in the shop they work for, not on their own account.
+  const sellerId = await lotsStoreFor(request, user, request.query.get('store') ?? undefined);
+  if (!sellerId) return error(403, 'forbidden', 'You cannot work the lots in that store.');
+  const made = await buildLot(sellerId, body, repository, user.id);
   if (made.refusal) return error(made.refusal.status, made.refusal.code, made.refusal.message);
   return json(201, { lot: made.lot });
 }
 
-/** Loads a lot and refuses anyone who is not its owner. */
 /**
  * Whether naming this person as a lot's handler gives them a seat on it.
  *
@@ -570,11 +575,27 @@ async function handlerSeat(
   return seller && can(seller, person.id, 'lots') ? person.id : null;
 }
 
+/**
+ * A lot this person may work: one of their own shop's, or one of a shop whose
+ * team they are on with the right to open and move its lots. Null otherwise.
+ */
+export async function workableLot(repository: Awaited<ReturnType<typeof getRepository>>, userId: string, lotId: string): Promise<Lot | null> {
+  const own = await repository.getLot(userId, lotId);
+  if (own) return own;
+  for (const owner of await repository.listStoresManagedBy(userId)) {
+    if (owner.id === userId || !can(owner, userId, 'lots')) continue;
+    const lot = await repository.getLot(owner.id, lotId);
+    if (lot) return lot;
+  }
+  return null;
+}
+
+/** Loads a lot and refuses anyone who does not work it. The shop it belongs to is `lot.sellerId`; `userId` is who asked. */
 export async function ownedLot(request: HttpRequest, lotId: string): Promise<{ lot: Lot; userId: string }> {
   const auth = await getAuthService();
   const user = await auth.requireCapability(request, ['sell']);
   const repository = await getRepository();
-  const lot = await repository.getLot(user.id, lotId);
+  const lot = await workableLot(repository, user.id, lotId);
   // Capability says "may sell"; ownership is the separate question.
   if (!lot) throw AuthError.forbidden('That lot is not yours.');
   return { lot, userId: user.id };
@@ -675,7 +696,7 @@ async function lotContents(request: HttpRequest, _context: InvocationContext) {
 async function assignToLot(request: HttpRequest, _context: InvocationContext) {
   const id = request.params.id;
   if (!id) return error(400, 'invalid_request', 'A lot id is required.');
-  const { lot, userId } = await ownedLot(request, id);
+  const { lot } = await ownedLot(request, id);
 
   let body: { listingIds?: string[]; remove?: boolean };
   try {
@@ -688,10 +709,11 @@ async function assignToLot(request: HttpRequest, _context: InvocationContext) {
   }
 
   // Nothing new goes into a closed lot: it is reopened first, and its buyers told.
+  if (!body.remove && lotIsDone(lot)) return error(409, 'lot_done', 'That lot is finished. Pick an open lot, or start a new one.');
   if (!body.remove && lot.status === 'filled') return error(409, 'lot_closed', LOT_CLOSED_MESSAGE);
   const repository = await getRepository();
   const changed = await repository.assignListingsToLot(
-    userId,
+    lot.sellerId,
     body.listingIds,
     body.remove ? null : lot.id,
   );
@@ -712,6 +734,15 @@ async function deleteLot(request: HttpRequest, _context: InvocationContext) {
   if (!id) return error(400, 'invalid_request', 'A lot id is required.');
   const { lot, userId } = await ownedLot(request, id);
   const repository = await getRepository();
+  const refused = await lotKeptBy(repository, lot);
+  if (refused) return refused;
+  await removeLot(repository, lot, userId);
+  return json(200, { deleted: id });
+}
+
+/** Why this lot cannot be deleted, whoever asks - or null when nothing in it needs it. */
+export async function lotKeptBy(repository: Awaited<ReturnType<typeof getRepository>>, lot: Pick<Lot, 'id'>) {
+  const id = lot.id;
   // One called off goes nowhere, so it does not keep the lot.
   const orders = (await repository.listOrdersForLot(id)).filter((order) => !isStopped(order.status));
   const delivered = orders.filter((order) => order.status === 'delivered').length;
@@ -729,10 +760,19 @@ async function deleteLot(request: HttpRequest, _context: InvocationContext) {
         : `Move the ${orders.length} items in this lot to another lot first, then delete it.`,
     });
   }
-  const feeding = await repository.listListingsInLot(id);
-  if (feeding.length > 0) await repository.assignListingsToLot(userId, feeding.map((listing) => listing.id), null);
-  await repository.deleteLot(lot.sellerId, id);
-  return json(200, { deleted: id });
+  return null;
+}
+
+/** Deletes an empty lot: its listings stop feeding it, and everybody booked on it is told. */
+export async function removeLot(repository: Awaited<ReturnType<typeof getRepository>>, lot: Lot, byUserId: string): Promise<void> {
+  const feeding = await repository.listListingsInLot(lot.id);
+  if (feeding.length > 0) await repository.assignListingsToLot(lot.sellerId, feeding.map((listing) => listing.id), null);
+  await repository.deleteLot(lot.sellerId, lot.id);
+  // A finished lot asks nothing more of them: only one still to be worked is news.
+  if (lotIsDone(lot)) return;
+  const gone: Lot = { ...lot, forwarder: null, handler: null, supplier: null };
+  await tellForwarders(repository, lot.forwarder ?? null, gone, byUserId);
+  await tellCrew(repository, lot, gone, byUserId);
 }
 
 /** POST /api/lots/{id}/tracking - record the forwarder's tracking reference. */
@@ -788,7 +828,7 @@ async function setTracking(request: HttpRequest, _context: InvocationContext) {
 async function setCrew(request: HttpRequest, _context: InvocationContext) {
   const id = request.params.id;
   if (!id) return error(400, 'invalid_request', 'A lot id is required.');
-  const { lot } = await ownedLot(request, id);
+  const { lot, userId } = await ownedLot(request, id);
 
   let body: {
     handlerUserId?: string | null;
@@ -881,7 +921,9 @@ async function setCrew(request: HttpRequest, _context: InvocationContext) {
   if (crew.handlerButtons) crew.handlerButtons = crew.handlerButtons.filter((key) => key !== 'ready_to_dispatch');
   next.crew = crew;
 
-  return json(200, { lot: await repository.updateLot(next) });
+  const saved = await repository.updateLot(next);
+  await tellCrew(repository, lot, saved, userId);
+  return json(200, { lot: saved });
 }
 
 /**
@@ -1537,6 +1579,10 @@ async function setCheckpoint(request: HttpRequest, _context: InvocationContext) 
   if (withShipment && isStopped(order.status)) {
     return error(409, 'order_stopped', 'That order was called off or refunded, so it is not being shipped.');
   }
+  // Nor along any other step: the buyer would read "received at the warehouse" on something they cancelled.
+  if (on && isStopped(order.status) && checkpoint !== 'delivered') {
+    return error(409, 'order_stopped', 'That order was called off or refunded, so it no longer moves along the route.');
+  }
   // Only what was given: a blank courier is left out, never shown as a dash.
   const shipmentNote = withShipment
     ? [courier && `Courier: ${courier}`, awb && `AWB ${awb}`].filter(Boolean).join(' · ')
@@ -2023,8 +2069,13 @@ async function paymentReminder(request: HttpRequest, _context: InvocationContext
     return error(403, 'forbidden', 'Those orders are not yours to chase.');
   }
 
-  const due = orders.filter((order) => orderMoney(order).outstandingMinor > 0);
-  if (due.length === 0) return error(409, 'nothing_due', 'They have paid in full - mark it Ready to dispatch.');
+  // Only what is still owed: a checkout never placed, or an order called off, asks for nothing.
+  const due = orders.filter((order) => order.placedAt !== null && !isStopped(order.status) && orderMoney(order).outstandingMinor > 0);
+  if (due.length === 0) {
+    return orders.some((order) => order.placedAt !== null && !isStopped(order.status))
+      ? error(409, 'nothing_due', 'They have paid in full - mark it Ready to dispatch.')
+      : error(409, 'nothing_due', 'Nothing is owed: that order was called off, or never placed.');
+  }
   const owedMinor = due.reduce((sum, order) => sum + orderMoney(order).outstandingMinor, 0);
 
   const [shop, buyer] = await Promise.all([repository.getUserById(first!.sellerId), repository.getUserById(first!.buyerId)]);

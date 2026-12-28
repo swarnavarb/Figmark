@@ -21,7 +21,7 @@ import { rememberFingerprint } from '../image-hash.js';
 import { sanitizeImage } from '../storage/sanitize.js';
 import { tooFast } from '../rate-limit.js';
 import { discardUpload } from '../storage/release.js';
-import { buildLot, type NewLotBody } from './fulfilment-routes.js';
+import { buildLot, lotsStoreFor, type NewLotBody } from './fulfilment-routes.js';
 import { notify, orderNames } from './notify.js';
 import { gistOf } from '../../../shared/notifications.js';
 import { error, handler, json } from './http.js';
@@ -400,7 +400,8 @@ async function assignOrderToLot(request: HttpRequest, _context: InvocationContex
   const repository = await getRepository();
   const order = await repository.getOrder(orderId);
   if (!order) return error(404, 'not_found', 'No such order.');
-  if (order.sellerId !== user.id) return error(403, 'forbidden', 'That order is not yours.');
+  // The shop's own, or somebody on its team who works its lots.
+  if (await lotsStoreFor(request, user, order.sellerId) !== order.sellerId) return error(403, 'forbidden', 'That order is not yours.');
   // A checkout the buyer has not gone ahead with is not the shop's order yet.
   if (!isPlaced(order)) return error(404, 'not_found', 'No such order.');
   if (!canJoinLot(order)) {
@@ -421,7 +422,7 @@ async function assignOrderToLot(request: HttpRequest, _context: InvocationContex
   const previous = inLot(order) ? await repository.getLot(order.sellerId, order.lotId) : null;
   const was = previous ? lotRefOf(previous) : null;
 
-  let lot = body.lotId ? await repository.getLot(user.id, body.lotId) : null;
+  let lot = body.lotId ? await repository.getLot(order.sellerId, body.lotId) : null;
   if (body.lotId && !lot) return error(404, 'not_found', 'No such lot.');
   if (lot && lot.id === order.lotId) {
     return error(409, 'already_filed', 'That item is already in that lot.');
@@ -435,7 +436,7 @@ async function assignOrderToLot(request: HttpRequest, _context: InvocationContex
 
   if (!lot) {
     if (!body.newLot) return error(400, 'invalid_request', 'Pick a lot, or describe a new one.');
-    const made = await buildLot(user.id, body.newLot, repository);
+    const made = await buildLot(order.sellerId, body.newLot, repository, user.id);
     if (made.refusal) return error(made.refusal.status, made.refusal.code, made.refusal.message);
     lot = made.lot;
   }
@@ -459,7 +460,7 @@ async function assignOrderToLot(request: HttpRequest, _context: InvocationContex
        second one beside it: "moved to the next run" and "the airline bumped
        us" are one thing that happened, and a buyer reading two rows would
        wonder what the other one was. */
-    note: body.note?.trim() || null,
+    note: (typeof body.note === 'string' ? body.note.trim().slice(0, 1000) : '') || null,
     recordedBy: user.id,
   };
 

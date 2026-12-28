@@ -21,6 +21,8 @@ import { habitRows } from '../habits.js';
 import { behaviourFor, decideBehaviour, loadReviewIndex } from '../behaviour-watch.js';
 import { BEHAVIOUR_DECISIONS, needsReview, type BehaviourDecision } from '../../../shared/behaviour.js';
 import { error, handler, json } from './http.js';
+import { lotKeptBy, removeLot } from './fulfilment-routes.js';
+import { takeDownReview } from '../review-standing.js';
 import { getPhotoStore } from '../storage/index.js';
 import { releaseListingPhotos, releasePostPhotos } from '../storage/release.js';
 import { deleteUnused, graceFrom, scanUnused } from '../storage/unused.js';
@@ -404,7 +406,7 @@ async function deleteAccount(request: HttpRequest, _context: InvocationContext) 
 
 /** POST /api/ops/resources/delete - remove one thing somebody made. */
 async function deleteResource(request: HttpRequest, _context: InvocationContext) {
-  await operator(request);
+  const who = await operator(request);
   const repository = await getRepository();
 
   let body: { kind?: string; id?: string; ownerId?: string };
@@ -447,9 +449,15 @@ async function deleteResource(request: HttpRequest, _context: InvocationContext)
       const photosRemoved = await releaseListingPhotos([listing], repository);
       return json(200, { deleted: { kind, id }, photosRemoved });
     }
-    case 'lot':
-      await repository.deleteLot(ownerId, id);
+    case 'lot': {
+      // The same rule the shop has: a lot with somebody's parcel in it stays.
+      const lot = await repository.getLot(ownerId, id);
+      if (!lot) return error(404, 'not_found', 'That lot no longer exists.');
+      const kept = await lotKeptBy(repository, lot);
+      if (kept) return kept;
+      await removeLot(repository, lot, who.id);
       break;
+    }
     case 'post': {
       const gone = await repository.getPost(ownerId, id);
       await repository.deletePost(ownerId, id);
@@ -457,7 +465,7 @@ async function deleteResource(request: HttpRequest, _context: InvocationContext)
       break;
     }
     case 'review':
-      await repository.deleteReview(ownerId, id);
+      await takeDownReview(repository, ownerId, id);
       break;
     default:
       return error(400, 'invalid_request', 'That is not something that can be deleted.');

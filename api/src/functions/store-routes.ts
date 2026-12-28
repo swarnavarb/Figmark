@@ -45,6 +45,7 @@ import { asBuyerSees, isPendingUndo, lotIsDone } from '../../../shared/fulfilmen
 import { tooFast } from '../rate-limit.js';
 import { messagesBlocked } from './message-routes.js';
 import { joinedAt } from '../crew.js';
+import { simulatedMoneyRefused } from '../simulated-money.js';
 import { gistOf } from '../../../shared/notifications.js';
 import { notify, orderNames } from './notify.js';
 import { COVER_REMOVED, choiceLink, choiceMessage, isOfferChoice, orderMessage, settlePriceChange } from '../offer-refund.js';
@@ -789,6 +790,14 @@ async function respondToLot(request: HttpRequest, _context: InvocationContext) {
   if (!lot || lot.forwarder?.forwarderUserId !== owner.id) return error(404, 'not_found', 'That lot does not book you.');
 
   const now = new Date().toISOString();
+  const answer = input.accept === false ? 'declined' : 'accepted';
+  // Said already: pressing it again changes nothing and is not news.
+  if (lot.forwarder.acceptance === answer) return json(200, { lot: lotRef(lot), acceptance: answer });
+  if (lotIsDone(lot)) return error(409, 'lot_finished', 'This lot is finished, so the booking on it stays as it is.');
+  // Turned down is an answer the shop acts on by booking somebody: taking it back is for them to offer again.
+  if (lot.forwarder.acceptance === 'declined') {
+    return error(409, 'already_declined', 'You turned this lot down. Ask the shop to book you again if you can take it after all.');
+  }
   lot.forwarder = { ...lot.forwarder, acceptance: input.accept === false ? 'declined' : 'accepted', respondedAt: now, respondedBy: user.id };
   lot.updatedAt = now;
   await repository.updateLot(lot);
@@ -1127,6 +1136,15 @@ async function storePage(request: HttpRequest, _context: InvocationContext) {
   });
 }
 
+const STUDIO_BLOCKED = 'You cannot do this here: one of you has blocked the other.';
+
+/** Whether this store finished a job for them. */
+async function servedBy(repository: Repo, ownerId: string, kind: StoreKind, userId: string): Promise<boolean> {
+  if ((await repository.listServiceRequestsBy(userId)).some((row) => row.ownerId === ownerId && row.kind === kind && row.status === 'delivered')) return true;
+  return kind === 'artist' && (await repository.listOrdersCommissionedFrom(ownerId))
+    .some((order) => order.buyerId === userId && order.artistJob?.status === 'completed');
+}
+
 /** On the team now, but a finished customer, or one who had rated it, before they joined: hiring them does not take that away. */
 async function wasCustomerFirst(repository: Repo, owner: User, kind: StoreKind, userId: string): Promise<boolean> {
   const joined = joinedAt(owner, userId, kind);
@@ -1157,6 +1175,10 @@ async function rateStore(request: HttpRequest, _context: InvocationContext) {
   }
   const refused = await ratingRefusal(user);
   if (refused) return refused;
+  // Blocked, they may not speak on its page - unless it did work for them: a store cannot block its way out of a review.
+  if (await messagesBlocked(owner.id, user.id, repository) && !(await servedBy(repository, owner.id, kind, user.id))) {
+    return error(403, 'blocked', STUDIO_BLOCKED);
+  }
 
   const input = await body<{ stars?: number; text?: string; photoUrls?: unknown }>(request);
   if (!input) return error(400, 'invalid_body', 'Request body must be JSON.');
@@ -1364,7 +1386,8 @@ async function bookForwarder(request: HttpRequest, _context: InvocationContext) 
   if (input.laneId && !lane) return error(400, 'invalid_lane', 'That lane is not on offer.');
   const planIds = (input.insurancePlanIds ?? []).filter((planId) => livePlans(profile).some((plan) => plan.id === planId));
 
-  const same = lot.forwarder?.forwarderUserId === owner.id;
+  // One that turned it down and is picked again is asked again.
+  const same = lot.forwarder?.forwarderUserId === owner.id && lot.forwarder.acceptance !== 'declined';
   lot.forwarder = {
     forwarderUserId: owner.id,
     name: profile.companyName,
@@ -1554,6 +1577,7 @@ async function commission(request: HttpRequest, _context: InvocationContext) {
   if (['cancelled', 'refunded', 'rejected'].includes(order.status) || isCancelledLike(order.status)) {
     return error(409, 'order_stopped', 'This order was called off.');
   }
+  if (order.placedAt === null) return error(409, 'not_placed', 'Place the order first, then ask an artist to work on it.');
   const input = await body<{ artistId?: string; offeringId?: string | null; brief?: string; refUrls?: string[] }>(request);
   if (!input?.artistId) return error(400, 'no_artist', 'Pick an artist.');
   const brief = text(input.brief, 2000);
@@ -1565,6 +1589,9 @@ async function commission(request: HttpRequest, _context: InvocationContext) {
     return error(404, 'not_taking_work', 'That artist is not taking commissions right now.');
   }
   if (artist.id === user.id) return error(400, 'own_studio', 'You cannot commission your own studio.');
+  if (await messagesBlocked(artist.id, user.id, repository)) return error(403, 'blocked', STUDIO_BLOCKED);
+  const slow = await tooFast(user.id, 'offer');
+  if (slow) return slow;
   const offering = input.offeringId ? liveOfferings(profile).find((row) => row.id === input.offeringId) ?? null : null;
 
   const now = new Date().toISOString();
@@ -1632,6 +1659,9 @@ async function commissionAct(request: HttpRequest, _context: InvocationContext) 
       const price = job.quoteMinor ?? 0;
       if (!price) return error(409, 'no_quote', 'There is no agreed price yet.');
       if (input?.method === 'protected') {
+        // Held by Figmark means taken through its gateway: not on a real site until there is one.
+        const unavailable = simulatedMoneyRefused();
+        if (unavailable) return unavailable;
         // Figmark holds the payment; the system assigns a community manager,
         // who is paid a share of the fee Figmark sets centrally.
         const manager = await pickManager(repository, [order.buyerId, job.artistId]);
