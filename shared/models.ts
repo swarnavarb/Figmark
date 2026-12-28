@@ -2265,6 +2265,8 @@ export interface Order extends BaseDocument {
   fromPost?: { channelId: string; postId: string } | null;
   /** The buyer's "it arrived" post in the shop's channel, once they shared one. */
   unboxingPostId?: string | null;
+  /** Whose review of this order Figmark took down: they may not write another. */
+  reviewsRemoved?: string[];
   /**
    * The affiliate who brought this buyer, with the rate the shop offered when
    * the checkout opened. Copied so editing the item cannot move a commission

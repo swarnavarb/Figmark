@@ -979,7 +979,8 @@ async function accept(request: HttpRequest, _context: InvocationContext) {
   order = await releaseOrderFromDispute(repository, saved, order && ((await repository.getOrder(order.id)) ?? order));
 
   if (order) await tellSettled(repository, order, dispute.id, 'settled', user.id);
-  await notify(repository, [currentRound(dispute)?.managerId, dispute.raisedBy, dispute.againstUserId], {
+  // The two sides of an order have just been told in their own words; a dispute with no order has only this.
+  await notify(repository, [currentRound(dispute)?.managerId, ...(order ? [] : [dispute.raisedBy, dispute.againstUserId])], {
     kind: 'dispute_settled',
     title: 'A dispute was settled between the parties',
     body: terms.slice(0, 160) || 'Nobody won or lost.',
@@ -1028,7 +1029,7 @@ async function withdraw(request: HttpRequest, _context: InvocationContext) {
     saved = (await settleSubject(repository, saved, user.id, sideName(saved, await repository.getUserById(user.id)))) ?? saved;
   }
   if (order) await tellSettled(repository, order, dispute.id, 'withdrawn', user.id);
-  await notify(repository, [currentRound(dispute)?.managerId, dispute.againstUserId], {
+  await notify(repository, [currentRound(dispute)?.managerId, ...(order ? [] : [dispute.againstUserId])], {
     kind: 'dispute_settled', title: 'A dispute was withdrawn', body: dispute.reason.slice(0, 160), link: `/dispute/${dispute.id}`,
   }, { except: user.id });
 
@@ -1684,17 +1685,25 @@ async function standing(request: HttpRequest, _context: InvocationContext) {
  * matters for disputes nobody opens.
  */
 async function clock(_timer: Timer, context: InvocationContext): Promise<void> {
+  /* Each on its own: one record that cannot be read or saved is logged, and
+     must not leave every dispute after it past its deadline. */
+  const each = async (disputes: Dispute[], work: (dispute: Dispute) => Promise<unknown>) => {
+    for (const dispute of disputes) {
+      try {
+        await work(dispute);
+      } catch (err) {
+        context.error(`dispute clock failed on ${dispute.id}`, err);
+      }
+    }
+  };
   try {
     const repository = await getRepository();
     for (const status of ['awaiting_response', 'in_discussion', 'decided', 'under_mediation']) {
-      for (const dispute of await repository.listDisputes(status)) {
-        await bringReleaseUpToDate(repository, await bringUpToDate(repository, dispute));
-      }
+      await each(await repository.listDisputes(status), async (dispute) => bringReleaseUpToDate(repository, await bringUpToDate(repository, dispute)));
     }
     // Agreed results whose held money nobody has released yet.
-    for (const dispute of await repository.listDisputes('resolved')) {
-      if (!dispute.release && holdsMoney(dispute)) await bringReleaseUpToDate(repository, dispute);
-    }
+    await each((await repository.listDisputes('resolved')).filter((dispute) => !dispute.release && holdsMoney(dispute)),
+      (dispute) => bringReleaseUpToDate(repository, dispute));
   } catch (err) {
     context.error('dispute clock failed', err);
   }

@@ -15,6 +15,7 @@ import type { Listing } from '../../../shared/models.js';
 import { noteHabit } from '../habits.js';
 import { notify } from './notify.js';
 import { error, handler, json } from './http.js';
+import { takeDownReview } from '../review-standing.js';
 import { audited } from '../audit.js';
 
 /**
@@ -389,7 +390,7 @@ async function resolve(request: HttpRequest, _context: InvocationContext) {
     return { ...entry, status: outcome, resolvedAt: now, resolvedBy: user.displayName ?? user.email, resolutionNote: note };
   });
   if (decision === 'removed' && report.targetType === 'review') {
-    await repository.deleteReview(report.parentId, report.targetId);
+    await takeDownReview(repository, report.parentId, report.targetId);
   }
   if (decision === 'removed' && (report.targetType === 'post' || report.targetType === 'forum_post')) {
     await repository.deletePost(report.parentId, report.targetId);

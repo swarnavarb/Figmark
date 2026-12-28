@@ -41,7 +41,8 @@ export async function sendRefund(
   };
 }
 
-const ASK_AGAIN_MS = 6 * 3_600_000;
+/** How long after asking where a refund goes before a shop or studio may ask again. */
+export const ASK_AGAIN_MS = 6 * 3_600_000;
 
 /** Asks the customer where to send it. Refused when they have said, or were asked a moment ago. */
 export async function askForDetails(

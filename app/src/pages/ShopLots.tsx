@@ -232,7 +232,7 @@ function ShipTogether({ store, orders, onClose, onDone }: {
     return (
       <Modal title="New lot" onClose={onClose}>
         {busy ? <p className="muted">Filing {count === 1 ? '1 item' : `${count} items`}…</p> : (
-          <Later><NewLotForm bare onCancel={() => setCreating(false)} onDone={(lot) => void fill(lot)} /></Later>
+          <Later><NewLotForm bare storeId={store.isOwner ? undefined : store.ownerId} onCancel={() => setCreating(false)} onDone={(lot) => void fill(lot)} /></Later>
         )}
       </Modal>
     );
@@ -421,7 +421,7 @@ export function Lots({ store, spotlightNew = false }: { store: StoreAccess; spot
       <>
       {notice && <p className="notice notice--ok" role="status">{notice}</p>}
       <Later>
-        <LotDetail lotId={openId} onBack={() => { setNotice(null); setOpenId(null); void load(); }}
+        <LotDetail lotId={openId} storeId={store.isOwner ? undefined : store.ownerId} onBack={() => { setNotice(null); setOpenId(null); void load(); }}
           customers={({ onChanged, onTracking, onCrew }) => (
             <Orders store={store} lotId={openId} onChanged={onChanged} onTracking={onTracking} onCrew={onCrew} />
           )} />
@@ -455,6 +455,7 @@ export function Lots({ store, spotlightNew = false }: { store: StoreAccess; spot
       {creating ? (
         <Later>
           <NewLotForm
+            storeId={store.isOwner ? undefined : store.ownerId}
             onDone={(lot) => void created(lot)}
             onCancel={() => { setCreating(false); dropFileOrder(); }}
           />
