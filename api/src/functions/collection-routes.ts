@@ -63,9 +63,9 @@ function shelf(user: User, visitor = false) {
   const items = [...(user.collection ?? [])].sort((a, b) => b.deliveredAt.localeCompare(a.deliveredAt));
   return {
     groups: user.collectionGroups ?? [],
-    // Photos the owner hid are theirs to see and nobody else's.
+    // Photos the owner hid are theirs to see and nobody else's, and which one they added is only for their own edit screen.
     items: visitor
-      ? items.map(({ hiddenPhotos, ...item }) => ({ ...item, photos: item.photos.filter((url) => !hiddenPhotos?.includes(url)) }))
+      ? items.map(({ hiddenPhotos, ownPhoto: _own, ...item }) => ({ ...item, photos: item.photos.filter((url) => !hiddenPhotos?.includes(url)) }))
       : items,
   };
 }

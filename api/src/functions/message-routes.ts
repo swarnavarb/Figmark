@@ -557,6 +557,8 @@ async function untellMessage(message: Message, from: MessageParty, to: MessagePa
     const left = (await repository.listMessages(message.threadId))
       .filter((entry) => entry.from.handle === from.handle && entry.id !== message.id)
       .sort((a, b) => a.createdAt.localeCompare(b.createdAt));
+    // How many they sent after it: a notice of a run counts the newest ones.
+    const newer = left.filter((entry) => entry.createdAt > message.createdAt).length;
     const last = left[left.length - 1];
     // Everybody who hears for them, muted since or not: the notice may be older than the mute.
     for (const userId of await listenersFor(to, message.threadId, repository, true)) {
@@ -564,22 +566,29 @@ async function untellMessage(message: Message, from: MessageParty, to: MessagePa
       if (!row) continue;
       const count = row.count ?? 1;
       const unread = row.readAt === null;
-      // Read, or already showing a newer message: only a notice that repeats these words has to change.
+      const sender = actorName(from.displayName, nameOf(from));
+      const recipient = toWhom(to.isStore ? to.displayName : null);
+      const title = count - 1 === 1 ? `${sender} messaged ${recipient}` : `${sender} sent ${recipient} ${count - 1} messages`;
+      // Already showing a newer message: only how many it says there are has to change.
       if (row.body !== said) {
-        if (unread && count > 1 && message.createdAt >= row.createdAt) await repository.saveNotification({ ...row, count: count - 1, updatedAt: new Date().toISOString() });
+        if (unread && count > 1 && newer < count) {
+          await repository.saveNotification({
+            ...row, count: count - 1, updatedAt: new Date().toISOString(),
+            // One that says what a deal is about keeps saying it.
+            ...(row.title === `${sender} sent ${recipient} ${count} messages` ? { title } : {}),
+          });
+        }
         continue;
       }
       if (count <= 1 || !last) {
         await repository.deleteNotification(userId, row.id);
         continue;
       }
-      const sender = actorName(from.displayName, nameOf(from));
-      const recipient = toWhom(to.isStore ? to.displayName : null);
       await repository.saveNotification({
         ...row,
         body: noticeBody(last),
         count: count - 1,
-        title: count - 1 === 1 ? `${sender} messaged ${recipient}` : `${sender} sent ${recipient} ${count - 1} messages`,
+        title,
         updatedAt: new Date().toISOString(),
       });
     }

@@ -131,7 +131,7 @@ async function insights(request: HttpRequest, _context: InvocationContext) {
 
   /* ── Per-lot ───────────────────────────────────────────────────────────
      Newest first, matching every other list in the console. */
-  const perLot = [...lots].reverse().map((lot: Lot) => {
+  const perLot = lots.map((lot: Lot) => {
     const rows = byLot.get(lot.id) ?? [];
     const timings = timingsOf(rows, lot.createdAt);
     const progress = rows.length
@@ -154,7 +154,7 @@ async function insights(request: HttpRequest, _context: InvocationContext) {
   /* ── Customer cohorts ──────────────────────────────────────────────────
      New versus returning has to be walked oldest-first: "was this their first
      time" is a question about the order lots actually happened in. */
-  const chronological = [...lots];
+  const chronological = [...lots].reverse();
   const seen = new Set<string>();
   const lastLotIndex = new Map<string, number>();
   const cohorts: { lotName: string; newCount: number; returningCount: number }[] = [];
@@ -203,7 +203,7 @@ async function insights(request: HttpRequest, _context: InvocationContext) {
 
   /* Several items in one consignment: the orders worth packing together. */
   const bulk: { buyerId: string; lotName: string; count: number }[] = [];
-  for (const lot of [...lots].reverse()) {
+  for (const lot of lots) {
     for (const [buyerId, rows] of groupByBuyer(byLot.get(lot.id) ?? [])) {
       if (rows.length >= 2) bulk.push({ buyerId, lotName: lot.name, count: rows.length });
     }

@@ -1,3 +1,4 @@
+import { MayWriteToBuyers } from '../mayWrite';
 import { CancelFlagBanner, FeeLockBanner, ProGate, ProOwnerProvider, usePrime, useProLocked } from '../components/Billing';
 import { ProBadge } from '../components/ProBadge';
 import { Suspense, lazy, useCallback, useEffect, useLayoutEffect, useRef, useState, type ReactNode } from 'react';
@@ -557,6 +558,7 @@ function ShopConsole({ store, onChanged, justOpened = false }: { store: StoreAcc
       {/* Keyed so switching sections replays the entrance rather than swapping
           content underneath a static frame. */}
       {active && (
+        <MayWriteToBuyers.Provider value={store.permissions.includes('posts')}>
         <div className="tab-view sellbody" key={`${store.ownerId}:${active}`}>
           {active === 'items' && <MyItems store={store} />}
           {active === 'payments' && <Later><Orders store={store} /></Later>}
@@ -585,6 +587,7 @@ function ShopConsole({ store, onChanged, justOpened = false }: { store: StoreAcc
           {active === 'offers' && <Later><ShopOffers onLoyalty={visible.some((entry) => entry.id === 'loyalty') ? () => setSection('loyalty') : undefined} /></Later>}
           {active === 'loyalty' && <ProGate feature="loyalty" ownerId={store.ownerId}><Later><LoyaltyManager ownerId={store.ownerId} /></Later></ProGate>}
         </div>
+        </MayWriteToBuyers.Provider>
       )}
       {!store.isOwner && <LeaveShop store={store} />}
     </main>

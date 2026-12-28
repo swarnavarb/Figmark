@@ -54,6 +54,8 @@ const QUERY_PAGE = 1000;
 
 /** More listings than any shop, or the site, holds: "no limit" for a query that has to name one. */
 const EVERY_LISTING = 100_000;
+/** A shop's own lots, all of them. */
+const EVERY_LOT = 10_000;
 
 /**
  * Cosmos DB (Core/SQL) implementation.
@@ -2972,7 +2974,8 @@ export class CosmosRepository implements Repository {
   }
 
   private async queryBySeller<T>(name: 'lots', query: CatalogQuery): Promise<T[]> {
-    const limit = query.limit ?? 100;
+    // One shop's lots are read whole: its books and its lots screen count every one.
+    const limit = query.limit ?? (query.sellerId ? EVERY_LOT : 100);
     const spec = query.sellerId
       ? {
           query: 'SELECT * FROM c WHERE c.sellerId = @sellerId ORDER BY c.createdAt DESC OFFSET 0 LIMIT @limit',

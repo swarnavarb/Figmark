@@ -7,10 +7,12 @@ import { cleanEta, etaProblem } from '../../../shared/delivery-eta.js';
 import { canonicalCategory, conditionTagFor, listablePrice, pruneAttributes } from '../../../shared/catalog.js';
 import { cleanOffers } from '../../../shared/offers.js';
 import type { PowerSale, PowerSaleItem } from '../../../shared/models.js';
+import { hasPaymentDetails } from '../../../shared/payments.js';
 import { can } from '../../../shared/stores.js';
 import { getAuthService } from '../auth/index.js';
 import { getRepository } from '../data/index.js';
 import { sellerPhotos } from '../seller-photos.js';
+import { noPaymentDetails } from './catalog-routes.js';
 import { error, handler, json } from './http.js';
 import {
   MAX_AHEAD_DAYS,
@@ -259,6 +261,9 @@ async function create(request: HttpRequest, _context: InvocationContext) {
   if ('refusal' in shop) return shop.refusal;
   const locked = await proRefusal(repository, shop.sellerId, 'powerSale');
   if (locked) return locked;
+  // The same rule as listing an item: nobody could pay for what it drops.
+  const owner = await repository.getUserById(shop.sellerId);
+  if (!hasPaymentDetails(owner?.sellerProfile?.payment)) return noPaymentDetails(shop.sellerId !== user.id);
   const body = await readBody(request);
 
   const openingBody = trimmed(body.openingBody, 600);

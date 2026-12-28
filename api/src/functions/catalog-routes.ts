@@ -86,6 +86,7 @@ import { announceFirstDibs, firstDibsView, holdView, restockView, startFirstDibs
 import { tooFast, clientIp } from '../rate-limit.js';
 import { describePhoto, visionAvailable, type PhotoDescription } from '../vision.js';
 import { refreshIdentity } from '../shop-identity.js';
+import { repriceDrop } from './power-sale.js';
 import { refreshIfStale } from '../seller-stats.js';
 import { isViewSource, searchTerm } from '../../../shared/seller-data.js';
 import { recordSearch } from '../search-log.js';
@@ -100,7 +101,7 @@ import { forgetRecentWrites, withRecentWrites } from '../data/listing-writes.js'
  * QR code or bank account, Buy now would only lead to a checkout where every
  * way to pay is switched off.
  */
-function noPaymentDetails(forAnotherShop: boolean) {
+export function noPaymentDetails(forAnotherShop: boolean) {
   return error(409, 'no_payment_details', forAnotherShop
     ? 'This shop has no payment details yet, so buyers could not pay for the item. Ask the owner to add a UPI id, QR code or bank account first.'
     : 'Add your payment details first (a UPI id, QR code or bank account) so buyers can pay you. Shop → Settings → Payment details.');
@@ -1539,6 +1540,9 @@ async function toggleLike(request: HttpRequest, _context: InvocationContext) {
   // stickers, so saving made-up ids must not be a way to farm them.
   const listing = await repository.getListing(id);
   if (!listing || !(await canSee(repository, listing, user.id))) return error(404, 'not_found', 'No such listing.');
+  // Taking a save back is always theirs to do.
+  if (await keptApart(repository, user.id, [listing.sellerId])
+    && !(await repository.listLikesBy(user.id)).some((like) => like.listingId === id)) return blockedHere();
   const liked = await repository.toggleLike(user.id, id);
   if (liked) {
     // A save is the clearest sign somebody wants the thing; the shop hears it.
@@ -1671,6 +1675,7 @@ async function addComment(request: HttpRequest, _context: InvocationContext) {
   if (listing.sellerId !== user.id && isBanned(await repository.getUserById(listing.sellerId), user.id, 'comment')) {
     return error(403, 'banned', BANNED_FROM_COMMENTING);
   }
+  if (await keptApart(repository, user.id, [listing.sellerId])) return blockedHere();
   const existing = await repository.listComments(id);
   // A few a minute is a conversation; more is somebody flooding the page.
   const recent = existing.filter((c) => c.authorId === user.id && Date.parse(c.createdAt) > Date.now() - 60_000);
@@ -1682,6 +1687,7 @@ async function addComment(request: HttpRequest, _context: InvocationContext) {
   if (comment.replyToId) {
     const parent = existing.find((c) => c.id === comment.replyToId);
     if (!parent) return error(404, 'not_found', 'That post is gone.');
+    if (await keptApart(repository, user.id, [parent.authorId])) return blockedHere();
     comment.replyToId = parent.replyToId ?? parent.id;
   }
   const saved = await repository.addComment(comment);
@@ -1753,6 +1759,10 @@ async function reactToComment(request: HttpRequest, _context: InvocationContext)
   if (!listing || !(await canSee(repository, listing, user.id))) return error(404, 'not_found', 'No such listing.');
   const slow = await tooFast(user.id, 'react');
   if (slow) return slow;
+  if (kind) {
+    const author = (await repository.listComments(id)).find((entry) => entry.id === commentId)?.authorId;
+    if (await keptApart(repository, user.id, [listing.sellerId, ...(author ? [author] : [])])) return blockedHere();
+  }
   let had = false;
   const comment = await repository.mutateComment(id, commentId, (now) => {
     const others = (now.reactions ?? []).filter((entry) => entry.userId !== user.id);
@@ -1781,6 +1791,18 @@ async function reactToComment(request: HttpRequest, _context: InvocationContext)
   return json(200, { reactionCounts, myReaction });
 }
 
+/** Whether either of two accounts has blocked the other. A block keeps them apart here as it does in Social. */
+async function keptApart(repository: Awaited<ReturnType<typeof getRepository>>, userId: string, otherIds: readonly string[]): Promise<boolean> {
+  const others = [...new Set(otherIds)].filter((id) => id !== userId);
+  if (others.length === 0) return false;
+  const people = await repository.listUsersByIds([userId, ...others]);
+  const mine = people.find((person) => person.id === userId)?.messageBlocks ?? [];
+  return people.some((person) => person.id !== userId && (mine.includes(person.id) || (person.messageBlocks ?? []).includes(userId)));
+}
+
+/** Not saying who blocked whom: being told is its own message. */
+const blockedHere = () => error(403, 'blocked', 'You cannot do this here: one of you has blocked the other.');
+
 /** POST /api/sellers/{id}/follow - toggle following a seller. */
 async function toggleFollow(request: HttpRequest, _context: InvocationContext) {
   const auth = await getAuthService();
@@ -1800,6 +1822,9 @@ async function toggleFollow(request: HttpRequest, _context: InvocationContext) {
   const repository = await getRepository();
   let target = await repository.getUserById(targetId);
   if (!target || (!person && !target.sellerProfile)) return error(404, 'not_found', 'Nobody to follow there.');
+  // Unfollowing is always theirs to do.
+  if (await keptApart(repository, user.id, [targetId])
+    && !(await repository.listFollowsBy(user.id)).some((follow) => follow.sellerId === sellerId)) return blockedHere();
   const following = await repository.toggleFollow(user.id, sellerId);
   // The count is kept here, once, for both kinds, so every store agrees on it.
   const step = following ? 1 : -1;
@@ -2608,6 +2633,15 @@ async function editListing(request: HttpRequest, _context: InvocationContext) {
         next.priceHistory = [...history, { priceMinor: next.priceMinor, at: next.updatedAt }].slice(-20);
       }
     }
+    // Changed while a channel sale's members' window has it: what the shop says
+    // now holds after the window too, over the price and end it was scheduled with.
+    if (current.memberWindow) {
+      next.memberWindow = {
+        ...current.memberWindow,
+        ...(next.priceMinor !== current.priceMinor ? { publicPriceMinor: next.priceMinor } : {}),
+        ...((next.expiresAt ?? null) !== (current.expiresAt ?? null) ? { publicExpiresAt: null } : {}),
+      };
+    }
     if (stockDelta !== 0 && !hasPieces(current)) next.quantityAvailable = Math.max(0, current.quantityAvailable + stockDelta);
     // A set's items share its price as it is now, whichever of the two changed.
     // Marked as a set at Figmark's request: what was 1 item is now a set of them.
@@ -2685,6 +2719,7 @@ async function editListing(request: HttpRequest, _context: InvocationContext) {
       photos: current.photos.map((photo) => (fresh && photo.blobName === fresh.blobName ? fresh : photo)),
     })).catch(() => null)) ?? updated;
   }
+  if (updated.priceMinor !== listing.priceMinor) await repriceDrop(repository, updated);
   await tellRestocked(repository, listing, updated);
   await tellPriceDropped(repository, listing, updated);
   let buyerTold: boolean | undefined;
@@ -2733,7 +2768,14 @@ async function deleteListing(request: HttpRequest, _context: InvocationContext) 
   const remove = body?.remove === true;
 
   const now = new Date().toISOString();
-  await repository.updateListing({ ...listing, expiresAt: now, ...(remove ? { status: 'archived' as const } : {}), updatedAt: now });
+  await repository.updateListing({
+    ...listing,
+    expiresAt: now,
+    // Taken down during a channel sale's window, it stays down when the window ends.
+    ...(listing.memberWindow ? { memberWindow: { ...listing.memberWindow, publicExpiresAt: null } } : {}),
+    ...(remove ? { status: 'archived' as const } : {}),
+    updatedAt: now,
+  });
   await refreshIdentity(repository, listing.sellerId);
   return json(200, { expired: true, removed: remove });
 }
