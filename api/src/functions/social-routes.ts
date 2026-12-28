@@ -12,6 +12,7 @@ import {
   type PostSocial, type ReactorRow, type StoredComment, type StoredPoll, type StoredReaction,
 } from '../../../shared/social.js';
 import { can } from '../../../shared/stores.js';
+import { BANNED_FROM_COMMENTING, isBanned } from '../../../shared/shop-bans.js';
 import { isLive as storeIsLive, rightsIn, storeOf } from '../../../shared/service-stores.js';
 import { parseStoreKey, storeKey, type ChannelMessage } from '../../../shared/service-work.js';
 import { isExpired, isMultiple, rupees } from '../../../shared/payments.js';
@@ -51,7 +52,7 @@ import {
   type DebatePrize, type PollStyle, type PostBlur, type PostCompare, type PostQuestion, type VoterReward,
 } from '../../../shared/social.js';
 import { sellerTierOf, verifiedChecks } from '../../../shared/verification.js';
-import { badgeIdOf, badgePagePath, gameAudience, gameWhat, isDue, milestone, payContest, payDebate, payGuess, settlePlay } from '../play.js';
+import { badgeIdOf, badgePagePath, gameAudience, gameWhat, isDue, milestone, payContest, payDebate, payGuess, prizeUnsettled, settlePlay } from '../play.js';
 import {
   REFERRAL_DEFAULT_PER_PERSON, REFERRAL_LEADERS, REFERRAL_MAX_HOURS, REFERRAL_MAX_PER_PERSON, REFERRAL_MAX_SHARERS, REFERRAL_MIN_HOURS,
   REFERRAL_MAX_MILESTONES, goalCount, isReferralTiming, milestonesFrom, referralLeaders, referralPhase,
@@ -3001,6 +3002,39 @@ async function target(request: HttpRequest) {
   return { user, repository, post, actor };
 }
 
+/** `target`, for taking part: a post nobody is shown, because its account is suspended, is not there to answer. */
+async function openTarget(request: HttpRequest) {
+  const found = await target(request);
+  return found.post && await fromSuspended(found.post, found.repository) ? { ...found, post: null } : found;
+}
+
+/**
+ * Whether these two are kept apart: either blocked the other, as themselves or
+ * as the shop they are speaking for here. A block says neither can write to
+ * the other, and a comment or a reaction reaches them the same way.
+ */
+async function blockedApart(actor: Actor, writerId: string, writerStore: string | null, repository: Repo): Promise<boolean> {
+  const accountOf = (storeId: string | null) => (storeId ? parseStoreKey(storeId)?.ownerId ?? storeId : null);
+  const ours = [...new Set([actor.userId, accountOf(actor.storeId)])].filter((id): id is string => Boolean(id));
+  const theirs = [...new Set([writerId, accountOf(writerStore)])].filter((id): id is string => Boolean(id) && !ours.includes(id!));
+  if (theirs.length === 0) return false;
+  const people = new Map((await repository.listUsersByIds([...ours, ...theirs])).map((person) => [person.id, person]));
+  const blocks = (from: string, to: string) => Boolean(people.get(from)?.messageBlocks?.includes(to));
+  return ours.some((us) => theirs.some((them) => blocks(us, them) || blocks(them, us)));
+}
+
+/** The refusal when the post's writer and this person are kept apart, or the shop takes no comments from them; else null. */
+async function keptApart(actor: Actor, post: Post, repository: Repo, commenting = false) {
+  const owner = await postOwner(post, repository);
+  if (await blockedApart(actor, post.authorId, owner.storeId, repository)) return blockedHere();
+  if (commenting && owner.storeId && !parseStoreKey(owner.storeId)
+    && isBanned(await repository.getUserById(owner.storeId), actor.userId, 'comment')) return error(403, 'banned', BANNED_FROM_COMMENTING);
+  return null;
+}
+
+/** Not saying who blocked whom: being told is its own message. */
+const blockedHere = () => error(403, 'blocked', 'You cannot do this here: one of you has blocked the other.');
+
 export async function readJson<T>(request: HttpRequest): Promise<T | null> {
   try {
     return (await request.json()) as T;
@@ -3093,7 +3127,7 @@ async function readPost(request: HttpRequest, _context: InvocationContext) {
  * it back, because that is what tapping a lit heart means everywhere else.
  */
 async function react(request: HttpRequest, _context: InvocationContext) {
-  const { user, repository, post, actor } = await target(request);
+  const { user, repository, post, actor } = await openTarget(request);
   if (!actor) return notYours();
   if (!post) return noPost();
   if (!(await mayRead(post, user.id, repository))) return followFirst();
@@ -3105,6 +3139,11 @@ async function react(request: HttpRequest, _context: InvocationContext) {
   if (!body) return error(400, 'invalid_body', 'Request body must be JSON.');
   if (body.kind !== null && !isReaction(body.kind)) {
     return error(400, 'invalid_reaction', 'No such reaction.');
+  }
+  // Taking a reaction back is always allowed.
+  if (body.kind !== null) {
+    const apart = await keptApart(actor, post, repository);
+    if (apart) return apart;
   }
   const slow = await tooFast(user.id, 'react');
   if (slow) return slow;
@@ -3177,7 +3216,7 @@ async function reactors(request: HttpRequest, _context: InvocationContext) {
  * levels deep however long the back-and-forth runs.
  */
 async function addPostComment(request: HttpRequest, _context: InvocationContext) {
-  const { user, repository, post, actor } = await target(request);
+  const { user, repository, post, actor } = await openTarget(request);
   if (!actor) return notYours();
   if (!post) return noPost();
   if (!(await mayRead(post, user.id, repository))) return followFirst();
@@ -3193,6 +3232,8 @@ async function addPostComment(request: HttpRequest, _context: InvocationContext)
   if (text.length > COMMENT_MAX_CHARS) {
     return error(400, 'invalid_comment', `Keep a comment under ${COMMENT_MAX_CHARS} characters.`);
   }
+  const apart = await keptApart(actor, post, repository, true);
+  if (apart) return apart;
   const slow = await tooFast(user.id, 'comment');
   if (slow) return slow;
 
@@ -3201,6 +3242,7 @@ async function addPostComment(request: HttpRequest, _context: InvocationContext)
   if (typeof body.parentId === 'string' && body.parentId) {
     answering = post.comments?.find((comment) => comment.id === body.parentId) ?? null;
     if (!answering) return error(404, 'not_found', 'That comment is not there any more.');
+    if (await blockedApart(actor, answering.authorId, answering.asStore ?? null, repository)) return blockedHere();
     parent = answering.parentId
       ? post.comments?.find((comment) => comment.id === answering!.parentId) ?? answering
       : answering;
@@ -3278,7 +3320,7 @@ async function addPostComment(request: HttpRequest, _context: InvocationContext)
 
 /** POST /api/social/posts/{channel}/{id}/comments/{comment}/like - a heart on a comment, or not. */
 async function likeComment(request: HttpRequest, _context: InvocationContext) {
-  const { user, repository, post, actor } = await target(request);
+  const { user, repository, post, actor } = await openTarget(request);
   if (!actor) return notYours();
   if (!post) return noPost();
   if (!(await mayRead(post, user.id, repository))) return followFirst();
@@ -3290,6 +3332,9 @@ async function likeComment(request: HttpRequest, _context: InvocationContext) {
   if (!post.comments?.some((comment) => comment.id === commentId)) {
     return error(404, 'not_found', 'That comment is not there any more.');
   }
+  const comment = post.comments.find((entry) => entry.id === commentId)!;
+  // Taking a heart back is always allowed.
+  if (!comment.likedBy.includes(actor.key) && await blockedApart(actor, comment.authorId, comment.asStore ?? null, repository)) return blockedHere();
   const slow = await tooFast(user.id, 'react');
   if (slow) return slow;
 
@@ -3372,7 +3417,7 @@ async function deletePostComment(request: HttpRequest, _context: InvocationConte
  * share sheet or the clipboard, which the server never sees.
  */
 async function sharePost(request: HttpRequest, _context: InvocationContext) {
-  const { user, repository, post, actor } = await target(request);
+  const { user, repository, post, actor } = await openTarget(request);
   if (!actor) return notYours();
   if (!post) return noPost();
   if (!(await mayRead(post, user.id, repository))) return followFirst();
@@ -3387,6 +3432,12 @@ async function sharePost(request: HttpRequest, _context: InvocationContext) {
   // A repost of a repost passes on the original, not the wrapper around it.
   const source = post.repostOf ? await repository.getPost(post.repostOf.channelId, post.repostOf.postId) : post;
   if (!source) return noPost();
+
+  if (source !== post && await fromSuspended(source, repository)) return noPost();
+  if (body.mode === 'repost') {
+    const apart = await keptApart(actor, source, repository);
+    if (apart) return apart;
+  }
 
   let repost: Post | null = null;
   if (body.mode === 'repost') {
@@ -3463,7 +3514,7 @@ async function sharePost(request: HttpRequest, _context: InvocationContext) {
 
 /** POST /api/social/posts/{channel}/{id}/vote - pick an answer, or change your mind. */
 async function vote(request: HttpRequest, _context: InvocationContext) {
-  const { user, repository, post, actor } = await target(request);
+  const { user, repository, post, actor } = await openTarget(request);
   if (!actor) return notYours();
   if (!post) return noPost();
   if (!(await mayRead(post, user.id, repository))) return followFirst();
@@ -3674,6 +3725,10 @@ async function removePost(request: HttpRequest, _context: InvocationContext) {
   if (post.wallOf) {
     const forum = await repository.getPost(post.wallOf.forumId, post.wallOf.postId);
     if (forum) ends.push(forum);
+  }
+  // Somebody has taken part and the prize has not gone out: it stays until it has.
+  if (ends.some(prizeUnsettled)) {
+    return error(409, 'locked', 'People have already taken part, so this stays up until it ends and the prize is settled. You can take it down after that.');
   }
   await repository.deletePost(post.channelId, post.id);
   // A forum post and its wall entry go together, whichever end is deleted.
@@ -4236,7 +4291,7 @@ async function crewOf(repository: Repo, storeId: string, userId: string): Promis
  * else's photo is the one way to cheat a photo competition.
  */
 async function enterContest(request: HttpRequest, _context: InvocationContext) {
-  const { user, repository, post } = await target(request);
+  const { user, repository, post } = await openTarget(request);
   if (!post) return noPost();
   const contest = post.contest;
   if (!contest) return error(400, 'invalid_entry', 'That post is not a competition.');
@@ -4299,7 +4354,7 @@ async function enterContest(request: HttpRequest, _context: InvocationContext) {
  * One guess per person, changeable until the price is revealed.
  */
 async function guessPrice(request: HttpRequest, _context: InvocationContext) {
-  const { user, repository, post, actor } = await target(request);
+  const { user, repository, post, actor } = await openTarget(request);
   if (!actor) return notYours();
   if (!post) return noPost();
   if (!post.guess) return error(400, 'invalid_guess', 'That post is not a guessing game.');
@@ -4326,7 +4381,7 @@ async function guessPrice(request: HttpRequest, _context: InvocationContext) {
  * The shop's own people cannot: it is their credit.
  */
 async function joinSpread(request: HttpRequest, _context: InvocationContext) {
-  const { user, repository, post, actor } = await target(request);
+  const { user, repository, post, actor } = await openTarget(request);
   if (!actor) return notYours();
   if (!post) return noPost();
   if (!post.referral) return error(400, 'invalid_referral', 'That post is not a Spread the word.');
@@ -4450,7 +4505,7 @@ async function judge(request: HttpRequest, _context: InvocationContext) {
       return { place: (index + 1) as 1 | 2 | 3, entryId: entry.id, userId: entry.userId, name: entry.name, photoUrl: entry.photoUrl, votes: null };
     });
     const saved = await repository.mutatePost(post.channelId, post.id, (current) =>
-      (!current.contest || current.contest.settledAt ? null : { ...current, contest: { ...current.contest, winners, settledAt: nowIso, endsAt: nowIso } }));
+      (!current.contest || current.contest.settledAt || current.contest.judging !== 'store' ? null : { ...current, contest: { ...current.contest, winners, settledAt: nowIso, endsAt: nowIso } }));
     if (!saved) return noPost();
     if (saved.contest?.settledAt === nowIso) await payContest(repository, saved);
     return json(200, { card: await cardFor(saved, repository, actor) });
@@ -4464,7 +4519,7 @@ async function judge(request: HttpRequest, _context: InvocationContext) {
     if (!comment || comment.authorId === post.authorId || comment.asStore) return error(400, 'invalid_best', 'Pick somebody\'s argument.');
     if (await crewOf(repository, debate.prize.storeId, comment.authorId)) return error(400, 'invalid_best', 'The shop\'s own people cannot win its prize.');
     const saved = await repository.mutatePost(post.channelId, post.id, (current) =>
-      (!current.debate || current.debate.best ? null
+      (!current.debate || current.debate.best || current.debate.prize?.judge !== 'store' ? null
         : { ...current, debate: { ...current.debate, best: { userId: comment.authorId, name: comment.authorName, commentId: comment.id, side: comment.side ?? null } } }));
     if (!saved) return noPost();
     if (saved.debate?.best?.commentId === comment.id && !post.debate?.best) await payDebate(repository, saved);
@@ -4481,7 +4536,7 @@ async function judge(request: HttpRequest, _context: InvocationContext) {
     if (await crewOf(repository, guess.prize.storeId, pick.userId)) return error(400, 'invalid_winner', 'The shop\'s own people cannot win its prize.');
     const winner = { userId: pick.userId, name: pick.name, amountMinor: pick.amountMinor };
     const saved = await repository.mutatePost(post.channelId, post.id, (current) =>
-      (!current.guess?.prize || current.guess.paidAt ? null : { ...current, guess: { ...current.guess, winners: [winner], paidAt: nowIso } }));
+      (!current.guess?.prize || current.guess.paidAt || current.guess.prize.judge !== 'store' ? null : { ...current, guess: { ...current.guess, winners: [winner], paidAt: nowIso } }));
     if (!saved) return noPost();
     if (saved.guess?.paidAt === nowIso) await payGuess(repository, saved);
     return json(200, { card: await cardFor(saved, repository, actor) });

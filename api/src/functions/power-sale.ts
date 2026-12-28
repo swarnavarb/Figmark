@@ -70,6 +70,10 @@ function minutes(n: number): number {
 export const LOOKAHEAD_MS = minutes(7);
 
 const iso = (ms: number) => new Date(ms).toISOString();
+/** Still on the shelf, for a drop about to open to everybody: not sold out, taken down or deleted. */
+const stillThere = (listing: Listing | null): boolean =>
+  Boolean(listing && listing.status === 'active' && (listing.quantityMode === 'multiple' || listing.quantityAvailable > 0));
+
 const later = (stamp: string | null | undefined, now: number) => Boolean(stamp && Date.parse(stamp) > now);
 
 /** Fixed ids, so what is written ahead is written once however many passes write it. */
@@ -381,7 +385,9 @@ export async function advancePowerSale(
     // post: a feed post is already in the channel, so asking for both writes
     // it once.
     const after = sale.afterWindow;
-    if (!item.publicPostAt && endsAt <= horizon && after && (after.channel || after.feed)) {
+    if (!item.publicPostAt && endsAt <= horizon && after && (after.channel || after.feed)
+      // Gone during the window - sold, taken down - so there is nothing to open to anybody.
+      && stillThere(await repository.getListing(item.listingId))) {
       const showAt = Math.max(endsAt, now);
       try {
         await once(() => repository.createPost(shopPost(
@@ -406,6 +412,10 @@ export async function advancePowerSale(
 
     if (endsAt > now) continue;
     const listing = await repository.getListing(item.listingId);
+    // Written ahead, and the item went in the meantime: the announcement goes too.
+    if (item.publicPostAt && !stillThere(listing)) {
+      await repository.deletePost(sale.sellerId, ids.public(sale, index)).catch(() => undefined);
+    }
     if (listing) {
       // The handover: the price goes up to what everybody else pays, and the
       // item joins the catalog and the shop's own grid. Same listing, same id -

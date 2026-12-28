@@ -1,6 +1,6 @@
 import type { Post } from '../../shared/models.js';
 import {
-  BADGE_META, LAST_CALL_MS, LEADER_POINTS, PLACE_LABELS, VOTE_POINTS_CAP, closestGuess, contestPhase,
+  BADGE_META, LAST_CALL_MS, LEADER_POINTS, PICK_DAYS, PICK_REMIND_DAYS, PICK_WARN_DAYS, PLACE_LABELS, SHORTLIST_MIN, VOTE_POINTS_CAP, closestGuess, contestPhase,
   type Badge, type BadgeKind, type ContestWinner, type GameStage, type PlayerRow, type StoreCredit,
 } from '../../shared/play.js';
 import { actorName, possessive } from '../../shared/notifications.js';
@@ -166,8 +166,18 @@ export function audienceWinners(post: Post): ContestWinner[] {
  */
 export async function payContest(repository: Repo, post: Post): Promise<void> {
   const contest = post.contest;
-  if (!contest?.winners?.length) return;
+  if (!contest) return;
   const link = linkOf(post);
+  if (!contest.winners?.length) {
+    // Over, and nobody won: said, rather than left looking as if it is still being counted.
+    await notify(repository, [...contest.entries.map((entry) => entry.userId), post.authorId], {
+      kind: 'contest_update',
+      title: `${contest.title} ended without a winner`,
+      body: contest.entries.length ? 'Nobody voted, so no prize went out.' : 'Nobody entered, so no prize went out.',
+      link,
+    });
+    return;
+  }
   const kind: BadgeKind = contest.host === 'figmark' ? 'challenge_winner' : 'contest_winner';
   for (const winner of contest.winners) {
     const prize = contest.prizes.find((entry) => entry.place === winner.place);
@@ -220,6 +230,20 @@ async function settleContest(repository: Repo, post: Post, now: number): Promise
   const link = linkOf(post);
   const entrants = [...new Set(contest.entries.map((entry) => entry.userId))];
 
+  // Nobody entered: there is nothing to vote on or pick, so it is over.
+  if (nobodyEntered(post, now)) {
+    const stamp = new Date(now).toISOString();
+    const over = await repository.mutatePost(post.channelId, post.id, (current) =>
+      (nobodyEntered(current, now) ? { ...current, contest: { ...current.contest!, winners: [], settledAt: stamp } } : null));
+    if (over?.contest?.settledAt === stamp) await payContest(repository, over);
+    return;
+  }
+  // Too few entries for a shortlist: they all go to the vote.
+  if (tooFewToShortlist(post, now)) {
+    await openVote(repository, post, now);
+    return;
+  }
+
   // Entries just closed: once, tell who is waiting on what.
   if (now >= Date.parse(contest.entriesCloseAt) && !contest.votingToldAt) {
     const stamp = new Date(now).toISOString();
@@ -235,7 +259,7 @@ async function settleContest(repository: Repo, post: Post, now: number): Promise
         await notify(repository, [post.authorId], {
           kind: 'contest_update',
           title: phase === 'judging' ? `Pick the winners of ${contest.title}` : `Shortlist ${contest.title}`,
-          body: `${contest.entries.length} ${contest.entries.length === 1 ? 'entry' : 'entries'} are in.`,
+          body: `${contest.entries.length} ${contest.entries.length === 1 ? 'entry is' : 'entries are'} in. Pick within ${PICK_DAYS} days, or everybody votes instead.`,
           link,
         });
       }
@@ -252,6 +276,158 @@ async function settleContest(repository: Repo, post: Post, now: number): Promise
     });
     if (settled?.contest?.settledAt === stamp) await payContest(repository, settled);
   }
+}
+
+const DAY_MS = 86_400_000;
+
+/** Entries have closed on a competition nobody entered. */
+const nobodyEntered = (post: Post, now: number): boolean =>
+  Boolean(post.contest && !post.contest.settledAt && !post.contest.entries.length && now >= Date.parse(post.contest.entriesCloseAt));
+
+/** Waiting on a shortlist that cannot be made: fewer entries than a shortlist needs. */
+const tooFewToShortlist = (post: Post, now: number): boolean =>
+  Boolean(post.contest && !post.contest.settledAt && contestPhase(post.contest, now) === 'shortlisting'
+    && post.contest.entries.length < SHORTLIST_MIN);
+
+/** Puts every entry to an audience vote, and tells the entrants. The vote gets its full length from now. */
+async function openVote(repository: Repo, post: Post, now: number): Promise<void> {
+  const stamp = new Date(now).toISOString();
+  let endsAt = '';
+  const saved = await repository.mutatePost(post.channelId, post.id, (current) => {
+    const contest = current.contest;
+    if (!contest || contest.settledAt) return null;
+    const phase = contestPhase(contest, now);
+    if (phase !== 'shortlisting' && phase !== 'judging') return null;
+    const planned = Date.parse(contest.endsAt) - Date.parse(contest.entriesCloseAt);
+    endsAt = new Date(now + Math.max(planned || 0, DAY_MS)).toISOString();
+    return {
+      ...current,
+      contest: {
+        ...contest, endsAt, votingToldAt: contest.votingToldAt ?? stamp,
+        ...(contest.judging === 'mixed' ? { shortlist: contest.entries.map((entry) => entry.id) } : { judging: 'audience' as const }),
+      },
+      poll: {
+        options: contest.entries.map((entry) => ({ id: entry.id, label: entry.name, voterIds: [], photoUrl: entry.photoUrl })),
+        closesAt: endsAt, style: 'photo',
+      },
+    };
+  });
+  if (!saved?.contest || saved.contest.endsAt !== endsAt) return;
+  await notify(repository, saved.contest.entries.map((entry) => entry.userId), {
+    kind: 'contest_update', title: `Voting is open: ${saved.contest.title}`, body: 'Entries are closed. Share it so people vote for yours.', link: linkOf(saved),
+  });
+}
+
+/* ── A pick the shop kept for itself ────────────────────────────────────── */
+
+/** Since when this game has waited on the shop's own pick, in epoch ms; null when it is not waiting. */
+function pickSince(post: Post, now: number): number | null {
+  const contest = post.contest;
+  if (contest) {
+    if (contest.settledAt || !contest.entries.length) return null;
+    const phase = contestPhase(contest, now);
+    return phase === 'judging' || phase === 'shortlisting' ? Date.parse(contest.entriesCloseAt) : null;
+  }
+  if (post.guess?.prize?.judge === 'store') {
+    return post.guess.revealedAt && !post.guess.paidAt ? Date.parse(post.guess.revealedAt) : null;
+  }
+  if (post.debate?.prize?.judge === 'store') {
+    return post.resultsSentAt && !post.debate.best && post.poll?.closesAt ? Date.parse(post.poll.closesAt) : null;
+  }
+  return null;
+}
+
+/**
+ * What a waiting pick is due: a reminder, the last warning, or to be taken out
+ * of the shop's hands. Never the last without a day's warning first, however
+ * long it has already waited.
+ */
+function pickDue(post: Post, now: number): 'remind' | 'warn' | 'decide' | null {
+  const since = pickSince(post, now);
+  if (since === null) return null;
+  // Nobody to pick from: closed rather than reminded about.
+  if (post.guess && !post.guess.guesses.length) return 'decide';
+  if (post.debate && !(post.comments ?? []).some((comment) => comment.parentId === null && comment.authorId !== post.authorId && !comment.asStore)) return 'decide';
+  const waited = now - since;
+  const nudges = post.pickNudges ?? {};
+  if (nudges.warnedAt) return waited >= PICK_DAYS * DAY_MS && now - Date.parse(nudges.warnedAt) >= DAY_MS ? 'decide' : null;
+  if (waited >= PICK_WARN_DAYS * DAY_MS) return 'warn';
+  return waited >= PICK_REMIND_DAYS * DAY_MS && !nudges.remindedAt ? 'remind' : null;
+}
+
+/** Reminds the shop of a pick it owes, and hands the pick to the people who played once its time is up. */
+async function settlePick(repository: Repo, post: Post, now: number): Promise<void> {
+  const step = pickDue(post, now);
+  if (!step) return;
+  const stamp = new Date(now).toISOString();
+  const link = linkOf(post);
+  if (step !== 'decide') {
+    const key = step === 'warn' ? 'warnedAt' : 'remindedAt';
+    const marked = await repository.mutatePost(post.channelId, post.id, (current) =>
+      (pickDue(current, now) === step ? { ...current, pickNudges: { ...(current.pickNudges ?? {}), [key]: stamp } } : null));
+    if (marked?.pickNudges?.[key] !== stamp) return;
+    const shopId = marked.contest?.storeId ?? marked.guess?.prize?.storeId ?? marked.debate?.prize?.storeId ?? null;
+    const shop = shopId ? await repository.getUserById(shopId) : null;
+    const what = marked.contest
+      ? contestPhase(marked.contest, now) === 'shortlisting' ? `the shortlist for ${marked.contest.title}` : `the winners of ${marked.contest.title}`
+      : marked.guess ? 'the winning guess' : 'the best argument';
+    const instead = marked.contest ? 'everybody votes on the entries instead' : marked.guess ? 'the closest guess wins' : 'the most-liked argument wins';
+    await notify(repository, shop ? storeCrew(shop, 'posts') : [marked.authorId], {
+      kind: 'contest_update',
+      title: step === 'warn' ? `Last day to pick ${what}` : `People are waiting: pick ${what}`,
+      body: step === 'warn' ? `If you have not picked by this time tomorrow, ${instead}.` : `Pick within ${PICK_DAYS - PICK_REMIND_DAYS} days, or ${instead}.`,
+      link,
+    });
+    return;
+  }
+
+  if (post.contest) {
+    await openVote(repository, post, now);
+    return;
+  }
+  if (post.guess?.prize) {
+    const able = await mayWin(repository, post.guess.prize.storeId, post.guess.guesses.map((entry) => entry.userId));
+    const marked = await repository.mutatePost(post.channelId, post.id, (current) => {
+      if (pickDue(current, now) !== 'decide' || !current.guess?.prize) return null;
+      const winners = closestGuess(current.guess).filter((entry) => able.has(entry.userId)).slice(0, 1)
+        .map((entry) => ({ userId: entry.userId, name: entry.name, amountMinor: entry.amountMinor }));
+      return { ...current, guess: { ...current.guess, prize: { ...current.guess.prize, judge: 'closest' }, winners, paidAt: stamp } };
+    });
+    if (marked?.guess?.paidAt === stamp) await payGuess(repository, marked);
+    return;
+  }
+  if (post.debate?.prize) {
+    const able = await mayWin(repository, post.debate.prize.storeId, (post.comments ?? []).map((comment) => comment.authorId));
+    const marked = await repository.mutatePost(post.channelId, post.id, (current) => {
+      if (pickDue(current, now) !== 'decide' || !current.debate?.prize) return null;
+      const top = bestArgument(current, able);
+      return {
+        ...current,
+        debate: {
+          ...current.debate, prize: { ...current.debate.prize, judge: 'likes' },
+          best: top ? { userId: top.authorId, name: top.authorName, commentId: top.id, side: top.side ?? null } : null,
+        },
+      };
+    });
+    if (marked?.debate?.best) await payDebate(repository, marked);
+  }
+}
+
+/**
+ * Whether people have taken part in a game whose prize is not settled yet.
+ * Taking the post down then would take the prize with it, untold and unpaid.
+ */
+export function prizeUnsettled(post: Post): boolean {
+  const { contest, guess, referral, debate, poll } = post;
+  if (contest) return !contest.settledAt && contest.entries.length > 0;
+  if (guess?.prize) return !guess.paidAt && guess.guesses.length > 0;
+  if (referral) return !referral.settledAt && (referral.sharers.length > 0 || referral.joins.length > 0);
+  if (debate?.prize) {
+    const over = Boolean(debate.best) || (debate.prize.judge === 'likes' && Boolean(post.resultsSentAt));
+    return !over && (post.comments ?? []).some((comment) => comment.authorId !== post.authorId && !comment.asStore);
+  }
+  if (poll?.reward) return !poll.reward.paidAt && poll.options.some((option) => option.voterIds.length > 0);
+  return false;
 }
 
 /* ── Debates ────────────────────────────────────────────────────────────── */
@@ -412,7 +588,7 @@ async function revealGuess(repository: Repo, post: Post, nowIso: string): Promis
     kind: 'contest_update',
     title: `The price is out: ${rupees(guess.answerMinor)}`,
     body: guess.prize?.judge === 'store' && marked.authorId
-      ? `${gist(marked.body)} — the shop picks the winner next.`
+      ? `${gist(marked.body)} — the shop picks the winner within ${PICK_DAYS} days.`
       : guess.winner ? `${guess.winner.name} got closest — ${gist(marked.body)}` : gist(marked.body),
     link,
   });
@@ -697,7 +873,8 @@ export function isDue(post: Post, now: number): boolean {
   if (post.poll?.reward && pollClosed && !post.poll.reward.paidAt) return true;
   if (post.guess && !post.guess.revealedAt && post.guess.revealAt < nowIso) return true;
   if (post.referral && !post.referral.settledAt && post.referral.endsAt < nowIso) return true;
-  if (lastCallDue(post, now)) return true;
+  if (lastCallDue(post, now) || pickDue(post, now)) return true;
+  if (nobodyEntered(post, now) || tooFewToShortlist(post, now)) return true;
   const contest = post.contest;
   if (contest && !contest.settledAt) {
     if (now >= Date.parse(contest.entriesCloseAt) && !contest.votingToldAt) return true;
@@ -711,8 +888,7 @@ export function isDue(post: Post, now: number): boolean {
  * Settle whatever among these posts has come due. Returns the ids it touched,
  * so a caller holding the old copies knows which to read again.
  */
-export async function settlePlay(recent: readonly Post[], repository: Repo): Promise<Set<string>> {
-  const now = Date.now();
+export async function settlePlay(recent: readonly Post[], repository: Repo, now = Date.now()): Promise<Set<string>> {
   const nowIso = new Date(now).toISOString();
   const touched = new Set<string>();
   for (const post of recent.filter((entry) => isDue(entry, now)).slice(0, SETTLE_PER_READ)) {
@@ -724,6 +900,7 @@ export async function settlePlay(recent: readonly Post[], repository: Repo): Pro
     if (post.contest && !post.contest.settledAt) await settleContest(repository, post, now);
     if (post.referral && !post.referral.settledAt && post.referral.endsAt < nowIso) await settleReferral(repository, post, nowIso);
     if (lastCallDue(post, now)) await lastCall(repository, post, now);
+    if (pickDue(post, now)) await settlePick(repository, post, now);
   }
   return touched;
 }
@@ -747,7 +924,7 @@ export async function settleDueGames(repository: Repo, now = Date.now()): Promis
   let settled = 0;
   for (const post of open.filter((entry) => isDue(entry, now))) {
     try {
-      settled += (await settlePlay([post], repository)).size;
+      settled += (await settlePlay([post], repository, now)).size;
     } catch {
       /* Retried next minute. */
     }

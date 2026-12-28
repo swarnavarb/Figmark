@@ -385,7 +385,7 @@ async function suggestions(request: HttpRequest, _context: InvocationContext) {
     for (const owner of owners) offer(owner.id, 0.5, 'Popular on Figmark');
   }
 
-  const ranked = [...tally.entries()].sort((a, b) => b[1].score - a[1].score).slice(0, SUGGESTIONS * 2);
+  const ranked = [...tally.entries()].sort((a, b) => b[1].score - a[1].score).slice(0, SUGGESTIONS * 3);
   const ids = ranked.map(([key]) => (isPersonFollow(key) ? key.slice(PERSON_FOLLOW.length) : key));
   const found = new Map((await repository.listUsersByIds(ids)).map((person) => [person.id, person]));
   const rows: FollowSuggestion[] = [];
@@ -394,7 +394,9 @@ async function suggestions(request: HttpRequest, _context: InvocationContext) {
     const person = found.get(id);
     // A shop key for somebody with no shop is a person after all; one for a
     // closed account is nobody.
-    if (!person || (entry.shop && !person.sellerProfile)) continue;
+    if (!person || person.suspended || (entry.shop && !person.sellerProfile)) continue;
+    // Nobody either of you blocked.
+    if (user.messageBlocks?.includes(id) || person.messageBlocks?.includes(user.id)) continue;
     rows.push({
       followKey: key,
       id,

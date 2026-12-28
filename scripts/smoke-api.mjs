@@ -7790,8 +7790,16 @@ await check('a forwarder finally has a screen of their own', async () => {
 
   assert.deepEqual((await consignments(req({ headers: theirs }), ctx)).jsonBody.consignments, []);
 
+  // A lot still being worked. One that is finished keeps whoever moved it.
+  const { jsonBody: { user: shopkeeper } } = await me(req({ headers: auth }), ctx);
+  const working = (await (await getRepository()).listLots({ sellerId: shopkeeper.id })).find((row) => row.status === 'open');
+  const late = await setTracking(req({
+    headers: auth, params: { id: 'lot_ship_23' }, body: { forwarderUserId: made.jsonBody.user.id, forwarderName: 'Harbour Air Cargo' },
+  }), ctx);
+  assert.equal(late.status, 409);
+
   const chosen = await setTracking(req({
-    headers: auth, params: { id: 'lot_ship_23' },
+    headers: auth, params: { id: working.id },
     body: {
       forwarderUserId: made.jsonBody.user.id, forwarderName: 'Harbour Air Cargo',
       trackingReference: 'HAC-9931',
@@ -7800,7 +7808,7 @@ await check('a forwarder finally has a screen of their own', async () => {
   assert.equal(chosen.status, 200);
 
   const rows = (await consignments(req({ headers: theirs }), ctx)).jsonBody.consignments;
-  assert.deepEqual(rows.map((row) => row.lot.id), ['lot_ship_23']);
+  assert.deepEqual(rows.map((row) => row.lot.id), [working.id]);
   assert.equal(rows[0].lot.trackingReference, 'HAC-9931');
   // What they quote and load on, and nothing about what it sold for.
   assert.equal(typeof rows[0].weightGrams, 'number');

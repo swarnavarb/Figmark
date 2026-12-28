@@ -196,13 +196,41 @@ export async function syncLoyalty(
   return progress;
 }
 
+/**
+ * What cards the shop has since deleted still owe this buyer. The card itself
+ * is gone, so it is drawn from what its rewards remember of it.
+ */
+function endedCards(mine: readonly IssuedReward[], cards: readonly LoyaltyCard[]): CardProgress[] {
+  const gone = new Map<string, IssuedReward[]>();
+  for (const entry of mine) {
+    if (cards.some((card) => card.id === entry.cardId)) continue;
+    gone.set(entry.cardId, [...(gone.get(entry.cardId) ?? []), entry]);
+  }
+  return [...gone.values()].map((rewards) => {
+    const last = rewards[rewards.length - 1]!;
+    const slots: (LoyaltyReward | null)[] = Array.from({ length: STAMPS }, () => null);
+    for (const entry of rewards) slots[entry.stamp - 1] = entry.reward;
+    return {
+      card: {
+        id: last.cardId, ownerId: last.ownerId, name: last.cardName, theme: 'gold', listingIds: null,
+        minOrderMinor: 0, rewards: slots, active: false, createdAt: rewards[0]!.at, updatedAt: last.at,
+      },
+      shopName: last.shopName, stamps: 0, round: last.round, total: 0, next: null, waiting: 0, rewards, ended: true,
+    };
+  });
+}
+
 /** Every card this buyer has a stamp or a reward on, across every shop they bought from. */
 export async function walletLoyalty(repository: Repo, buyerId: string): Promise<CardProgress[]> {
   const orders = await repository.listOrdersForBuyer(buyerId);
   const shops = [...new Set(orders.filter((order) => order.status === 'delivered').map((order) => order.sellerId))];
   const rows = await Promise.all(shops.map(async (ownerId) => {
     const cards = await loadCards(repository, ownerId);
-    return cards.length ? syncLoyalty(repository, buyerId, ownerId, { orders, cards }) : [];
+    const [running, issued] = await Promise.all([
+      cards.length ? syncLoyalty(repository, buyerId, ownerId, { orders, cards }) : [],
+      loadIssued(repository, ownerId),
+    ]);
+    return [...running, ...endedCards(issued.filter((entry) => entry.buyerId === buyerId), cards)];
   }));
   return rows.flat().filter((row) => row.total > 0 || row.rewards.length > 0);
 }

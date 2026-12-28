@@ -257,6 +257,8 @@ async function costs(request: HttpRequest, _context: InvocationContext) {
 async function saveOrderCostsBatch(request: HttpRequest, _context: InvocationContext) {
   const { repository, shopId } = await open(request);
   if (!shopId) return error(403, 'forbidden', 'You cannot change the costs for that shop.');
+  const locked = await proRefusal(repository, shopId, 'costs');
+  if (locked) return locked;
   let body: { changes?: unknown };
   try {
     body = (await request.json()) as typeof body;
