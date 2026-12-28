@@ -21,10 +21,22 @@ process.env.RESEND_DAILY_LIMIT = '2';
 /** What each fake provider answers next; 'ok' by default. */
 const behaviour = { brevo: 'ok', mailjet: 'ok', resend: 'ok' };
 const sent = [];
+
+/** The wait each send asked for, cut to a moment so the checks stay quick. */
+const waits = [];
+const realTimeout = AbortSignal.timeout.bind(AbortSignal);
+AbortSignal.timeout = (ms) => { waits.push(ms); return realTimeout(20); };
+/** A connection that opens and then says nothing: only giving up on it ends it. */
+const neverAnswers = (signal) => new Promise((_, reject) => {
+  // Without a signal nothing would ever end this: say so rather than hang the run.
+  const stuck = setTimeout(() => reject(new Error('still waiting: the send has no timeout')), 2_000);
+  signal?.addEventListener('abort', () => { clearTimeout(stuck); reject(signal.reason); });
+});
 globalThis.fetch = async (url, init) => {
   const name = url.includes('brevo') ? 'brevo' : url.includes('mailjet') ? 'mailjet' : 'resend';
   const mode = behaviour[name];
   if (mode === 'quota') return new Response('{"message":"daily sending limit exceeded"}', { status: 402 });
+  if (mode === 'hangs') return neverAnswers(init.signal);
   if (mode === 'down') return new Response('upstream error', { status: 503 });
   sent.push({ name, body: JSON.parse(init.body) });
   return new Response('{}', { status: 200 });
@@ -90,6 +102,28 @@ await check('an outage moves on for that email without taking the provider out f
   assert.equal(await sendEmail(repository, message('h@x.example'), day2), 'mailjet');
   behaviour.brevo = 'ok';
   assert.equal(await sendEmail(repository, message('i@x.example'), day2), 'brevo');
+});
+
+await check('a provider that never answers is given up on, whichever it is, and the next one sends', async () => {
+  const fresh = new MemoryRepository();
+  await fresh.init();
+  const day = new Date('2026-11-20T09:00:00Z');
+  waits.length = 0;
+  behaviour.brevo = 'hangs';
+  assert.equal(await sendEmail(fresh, message('slow1@x.example'), day), 'mailjet');
+  behaviour.mailjet = 'hangs';
+  assert.equal(await sendEmail(fresh, message('slow2@x.example'), day), 'resend');
+  behaviour.resend = 'hangs';
+  await assert.rejects(sendEmail(fresh, message('slow3@x.example'), day), (err) =>
+    err instanceof EmailUnavailableError && !/no timeout/.test(err.message));
+  Object.assign(behaviour, { brevo: 'ok', mailjet: 'ok', resend: 'ok' });
+  // One, two, then all three asked, and three waits in a row still end before the site gives up (45 s).
+  assert.equal(waits.length, 2 + 3 + 3);
+  assert.ok(waits.every((ms) => ms > 0 && ms * 3 < 45_000), `waits were ${waits}`);
+  // Not taken out for the day, and nothing counted that was not sent.
+  const usage = await emailUsage(fresh, day);
+  assert.deepEqual(usage.map((entry) => [entry.today, entry.exhaustedToday]), [[0, null], [1, null], [1, null]]);
+  assert.equal(await sendEmail(fresh, message('back@x.example'), day), 'brevo');
 });
 
 await check('monthly allowances carry across days and reset with the month', async () => {
