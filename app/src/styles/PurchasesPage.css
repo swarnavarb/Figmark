@@ -7,11 +7,8 @@
 }
 .alloc__name { font-weight: var(--w-semi); min-width: 0; overflow: hidden; text-overflow: ellipsis; }
 .icard__go:hover { background: var(--acid); transform: translateY(-1px); }
-.cartbox::after {
-  content: ''; position: absolute; right: -60px; top: -60px; width: 180px; height: 180px; border-radius: 50%; pointer-events: none;
-  background: radial-gradient(circle, rgba(6, 214, 231, 0.18), transparent 70%);
-}
-.cartbox__text { display: grid; gap: 2px; min-width: 0; }
+/* Its lines sit on the header's own grid: the line under the name runs the full width, under the sum too. */
+.cartbox__text { display: contents; }
 .lotbox__peek {
   position: absolute; z-index: 1; top: -16px; left: 50%; transform: translateX(-50%);
   display: flex; gap: 0;
@@ -81,24 +78,27 @@
 .alloc__line--extra { color: var(--pink-text); }
 .alloc__line--total { border-top: 1px solid var(--border); padding-top: 6px; font-size: var(--t-md); }
 /* Cart: take it out, or keep it for later on Saved. Sits beside Checkout; the title already opens the listing. */
-.cartacts { display: inline-flex; flex-wrap: wrap; gap: var(--s2); margin-left: auto; }
+.cartacts { display: inline-flex; flex-wrap: wrap; gap: var(--s2); }
+.cartacts + .icard__go { flex: 1 1 100%; }
+@media (min-width: 720px) { .cartacts + .icard__go { flex: 0 0 auto; min-width: 180px; margin-left: auto; } }
 .cartqty { display: inline-flex; align-items: center; gap: var(--s2); }
 .cartqty b { min-width: 2ch; text-align: center; font-variant-numeric: tabular-nums; }
-/* ── The cart's header ──────────────────────────────────────────────────── */
+/* ── The cart's header, and My Purchases' ───────────────────────────────────
+   On the page itself, not in a card: the name, what it is for, and the count
+   and sum at the end of the row. */
 .cartbox {
-  position: relative; overflow: hidden; display: grid; grid-template-columns: auto minmax(0, 1fr); gap: 14px; align-items: center;
-  margin-bottom: var(--s4); padding: 18px;
+  display: grid; grid-template-columns: auto minmax(0, 1fr) auto; gap: 2px 14px; align-items: center;
+  margin-bottom: var(--s5);
 }
 .cartbox__icon {
-  display: grid; place-items: center; width: 52px; height: 52px; border-radius: var(--r-lg); color: #fff;
+  grid-row: 1 / span 2; align-self: start; display: grid; place-items: center; width: 52px; height: 52px; border-radius: var(--r-lg); color: #fff;
   background: var(--grad-sea); box-shadow: 0 8px 20px rgba(6, 214, 231, 0.3);
 }
-.cartbox__eyebrow { font-size: var(--t-2xs); font-weight: var(--w-semi); letter-spacing: 0.08em; text-transform: uppercase; color: var(--aqua); }
-.cartbox__title { margin: 0; }
-.cartbox__lede { margin: 0; font-size: var(--t-sm); color: var(--text-dim); }
+.cartbox__title { grid-column: 2; min-width: 0; margin: 0; }
+.cartbox__lede { grid-area: 2 / 2 / auto / -1; margin: 0; text-wrap: pretty; font-size: var(--t-sm); color: var(--text-dim); }
 .cartbox__sum {
-  grid-column: 1 / -1; display: flex; justify-content: space-between; align-items: baseline; padding-top: var(--s3);
-  border-top: 1px solid rgba(255, 255, 255, 0.08); font-size: var(--t-sm); color: var(--text-dim);
+  grid-area: 1 / 3; display: flex; align-items: baseline; gap: var(--s2);
+  font-size: var(--t-sm); color: var(--text-dim); white-space: nowrap; font-variant-numeric: tabular-nums;
 }
 /* ── The buyer's boxes ───────────────────────────────────────────────────
    My Purchases, sorted by what each thing is waiting on: the boxes on their

@@ -218,7 +218,7 @@ function RailItem({ listing, n, children, foot, earnRight }: {
 }) {
   return (
     <Link to={`/listing/${listing.id}`} className={`railitem${listing.affiliate ? ' is-affiliate' : ''}`} style={{ ['--i' as string]: n }}>
-      <Thumb seed={listing.id} label={listing.title} photo={leadPhoto(listing)} className="thumb railitem__photo">
+      <Thumb seed={listing.id} label={listing.title} category={listing.category} photo={leadPhoto(listing)} className="thumb railitem__photo">
         {earnOf(listing) > 0 && (
           <span className={`railitem__earn${earnRight ? ' railitem__earn--right' : ''}`}>
             <EarnPill amountMinor={earnOf(listing)} currency={listing.currency} bare={earnRight} />

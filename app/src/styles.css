@@ -593,7 +593,17 @@ code, kbd, samp, pre {
 
 /* ── App shell ─────────────────────────────────────────────────────────── */
 
-.shell { min-height: 100vh; min-height: 100dvh; display: flex; flex-direction: column; }
+.shell { position: relative; min-height: 100vh; min-height: 100dvh; display: flex; flex-direction: column; }
+/* The header's colour carries on into the page as a little light under it, so
+   the top of a page is lit by its section rather than flat black. Starts behind
+   the header, whatever its height, so no edge shows; and below the strip under
+   a phone's clock, which has to stay one plain colour. */
+.shell:not(.shell--social, .shell--room)::before {
+  content: ''; position: absolute; z-index: -1; inset: calc(env(safe-area-inset-top, 0px) + 32px) 0 auto; height: 450px; pointer-events: none;
+  background:
+    radial-gradient(75% 100% at 18% 0%, rgb(var(--top-rgb) / 0.13), transparent 72%),
+    radial-gradient(60% 80% at 92% 0%, rgba(124, 58, 237, 0.12), transparent 72%);
+}
 
 .nav {
   position: sticky;
@@ -1767,10 +1777,10 @@ dl.kv { margin-block: 0; }
      blur, so the page behind is a soft wash of colour rather than legible. */
   /* Thick enough that words scrolling behind it are a blur, not readable. */
   background:
-    linear-gradient(180deg, rgba(255, 255, 255, 0.08), rgba(255, 255, 255, 0.02)),
-    color-mix(in srgb, var(--surface) 72%, transparent);
-  backdrop-filter: blur(40px) saturate(1.8);
-  -webkit-backdrop-filter: blur(40px) saturate(1.8);
+    linear-gradient(180deg, rgba(255, 255, 255, 0.07), rgba(255, 255, 255, 0.02)),
+    color-mix(in srgb, var(--surface) 90%, transparent);
+  backdrop-filter: blur(28px) saturate(1.6);
+  -webkit-backdrop-filter: blur(28px) saturate(1.6);
   border: 1px solid rgba(255, 255, 255, 0.12);
   border-radius: 22px;
   box-shadow: 0 12px 32px rgba(0, 0, 0, 0.45), inset 0 1px 0 rgba(255, 255, 255, 0.14);
@@ -1778,6 +1788,17 @@ dl.kv { margin-block: 0; }
   margin: 0 auto;
   height: var(--tabbar-float);
   padding: 5px 8px;
+}
+
+/* The page dims into the dark behind the bar, so the last line of a page never
+   runs into the tabs. Goes when the bar does. */
+@media (max-width: 1023.98px) {
+  .tabdock::before {
+    content: ''; position: absolute; inset: -22px 0 0; pointer-events: none;
+    background: linear-gradient(180deg, transparent, color-mix(in srgb, var(--bg) 82%, transparent) 62%, var(--bg));
+    transition: opacity var(--dur-2) var(--ease);
+  }
+  :root[data-bars='hidden'] .tabdock::before { opacity: 0; }
 }
 
 /* Slides under the current tab. One rounded rectangle, no cut-outs: the shape
@@ -2875,7 +2896,44 @@ a.ins__name:hover, a.ins__who:hover { color: var(--accent-text); }
   border-style: dashed; color: var(--text-dim); cursor: pointer; font: inherit;
 }
 .photo--add:hover { border-color: var(--accent); color: var(--text); }
-.photo--add > span:first-child { font-size: calc(22px * var(--text-scale)); line-height: 1; }
+.photo--add > span:first-child {
+  display: grid; place-items: center; width: 32px; height: 32px; border-radius: 50%;
+  background: var(--surface-hover); color: var(--text); font-size: var(--t-lg); line-height: 1;
+}
+.photo__addlabel { font-size: var(--t-xs); font-weight: var(--w-medium); }
+/* The first photo is the first thing a seller has to do, so until there is one
+   the place for it is the size of the job. */
+.photo--add:only-child {
+  width: 100%; height: 148px; align-content: center; gap: var(--s2); border-width: 1.5px; border-color: var(--border-strong);
+  background: radial-gradient(70% 90% at 50% 0%, rgb(var(--top-rgb) / 0.16), transparent 75%), var(--surface-2);
+}
+.photo--add:only-child > span:first-child { width: 44px; height: 44px; background: var(--acid); color: var(--ink-black); font-size: var(--t-xl); }
+.photo--add:only-child > .photo__addlabel { font-size: var(--t-sm); font-weight: var(--w-semi); color: var(--text); }
+
+/* No photo: the kind of thing it is, on a stage lit in its category's colour. */
+.itemart {
+  position: relative; display: grid; place-items: center; width: 100%; height: 100%; min-height: 0; overflow: hidden;
+  container-type: size; border-radius: inherit;
+  background:
+    radial-gradient(75% 60% at 50% 42%, color-mix(in srgb, var(--art) 62%, var(--surface-2)), transparent 100%),
+    linear-gradient(180deg, color-mix(in srgb, var(--art) 22%, var(--surface-2)) 0 68%, color-mix(in srgb, var(--art) 10%, var(--bg)) 100%);
+}
+/* One measure for the picture and the shadow it stands in, so they stay together at any size. */
+.itemart::before, .itemart > * { --k: min(66cqw, 66cqh, 270px); }
+.itemart::before {
+  content: ''; position: absolute; left: 50%; top: calc(50% + var(--k) * 0.47); width: calc(var(--k) * 0.86); height: calc(var(--k) * 0.17);
+  transform: translate(-50%, -50%); border-radius: 50%; background: radial-gradient(closest-side, rgba(3, 5, 10, 0.6), transparent);
+}
+.itemart__pic {
+  position: relative; width: var(--k); aspect-ratio: 1;
+  background: center / contain no-repeat;
+}
+.itemart__box { position: relative; display: grid; place-items: center; width: calc(var(--k) * 0.62); aspect-ratio: 1; color: rgba(255, 255, 255, 0.78); }
+.itemart__box svg { width: 100%; height: 100%; stroke-width: 1.3; }
+.itemart__note {
+  position: absolute; left: 50%; bottom: 14px; transform: translateX(-50%); padding: 4px 12px; border-radius: var(--r-pill);
+  background: rgba(8, 11, 18, 0.62); color: var(--text); font-size: var(--t-xs); font-weight: var(--w-medium); letter-spacing: 0; text-shadow: none; white-space: nowrap;
+}
 
 /* A listing's own picture, where one was uploaded. */
 .thumb__img { width: 100%; height: 100%; object-fit: cover; display: block; }
@@ -5670,18 +5728,25 @@ html:has(.shell--room), html:has(.shell--room) body { overscroll-behavior-y: non
    as fit (TREND_ROW in FeedPage.tsx is a row's height, its gap included). */
 .qloot {
   --qr: var(--border); --qr-glow: transparent; --qr-text: var(--violet-text);
+  --qt: 139, 92, 246;
   display: flex; flex-direction: column; position: relative; overflow: hidden;
   border-radius: var(--r-lg); background: var(--surface); color: var(--text); text-decoration: none;
-  border: 1.5px solid var(--qr);
-  box-shadow: 0 0 0 1px rgba(0, 0, 0, 0.4), 0 0 18px -4px var(--qr-glow);
-  transition: transform var(--dur-1) var(--ease), box-shadow var(--dur-1) var(--ease);
+  border: 1px solid var(--qr);
+  box-shadow: 0 0 18px -4px var(--qr-glow);
+  transition: transform var(--dur-2) var(--ease-out), box-shadow var(--dur-2) var(--ease-out), border-color var(--dur-2) var(--ease-out);
 }
-.qloot:hover { transform: translateY(-3px); box-shadow: 0 0 0 1px rgba(0, 0, 0, 0.4), 0 6px 26px -4px var(--qr-glow); }
-.qloot--legendary { --qr: var(--q-gold); --qr-glow: rgba(245, 197, 66, 0.6); --qr-text: var(--q-gold); }
-.qloot--epic { --qr: var(--q-epic-line); --qr-glow: rgba(168, 85, 247, 0.5); --qr-text: var(--q-epic-text); }
-.qloot--new { --qr: var(--lime-line); --qr-glow: rgba(163, 230, 53, 0.25); --qr-text: var(--lime); }
+@media (hover: hover) and (pointer: fine) {
+  .qloot:hover { transform: translateY(-4px); box-shadow: 0 14px 30px -10px rgba(0, 0, 0, 0.7), 0 0 22px -4px var(--qr-glow); }
+  .qloot--plain:hover, .qloot--new:hover { border-color: var(--border-strong); }
+}
+.qloot--legendary { --qr: var(--q-gold); --qr-glow: rgba(245, 197, 66, 0.6); --qr-text: var(--q-gold); --qt: 245, 197, 66; }
+.qloot--epic { --qr: var(--q-epic-line); --qr-glow: rgba(168, 85, 247, 0.5); --qr-text: var(--q-epic-text); --qt: 192, 90, 255; }
+/* New is said by its ribbon alone: with most of a feed new, a lime frame on
+   each card was a page of lime frames, and the rare ones did not stand out. */
+.qloot--new { --qr-text: var(--lime); --qr-glow: rgba(163, 230, 53, 0.25); --qt: 163, 230, 53; }
 
-.thumb.qloot__art { overflow: hidden; }
+/* Square, as people photograph what they sell: 4:3 cut the head off a figure. */
+.thumb.qloot__art { aspect-ratio: 1; overflow: hidden; }
 /* Foil: a slow sheen across the picture, only on the two rare tiers. */
 .qloot--legendary .qloot__art::after, .qloot--epic .qloot__art::after {
   content: ''; position: absolute; inset: 0; pointer-events: none;
@@ -5700,26 +5765,25 @@ html:has(.shell--room), html:has(.shell--room) body { overscroll-behavior-y: non
 .qribbon--epic { background: var(--q-epic); color: #14052B; }
 .qribbon--new { background: var(--lime); color: var(--lime-ink); }
 
-/* The condition, stamped on: one shape for "MISB" and for "New with tags"
-   alike - a tag that grows with its words, cut short with an ellipsis rather
-   than a circle that only ever fitted four letters. */
+/* The condition, on a small dark label: one shape for "MISB" and for "New with
+   tags" alike - a tag that grows with its words, cut short with an ellipsis
+   rather than a circle that only ever fitted four letters. */
 .qgrade {
   position: absolute; left: 8px; bottom: 8px; z-index: 2;
   display: inline-flex; align-items: center; gap: 5px;
-  max-width: calc(100% - 16px); height: 22px; padding: 0 8px 0 7px; border-radius: 6px;
-  background: rgba(11, 15, 24, 0.86); border: 1.5px dashed var(--qr-text);
-  font-family: var(--ui); font-size: var(--t-2xs); font-weight: var(--w-bold); line-height: 1; letter-spacing: 0.03em;
+  max-width: calc(100% - 16px); height: 24px; padding: 0 9px 0 8px; border-radius: var(--r-sm);
+  background: rgba(8, 11, 18, 0.82);
+  font-family: var(--ui); font-size: var(--t-2xs); font-weight: var(--w-semi); line-height: 1; letter-spacing: 0.01em;
   color: var(--text); text-shadow: none; white-space: nowrap; overflow: hidden; text-overflow: ellipsis;
-  transform: rotate(-4deg); transform-origin: left center;
+  transform-origin: left center;
 }
 .qgrade::before {
   content: ''; flex: none; width: 6px; height: 6px; border-radius: 50%; background: var(--qr-text);
 }
 /* A sticker (Pre-order, Sold out, Expired) shares the bottom edge: the
    condition steps up above it rather than running into it. */
-.qloot__art:has(.qsticker-tag) .qgrade { bottom: 36px; }
-.qloot--plain .qgrade { border-color: #56637A; }
-.qloot--plain .qgrade::before { background: #56637A; }
+.qloot__art:has(.qsticker-tag) .qgrade { bottom: 38px; }
+.qloot--plain .qgrade::before { background: var(--text-faint); }
 .qgrade small { display: block; font-size: calc(6.5px * var(--text-scale)); color: var(--text-faint); letter-spacing: 0.12em; text-transform: uppercase; }
 .qheart {
   position: absolute; top: 8px; right: 8px; z-index: 2;
@@ -5800,9 +5864,9 @@ html:has(.shell--room), html:has(.shell--room) body { overscroll-behavior-y: non
 }
 
 .qsticker-tag {
-  position: absolute; right: 8px; bottom: 8px; z-index: 2;
-  padding: 3px 7px; border-radius: var(--r-sm); transform: rotate(5deg);
-  font-size: var(--t-2xs); font-weight: var(--w-bold); letter-spacing: 0.05em; text-transform: uppercase; text-shadow: none;
+  position: absolute; left: 8px; bottom: 8px; z-index: 2;
+  display: inline-flex; align-items: center; height: 24px; padding: 0 9px; border-radius: var(--r-sm);
+  font-size: var(--t-2xs); font-weight: var(--w-bold); letter-spacing: 0.01em; text-shadow: none;
   background: var(--violet); color: #fff;
 }
 .qsticker-tag--drop { background: var(--coral); color: var(--coral-ink); }
@@ -5810,12 +5874,12 @@ html:has(.shell--room), html:has(.shell--room) body { overscroll-behavior-y: non
 .qloot.is-ended .qloot__art img { filter: grayscale(0.7); opacity: 0.7; }
 .qloot.is-ended .qloot__body { opacity: 0.75; }
 
-.qloot__body { padding: 10px 11px 11px; gap: 5px; }
+.qloot__body { padding: var(--s3); gap: 6px; }
 .qloot__title {
   font-size: var(--t-sm); font-weight: var(--w-semi); line-height: 1.3;
   display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden;
 }
-.qloot__price { font-family: var(--ui); font-variant-numeric: tabular-nums; font-size: var(--t-md); font-weight: var(--w-semi); display: flex; align-items: baseline; gap: 6px; }
+.qloot__price { font-family: var(--display); font-variant-numeric: tabular-nums; font-size: calc(19px * var(--text-scale)); font-weight: var(--w-bold); letter-spacing: -0.02em; line-height: 1.2; display: flex; align-items: baseline; gap: 6px; }
 .qloot__price s { font-size: var(--t-2xs); color: var(--text-faint); font-weight: var(--w-medium); }
 .qloot__meta { font-size: var(--t-2xs); color: var(--text-faint); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .qloot__meta b { font-weight: var(--w-semi); color: var(--text-dim); }
@@ -5825,22 +5889,22 @@ html:has(.shell--room), html:has(.shell--room) body { overscroll-behavior-y: non
 .qloot__why { font-size: var(--t-2xs); color: var(--qr-text); font-weight: var(--w-semi); }
 .qloot__foot {
   font-size: var(--t-2xs);
-  margin-top: 3px; padding-top: var(--s2); border-top: 1px dashed rgba(255, 255, 255, 0.09);
+  margin-top: 3px; padding-top: var(--s2); border-top: 1px solid rgba(255, 255, 255, 0.07);
 }
 .qloot__body > .qloot__foot { margin-top: auto; }
 .qloot__body > .qloot__price, .qloot__body > .pricerow { margin-top: 1px; }
 
-/* The body takes a glow in the card's rarity and a faint pixel grid, so the
-   card is one object rather than a picture on a grey slab. */
+/* The body takes a glow in the card's own colour (violet on a plain one) and
+   a fine dot grid, so the card is one object rather than a picture on a slab. */
 .qloot__body {
   position: relative; flex: 1 1 auto; display: flex; flex-direction: column;
   background:
-    radial-gradient(120% 70% at 50% 115%, var(--qb-glow, rgba(124, 58, 237, 0.16)), transparent 70%),
-    radial-gradient(rgba(255, 255, 255, 0.035) 1px, transparent 1.2px) 0 0 / 7px 7px;
+    radial-gradient(130% 85% at 50% 112%, var(--qb-glow, rgba(139, 92, 246, 0.36)), transparent 72%),
+    radial-gradient(rgba(255, 255, 255, 0.09) 1px, transparent 1.3px) 0 0 / 7px 7px;
 }
-.qloot--legendary { --qb-glow: rgba(245, 197, 66, 0.2); }
-.qloot--epic { --qb-glow: rgba(168, 85, 247, 0.24); }
-.qloot--new { --qb-glow: rgba(163, 230, 53, 0.14); }
+.qloot--legendary { --qb-glow: rgba(245, 197, 66, 0.3); }
+.qloot--epic { --qb-glow: rgba(192, 90, 255, 0.38); }
+.qloot--new { --qb-glow: rgba(163, 230, 53, 0.26); }
 
 /* An ended item among live loot cards (EndedLootCard): same frame, greyed, stamped. */
 .qloot--ended { --qr: var(--border); --qb-glow: rgba(148, 163, 184, 0.06); }
@@ -5854,7 +5918,18 @@ html:has(.shell--room), html:has(.shell--room) body { overscroll-behavior-y: non
 .qloot__endedfoot > span:last-child { display: inline-flex; align-items: center; gap: 4px; }
 .qloot--ended-sold .qloot__endedfoot > span:first-child { color: #F87171; }
 .qloot--ended-reserved .qloot__endedfoot > span:first-child { color: var(--warn); }
+.qloot--ended-closed .qloot__endedfoot > span:first-child { color: var(--violet-text); }
 
+/* A tap lights the card in its own colour, from the bottom up and round the
+   edge. It comes on at once and goes slowly, so a quick tap is seen too. */
+.qloot::after {
+  content: ''; position: absolute; inset: 0; z-index: 3; pointer-events: none; border-radius: inherit;
+  background: radial-gradient(120% 75% at 50% 105%, rgba(var(--qt), 0.42), transparent 72%);
+  box-shadow: inset 0 0 0 1.5px rgba(var(--qt), 0.9), inset 0 0 26px rgba(var(--qt), 0.35);
+  opacity: 0; transition: opacity 620ms var(--ease-out);
+}
+.qloot:active::after { opacity: 1; transition-duration: 90ms; }
+.qloot--ended { --qt: 148, 163, 184; }
 /* A tap presses the card in, springs it back, and the stamp wobbles. */
 .qloot { -webkit-tap-highlight-color: transparent; animation: qloot-in 460ms var(--ease) backwards; }
 /* In reading order, a row at a time: left to right, top to bottom. */
@@ -5864,8 +5939,8 @@ html:has(.shell--room), html:has(.shell--room) body { overscroll-behavior-y: non
 .qgrid > .qloot:nth-child(5) { animation-delay: 160ms; }
 .qgrid > .qloot:nth-child(6) { animation-delay: 200ms; }
 .qgrid > .qloot:nth-child(n+7) { animation-delay: 240ms; }
-.qloot:active { transform: scale(0.965); transition-duration: 90ms; }
-.qloot:active .qgrade { transform: rotate(-1deg) scale(1.06); }
+.qloot:active { transform: scale(0.965); box-shadow: 0 0 34px -2px rgba(var(--qt), 0.6); transition-duration: 90ms; }
+.qloot:active .qgrade { transform: scale(1.06); }
 .qgrade { transition: transform var(--spring-bouncy-dur) var(--spring-bouncy); }
 @keyframes qloot-in {
   from { opacity: 0; transform: translateY(14px) scale(0.97); }
@@ -6348,7 +6423,7 @@ html:has(.shell--room), html:has(.shell--room) body { overscroll-behavior-y: non
 /* One card for everything on these pages: the app's surface with a hairline
    border drawn as a background, so it can carry a gradient. Colour lives in
    the accents - icon chips, a tone line, the one button - never under text. */
-.dtile, .buybox, .lpcard, .pocard, .lp__about, .lp__seller, .icard, .cartbox, .revcard {
+.dtile, .buybox, .lpcard, .pocard, .lp__about, .lp__seller, .icard, .revcard {
   border: 1px solid transparent; border-radius: var(--r-lg);
   background: linear-gradient(var(--surface), var(--surface)) padding-box,
     linear-gradient(140deg, rgba(255, 255, 255, 0.16), rgba(255, 255, 255, 0.04) 45%, rgba(255, 255, 255, 0.1)) border-box;
@@ -6360,12 +6435,11 @@ html:has(.shell--room), html:has(.shell--room) body { overscroll-behavior-y: non
 .dtiles > .dtile:last-child:nth-child(odd) { grid-column: 1 / -1; }
 .dtile {
   --tone: var(--violet-text);
-  position: relative; overflow: hidden; display: grid; grid-template-columns: auto minmax(0, 1fr); gap: 2px 10px;
-  align-items: center; padding: var(--s3);
+  position: relative; overflow: hidden; display: grid; grid-template-columns: auto minmax(0, 1fr); gap: 1px var(--s3);
+  align-items: center; align-content: center; padding: 14px;
   animation: lp-pop 480ms var(--lp-bounce) both; animation-delay: calc(120ms + var(--i, 0) * 45ms);
   transition: transform var(--spring-bouncy-dur) var(--spring-bouncy);
 }
-.dtile::before { content: ''; position: absolute; left: 0; top: 12px; bottom: 12px; width: 3px; border-radius: 0 3px 3px 0; background: var(--tone); }
 .dtile:hover { transform: translateY(-2px); }
 @keyframes lp-pop { from { opacity: 0; transform: translateY(8px) scale(0.96); } }
 .dtile__icon {
@@ -6570,10 +6644,6 @@ html:has(.shell--room), html:has(.shell--room) body { overscroll-behavior-y: non
 
 /* ── One item card, for checkout and the cart alike ─────────────────────── */
 .icard { display: grid; gap: var(--s3); padding: 14px; position: relative; overflow: hidden; }
-.icard::before {
-  content: ''; position: absolute; inset: 0 0 auto; height: 3px;
-  background: linear-gradient(90deg, var(--aqua), var(--violet) 50%, var(--pink));
-}
 .icard + .icard { margin-top: 0; }
 .lp > .icard { margin-bottom: 14px; }
 /* The "in demand" box on a checkout: its own space before the buy panel. */
@@ -6598,16 +6668,16 @@ a.icard__photo:hover { transform: scale(1.05) rotate(-1deg); }
 .icard__name a:hover { color: var(--accent-text); }
 .icard__meta { margin: 0; font-size: var(--t-xs); color: var(--text-dim); }
 .icard__facts {
-  display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); margin: 0; border-radius: var(--r-md); overflow: hidden;
-  background: rgba(255, 255, 255, 0.06); gap: 1px;
+  display: grid; grid-template-columns: repeat(4, auto); justify-content: space-between; gap: var(--s3) var(--s4); margin: 0;
+  padding: var(--s3) 0; border-block: 1px solid rgba(255, 255, 255, 0.07);
 }
-.icard__fact { display: grid; gap: 2px; padding: var(--s2) 10px; background: var(--surface-2); min-width: 0; }
-.icard__fact dt { font-size: var(--t-2xs); letter-spacing: 0.06em; text-transform: uppercase; color: var(--text-faint); }
+.icard__fact { display: grid; align-content: start; gap: 3px; min-width: 0; }
+.icard__fact dt { font-size: var(--t-xs); color: var(--text-faint); }
 .icard__fact dd {
   margin: 0; display: inline-flex; align-items: center; gap: var(--s1); font-size: var(--t-sm); font-weight: var(--w-semi);
   text-transform: capitalize; white-space: nowrap; overflow: hidden; text-overflow: ellipsis;
 }
-.icard__fact--accent dd { font-family: var(--display); font-size: var(--t-md); letter-spacing: -0.02em; }
+.icard__fact--accent dd { font-family: var(--display); font-size: var(--t-md); line-height: 1.3; letter-spacing: -0.02em; }
 .icard__fact--ok dd { color: var(--ok, var(--ok)); }
 .icard__fact--warn dd { color: var(--warn); }
 .icard__fact--danger dd { color: #F87171; }
@@ -6627,10 +6697,7 @@ a.icard__photo:hover { transform: scale(1.05) rotate(-1deg); }
 .cartnote--up { background: rgba(251, 191, 36, 0.12); color: var(--warn); }
 .cartnote--down { background: var(--ok-soft); color: var(--ok); }
 .cartnote--gone { background: var(--danger-soft); color: var(--danger-text); }
-@media (max-width: 420px) {
-  .icard__facts { grid-template-columns: repeat(2, minmax(0, 1fr)); }
-}
-.cartbox__sum b { font-family: var(--mono); font-size: var(--t-md); color: var(--text); }
+.cartbox__sum b { font-family: var(--display); font-size: var(--t-lg); letter-spacing: -0.02em; line-height: 1.2; color: var(--text); }
 .hashtag {
   display: inline-flex; align-items: center; gap: 1px; padding: 6px var(--s3) 6px 10px; border-radius: var(--r-pill);
   font-size: var(--t-sm); font-weight: var(--w-semi); color: var(--text); text-decoration: none;
@@ -6644,9 +6711,9 @@ a.icard__photo:hover { transform: scale(1.05) rotate(-1deg); }
 /* ── Ask the seller ──────────────────────────────────────────────────────── */
 .posts {
   gap: var(--s3); margin-top: 22px; position: relative; overflow: hidden;
-  /* A conversation, not a spec sheet: a soft violet wash and a tinted rail down the left. */
+  /* A conversation, not a spec sheet: a soft violet wash. */
   background: linear-gradient(160deg, rgba(139, 92, 246, 0.12), rgba(6, 182, 212, 0.05) 55%, transparent) , var(--surface);
-  box-shadow: inset 3px 0 0 rgba(168, 85, 247, 0.7), 0 10px 30px rgba(0, 0, 0, 0.25);
+  box-shadow: 0 10px 30px rgba(0, 0, 0, 0.25);
 }
 .posts::before {
   content: ''; position: absolute; top: -60px; right: -60px; width: 160px; height: 160px; border-radius: 50%; pointer-events: none;
@@ -6963,6 +7030,8 @@ a.icard__photo:hover { transform: scale(1.05) rotate(-1deg); }
   font: inherit; font-size: var(--t-sm); font-weight: var(--w-bold); text-decoration: none; cursor: pointer;
   transition: transform var(--dur-1) var(--ease), filter var(--dur-1) var(--ease), background var(--dur-2) var(--ease), box-shadow var(--dur-2) var(--ease);
 }
+/* Across a wide page a button is as wide as a button, not as wide as the page. */
+@media (min-width: 720px) { .pbtn:not(.pbtn--icon) { flex: 0 1 260px; } }
 .pbtn:active:not(:disabled) { transform: scale(0.96); }
 .pbtn:disabled { cursor: progress; }
 .pbtn--icon { flex: 0 0 42px; padding: 0; color: var(--text-dim); background: var(--surface-2); border-color: var(--border); }

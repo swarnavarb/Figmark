@@ -165,6 +165,9 @@
 .slevel__note .qprofile__penalty { margin: 0; }
 .stamp--sold { color: #F87171; }
 .stamp--expired { color: #CBD5E1; }
+.stamp--closed { color: var(--violet-text); }
+/* Two words too long for one line across a phone's card: one above the other. */
+.stamp--closed > span { width: min-content; line-height: 1.15; text-align: center; white-space: normal; }
 .stamp--reserved { color: var(--warn); }
 .qshelf { display: grid; gap: var(--s3); }
 /* A shelf's name, engraved, with gilded rules running to both edges. */

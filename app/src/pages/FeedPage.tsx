@@ -989,6 +989,8 @@ export const LootCard = memo(function LootCard({ listing, priority = false }: { 
   // The clock in the meta line already says when it ends; saying it again is a wasted line.
   const why = rarity.reasons
     .filter((reason) => rarity.hoursLeft === null || !(reason.startsWith('Ends in') || reason === 'Last hour'))
+    // The New ribbon on the picture says this already.
+    .filter((reason) => !(tier === 'new' && reason === 'Just listed'))
     .slice(0, 2);
   const wasPrice = rarity.priceDropPercent
     ? Math.max(...(listing.priceHistory ?? []).map((entry) => entry.priceMinor))
@@ -1007,7 +1009,7 @@ export const LootCard = memo(function LootCard({ listing, priority = false }: { 
     // even after something above it - the "you looked at" row - has grown.
     <Link to={`/listing/${listing.id}`} onPointerDown={tapFx} data-masonry-id={listing.id} id={`feed-${listing.id}`}
       className={`qloot qloot--${tier ?? 'plain'}${listing.affiliate ? ' is-affiliate' : ''}${listing.ended ? ' is-ended' : ''}`}>
-      <Thumb seed={listing.id} label={listing.title} photo={leadPhoto(listing)} className="thumb qloot__art" priority={priority}>
+      <Thumb seed={listing.id} label={listing.title} category={listing.category} photo={leadPhoto(listing)} className="thumb qloot__art" priority={priority}>
         {tier && <RarityRibbon tier={tier} />}
         <span className="qgrade" title="Condition">{factsOf(listing).condition}</span>
         <button type="button" className={`qheart${liked ? ' is-on' : ''}`} onClick={toggleSave}
@@ -1197,7 +1199,8 @@ function GapTile({ gap, listings, slot }: { gap: MasonryGap; listings: FeedListi
   if (!shop && (!trending || pool.length === 0)) return null;
   return (
     <div data-masonry-fill="" className={`qgap${tall ? ' qgap--tall' : ''}${trending ? ' qgap--trend' : ''}`}
-      style={{ gridColumn: gap.column, gridRow: `${gap.rowStart} / ${gap.rowEnd}` }}>
+      // Both lines named: with position: absolute, an end left to itself is the grid's far edge.
+      style={{ gridColumn: `${gap.column} / ${gap.column + 1}`, gridRow: `${gap.rowStart} / ${gap.rowEnd}` }}>
       {shop && (
         <Link to={`/${shop.username}`} onPointerDown={tapFx} className="qgap__shop">
           <span className="qgap__head">

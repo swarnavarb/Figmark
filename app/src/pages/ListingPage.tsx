@@ -731,7 +731,7 @@ export function ListingPage() {
                 {heartPop && <HeartPop key={heartPop.id} gain={heartPop.gain} />}
               </button>
             )}
-            fallback={<Thumb seed={listing.id} label={listing.title} className="thumb gallery__fallback" />}>
+            fallback={<Thumb seed={listing.id} label={listing.title} category={listing.category} note="No photo yet" className="thumb gallery__fallback" />}>
             {/* Condition and original-or-copy are in the facts right under the photo, so not on it too. */}
             <span className="gallery__badges">
               {rarity.tier && <RarityRibbon tier={rarity.tier} />}
