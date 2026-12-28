@@ -3,7 +3,7 @@ import { Link } from 'react-router-dom';
 import { ApiRequestError, api, type PostCard } from '../api';
 import { percentages, ratingOf, type PollView } from '@shared/social';
 import {
-  JUDGING_LABELS, PLACE_LABELS, PLACE_MEDALS, SHORTLIST_MAX, SHORTLIST_MIN, contestPhase,
+  JUDGING_LABELS, PLACE_LABELS, PICK_DAYS, PLACE_MEDALS, SHORTLIST_MAX, SHORTLIST_MIN, contestPhase,
   type ContestPhase, type PostContest,
 } from '@shared/play';
 import { formatMoney } from '../format';
@@ -423,6 +423,8 @@ function Picker({ card, kind, onCard }: { card: PostCard; kind: 'shortlist' | 'w
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const max = kind === 'winners' ? Math.min(3, contest.entries.length) : SHORTLIST_MAX;
+  const pickBy = new Date(Date.parse(contest.entriesCloseAt) + PICK_DAYS * 86_400_000)
+    .toLocaleDateString('en-IN', { day: 'numeric', month: 'short' });
   const ready = kind === 'winners' ? chosen.length >= 1 : chosen.length >= SHORTLIST_MIN;
 
   async function send() {
@@ -440,6 +442,7 @@ function Picker({ card, kind, onCard }: { card: PostCard; kind: 'shortlist' | 'w
     <div className="pcontest__picker">
       <p className="pcontest__pickhead">
         {kind === 'winners' ? 'Tap the winners in order: first, then second, then third.' : `Tap ${SHORTLIST_MIN}–${SHORTLIST_MAX} entries to put to the vote.`}
+        {' '}Pick by {pickBy}, or everybody votes instead.
       </p>
       <div className="pcontest__entries">
         {contest.entries.map((entry) => {
@@ -592,7 +595,10 @@ export function ContestPlay({ card, disabled, vote, onCard }: {
       )}
 
       {phase === 'ended' && (contest.winners?.length ? <Podium contest={contest} me={me} /> : (
-        <p className="pcontest__empty">Voting has closed. The winners are being counted.</p>
+        <p className="pcontest__empty">
+          {!contest.settledAt ? 'Voting has closed. The winners are being counted.'
+            : contest.entries.length ? 'It ended without a winner: nobody voted.' : 'It ended without a winner: nobody entered.'}
+        </p>
       ))}
 
       {entering && (
@@ -706,7 +712,7 @@ export function GuessPlay({ card, disabled, onCard }: { card: PostCard; disabled
           )}
           {prize?.judge === 'store' && !guess.winners?.length && !canPick && <p className="faint">The shop is picking the winner.</p>}
           {off !== null && <p className="faint">You said {formatMoney(guess.mine!, 'INR')} — {off < 0.005 ? 'spot on!' : `${Math.round(off * 100)}% off`}</p>}
-          {canPick && <p className="pguess__pickhint">Pick the winning guess — they get the prize.</p>}
+          {canPick && <p className="pguess__pickhint">Pick the winning guess within {PICK_DAYS} days — they get the prize. After that it goes to the closest.</p>}
           {(guess.closest.length > 1 || canPick) && (
             <ol className="pguess__closest">
               {guess.closest.map((entry, index) => (

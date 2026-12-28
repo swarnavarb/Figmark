@@ -21,7 +21,7 @@ import { withdrawNotices } from './undo.js';
 import { RECEIVED_AS_MAX, ladderBeforeLot, withButtons, withReceivedAs } from '../../../shared/buttons.js';
 import { buyerSettled, canJoinLot, daysFrom, isCancelledLike, isStopped, itemsIn, statusBeforeSent } from '../../../shared/orders.js';
 import {
-  AWAITING_LOT_ID, LOT_CLOSED_MESSAGE, asBuyerSees, awaitingLot, furthestStage, inLot, isPendingUndo, lotPhase, settledHistory, stagesFor,
+  AWAITING_LOT_ID, LOT_CLOSED_MESSAGE, asBuyerSees, awaitingLot, furthestStage, inLot, isPendingUndo, lotIsDone, lotPhase, settledHistory, stagesFor,
 } from '../../../shared/fulfilment.js';
 import type { Listing, Lot, LotCrewSettings, LotSupplier, Order, OrderPhoto, StageEvent, User } from '../../../shared/models.js';
 import { releaseWindow } from '../../../shared/preorder.js';
@@ -30,6 +30,7 @@ import { slipRefundOpen } from './preorder.js';
 import { AuthError } from '../auth/errors.js';
 import { getAuthService } from '../auth/index.js';
 import { bookingFor, forwarderWorks } from '../service-access.js';
+import { tellForwarders } from '../forwarder-news.js';
 import { getRepository } from '../data/index.js';
 import { mapLimit } from '../data/lot-view.js';
 import {
@@ -527,7 +528,9 @@ export async function buildLot(
     updatedAt: now,
   };
 
-  return { lot: await repository.createLot(lot), refusal: null };
+  const opened = await repository.createLot(lot);
+  await tellForwarders(repository, null, opened, userId);
+  return { lot: opened, refusal: null };
 }
 
 async function createLot(request: HttpRequest, _context: InvocationContext) {
@@ -736,7 +739,7 @@ async function deleteLot(request: HttpRequest, _context: InvocationContext) {
 async function setTracking(request: HttpRequest, _context: InvocationContext) {
   const id = request.params.id;
   if (!id) return error(400, 'invalid_request', 'A lot id is required.');
-  const { lot } = await ownedLot(request, id);
+  const { lot, userId } = await ownedLot(request, id);
 
   let body: { trackingReference?: string; forwarderName?: string; forwarderContact?: string; forwarderUserId?: string };
   try {
@@ -752,6 +755,7 @@ async function setTracking(request: HttpRequest, _context: InvocationContext) {
   // Naming a different store here would skip its say in taking the lot, so a
   // change of store goes through the booking; this keeps whatever is booked.
   const switching = body.forwarderUserId && body.forwarderUserId !== lot.forwarder?.forwarderUserId;
+  if (switching && lotIsDone(lot)) return error(409, 'lot_finished', 'This lot is finished, so its forwarder cannot be changed.');
   const updated = await repository.updateLot({
     ...lot,
     forwarder: {
@@ -763,6 +767,7 @@ async function setTracking(request: HttpRequest, _context: InvocationContext) {
     },
     updatedAt: new Date().toISOString(),
   });
+  await tellForwarders(repository, lot.forwarder ?? null, updated, userId);
   return json(200, { lot: updated });
 }
 

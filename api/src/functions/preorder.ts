@@ -493,7 +493,7 @@ async function goAheadShort(work: Working): Promise<void> {
  * off - refunded through the seller's Refunds list where money was paid - and
  * everybody in it is told, with what happens to their money.
  */
-async function closeCampaign(work: Working, how: 'short' | 'called_off' | 'undecided', why = ''): Promise<void> {
+async function closeCampaign(work: Working, how: 'short' | 'called_off' | 'undecided' | 'emptied', why = ''): Promise<void> {
   await claimClosing(work);
   const { next, names, repository } = work;
   const audience = audienceOf(work);
@@ -553,6 +553,7 @@ async function closeCampaign(work: Working, how: 'short' | 'called_off' | 'undec
   const short = Math.max(0, next.fillThreshold - committed);
   const title = how === 'called_off'
     ? `${names.item} at ${names.shop} was called off`
+    : how === 'emptied' ? `The pre-order for ${names.item} at ${names.shop} has closed`
     : `${names.item} at ${names.shop} closed ${short} short`;
   tell(work, audience, {
     kind: 'preorder_closed',
@@ -567,13 +568,15 @@ async function closeCampaign(work: Working, how: 'short' | 'called_off' | 'undec
     kind: 'preorder_closed',
     title: how === 'called_off'
       ? `Your pre-order was called off`
+      : how === 'emptied' ? 'Your pre-order closed: nobody is left in it'
       : `Your pre-order closed ${short} short${how === 'undecided' ? ' (no decision in time)' : ''}`,
-    body: [
+    body: how === 'emptied' ? `${names.item}: every booking was cancelled after bookings closed, so there is nothing to order. Any refunds still to send are on your Refunds list.` : [
       refunds > 0 ? `${names.item}: refund ${rupees(refundTotal)} to ${refunds} buyer${refunds === 1 ? '' : 's'} - it is on your Refunds list.` : `${names.item}: nothing confirmed was charged.`,
       unchecked > 0 ? `${unchecked} buyer${unchecked === 1 ? ' says they' : 's say they'} paid and you have not checked yet - open Orders and answer "Did this payment arrive?". If it did, it goes straight onto your Refunds list.` : '',
     ].filter(Boolean).join(' '),
     link: names.link,
-  }, { except: work.actorId });
+    // Cancelling the last booking is not the same as knowing it closed the pre-order.
+  }, { except: how === 'emptied' ? undefined : work.actorId });
 }
 
 /** Short at the cutoff: do what the seller chose. */
@@ -714,7 +717,9 @@ async function reconcileOnce(
   // Going ahead is final: everybody in it was told, and their spots are paid
   // for. A spot the shop frees afterwards is only that spot, open to the next
   // buyer - it never pauses or cancels everybody else's. Only one with nobody
-  // left in it at all, and bookings still open, starts filling afresh.
+  // left in it at all starts filling afresh while bookings are open, and once
+  // they are not is over, if those who paid for a spot have all been cancelled.
+  // One the shop took ahead before anybody booked is still its to extend.
   if (isGoingAhead(next)) {
     next.decisionDueAt = null;
     const { live, waiting, awaitingCount } = counts(entries, orders);
@@ -723,6 +728,8 @@ async function reconcileOnce(
       next.filledAt = null;
       next.proceededShortAt = null;
       next.fillRepricedAt = null;
+    } else if (empty && !settled() && orders.some((order) => order.placedAt !== null && isStopped(order.status) && (order.payments ?? []).length > 0)) {
+      await closeCampaign(work, 'emptied');
     }
   }
 

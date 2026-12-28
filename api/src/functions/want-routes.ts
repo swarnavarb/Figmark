@@ -359,7 +359,8 @@ async function findWant(
   // is stored under whoever posted it.
   const buyerId = request.query.get('buyer') ?? '';
   const want = await repository.getWant(id, buyerId);
-  if (!want) return { refusal: error(404, 'not_found', 'No such want.') };
+  // A suspended account's hunt is off the board, and not there by its address either.
+  if (!want || (await moderation(repository)).isSuspended(want.buyerId)) return { refusal: error(404, 'not_found', 'No such want.') };
   return { want };
 }
 
@@ -369,7 +370,9 @@ async function readWant(request: HttpRequest, _context: InvocationContext) {
   const found = await findWant(request, repository);
   if ('refusal' in found) return found.refusal;
 
-  const offers = await repository.listWantOffers(found.want.id);
+  // Answers from suspended accounts are not shown until that is lifted.
+  const { isSuspended } = await moderation(repository);
+  const offers = (await repository.listWantOffers(found.want.id)).filter((offer) => !isSuspended(offer.sellerId));
   const auth = await getAuthService();
   const viewer = await auth.getCurrentUser(request);
 
@@ -382,7 +385,7 @@ async function readWant(request: HttpRequest, _context: InvocationContext) {
   const matches = (await inventoryFor([found.want], repository)).get(found.want.id) ?? [];
 
   return json(200, {
-    want: card(found.want, matches.length),
+    want: { ...card(found.want, matches.length), offerCount: offers.length },
     /** What is already listed that looks like it, best-known first. */
     matches: matches.slice(0, 6).map(matchRow),
     mine: viewer?.id === found.want.buyerId,
@@ -539,7 +542,7 @@ async function offer(request: HttpRequest, _context: InvocationContext) {
   // Only on a new answer. Somebody editing their own wording is not news, and
   // a notification for it would teach people to ignore the rest.
   if (made) {
-    await notifySeekers(repository, want, who.name);
+    await notifySeekers(repository, want, who.name, user.id);
   }
 
   // A shop answering with an item it sells says so on its feed too, and the
@@ -581,41 +584,25 @@ async function offer(request: HttpRequest, _context: InvocationContext) {
 /**
  * Tell the person who asked, and everybody who said they wanted it too.
  *
- * The offering seller is left out: they know. Failures are swallowed one at a
- * time rather than in a lot, because a notification that could not be written
- * must not undo the answer that was.
+ * Whoever answered is left out: they know. `notify` puts it in the bell and on
+ * the phone, and swallows a failure for one person: a notice that could not be
+ * written must not undo the answer that was.
  */
 async function notifySeekers(
   repository: Awaited<ReturnType<typeof getRepository>>,
   want: Want,
   sellerName: string,
+  answererId: string,
 ): Promise<void> {
   const seekers = await repository.listWantSeekers(want.id);
-  const audience = new Set([want.buyerId, ...seekers.map((seeker) => seeker.userId)]);
-  const now = new Date().toISOString();
-
-  await Promise.all(
-    [...audience].map(async (userId) => {
-      try {
-        await repository.saveNotification({
-          id: `ntf_${randomUUID().slice(0, 12)}`,
-          userId,
-          kind: 'want_answered',
-          title: `${sellerName} answered a want`,
-          body: want.title,
-          // Straight to the hunt it answered. A notification that only says
-          // something happened makes the reader go and find it.
-          link: `/social?view=wanted&want=${want.id}&buyer=${want.buyerId}`,
-          readAt: null,
-          createdAt: now,
-          updatedAt: now,
-        });
-      } catch {
-        // One person missing their notification is not a reason to fail the
-        // answer that has already been written.
-      }
-    }),
-  );
+  await notify(repository, [want.buyerId, ...seekers.map((seeker) => seeker.userId)], {
+    kind: 'want_answered',
+    title: `${sellerName} answered a want`,
+    body: want.title,
+    // Straight to the hunt it answered. A notification that only says
+    // something happened makes the reader go and find it.
+    link: `/social?view=wanted&want=${want.id}&buyer=${want.buyerId}`,
+  }, { except: answererId, pushLater: seekers.length > 0 });
 }
 
 /** The most open wants a new listing is compared with, and the most it alerts. */

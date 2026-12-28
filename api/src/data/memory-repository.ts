@@ -1431,6 +1431,9 @@ export class MemoryRepository implements Repository {
     return [...this.posts.values()].filter((post) =>
       (post.contest && !post.contest.settledAt)
       || (post.guess && !post.guess.revealedAt)
+      // Revealed or closed, and still waiting on the shop's own pick.
+      || (post.guess?.prize?.judge === 'store' && !post.guess.paidAt)
+      || (post.debate?.prize?.judge === 'store' && !post.debate.best)
       || (post.referral && !post.referral.settledAt)
       || (post.poll?.closesAt && (post.poll.closesAt >= nowIso
         || (post.debate && !post.resultsSentAt)
