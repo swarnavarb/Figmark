@@ -53,11 +53,16 @@ writes, so cross-site form posts are blocked either way).
 
 ## 3. Backups and restore
 
+As read from Azure on 28 December 2026: production's database has continuous
+backup on the free 7-day tier, and its photos have 30-day soft delete, without
+versioning. Development has the default backups only (every 4 hours, kept 8).
+The commands below are how to go further.
+
 ### Cosmos DB: continuous backup
 
 ```bash
 az cosmosdb update \
-  --name cosmos-figuremarket-prod --resource-group rg-figuremarket-prod \
+  --name cosmos-figmark-prod --resource-group rg-figmark-prod \
   --backup-policy-type Continuous --continuous-tier Continuous30Days
 ```
 
@@ -68,8 +73,8 @@ continuous backup cannot be undone, which is fine.
 
 ```bash
 az cosmosdb restore \
-  --target-database-account-name cosmos-figuremarket-restore \
-  --account-name cosmos-figuremarket-prod --resource-group rg-figuremarket-prod \
+  --target-database-account-name cosmos-figmark-restore \
+  --account-name cosmos-figmark-prod --resource-group rg-figmark-prod \
   --restore-timestamp 2026-11-01T10:00:00Z --location centralindia
 ```
 
@@ -80,7 +85,7 @@ Then point `COSMOS_ENDPOINT` / `COSMOS_KEY` at the restored account, check
 
 ```bash
 az storage account blob-service-properties update \
-  --account-name stfiguremarketprod --resource-group rg-figuremarket-prod \
+  --account-name stfigmarkprod --resource-group rg-figmark-prod \
   --enable-delete-retention true --delete-retention-days 30 \
   --enable-container-delete-retention true --container-delete-retention-days 30 \
   --enable-versioning true

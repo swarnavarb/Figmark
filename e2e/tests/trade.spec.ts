@@ -8,8 +8,14 @@ async function list(arjun: Page, title: string) {
   await arjun.goto('/sell');
   const stored = arjun.waitForResponse((response) => response.url().endsWith('/api/uploads') && response.request().method() === 'POST');
   await arjun.locator('input[type=file]').first().setInputFiles(PHOTO);
-  // Chrome makes the photo a WebP; Safari cannot, and sends a JPEG. The small copy is a WebP from either.
-  const kind = test.info().project.name === 'android-chrome' ? 'webp' : 'jpg';
+  // A WebP from a browser that can make one, and a JPEG from one that cannot: an
+  // iPhone's Safari cannot, though its engine on a CI machine can. The small copy is a WebP from either.
+  const kind = await arjun.evaluate(() => new Promise<string>((done) => {
+    const canvas = document.createElement('canvas');
+    canvas.width = canvas.height = 8;
+    canvas.toBlob((blob) => done(blob?.type === 'image/webp' ? 'webp' : 'jpg'), 'image/webp', 0.8);
+  }));
+  if (test.info().project.name === 'android-chrome') expect(kind).toBe('webp');
   const { url, thumbUrl } = await (await stored).json() as { url: string; thumbUrl: string };
   expect(url).toMatch(new RegExp(`\\.${kind}$`));
   expect((await arjun.request.get(thumbUrl)).headers()['content-type']).toBe('image/webp');
