@@ -516,7 +516,7 @@ function ShelfCard({ listing, onEdit, onOpenLot, picked, onPick }: {
     <Link to={`/listing/${listing.id}`} className={`qloot qloot--${tier ?? 'plain'}${picked ? ' qpicked' : ''}`}
       aria-pressed={picked === undefined ? undefined : picked}
       onClick={picked === undefined ? undefined : (event) => { event.preventDefault(); onPick?.(); }}>
-      <Thumb seed={listing.id} label={listing.title} photo={leadPhoto(listing)} className="thumb qloot__art">
+      <Thumb seed={listing.id} label={listing.title} category={listing.category} photo={leadPhoto(listing)} className="thumb qloot__art">
         {picked !== undefined && <span className={`qpick${picked ? ' is-on' : ''}`} aria-hidden="true">{picked ? '✓' : ''}</span>}
         {tier && <RarityRibbon tier={tier} />}
         <span className="qgrade" title="Condition">{factsOf(listing).condition}</span>
@@ -557,6 +557,7 @@ function ShelfCard({ listing, onEdit, onOpenLot, picked, onPick }: {
         {(() => {
           const why = rarity.reasons
             .filter((reason) => !listing.expiresAt || !(reason.startsWith('Ends in') || reason === 'Last hour'))
+            .filter((reason) => !(tier === 'new' && reason === 'Just listed'))
             .slice(0, 2);
           return why.length > 0 ? <span className="qloot__why">{why.join(' · ')}</span> : null;
         })()}
@@ -574,7 +575,7 @@ function ShelfCard({ listing, onEdit, onOpenLot, picked, onPick }: {
         </span>
         <button type="button" className="btn btn--ghost btn--sm shelf__edit"
           onClick={(event) => { event.preventDefault(); event.stopPropagation(); onEdit(); }}>
-          {expired ? '✨ Make available again' : '✏️ Edit'}
+          {expired ? '✨ Make available again' : <><Svg name="edit" size={13} /> Edit</>}
         </button>
       </div>
     </Link>

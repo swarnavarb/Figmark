@@ -11,7 +11,7 @@ import type { Listing } from '@shared/models';
 import { formatMoney, formatDateTime } from '../format';
 import type { PriceChange } from '../api';
 import { Lightbox } from './Lightbox';
-import { FIRST_IN_LINE } from './ui';
+import { FIRST_IN_LINE, ItemArt } from './ui';
 import { Rush, Fire, Svg, type Glyph } from './BlockIcons';
 
 /**
@@ -333,7 +333,7 @@ export function ItemCard({ to, photo, name, meta, eyebrow, facts, children, head
   i?: number;
 }) {
   const Heading = heading;
-  const picture = photo ? <img src={photo} alt="" loading="lazy" /> : <Svg name="box" size={30} />;
+  const picture = photo ? <img src={photo} alt="" loading="lazy" /> : <ItemArt seed={name} title={name} />;
   return (
     <article className="icard rise" style={i === undefined ? undefined : { ['--i' as string]: i }}>
       <div className="icard__top">

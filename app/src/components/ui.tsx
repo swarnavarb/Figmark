@@ -1,9 +1,10 @@
 import { HAS_KEYBOARD } from '../keyboard';
-import { useCallback, useEffect, useRef, useState, type ReactNode } from 'react';
+import { useCallback, useEffect, useRef, useState, type CSSProperties, type ReactNode } from 'react';
 import { createPortal } from 'react-dom';
 import { Link } from 'react-router-dom';
 import type { StepState } from '@shared/routes';
-import { brandHueFor, gradientFor, initialsOf } from '../format';
+import { brandHueFor, initialsOf } from '../format';
+import { itemArt } from '../itemArt';
 
 /*
  * Icons live in their own file now, and this re-export is what keeps every
@@ -17,23 +18,41 @@ import { ManagerMark } from './ManagerBadge';
 export type { IconName } from './Icon';
 
 /**
- * Stand-in for a listing photo.
- *
- * There is no blob storage wired up yet, so rather than fake image URLs that
- * would fail to load, each listing gets a stable gradient keyed off its id with
- * its initials on top. Deterministic, so the grid looks intentional.
+ * Stand-in for an item's photo: the kind of thing it is, standing on a stage
+ * lit in its category's colour (see itemArt.ts), or a plain box when nothing
+ * says what it is. Always drawn as a stand-in and never as the item itself.
  */
+export function ItemArt({ seed, title, category, note }: {
+  seed: string; title: string; category?: string | null;
+  /** Said under the picture where it is shown large enough to be taken for the item. */
+  note?: string;
+}) {
+  const { hue, picture } = itemArt(seed, title, category);
+  return (
+    <span className="itemart" style={{ ['--art' as string]: `var(--${hue})` } as CSSProperties}>
+      {picture
+        ? <span className="itemart__pic" style={{ backgroundImage: `url("${picture}")` }} aria-hidden="true" />
+        : <span className="itemart__box" aria-hidden="true"><Icon name="box" size={24} /></span>}
+      {note && <span className="itemart__note">{note}</span>}
+    </span>
+  );
+}
+
 /**
  * The picture on a listing, or a stand-in for one.
  *
  * Every screen that shows an item goes through here, which is why the photo
  * belongs here too: one place decides what an item looks like, so an item with
- * a photo has it everywhere and one without gets the same generated square it
- * always had rather than a broken image or a hole.
+ * a photo has it everywhere and one without gets the same stand-in everywhere
+ * rather than a broken image or a hole.
  */
-export function Thumb({ seed, label, photo, className = 'thumb', priority = false, children }: {
+export function Thumb({ seed, label, category, note, photo, className = 'thumb', priority = false, children }: {
   seed: string;
   label: string;
+  /** What the item is, when the caller knows: picks the stand-in's picture. */
+  category?: string | null;
+  /** See ItemArt. */
+  note?: string;
   /** The listing's leading photo, when it has one. Its small copy is drawn when there is one. */
   photo?: { url?: string; thumbUrl?: string } | null;
   className?: string;
@@ -46,10 +65,10 @@ export function Thumb({ seed, label, photo, className = 'thumb', priority = fals
   children?: ReactNode;
 }) {
   return (
-    <div className={className} style={photo?.url ? undefined : { background: gradientFor(seed) }}>
+    <div className={className}>
       {photo?.url ? <img className="thumb__img" src={photo.thumbUrl ?? photo.url} alt={label}
         loading={priority ? 'eager' : 'lazy'} decoding="async" {...(priority ? FIRST_IN_LINE : {})} />
-        : <span>{initialsOf(label)}</span>}
+        : <ItemArt seed={seed} title={label} category={category} note={note} />}
       {children}
     </div>
   );
