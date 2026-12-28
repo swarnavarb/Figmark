@@ -7,7 +7,7 @@ import { BANNED_FROM_BUYING, isBanned } from '../../../shared/shop-bans.js';
 import { randomUUID } from 'node:crypto';
 import type { Listing, Order, WaitlistEntry } from '../../../shared/models.js';
 import { countsAsSale, isCancelledLike, isPlaced, unitsOf } from '../../../shared/orders.js';
-import { allowsMultiple, etaStartOf, fullRuleOf, isGoingAhead } from '../../../shared/preorder.js';
+import { etaStartOf, fullRuleOf, isGoingAhead } from '../../../shared/preorder.js';
 import { isPieceSold } from '../../../shared/pieces.js';
 import { creditLeft, isExpired, isMultiple, orderMoney, rupees } from '../../../shared/payments.js';
 import { orderTotalMinor } from '../../../shared/service-stores.js';
@@ -160,14 +160,13 @@ export function preOrderRefusal(listing: Listing, entries: readonly WaitlistEntr
 /**
  * Why this many places cannot be booked, or null when they can.
  *
- * One place each unless the seller allows more. With the waitlist on, nobody
+ * A buyer may have as many as they like. With the waitlist on, nobody
  * books past the number the seller needs - the rest is for the waitlist - and
  * somebody accepted off it buys the places they were accepted for.
  */
 export function preOrderQuantityRefusal(listing: Listing, entries: readonly WaitlistEntry[], order: Pick<Order, 'buyerId' | 'quantity'>, pendingUnits = 0): string | null {
   const preOrder = listing.preOrder;
   if (!preOrder) return null;
-  if (order.quantity > 1 && !allowsMultiple(preOrder)) return 'This pre-order is one spot per buyer.';
   const accepted = entries.find((entry) => entry.userId === order.buyerId && holdsPlace(entry));
   if (accepted) {
     // Exactly what the seller accepted: not fewer, not more. The seller can change it until they pay.

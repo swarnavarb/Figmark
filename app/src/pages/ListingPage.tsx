@@ -39,7 +39,7 @@ import { confirmLabel } from '@shared/customers';
 import { FillKey, FillMeter } from '../components/FillMeter';
 import { brandHueFor, daysUntil, formatDate, formatDateTime, formatMoney, timeAgo } from '../format';
 import { PreOrderRules, ReleaseFields, isoInDays } from '../components/ListingForm';
-import { FULL_RULE_LABELS, SHORT_RULE_LABELS, allowsMultiple, isTakingBookings, monthIso, monthOf, releaseLine, releaseWindow, waitlistDecideBy, waitlistPayLabel } from '@shared/preorder';
+import { FULL_RULE_LABELS, SHORT_RULE_LABELS, isTakingBookings, monthIso, monthOf, releaseLine, releaseWindow, waitlistDecideBy, waitlistPayLabel } from '@shared/preorder';
 import { PRE_BUTTON, PRE_CHIP, PreStatusLine, PriceMath, preModeOf, type PreMode } from '../components/PreOrderBits';
 import { ifItFills, priceLine } from '../preorderPrice';
 import { itemPrefill } from '../itemPrefill';
@@ -356,12 +356,11 @@ export function ListingPage() {
   // What a buyer can do with this pre-order right now - one answer, so the
   // chip, the status line and the button never disagree.
   const preMode: PreMode | null = !listing.preOrder || !pre ? null : preModeOf(pre, listing.preOrder, placesLeft, data.isOwn);
-  // A pre-order: one spot each unless the seller allows more - never past the
+  // A pre-order: as many spots as a buyer likes, never past the
   // spots left while a waitlist waits behind them, and an accepted buyer buys
   // what they were accepted for. Anything else: up to what is left.
   const maxQuantity = listing.preOrder
-    ? !allowsMultiple(listing.preOrder) ? 1
-      : accepted ? Math.max(1, pre?.mine?.acceptedUnits ?? 1)
+    ? accepted ? Math.max(1, pre?.mine?.acceptedUnits ?? 1)
       : pre && pre.preOrder.whenFull !== 'keep_open' ? Math.max(1, Math.min(20, placesLeft))
       : 20
     : isMultiple(listing) ? 20 : Math.min(20, listing.quantityAvailable);
@@ -1168,13 +1167,15 @@ function PreOrderPanel({
               ? `The seller is going ahead with the ${view.committed} booked.`
               : `It reached ${view.fillThreshold}, so the seller is placing the order.`}
             {estimatedDispatchAt && ` Ships around ${formatDate(estimatedDispatchAt)}.`}
-            {waitlistOn && Date.parse(view.cutoffAt) > Date.now() && ' New buyers join the waitlist, and the seller accepts or rejects each one.'}
-            {view.whenFull === 'close' && ' The seller is not taking more.'}
+            {Date.parse(view.cutoffAt) > Date.now() && view.committed < view.fillThreshold
+              ? ` ${view.toGo} spot${view.toGo === 1 ? ' is' : 's are'} still free.`
+              : waitlistOn && Date.parse(view.cutoffAt) > Date.now() && ' New buyers join the waitlist, and the seller accepts or rejects each one.'}
+            {view.whenFull === 'close' && view.committed >= view.fillThreshold && ' The seller is not taking more.'}
           </>
         ) : (
           <>
             The seller orders it once {view.fillThreshold} spots are booked. A spot counts as booked once the
-            seller has your payment; if it does not fill, you are refunded in full.{view.whenShort === 'proceed' && ' If it is short at the close, the seller goes ahead anyway.'}
+            seller has your payment - an advance or the full price - and cannot be cancelled after that. If it does not fill, you are refunded in full.{view.whenShort === 'proceed' && ' If it is short at the close, the seller goes ahead anyway.'}
             {waitlistOn && ' Once every spot is booked, newcomers join a waitlist.'}
             {view.whenFull === 'close' && ' Once every spot is booked, it stops taking anyone.'}
           </>
@@ -1282,14 +1283,13 @@ function PreOrderControls({ listingId, view, waitlist, seller, onChange, message
   onChange: (roster: PreOrderRoster) => void;
 }) {
   const ahead = view.state === 'called' || view.state === 'going';
-  // Going ahead with fewer than the number can still be given more time to fill.
-  const settled = ahead && !(view.proceededShort && view.committed < view.fillThreshold);
+  // Going ahead with spots still free can be given more time to fill them.
+  const settled = ahead && view.committed >= view.fillThreshold;
   const [editing, setEditing] = useState(false);
   const [threshold, setThreshold] = useState(String(view.fillThreshold));
   const [days, setDays] = useState(String(Math.max(1, daysUntil(view.cutoffAt))));
   const [whenShort, setWhenShort] = useState(view.whenShort);
   const [whenFull, setWhenFull] = useState(view.whenFull);
-  const [allowMultiple, setAllowMultiple] = useState(view.allowMultiple);
   const [release, setRelease] = useState(monthOf(view.releaseAt));
   const [released, setReleased] = useState(view.released);
   const [waitlistPayHours, setWaitlistPayHours] = useState(view.waitlistPayHours);
@@ -1318,7 +1318,6 @@ function PreOrderControls({ listingId, view, waitlist, seller, onChange, message
   const save = () => run(() => api.editPreOrder(listingId, {
     whenShort,
     whenFull,
-    ...(allowMultiple !== view.allowMultiple ? { allowMultiple } : {}),
     ...(waitlistPayHours !== view.waitlistPayHours ? { waitlistPayHours } : {}),
     ...(slipRefund !== view.slipRefund ? { slipRefund } : {}),
     // Release and delivery can move at any time: launches slip.
@@ -1476,8 +1475,7 @@ function PreOrderControls({ listingId, view, waitlist, seller, onChange, message
           <ReleaseFields release={release} onRelease={setRelease} released={released} onReleased={setReleased} />
           <div className="stack" style={{ gap: 8 }}>
             <PreOrderRules whenShort={whenShort} onWhenShort={setWhenShort} whenFull={whenFull} onWhenFull={setWhenFull}
-              waitlistPayHours={waitlistPayHours} onWaitlistPayHours={setWaitlistPayHours} slipRefund={slipRefund} onSlipRefund={setSlipRefund}
-              allowMultiple={allowMultiple} onAllowMultiple={setAllowMultiple} />
+              waitlistPayHours={waitlistPayHours} onWaitlistPayHours={setWaitlistPayHours} slipRefund={slipRefund} onSlipRefund={setSlipRefund} />
           </div>
           {settled && <span className="faint">It is going ahead, so the number and the date are settled.</span>}
           <div className="row" style={{ gap: 8 }}>
@@ -1509,11 +1507,6 @@ function PreOrderControls({ listingId, view, waitlist, seller, onChange, message
               <span className="posettings__icon" aria-hidden="true">📅</span>
               <span className="posettings__label">Refund if release date changes</span>
               <b className={view.slipRefund ? 'is-on' : ''}>{view.slipRefund ? 'Allowed' : 'No'}</b>
-            </li>
-            <li>
-              <span className="posettings__icon" aria-hidden="true">🛒</span>
-              <span className="posettings__label">More than one each</span>
-              <b className={view.allowMultiple ? 'is-on' : ''}>{view.allowMultiple ? 'Allowed' : 'One per buyer'}</b>
             </li>
           </ul>
           <div className="pocard__actions">
@@ -1634,7 +1627,7 @@ function withView(listing: ListingDetail['listing'], roster: PreOrderRoster): Li
       ...listing.preOrder,
       cutoffAt: view.cutoffAt, fillThreshold: view.fillThreshold, filledCount: view.filledCount,
       closedAt: view.closedAt, decisionDueAt: view.decisionDueAt, whenShort: view.whenShort, whenFull: view.whenFull,
-      allowMultiple: view.allowMultiple, releaseAt: view.releaseAt, released: view.released,
+      releaseAt: view.releaseAt, released: view.released,
       waitlistPayHours: view.waitlistPayHours, slipRefund: view.slipRefund,
       proceededShortAt: view.proceededShort ? listing.preOrder.proceededShortAt ?? new Date().toISOString() : null,
     },

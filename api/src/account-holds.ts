@@ -7,6 +7,8 @@ import { storeCreditLeft, type StoreCredit } from '../../shared/play.js';
 import { coverToReturnMinor, storeKey, type ServiceRequest } from '../../shared/service-work.js';
 import { STORE_KINDS, storeOf } from '../../shared/service-stores.js';
 import { refundPending, refundToSend, type StudioRefund } from '../../shared/studio-refund.js';
+import { statementFor } from './billing.js';
+import { simulatedMoneyAllowed } from './simulated-money.js';
 import type { getRepository } from './data/index.js';
 import { giftsFrom } from './functions/billing-routes.js';
 
@@ -126,6 +128,9 @@ export async function accountHolds(repository: Repo, id: string, now = Date.now(
     owes.push(`You owe ${rupees(shares.reduce((sum, order) => sum + affiliateCommissionMinor(order), 0))} in commission on ${count(shares.length, 'one order', 'orders')} `
       + `people brought you. Pay it and mark it paid on ${shares.length === 1 ? 'the order' : 'each order'}.`);
   }
+  // Only where they can be paid: a site with no payments yet must not trap an account behind a bill it cannot settle.
+  const fees = owner && simulatedMoneyAllowed() ? (await statementFor(repository, owner, now)).owedMinor : 0;
+  if (fees > 0) owes.push(`You owe Figmark ${rupees(fees)} in platform fees. Pay them on your Fees page first.`);
   const stores = [...(owner?.sellerProfile ? ['shop' as const] : []), ...kinds] as GiverKind[];
   const storeIds = stores.map((kind) => creditStoreId(kind, id));
   const holders = (await repository.listUsersByIds(await repository.listUserIdsWithRefundCredit(storeIds))).filter((user) => user.id !== id);

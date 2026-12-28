@@ -11,9 +11,9 @@ import {
 } from './race-kit.mjs';
 
 const load = (file) => import(new URL(file, fns));
-const [A, T, F, X, SR, W, CU, TR, ST, SW, AD, M, S] = await Promise.all([
+const [A, T, F, X, SR, W, CU, TR, ST, SW, AD, M, S, BI] = await Promise.all([
   'auth-routes.js', 'template-routes.js', 'fulfilment-routes.js', 'account-routes.js', 'seller-routes.js', 'want-routes.js', 'customer-routes.js',
-  'tracking-routes.js', 'store-routes.js', 'service-work-routes.js', 'admin-routes.js', 'message-routes.js', 'social-routes.js',
+  'tracking-routes.js', 'store-routes.js', 'service-work-routes.js', 'admin-routes.js', 'message-routes.js', 'social-routes.js', 'billing-routes.js',
 ].map(load));
 const to = (route, who, params, body, query = {}) =>
   route({ ...req({ headers: who?.headers ?? {}, params, body }), query: new URLSearchParams(query) }, ctx);
@@ -21,7 +21,11 @@ const codeOf = async (answer) => { const { status, jsonBody } = await answer; re
 const daysAgo = (days) => new Date(Date.now() - days * 86_400_000).toISOString();
 const notes = async (who, words) => (await repository.listNotifications(who.id, 200)).filter((note) => `${note.title} ${note.body}`.includes(words));
 
-const erase = (who, more = {}) => to(A.deleteMeRoute, who, {}, { password: 'longenough1', ...more });
+/** Closes an account. Platform fees are paid first: these checks are about everything else that holds one. */
+const erase = async (who, more = {}) => {
+  await to(BI.payFeesRoute, who, {}, {});
+  return to(A.deleteMeRoute, who, {}, { password: 'longenough1', ...more });
+};
 /** A new account with a shop of its own, and one thing on its shelf. */
 const newShop = async () => {
   const shop = await newBuyer();

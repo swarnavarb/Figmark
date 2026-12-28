@@ -2,6 +2,7 @@ import { app, type HttpRequest, type InvocationContext } from '@azure/functions'
 import { lotIsDone, lotPhase, lotTakesOrders } from '../../../shared/fulfilment.js';
 import { lotNo, lotNumberFrom } from '../../../shared/routes.js';
 import { isCancelledLike } from '../../../shared/orders.js';
+import { isExpired } from '../../../shared/payments.js';
 import type { Lot, Post, PowerSale, User } from '../../../shared/models.js';
 import { referralPhase } from '../../../shared/referral.js';
 import { getAuthService } from '../auth/index.js';
@@ -62,7 +63,7 @@ async function fillingLots(_request: HttpRequest, _context: InvocationContext) {
     // Only what a buyer can actually press Buy on: a box with nothing for
     // sale in it is a dead end on a shelf.
     const listings = (await repository.listListingsInLot(lot.id))
-      .filter((listing) => listing.status === 'active' && !listing.unlisted && !listing.feeHold && !listing.privateFor);
+      .filter((listing) => listing.status === 'active' && !listing.unlisted && !listing.feeHold && !listing.privateFor && !isExpired(listing));
     if (listings.length === 0) continue;
     const orders = (await repository.listOrdersForLot(lot.id)).filter((order) => !isCancelledLike(order.status));
     rows.push({

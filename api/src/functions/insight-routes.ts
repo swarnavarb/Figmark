@@ -99,7 +99,8 @@ async function insights(request: HttpRequest, _context: InvocationContext) {
   const valueOf = (rows: readonly Order[]) =>
     rows.reduce((sum, order) => sum + order.quantity * order.unitPriceMinor, 0);
 
-  const unpaid = inFlight.filter((order) => order.paymentStatus !== 'paid');
+  /** What is still to come on them: an advance already paid is not waiting on anybody. */
+  const owedOn = (rows: readonly Order[]) => rows.reduce((sum, order) => sum + Math.max(0, orderMoney(order).outstandingMinor), 0);
 
   /* ── Waiting on payment ────────────────────────────────────────────────
      AxisTwelve infers this from "in India and not ticked ready", because it
@@ -118,7 +119,7 @@ async function insights(request: HttpRequest, _context: InvocationContext) {
         buyerId,
         who: pendingNames.get(buyerId)!,
         orders: rows.length,
-        totalMinor: valueOf(rows),
+        totalMinor: owedOn(rows),
         // How long the oldest of them has been sitting in India unpaid, which
         // is the number that decides whether to chase.
         waitingDays: landed[0]
@@ -142,7 +143,7 @@ async function insights(request: HttpRequest, _context: InvocationContext) {
       orders: rows.length,
       customers: groupByBuyer(rows).size,
       valueMinor: valueOf(rows),
-      unpaidMinor: valueOf(rows.filter((order) => order.paymentStatus !== 'paid')),
+      unpaidMinor: owedOn(rows),
       progress,
       phase: phaseOf(rows),
       timings: shaped(timings),
@@ -256,7 +257,7 @@ async function insights(request: HttpRequest, _context: InvocationContext) {
     headline: {
       ordersInFlight: inFlight.length,
       valueInFlightMinor: valueOf(inFlight),
-      unpaidMinor: valueOf(unpaid),
+      unpaidMinor: owedOn(inFlight),
       customers: groupByBuyer(real).size,
       openLots: lots.filter((lot) => lot.status === 'open').length,
       /** The longest anything has sat in India unpaid, in days. */

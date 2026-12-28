@@ -22,11 +22,11 @@ import { changeOrder } from '../change.js';
 import { StaleWriteError } from '../data/concurrency.js';
 import { getRepository } from '../data/index.js';
 import { stableId } from '../stable-id.js';
-import { countCompleted, dropFromCollection } from '../delivery.js';
+import { countCompleted, dropFromCollection, stampCards } from '../delivery.js';
 import {
   Busy, Refusal, activeAlert, activeNotices, availableManagers, bringReleaseUpToDate, bringUpToDate, favouredName, feeGst, finalizeDecided,
   commit, holdSubject, isManager, loadLedger, settleSubject, takeDownSubject, managerName, newRound, openCaseCount, orderOf, payoutRef, personName, quoteFee, recordFee, sideName, pickManager,
-  pickManagerFor, recordSettled, releaseOrderFromDispute, feeNow, worksWithParty, KEPT_FOR_PURCHASES, MAX_OPEN_CASES,
+  pickManagerFor, recordSettled, releaseOrderFromDispute, saleLost, feeNow, worksWithParty, KEPT_FOR_PURCHASES, MAX_OPEN_CASES,
 } from '../community.js';
 import { rupees } from '../../../shared/payments.js';
 import { carryOutSettlement } from '../settlement.js';
@@ -1256,6 +1256,7 @@ async function escalate(request: HttpRequest, _context: InvocationContext) {
       fresh.checkpoints = { ...(fresh.checkpoints ?? {}), delivered: before.delivered };
     }
     fresh.managerClosure = null;
+    if (fresh.buyerWonDispute === dispute.id) fresh.buyerWonDispute = null;
     fresh.updatedAt = now;
     note(fresh, `Reopened: the dispute was escalated to round ${n}, so the community manager's closing no longer stands.`, 'system');
     await repository.updateOrder(fresh);
@@ -1314,6 +1315,8 @@ async function closeOrder(request: HttpRequest, _context: InvocationContext) {
     disputeId: dispute.id, round: round.n, at: now, by: user.id, byName: round.managerName,
     before: { status: fresh.status, stage: fresh.stage, completedAt: fresh.completedAt, delivered: fresh.checkpoints?.delivered ?? null },
   };
+  // Decided for the buyer: closed, but not a sale that came good (see `buyerWonDispute`).
+  if (saleLost(fresh, dispute, round.decision!)) fresh.buyerWonDispute = dispute.id;
   if (!isStopped(fresh.status)) {
     fresh.status = 'delivered';
     fresh.stage = 'delivered';
@@ -1323,6 +1326,7 @@ async function closeOrder(request: HttpRequest, _context: InvocationContext) {
   fresh.updatedAt = now;
   note(fresh, `The community manager ${round.managerName} closed the order after the round ${round.n} decision. It is complete unless the dispute is escalated.`, user.id);
   const saved = await repository.updateOrder(fresh);
+  if (!saved.buyerWonDispute) await stampCards(saved, repository);
 
   dispute.messages = [...dispute.messages, message(user.id, 'company',
     `${round.managerName} closed the order. It reopens if the dispute is escalated.`, [])];

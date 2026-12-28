@@ -1,7 +1,7 @@
 import { priceHeld } from '../../shared/stock-holds.js';
 import { priceBasket, earlyBirdOpen, offerPerk } from '../../shared/offers.js';
 import type { LinePricing, OfferLine, ListingOffer } from '../../shared/offers.js';
-import type { Listing, Order } from '../../shared/models.js';
+import type { Listing, Order, PreOrder } from '../../shared/models.js';
 import { deliveredAtOf } from '../../shared/delivery-eta.js';
 import { inLot } from '../../shared/fulfilment.js';
 import { isStopped } from '../../shared/orders.js';
@@ -96,6 +96,21 @@ function lineOf(order: Order, listing: Listing | null, groupFilled: boolean, gro
   };
 }
 
+/**
+ * The group this order was bought with: whether it went ahead, and how many
+ * were booked. An order from before a reopen belongs to the run it was placed
+ * in - which went ahead, or the order would have been called off with it - and
+ * the new run starting at nothing does not take back what that one earned.
+ */
+function groupFor(preOrder: PreOrder | null | undefined, order: Order): { filled: boolean; booked: number } {
+  if (!preOrder) return { filled: false, booked: 0 };
+  const at = order.placedAt;
+  if (!at || inRound(preOrder, at)) {
+    return { filled: Boolean(preOrder.filledAt || preOrder.proceededShortAt), booked: preOrder.filledCount };
+  }
+  return { filled: true, booked: preOrder.pastRuns?.find((run) => at < run.until)?.filledCount ?? preOrder.fillThreshold };
+}
+
 /** What a buyer's basket from one shop would cost, order by order. Does not save. */
 export async function priceBuyerBasket(
   repository: Repo,
@@ -115,8 +130,8 @@ export async function priceBuyerBasket(
   const repeatBuyer = mine.some((order) => order.trustCountedAt && !isStopped(order.status));
   const lines = orders.map((order) => {
     const listing = listings.get(order.listingId) ?? null;
-    const filled = Boolean(listing?.preOrder?.filledAt || listing?.preOrder?.proceededShortAt);
-    const line = lineOf(order, listing, filled, listing?.preOrder?.filledCount ?? 0);
+    const { filled, booked } = groupFor(listing?.preOrder, order);
+    const line = lineOf(order, listing, filled, booked);
     // A checkout's first-order offer was settled when it opened. Another order
     // placed since then makes it no longer the first, so it loses it; once
     // placed, what it was bought under is kept.

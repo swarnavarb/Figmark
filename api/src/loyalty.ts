@@ -22,7 +22,8 @@ import { notify } from './functions/notify.js';
  * Stamps are never written: they are the buyer's delivered orders that a card
  * covers, replayed whenever somebody looks (and the moment an order arrives)
  * by `replayCard`, which also keeps rewards and offers from colliding.
- * Rewards are written once each, by id, so counting again never pays twice.
+ * Rewards are written once each - one per buyer, card, round and stamp - so
+ * counting again never pays twice, and one buyer's never stands for another's.
  */
 
 type Repo = Awaited<ReturnType<typeof getRepository>>;
@@ -72,6 +73,13 @@ export async function cardsLive(repository: Repo, owner: User | null): Promise<b
   return pricing.loyalty.enabled && !proLocked('loyalty', pricing.pro, owner?.pro ?? null);
 }
 
+/** Whether this is the reward this buyer earned at this stamp of this card. Older rows carry no buyer in their id. */
+const isReward = (entry: IssuedReward, buyerId: string, cardId: string, round: number, stamp: number) =>
+  entry.buyerId === buyerId && entry.cardId === cardId && entry.round === round && entry.stamp === stamp;
+
+/** The id a reward is kept under: the shop hands it over by this alone, so it names the buyer too. */
+const issuedId = (id: string, buyerId: string) => `${id}:${buyerId}`;
+
 const orderValue = (order: Pick<Order, 'quantity' | 'unitPriceMinor'>) => order.quantity * order.unitPriceMinor;
 
 /**
@@ -115,23 +123,24 @@ export async function syncLoyalty(
     const { total, payouts, waiting } = replayCard(card, theirs, new Set(claims.keys()));
     // Money off taken at checkout is written down once its order arrives.
     for (const [id, { order, applied }] of claims) {
-      if (applied.cardId !== card.id || order.status !== 'delivered' || issued.some((entry) => entry.id === id)) continue;
-      const [, round] = id.split(':');
+      const round = Number(id.split(':')[1]) || 1;
+      if (applied.cardId !== card.id || order.status !== 'delivered' || order.buyerWonDispute
+        || issued.some((entry) => isReward(entry, buyerId, card.id, round, applied.stamp))) continue;
       fresh.push({
-        id, cardId: card.id, cardName: card.name, ownerId, shopName, buyerId, buyerName: buyer.displayName,
-        round: Number(round) || 1, stamp: applied.stamp, reward: card.rewards[applied.stamp - 1] ?? { kind: 'percent_off' },
+        id: issuedId(id, buyerId), cardId: card.id, cardName: card.name, ownerId, shopName, buyerId, buyerName: buyer.displayName,
+        round, stamp: applied.stamp, reward: card.rewards[applied.stamp - 1] ?? { kind: 'percent_off' },
         orderId: order.id, itemName: order.itemName, at: new Date().toISOString(),
         valueMinor: applied.valueMinor, status: 'used', usedAt: order.placedAt ?? null,
       });
     }
     if (live && card.active) {
       for (const { id, round, stamp, reward, order } of payouts) {
-        if (issued.some((entry) => entry.id === id)) continue;
+        if (issued.some((entry) => isReward(entry, buyerId, card.id, round, stamp))) continue;
         const credit = REWARD_META[reward.kind].credit;
         const valueMinor = reward.kind === 'cashback_flat' ? reward.amountMinor ?? 0
           : reward.kind === 'cashback_percent' ? percentReward(reward, orderValue(order)) : 0;
         fresh.push({
-          id, cardId: card.id, cardName: card.name, ownerId, shopName, buyerId, buyerName: buyer.displayName,
+          id: issuedId(id, buyerId), cardId: card.id, cardName: card.name, ownerId, shopName, buyerId, buyerName: buyer.displayName,
           round, stamp, reward, orderId: order.id, itemName: order.itemName, at: new Date().toISOString(),
           valueMinor, status: credit ? 'credited' : 'ready', usedAt: null,
         });
@@ -148,10 +157,10 @@ export async function syncLoyalty(
 
   let all = issued;
   if (fresh.length) {
-    // Written by id inside the write, so two looks at once pay once.
+    // Checked again inside the write, so two looks at once pay once.
     let added: IssuedReward[] = [];
     all = await changeIssued(repository, ownerId, (current) => {
-      added = fresh.filter((entry) => !current.some((had) => had.id === entry.id));
+      added = fresh.filter((entry) => !current.some((had) => isReward(had, buyerId, entry.cardId, entry.round, entry.stamp)));
       return [...current, ...added];
     });
     const cash = added.filter((entry) => entry.status === 'credited' && entry.valueMinor > 0);
