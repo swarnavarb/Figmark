@@ -26,6 +26,56 @@ for (const slow of ['lists=1&finds=0', 'finds=1']) {
   });
 }
 
+/** Been here before, so Home opens as itself and not on the welcome tour. */
+const beenHere = () => { window.localStorage.setItem('figmark.onboarded', '1'); };
+
+test('Home holds the place of the items while they are read, and moves nothing when they come', async ({ page }) => {
+  let answer!: () => void;
+  const held = new Promise<void>((resolve) => { answer = resolve; });
+  await page.route((url) => url.pathname === '/api/feed', async (route) => {
+    await held;
+    await route.continue();
+  });
+  await page.addInitScript(beenHere);
+  await page.goto('/');
+  // The drops and the categories do not wait for the items.
+  await expect(page.locator('#root .stage')).toBeVisible();
+  await expect(page.locator('#root #catalogue')).toBeVisible();
+  const heading = page.locator('#root .qrow__head');
+  // Where it is laid out: the page's sections also slide in, which moves nothing else.
+  const place = () => heading.evaluate((element) => {
+    let top = 0;
+    for (let node = element as HTMLElement | null; node; node = node.offsetParent as HTMLElement | null) top += node.offsetTop;
+    return top;
+  });
+  const top = await place();
+  answer();
+  await expect(page.locator('#root .qdrop')).toBeVisible();
+  await expect(page.locator('#root .qloot').first()).toBeAttached();
+  expect(Math.abs(await place() - top)).toBeLessThanOrEqual(2);
+});
+
+test('Home draws nothing under its loading skeleton, where it would be thrown up the page as that goes', async ({ page }) => {
+  await page.addInitScript(() => {
+    const seen = { skeleton: false, both: false };
+    Object.assign(window, { seen });
+    new MutationObserver(() => {
+      if (!document.querySelector('#root .psk-feed')) return;
+      seen.skeleton = true;
+      if (document.querySelector('#root .qrow__head')) seen.both = true;
+    }).observe(document, { childList: true, subtree: true });
+  });
+  await page.route((url) => url.pathname === '/api/showcase/drops', async (route) => {
+    await new Promise((resolve) => setTimeout(resolve, 1800));
+    await route.continue();
+  });
+  await page.addInitScript(beenHere);
+  await page.goto('/');
+  await expect(page.locator('#root .stage')).toBeVisible();
+  await expect(page.locator('#root .qloot').first()).toBeAttached();
+  expect(await page.evaluate(() => (window as unknown as { seen: object }).seen)).toEqual({ skeleton: true, both: false });
+});
+
 test('a read stuck behind a server still starting is asked again, once', async ({ page }) => {
   let asked = 0;
   // The first is never answered: the page's preload, which the app's own request rides.

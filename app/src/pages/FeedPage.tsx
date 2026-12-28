@@ -466,13 +466,15 @@ export function FeedPage() {
 
   /* The page fills top to bottom: the daily pick, the drops, then the grid. A
      section waits for the ones above it, so nothing that answers late pushes
-     down what is already being read. */
+     down what is already being read. The daily pick is the one that does not
+     hold up the rest: its skeleton stands at the pick's own height until the
+     items it is picked from are here. */
   const below = useBelowLater();
   const answered = Boolean(data) || Boolean(error);
-  const [showDaily, showDrops, showGrid] = useCascade([
-    !browsing || answered,
+  const showDaily = !browsing || answered;
+  const [showDrops, showGrid] = useCascade([
     below && (!browsing || drops !== null),
-    answered || !loading,
+    Boolean(svc) || answered || !loading,
   ]);
   /* The route's own feed skeleton, carried on: the same shape that showed
      while the page's code loaded holds until its sections can draw. */
@@ -646,7 +648,8 @@ export function FeedPage() {
       {wants === 'forwarder' && <ServiceStrip title="Forwarders" sub="Routes, days and price per kg" picks={providers.forwarders} />}
       {search && !photo && <Suspense fallback={null}><ShopStrip title={`Shops for “${search}”`} sub="Known for it by name, tags or what they list" shops={searchShops} /></Suspense>}
 
-      {showGrid && svc ? <ServiceResults kind={svc} providers={providers} params={params} /> : (
+      {/* Nothing stands under the skeleton above: it would be thrown up the page as that goes. */}
+      {!showDrops ? null : showGrid && svc ? <ServiceResults kind={svc} providers={providers} params={params} /> : (
       <>
       {showGrid && error && <ErrorNotice message={error} />}
 
@@ -746,7 +749,7 @@ const FIRST_PAGE = 8;
 const drawnLeft = new Map<string, number>();
 
 /** Longest a slow section holds back the ones below it. */
-const CASCADE_WAIT_MS = 1200;
+const CASCADE_WAIT_MS = 2500;
 
 /**
  * Which sections may show, given which have their answers, top to bottom: a

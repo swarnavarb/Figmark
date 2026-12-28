@@ -20,7 +20,7 @@ import { FollowSuggestions } from '../components/FollowSuggestions';
 import { SpreadRow } from '../components/SpreadKit';
 import { ShopsForYou } from '../components/ShopCards';
 import { useShopsForYou } from '../components/useShopsForYou';
-import { DnaProductsView, DnaRail } from '../components/DnaKit';
+import { DnaProductsView, DnaRail, useDnaTrending } from '../components/DnaKit';
 import { Icon } from '../components/Icon';
 import { StoryTag, useStory } from '../components/Story';
 import { Spinner } from '../components/Spinner';
@@ -592,6 +592,8 @@ function DiscoverBody() {
     }) : []),
     [flowReady, flowShown, shown, shownFinds, user, narrowed, shopsForYou, rails.wants, rails.spotted],
   );
+  // Asked for with the page's other reads, not once the posts are up: it stands above them and would push them down.
+  const products = useDnaTrending(category, lens === 'all' && !words.length);
   // The finds and the lists are a bonus: the stream is ready once its posts are.
   const loading = lens === 'all' ? !flowReady : !stream || (lens === 'finds' && !findsReady);
 
@@ -747,7 +749,7 @@ function DiscoverBody() {
             <SpreadChapter cards={spreads} onAll={() => setLens('spread')} />
           )}
           {/* Products people are after, each with its own Product DNA. */}
-          {!words.length && <DnaRail category={category} onAll={() => setLens('products')} />}
+          {!words.length && products && <DnaRail products={products} onAll={() => setLens('products')} />}
           {rails.topics.length > 0 && !narrowed && (
             <nav className="distopics" aria-label="Topics">
               {rails.topics.slice(0, TOPICS_INLINE).map((topic) => (
