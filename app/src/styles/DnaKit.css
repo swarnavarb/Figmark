@@ -358,8 +358,7 @@
   margin: 0 0 10px;
   font-size: calc(16px * var(--text-scale));
 }
-.dnak__railhead .dnak__helix { --dnak-w: 18px; --dnak-h: 3px; gap: 1.5px; }
-.dnak__railsub { color: var(--text-faint); font-size: calc(13px * var(--text-scale)); font-weight: 500; }
+.dnak__railsub { color: rgba(214, 232, 240, 0.72); font-size: calc(13px * var(--text-scale)); font-weight: 500; }
 .dnak__railall {
   margin-left: auto;
   display: inline-flex;
@@ -567,114 +566,154 @@
 }
 
 /* ---- the lab rail's beakers ------------------------------------------------
-   A product kept in glass: a rim with a pouring spout, the glass itself (a
-   thin bright edge, sheen down one side, measuring marks), a liquid in the
-   category's colour sloshing over the product as it floats, bubbles rising,
-   and a paper specimen label stuck to the front. Later in the sheet than the
-   tile's themes, so it wins where both say something. */
+   A product kept in glass, lit by a window up and to the left. From the back:
+   the light its liquid throws on the bench, the liquid with its own surface,
+   bubbles, the strand and the photo hanging in it (DnaStrand.tsx), the enamel
+   marks and the paper label on the outside, the reflections on the glass, and
+   the lip. The liquid stops short of the glass all round: that gap is the
+   thickness of the wall. Later in the sheet than the tile's themes, so it
+   wins where both say something. */
+.dnak__rail .dnak__railrow { padding-bottom: 30px; }
 .dnak__tile.dnak__jar {
-  display: grid; overflow: visible; padding-top: 7px;
+  --level: 34px;
+  /* One row, filled: beakers of one size, however long the names on them. */
+  display: grid; grid-template-rows: 1fr; overflow: visible; padding-top: 11px;
   background: none; border: 0; border-radius: 0; box-shadow: none;
 }
 @media (hover: hover) {
-  .dnak__tile.dnak__jar:hover { transform: translateY(-3px) rotate(-1deg); box-shadow: none; }
+  .dnak__tile.dnak__jar:hover { transform: translateY(-3px); box-shadow: none; }
 }
-.dnak__jarrim {
-  position: absolute; z-index: 3; top: 0; left: -4px; right: -4px; height: 11px; border-radius: 6px;
-  background: linear-gradient(180deg, rgba(224, 242, 254, 0.5), rgba(186, 230, 253, 0.16));
-  box-shadow: inset 0 0 0 1.5px rgba(224, 242, 254, 0.55), 0 2px 4px rgba(0, 0, 0, 0.3);
-}
-/* The spout, on the left of the rim. */
-.dnak__jarrim::before {
-  content: ''; position: absolute; left: -7px; top: -3px; width: 16px; height: 12px;
-  border-radius: 10px 2px 2px 8px; rotate: -18deg;
-  background: linear-gradient(180deg, rgba(224, 242, 254, 0.45), rgba(186, 230, 253, 0.12));
-  box-shadow: inset 0 0 0 1.5px rgba(224, 242, 254, 0.5);
-}
-.dnak__jarglass {
-  position: relative; display: grid; grid-template-rows: 128px auto; overflow: hidden;
-  border-radius: 3px 3px 26px 26px;
+/* Where it stands: a tight dark line of contact, and light through the liquid pooling in front. */
+.dnak__jarpool {
+  position: absolute; z-index: 0; left: -4%; right: -10%; bottom: -24px; height: 42px; pointer-events: none;
   background:
-    radial-gradient(80% 50% at 50% 30%, color-mix(in srgb, var(--th1) 14%, transparent), transparent 70%),
-    rgba(10, 22, 34, 0.55);
-  box-shadow: inset 0 0 0 1.5px rgba(224, 242, 254, 0.42), inset 0 -10px 24px rgba(0, 0, 0, 0.35), 0 12px 24px rgba(0, 0, 0, 0.4);
+    radial-gradient(44% 20% at 47% 44%, rgba(1, 5, 8, 0.95), rgba(1, 5, 8, 0.6) 60%, transparent),
+    radial-gradient(26% 26% at 56% 70%, color-mix(in srgb, var(--th1) 45%, #fff) -30%, transparent),
+    radial-gradient(50% 50% at 52% 56%, color-mix(in srgb, var(--th2) 60%, transparent), transparent);
+  opacity: 0.8;
 }
-/* The liquid: from a third of the way down to the base, its surface a
-   sloshing wave in the category's colour. */
-.dnak__jarliquid { position: absolute; inset: 30% 0 0; z-index: 1; overflow: hidden; pointer-events: none; }
-.dnak__jarliquid::before {
-  content: ''; position: absolute; inset: 9px 0 0;
-  background: linear-gradient(180deg, color-mix(in srgb, var(--th1) 38%, transparent), color-mix(in srgb, var(--th2) 40%, transparent));
+.dnak__jarlip { position: absolute; z-index: 3; top: 0; left: 0; width: 100%; height: 26px; pointer-events: none; overflow: visible; }
+.dnak__jarglass {
+  position: relative; z-index: 1; display: grid; grid-template-rows: 154px 1fr; overflow: hidden;
+  margin: 0 2px; border-radius: 0 0 24px 24px / 0 0 20px 20px;
+  background:
+    linear-gradient(90deg, rgba(200, 232, 242, 0.2) 0, rgba(6, 18, 25, 0.4) 5%, rgba(120, 170, 186, 0.07) 22% 78%, rgba(6, 18, 25, 0.4) 95%, rgba(200, 232, 242, 0.2) 100%);
 }
+/* The liquid: deeper in colour at the walls and the foot, light gathering low on the right, away from the window. */
+.dnak__jarliquid {
+  position: absolute; inset: var(--level) 4px 9px; z-index: 1; pointer-events: none;
+  border-radius: 0 0 20px 20px / 0 0 14px 14px;
+  background:
+    radial-gradient(60% 26% at 64% 98%, color-mix(in srgb, var(--th2) 55%, rgba(255, 255, 255, 0.7)), transparent),
+    linear-gradient(90deg, rgba(2, 10, 15, 0.55), transparent 16% 80%, rgba(2, 10, 15, 0.5)),
+    linear-gradient(180deg, color-mix(in srgb, var(--th1) 34%, rgba(8, 26, 34, 0.5)), color-mix(in srgb, var(--th2) 52%, rgba(5, 16, 24, 0.75)));
+}
+/* Its surface, seen from a little above: a bright line where it climbs the glass, the window lying on it. */
 .dnak__jarliquid i {
-  position: absolute; left: 0; top: 0; width: calc(100% + 60px); height: 10px;
-  background: color-mix(in srgb, var(--th1) 38%, transparent);
-  -webkit-mask: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 60 10' preserveAspectRatio='none'%3E%3Cpath d='M0 5 C10 0 20 0 30 5 S50 10 60 5 V10 H0Z'/%3E%3C/svg%3E") left top / 60px 10px repeat-x;
-          mask: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 60 10' preserveAspectRatio='none'%3E%3Cpath d='M0 5 C10 0 20 0 30 5 S50 10 60 5 V10 H0Z'/%3E%3C/svg%3E") left top / 60px 10px repeat-x;
-  animation: dnak-slosh 3.2s linear infinite;
+  position: absolute; left: 0; right: 0; top: -7px; height: 14px; border-radius: 50%;
+  background:
+    radial-gradient(34% 40% at 30% 40%, rgba(255, 255, 255, 0.5), transparent),
+    linear-gradient(180deg, color-mix(in srgb, var(--th1) 40%, rgba(10, 34, 44, 0.8)), color-mix(in srgb, var(--th1) 60%, rgba(255, 255, 255, 0.35)));
+  box-shadow: inset 0 -1.2px 0.5px rgba(255, 255, 255, 0.6), inset 0 0.8px 0.5px rgba(255, 255, 255, 0.28), 0 2px 3px rgba(2, 10, 15, 0.3);
+  animation: dnak-slosh 4.2s ease-in-out infinite alternate; animation-delay: calc(var(--i, 0) * -1.3s);
 }
-@keyframes dnak-slosh { to { transform: translateX(-60px); } }
-.dnak__jarspecimen {
-  position: relative; z-index: 0; display: grid; place-items: center; align-self: end; justify-self: center;
-  width: 92px; height: 92px; margin-bottom: 6px; border-radius: 16px; overflow: hidden;
-  box-shadow: 0 6px 16px rgba(0, 0, 0, 0.45);
-  animation: dnak-float 4.6s ease-in-out infinite alternate; animation-delay: calc(var(--i, 0) * -0.7s);
-}
-.dnak__jarspecimen img { width: 100%; height: 100%; object-fit: cover; display: block; }
-.dnak__jarspecimen .dnak__helix { --dnak-w: 40px; --dnak-h: 5px; }
-@keyframes dnak-float { from { transform: translateY(-4px) rotate(-4deg); } to { transform: translateY(5px) rotate(3deg); } }
-.dnak__jarbubbles { position: absolute; inset: 34% 0 0; z-index: 1; pointer-events: none; }
+@keyframes dnak-slosh { from { transform: rotate(-0.7deg) scaleY(0.94); } to { transform: rotate(0.7deg) scaleY(1.05); } }
+.dnak__jarbubbles { position: absolute; inset: var(--level) 0 0; z-index: 1; overflow: hidden; pointer-events: none; }
 .dnak__jarbubbles i {
-  position: absolute; bottom: 10px; width: 6px; height: 6px; border-radius: 50%; opacity: 0;
-  border: 1px solid rgba(240, 249, 255, 0.75); background: rgba(240, 249, 255, 0.15);
-  animation: dnak-bubble 3.6s ease-in infinite;
+  position: absolute; bottom: 12px; left: 9%; width: 5px; height: 5px; border-radius: 50%; opacity: 0;
+  background: radial-gradient(circle at 34% 30%, #fff 0 14%, rgba(255, 255, 255, 0.12) 34%, rgba(255, 255, 255, 0.08) 62%, rgba(255, 255, 255, 0.6) 96%);
+  animation: dnak-bubble 6s linear infinite;
 }
-.dnak__jarbubbles i:nth-child(1) { left: 16%; }
-.dnak__jarbubbles i:nth-child(2) { left: 30%; width: 4px; height: 4px; animation-delay: -1s; }
-.dnak__jarbubbles i:nth-child(3) { left: 72%; animation-delay: -2.1s; }
-.dnak__jarbubbles i:nth-child(4) { left: 84%; width: 4px; height: 4px; animation-delay: -2.8s; }
+.dnak__jarbubbles i:nth-child(2) { left: 13%; width: 3px; height: 3px; animation-delay: -1.7s; animation-duration: 7.4s; }
+.dnak__jarbubbles i:nth-child(3) { left: 88%; animation-delay: -3.1s; animation-duration: 6.6s; }
+.dnak__jarbubbles i:nth-child(4) { left: 84%; width: 3px; height: 3px; animation-delay: -4.8s; animation-duration: 8s; }
+.dnak__jarbubbles i:nth-child(5) { left: 52%; width: 4px; height: 4px; animation-delay: -2.4s; animation-duration: 7s; }
 @keyframes dnak-bubble {
-  0% { opacity: 0; transform: translate(0, 0); }
-  15% { opacity: 0.9; }
-  60% { transform: translate(4px, -60px); }
-  85% { opacity: 0.6; }
-  100% { opacity: 0; transform: translate(-2px, -90px); }
+  0% { opacity: 0; transform: translate(0, 0) scale(0.7); }
+  8% { opacity: 0.9; }
+  35% { transform: translate(3px, -90px) scale(0.82); }
+  65% { transform: translate(-2px, -175px) scale(0.92); }
+  95% { opacity: 0.9; }
+  100% { opacity: 0; transform: translate(2px, -272px) scale(1.05); }
 }
-/* Measuring marks up the right-hand side. */
+.dnak__jarspecimen .dstrand { position: relative; }
+.dnak__jarspecimen {
+  position: relative; z-index: 1; align-self: end; justify-self: center; margin: 0 22px 2px 0;
+  animation: dnak-float 5.4s ease-in-out infinite alternate; animation-delay: calc(var(--i, 0) * -0.9s);
+}
+@keyframes dnak-float { from { transform: translateY(-2px) rotate(-1.4deg); } to { transform: translateY(2px) rotate(1.4deg); } }
+/* A print in a clear sleeve, hung just behind the strand, which turns over its left edge. */
+.dnak__jarphoto {
+  position: absolute; left: 36px; top: 15px; width: 86px; height: 86px; padding: 3px; border-radius: 4px;
+  background: #EEF3F2; box-shadow: 0 5px 12px rgba(1, 6, 10, 0.5), 0 0 0 0.5px rgba(1, 6, 10, 0.35);
+}
+.dnak__jarphoto img { width: 100%; height: 100%; object-fit: cover; display: block; border-radius: 2px; }
+.dnak__jarphoto::after {
+  content: ''; position: absolute; inset: 0; border-radius: inherit;
+  background:
+    linear-gradient(112deg, rgba(255, 255, 255, 0.34) 0 16%, transparent 34% 72%, rgba(255, 255, 255, 0.12) 86%),
+    linear-gradient(180deg, transparent 40%, color-mix(in srgb, var(--th1) 26%, transparent));
+}
+/* Measuring marks: white enamel fired onto the glass. */
 .dnak__jarticks {
-  position: absolute; z-index: 2; top: 14px; right: 7px; height: 100px; width: 26px; pointer-events: none;
+  position: absolute; z-index: 2; top: 46px; right: 9px; height: 98px; width: 26px; pointer-events: none;
   display: grid; align-content: space-between; justify-items: end;
-  background: repeating-linear-gradient(180deg, rgba(224, 242, 254, 0.5) 0 1px, transparent 1px 10px) right top / 6px 100% no-repeat;
+  background: repeating-linear-gradient(180deg, rgba(240, 249, 252, 0.55) 0 1px, transparent 1px 9.7px) right top / 5px 100% no-repeat;
 }
 .dnak__jarticks i {
   display: flex; align-items: center; gap: 2px; font-style: normal;
-  font: 500 calc(8px * var(--text-scale))/1 'IBM Plex Mono', ui-monospace, monospace; color: rgba(224, 242, 254, 0.65);
+  font: 500 calc(7.5px * var(--text-scale))/1 'IBM Plex Mono', ui-monospace, monospace; color: rgba(240, 249, 252, 0.8);
 }
-.dnak__jarticks i::after { content: ''; width: 10px; height: 1.5px; background: rgba(224, 242, 254, 0.7); }
-/* The specimen label: paper, stuck on a touch crooked, in front of the liquid. */
+.dnak__jarticks i::after { content: ''; width: 9px; height: 1.2px; background: rgba(240, 249, 252, 0.85); }
+/* The specimen label: laid paper round the outside of the glass, so it falls into shade at both sides. */
 .dnak__jarlabel {
-  position: relative; z-index: 2; display: grid; gap: 4px; align-content: start;
-  margin: 0 10px 14px; padding: 8px 9px 9px; border-radius: 3px;
-  color: #1C2430; background: linear-gradient(180deg, #FBF7EC, #EFE7D3);
-  box-shadow: 0 2px 6px rgba(0, 0, 0, 0.35);
-  rotate: -1deg;
+  position: relative; z-index: 4; display: grid; gap: 4px; align-content: start; align-self: start;
+  margin: 0 11px 20px; padding: 8px 9px 9px; border-radius: 2px;
+  color: #1C2430;
+  background:
+    linear-gradient(90deg, rgba(52, 40, 18, 0.3), rgba(52, 40, 18, 0.04) 13%, rgba(255, 255, 255, 0.4) 34%, transparent 62%, rgba(52, 40, 18, 0.32)),
+    linear-gradient(180deg, #F6F0E0, #E9DFC7);
+  box-shadow: 0 1px 1px rgba(2, 8, 12, 0.5), 0 3px 7px rgba(2, 8, 12, 0.35), inset 0 0 0 0.5px rgba(90, 70, 30, 0.35);
+  rotate: -0.5deg;
 }
-.dnak__jar:nth-child(even) .dnak__jarlabel { rotate: 0.8deg; }
+.dnak__jar:nth-child(even) .dnak__jarlabel { rotate: 0.4deg; }
 .dnak__jarno {
-  display: flex; justify-content: space-between; align-items: center;
-  padding-bottom: 4px; border-bottom: 1px dashed rgba(28, 36, 48, 0.3);
-  font: 600 calc(9.5px * var(--text-scale))/1.2 'IBM Plex Mono', ui-monospace, monospace; letter-spacing: 0.06em; color: rgba(28, 36, 48, 0.7);
+  display: flex; justify-content: space-between; align-items: center; gap: 6px;
+  padding-bottom: 5px; border-bottom: 1px solid rgba(28, 36, 48, 0.28);
+  font: 600 calc(9px * var(--text-scale))/1.2 'IBM Plex Mono', ui-monospace, monospace; letter-spacing: 0.02em; color: rgba(28, 36, 48, 0.82);
 }
-.dnak__jar .dnak__tilecat { color: color-mix(in srgb, var(--th1) 55%, #1C2430); }
+.dnak__jarcode {
+  flex: none; width: 27px; height: 11px;
+  background: linear-gradient(90deg, #1C2430 0 1px, transparent 1px 2px, #1C2430 2px 4px, transparent 4px 5px, #1C2430 5px 6px, transparent 6px 8px, #1C2430 8px 9px, transparent 9px 10px, #1C2430 10px 13px, transparent 13px 14px, #1C2430 14px 15px, transparent 15px 17px, #1C2430 17px 19px, transparent 19px 20px, #1C2430 20px 21px, transparent 21px 22px, #1C2430 22px 24px, transparent 24px 26px, #1C2430 26px 27px);
+}
+.dnak__jar .dnak__tilecat { color: color-mix(in srgb, var(--th1) 42%, #1C2430); }
 .dnak__jar .dnak__tilename { color: #111827; font-size: calc(13px * var(--text-scale)); }
-.dnak__jar .dnak__tileprice { color: color-mix(in srgb, var(--th1) 45%, #0B3B44); font-weight: 600; }
-.dnak__jar .dnak__tilemeta { color: rgba(28, 36, 48, 0.65); font-size: calc(11px * var(--text-scale)); }
-/* The glass in front of it all: a bright streak down the left, a softer one on the right. */
+.dnak__jar .dnak__tileprice { color: color-mix(in srgb, var(--th1) 28%, #0B2C34); font-weight: 600; }
+.dnak__jar .dnak__tilemeta { color: rgba(28, 36, 48, 0.75); font-size: calc(11px * var(--text-scale)); }
+/* Ink on paper, not light on a screen. */
+.dnak__jar .dnak__heattrack { background: rgba(28, 36, 48, 0.14); }
+.dnak__jar .dnak__heatfill { background: color-mix(in srgb, var(--th1) 62%, #2A2A30); animation: dnak-fill 900ms var(--ease-out) both; }
+.dnak__jar .dnak__heat .dnak__heatlabel { color: rgba(28, 36, 48, 0.78); animation: none; }
+.dnak__jar .dnak__heat[data-level='3'] .dnak__heatlabel, .dnak__jar .dnak__heat[data-level='4'] .dnak__heatlabel { color: #A3341C; }
+/* What the glass itself adds: bright walls with a dark line inside them, the
+   window's long reflection on the left, a thin one on the right, and a base
+   thick enough to catch the light. */
 .dnak__jarsheen {
   position: absolute; inset: 0; z-index: 3; pointer-events: none; border-radius: inherit;
   background:
-    linear-gradient(90deg, transparent 6%, rgba(255, 255, 255, 0.16) 8% 12%, transparent 15%),
-    linear-gradient(90deg, transparent 84%, rgba(255, 255, 255, 0.08) 86% 88%, transparent 90%);
+    radial-gradient(42% 7px at 30% calc(100% - 5px), rgba(255, 255, 255, 0.75), transparent),
+    radial-gradient(30% 5px at 74% calc(100% - 4px), rgba(255, 255, 255, 0.4), transparent),
+    linear-gradient(0deg, rgba(196, 230, 241, 0.3) 0, rgba(10, 26, 34, 0.35) 6px, transparent 11px),
+    linear-gradient(90deg, transparent 5.5%, rgba(255, 255, 255, 0.3) 6.5%, rgba(255, 255, 255, 0.14) 9%, rgba(255, 255, 255, 0.05) 13.5%, transparent 14.5%) 0 30px / 100% calc(100% - 62px) no-repeat,
+    linear-gradient(90deg, transparent 93%, rgba(255, 255, 255, 0.26) 94.5%, transparent 96%) 0 26px / 100% calc(100% - 60px) no-repeat;
+  box-shadow:
+    inset 1.2px 0 0 rgba(226, 246, 252, 0.6), inset -1.2px 0 0 rgba(226, 246, 252, 0.48),
+    inset 0 -1.2px 0 rgba(226, 246, 252, 0.55),
+    inset 4px 0 3px -1px rgba(3, 14, 20, 0.45), inset -4px 0 3px -1px rgba(3, 14, 20, 0.45);
+}
+@media (prefers-reduced-motion: reduce) {
+  .dnak__jarliquid i, .dnak__jarspecimen, .dnak__jarbubbles i { animation: none; }
+  .dnak__jarbubbles i:nth-child(odd) { opacity: 0.8; transform: translateY(-120px); }
 }
 
 /* ---- one thing cut out of a photo (CropPic) ------------------------------- */
