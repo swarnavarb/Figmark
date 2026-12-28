@@ -27,6 +27,8 @@ import { limited, tooFast } from '../rate-limit.js';
 import { changeUser } from '../change.js';
 import { moderation } from '../moderation.js';
 import { error, handler, json } from './http.js';
+import type { AnnouncementJob } from '../job-kinds.js';
+import { runLater } from '../jobs.js';
 import { notify, storeCrew } from './notify.js';
 import { actorName, andOthers, gistOf, toWhom, whose } from '../../../shared/notifications.js';
 import { levelOf } from './quest-routes.js';
@@ -2154,17 +2156,13 @@ async function announcePost(post: Post, answered: Post | null, writerId: string,
   if (post.announcement) {
     const name = actorName(shop.store ?? post.authorName);
     const followers = await repository.listFollowerIds(post.channelId);
-    await notify(repository, followers.filter((id) => !shop.audience.includes(id)), {
-      kind: 'channel_announcement',
-      title: `${name} posted an announcement`,
-      body: gistOf(post.body, 'Shared a photo'),
-      link: room,
-      group: {
-        key: `ann:${post.channelId}`,
-        actor: name,
-        title: ({ count }) => (count === 1 ? `${name} posted an announcement` : `${name} posted ${count} announcements`),
-      },
-    }, { except: writerId });
+    const audience = [...new Set(followers)].filter((id) => !shop.audience.includes(id) && id !== writerId);
+    // Behind the answer: a shop with thousands of followers does not wait while each is told.
+    if (audience.length > 0) {
+      await runLater(repository, 'announcement', {
+        shop: name, channelId: post.channelId, body: gistOf(post.body, 'Shared a photo'), link: room, audience,
+      } satisfies AnnouncementJob);
+    }
   }
 }
 

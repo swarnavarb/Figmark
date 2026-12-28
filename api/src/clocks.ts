@@ -19,6 +19,7 @@ import { getRepository } from './data/index.js';
 import { disputeClock } from './functions/dispute-routes.js';
 import { tickPowerSales } from './functions/power-sale.js';
 import { closeDuePreOrders } from './functions/preorder.js';
+import { runDueJobs } from './jobs.js';
 import { settleDueGames } from './play.js';
 import { sendHeldPushes } from './push.js';
 import { sweepExpiredQuotes, sweepLapsedPieces, sweepShippedParcels } from './functions/service-work-routes.js';
@@ -70,6 +71,8 @@ app.timer('clock', {
     await run(context, 'power-sale-clock', () => tickPowerSales(repository), (n) => `advanced ${n} live sale(s) on ${store}`);
     /* Notices held while their step could still be undone go out once the hold ends. */
     await run(context, 'push-clock', () => sendHeldPushes(repository), (n) => `sent ${n} held notice(s)`);
+    /* Work put off until after somebody's answer (jobs.ts) that was cut short or failed. */
+    await run(context, 'job-clock', () => runDueJobs(repository), (n) => `finished ${n} job(s)`);
     /* Items set aside for a buyer who did not pay in time: whoever asked is told it is on sale again. */
     await run(context, 'hold-clock', () => sweepLapsedHolds(repository), (n) => `settled ${n} lapsed hold(s)`);
     /* First appeals, free and reviewed by Figmark, whose review time has come. */

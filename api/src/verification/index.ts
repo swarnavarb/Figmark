@@ -6,7 +6,9 @@ import {
   BUSINESS_IDS, cleanBusinessId, fullyVerified, maskMobile, mobileDigits, normalizeIndianMobile, verifiedChecks, type VerifiedChecks,
 } from '../../../shared/verification.js';
 import { config } from '../config.js';
-import { EmailUnavailableError, sendEmail } from './email-providers.js';
+import { runLater } from '../jobs.js';
+import { logError } from '../log.js';
+import { EmailUnavailableError, sendEmail, type EmailMessage } from './email-providers.js';
 import type { Repository } from '../data/repository.js';
 import {
   AadhaarError, aadhaarMobileHash, parseSecureQr, signedByAny, uidaiKeys,
@@ -317,13 +319,14 @@ export async function confirmEmailChange(repository: Repository, user: User, cod
   user.updatedAt = now();
   await repository.updateUser(user);
   if (!devCodesAllowed() && previous && previous !== challenge.address) {
-    await sendEmail(repository, {
+    // Written down and tried until it goes: this is how the real owner finds out.
+    await runLater(repository, 'email', {
       to: previous,
       subject: 'Your Figmark email was changed',
       text: `The email on your Figmark account was changed to ${challenge.address}. If this was not you, reply to this email or contact Figmark support now.`,
       html: `<p>The email on your Figmark account was changed to <b>${challenge.address.replace(/[<>&"]/g, '')}</b>.</p>` +
         '<p>If this was not you, reply to this email or contact Figmark support now.</p>',
-    }).catch(() => undefined);
+    } satisfies EmailMessage).catch((err: unknown) => logError('The notice of a changed email was not written down', err));
   }
 }
 

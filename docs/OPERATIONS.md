@@ -147,6 +147,16 @@ Create, in Application Insights for the Static Web App:
 
 Send all of them to an action group that pages a person, not only an inbox.
 
+### Work done behind an answer
+
+Telling a shop's followers about an announcement, and the email that warns an
+old address its account moved, are written down as `job-…` rows in
+`siteContent` and started at once. What does not finish is picked up by the
+clock app within five minutes and tried six times over about seventeen hours.
+`A job was given up` in the logs names one that never worked. A new kind of job
+is a function in `api/src/job-kinds.ts` and a call to `runLater`. Emailed codes
+stay in the request, so whoever is waiting for one hears if it did not go.
+
 ## 5. Load test
 
 `scripts/load-test.mjs` drives the pages every visit starts with
