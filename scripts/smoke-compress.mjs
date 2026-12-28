@@ -3,6 +3,7 @@
  * sent and the recompressed picture.
  */
 import assert from 'node:assert/strict';
+import { readFileSync } from 'node:fs';
 import { createRequire } from 'node:module';
 
 const require = createRequire(new URL('../api/package.json', import.meta.url));
@@ -103,6 +104,77 @@ const { MemoryPhotoStore } = await import(new URL('../api/dist/api/src/storage/m
   assert.deepEqual((await store.list()).map((entry) => entry.name), [stored.blobName]);
   await store.remove('public', stored.blobName);
   assert.equal(await store.read(stored.blobName.replace(/\.jpg$/, '.t.jpg')), null);
+}
+
+// WebP: what the app sends from browsers that can make it, and what every small copy is.
+const { decodeWebp, encodeWebp, isWebp, loadWebp, webpLoaded, webpSize } = await import(new URL('../api/dist/api/src/storage/webp.js', import.meta.url));
+const { decodeJpeg, shrinkRaw } = await import(new URL('../api/dist/api/src/storage/compress.js', import.meta.url));
+{
+  const { likeness, printsOf } = await import(new URL('../api/dist/api/src/image-hash.js', import.meta.url));
+  const before = compressPhoto(photo(1600, 1200, 92, 5), 'image/jpeg');
+  check('until its reader is loaded a WebP is kept as sent and small copies are JPEG', () => {
+    assert.equal(webpLoaded(), false);
+    assert.equal(isWebp(before.thumb), false);
+  });
+  assert.equal(await loadWebp(), true);
+  const shelf = new Uint8Array(readFileSync(new URL('../test-fixtures/photos/shelf.jpg', import.meta.url)));
+  const raw = shrinkRaw(decodeJpeg(shelf), 0.5);
+  const sent = encodeWebp(raw, 60);
+
+  check('a small copy is a WebP, well under the JPEG it was', () => {
+    const jpeg = before.thumb.byteLength;
+    const now = compressPhoto(photo(1600, 1200, 92, 5), 'image/jpeg').thumb;
+    assert.equal(isWebp(now), true);
+    assert.equal(Math.max(webpSize(now).width, webpSize(now).height), 480);
+    assert.ok(now.byteLength < jpeg * 0.8, `${now.byteLength} vs ${jpeg}`);
+  });
+
+  const out = await compressPhotoAsync(sent, 'image/webp');
+  check('a WebP small enough is kept as sent, with its pixels and a small copy', () => {
+    assert.ok(sent.byteLength <= PHOTO_MAX_BYTES, String(sent.byteLength));
+    assert.deepEqual(Buffer.from(out.bytes), Buffer.from(sent));
+    assert.equal(out.contentType, 'image/webp');
+    assert.equal(out.pixels.width, raw.width);
+    assert.equal(isWebp(out.thumb), true);
+  });
+
+  const heavy = await compressPhotoAsync(encodeWebp(raw, 98), 'image/webp');
+  check('a heavy one is brought down, still a WebP', () => {
+    assert.equal(heavy.recompressed, true);
+    assert.equal(isWebp(heavy.bytes), true);
+    assert.ok(heavy.bytes.byteLength <= PHOTO_MAX_BYTES && heavy.bytes.byteLength > PHOTO_MIN_BYTES, String(heavy.bytes.byteLength));
+  });
+
+  check('the same picture is recognised whether it is sent as a JPEG or a WebP', () => {
+    const [a, b] = [printsOf(shelf, 'image/jpeg'), printsOf(sent, 'image/webp')];
+    assert.ok(b, 'a WebP has a fingerprint');
+    assert.equal(likeness(a.hash, b.hash).samePhoto, true);
+  });
+
+  check('a small file claiming an enormous picture is refused before any room is made for it', () => {
+    const huge = new Uint8Array(sent.length + 18);
+    huge.set([82, 73, 70, 70, 0, 0, 0, 0, 87, 69, 66, 80, 86, 80, 56, 88, 10, 0, 0, 0, 0, 0, 0, 0, 0xff, 0x3f, 0, 0xff, 0x3f, 0]);
+    huge.set(sent.subarray(12), 30);
+    assert.deepEqual(webpSize(huge), { width: 16384, height: 16384, animated: false });
+    const refused = compressPhoto(huge, 'image/webp');
+    assert.equal(refused.undecodable && refused.tooManyPixels, true);
+    huge[20] = 0x02;
+    assert.equal(compressPhoto(huge, 'image/webp').undecodable, undefined, 'a moving one is left for the caller to size-check');
+    assert.equal(compressPhoto(sent.slice(0, 400), 'image/webp').undecodable, true, 'half a picture is damaged');
+  });
+
+  check('see-through parts come out white, not black', () => {
+    const clear = decodeWebp(encodeWebp({ data: new Uint8Array(16 * 16 * 4), width: 16, height: 16 }, 90));
+    assert.deepEqual([...clear.data.slice(0, 4)], [255, 255, 255, 255]);
+  });
+
+  const store = new MemoryPhotoStore();
+  const kept = await store.upload(out.bytes, out.contentType, 'usr_x', out.thumb);
+  const small = await store.read(kept.blobName.replace(/\.webp$/, '.t.jpg'));
+  check('stored as what it is, its small copy too', () => {
+    assert.match(kept.blobName, /\.webp$/);
+    assert.equal(small.contentType, 'image/webp');
+  });
 }
 
 console.log(`${passed} checks passed`);

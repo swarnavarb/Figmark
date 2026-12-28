@@ -1,4 +1,5 @@
 import { config } from './config.js';
+import { askOutside } from './outside.js';
 
 /**
  * Cloudflare Turnstile: whether a sign-up came from a person.
@@ -12,12 +13,11 @@ export async function captchaPasses(token: string | undefined, ip: string): Prom
   if (!captcha) return true;
   if (!token || token.length > 2048) return false;
   try {
-    const response = await fetch('https://challenges.cloudflare.com/turnstile/v0/siteverify', {
+    const response = await askOutside('turnstile', 'https://challenges.cloudflare.com/turnstile/v0/siteverify', {
       method: 'POST',
       headers: { 'content-type': 'application/json' },
       body: JSON.stringify({ secret: captcha.secretKey, response: token, remoteip: ip }),
-      signal: AbortSignal.timeout(5000),
-    });
+    }, 5000);
     const result = (await response.json()) as { success?: boolean };
     return result.success === true;
   } catch {

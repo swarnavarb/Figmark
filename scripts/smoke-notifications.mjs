@@ -276,7 +276,10 @@ await check('a customer writing in a store’s channel tells the store; an annou
 
   const announced = await createPost(req({ headers: arjun.auth, body: { body: 'Drop on Friday, 8pm', channelId: arjun.id, announcement: true } }), ctx);
   assert.equal(announced.status, 201, JSON.stringify(announced.jsonBody));
-  const told = (await bell(sana)).notifications.find((entry) => entry.kind === 'channel_announcement');
+  // Followers are told behind the answer (jobs.ts).
+  const find = async () => (await bell(sana)).notifications.find((entry) => entry.kind === 'channel_announcement');
+  let told = await find();
+  for (let n = 0; n < 100 && !told; n += 1) { await new Promise((done) => { setTimeout(done, 10); }); told = await find(); }
   assert.equal(told.title, 'Arjun Collects posted an announcement');
   assert.equal(told.body, 'Drop on Friday, 8pm');
   // Ordinary conversation from the shop is not broadcast.

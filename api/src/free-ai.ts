@@ -1,6 +1,7 @@
 import { config, type FreeAiProvider } from './config.js';
 import { getRepository } from './data/index.js';
 import { quoted } from '../../shared/coach.js';
+import { askOutside } from './outside.js';
 
 /**
  * Free AI on the site's own free-tier keys - the backstop behind Puter.
@@ -204,12 +205,11 @@ async function post(provider: FreeAiProvider, url: string, headers: Record<strin
   const direct = new URL(url);
   const target = relay ? `${relay.url}/${direct.host}${direct.pathname}${direct.search}` : url;
   try {
-    response = await fetch(target, {
+    response = await askOutside(`ai-${provider.id}`, target, {
       method: 'POST',
       headers: { 'content-type': 'application/json', ...headers, ...(relay ? { 'x-relay-secret': relay.secret } : {}) },
       body: JSON.stringify(body),
-      signal: AbortSignal.timeout(ANSWER_MS),
-    });
+    }, ANSWER_MS);
   } catch (cause) {
     throw new AiUnavailable(`${provider.id} could not be reached: ${(cause as Error)?.message ?? cause}`);
   }

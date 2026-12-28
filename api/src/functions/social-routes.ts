@@ -20,6 +20,7 @@ import { personRef, sellerRef, type PartyRef } from '../../../shared/parties.js'
 import { PERSON_FOLLOW, isPersonFollow, personFollowId } from '../../../shared/storefront.js';
 import { getAuthService } from '../auth/index.js';
 import { Refusal } from '../community.js';
+import { listingsAt } from '../data/batch.js';
 import { getRepository } from '../data/index.js';
 import { ownPhotos } from '../storage/index.js';
 import { claimPhotos, releasePostPhotos } from '../storage/release.js';
@@ -27,6 +28,8 @@ import { limited, tooFast } from '../rate-limit.js';
 import { changeUser } from '../change.js';
 import { moderation } from '../moderation.js';
 import { error, handler, json } from './http.js';
+import type { AnnouncementJob } from '../job-kinds.js';
+import { runLater } from '../jobs.js';
 import { notify, storeCrew } from './notify.js';
 import { actorName, andOthers, gistOf, toWhom, whose } from '../../../shared/notifications.js';
 import { levelOf } from './quest-routes.js';
@@ -2154,17 +2157,13 @@ async function announcePost(post: Post, answered: Post | null, writerId: string,
   if (post.announcement) {
     const name = actorName(shop.store ?? post.authorName);
     const followers = await repository.listFollowerIds(post.channelId);
-    await notify(repository, followers.filter((id) => !shop.audience.includes(id)), {
-      kind: 'channel_announcement',
-      title: `${name} posted an announcement`,
-      body: gistOf(post.body, 'Shared a photo'),
-      link: room,
-      group: {
-        key: `ann:${post.channelId}`,
-        actor: name,
-        title: ({ count }) => (count === 1 ? `${name} posted an announcement` : `${name} posted ${count} announcements`),
-      },
-    }, { except: writerId });
+    const audience = [...new Set(followers)].filter((id) => !shop.audience.includes(id) && id !== writerId);
+    // Behind the answer: a shop with thousands of followers does not wait while each is told.
+    if (audience.length > 0) {
+      await runLater(repository, 'announcement', {
+        shop: name, channelId: post.channelId, body: gistOf(post.body, 'Shared a photo'), link: room, audience,
+      } satisfies AnnouncementJob);
+    }
   }
 }
 
@@ -2462,7 +2461,7 @@ async function createPost(request: HttpRequest, _context: InvocationContext) {
   // loses the link: a shelf tour shows what somebody owns, not what is on sale.
   if (hotspots?.some((spot) => spot.listingId)) {
     const ids = [...new Set(hotspots.flatMap((spot) => spot.listingId ?? []))];
-    const tagged = await Promise.all(ids.map((id) => repository.getListing(id)));
+    const tagged = await listingsAt(repository, ids);
     // An item that never was is a mistake, and refused below; one that was and has gone is history.
     const gone = new Set(tagged.filter((listing): listing is Listing => Boolean(listing
       && (listing.privateFor || listing.status !== 'active'))).map((listing) => listing.id));
@@ -2472,7 +2471,7 @@ async function createPost(request: HttpRequest, _context: InvocationContext) {
     ...(hotspots ?? []).map((spot) => spot.listingId), ...(debateIds ?? []),
     ...(poll?.options ?? []).map((option) => option.listingId ?? null), guess?.listingId ?? null,
   ].filter((id): id is string => id !== null);
-  const listed = await Promise.all([...new Set(linked)].map((id) => repository.getListing(id)));
+  const listed = await listingsAt(repository, [...new Set(linked)]);
   if (listed.some((listing) => !listing || listing.privateFor || listing.status !== 'active')) {
     return error(404, 'not_found', 'One of the tagged items is not on Figmark any more.');
   }

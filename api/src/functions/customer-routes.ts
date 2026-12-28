@@ -34,6 +34,7 @@ import {
 } from '../../../shared/seller-data.js';
 import { orderMoney } from '../../../shared/payments.js';
 import { getAuthService } from '../auth/index.js';
+import { mapLimit } from '../data/lot-view.js';
 import { getRepository } from '../data/index.js';
 import { readSearches } from '../search-log.js';
 import { refreshSellerStats } from '../seller-stats.js';
@@ -564,17 +565,17 @@ async function messageGroup(request: HttpRequest, _context: InvocationContext) {
   let sent = 0;
   let optedOut = 0;
   let recent = 0;
-  for (const person of people) {
+  await mapLimit(people, 6, async (person) => {
     // Blocking the shop, or being kept out of its messages by it, stops these like any other message.
-    if (person.notificationPrefs?.shopMessagesOff || await messagesBlocked(shopId, person.id, repository)) { optedOut += 1; continue; }
+    if (person.notificationPrefs?.shopMessagesOff || await messagesBlocked(shopId, person.id, repository)) { optedOut += 1; return; }
     const notices = await repository.listNotifications(person.id, 30);
     if (notices.some((row) => row.kind === 'shop_message' && row.title.startsWith(shopName) && now() - Date.parse(row.createdAt) < DAY)) {
       recent += 1;
-      continue;
+      return;
     }
     await notify(repository, [person.id], { kind: 'shop_message', title: `${shopName} says`, body: text, link }, { except: user.id });
     sent += 1;
-  }
+  });
   await changeLog((rows) => rows.map((row) => (row.id === turn ? { ...row, count: sent } : row)));
   return json(200, { sent, optedOut, recent, skipped: ids.length - people.length, left });
 }

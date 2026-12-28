@@ -1,6 +1,7 @@
 import type { Notification, NotificationPrefs } from '../../shared/models.js';
 import { config } from './config.js';
 import type { getRepository } from './data/index.js';
+import { askOutside } from './outside.js';
 
 type Repo = Awaited<ReturnType<typeof getRepository>>;
 
@@ -83,12 +84,11 @@ export async function whatsappNotice(repository: Repo, notice: Notification): Pr
     const user = await repository.getUserById(notice.userId);
     const number = user?.verification?.proofs?.phone?.number;
     if (!user || !number || !whatsappUpdatesAllowed(user.notificationPrefs)) return false;
-    const response = await fetch(`https://graph.facebook.com/v21.0/${on.phoneNumberId}/messages`, {
+    const response = await askOutside('whatsapp', `https://graph.facebook.com/v21.0/${on.phoneNumberId}/messages`, {
       method: 'POST',
       headers: { authorization: `Bearer ${on.token}`, 'content-type': 'application/json' },
       body: JSON.stringify(whatsappUpdateBody(number, notice, on.template, on.language, on.origin)),
-      signal: AbortSignal.timeout(8_000),
-    });
+    }, 8_000);
     return response.ok;
   } catch {
     return false;

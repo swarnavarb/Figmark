@@ -1,5 +1,5 @@
 import type { PhotoRegion, RegionBox } from '../../shared/models.js';
-import { decodeJpeg, shrinkRaw, type Raw } from './storage/compress.js';
+import { canDecode, decodePhoto, shrinkRaw, type Raw } from './storage/compress.js';
 import { getPhotoStore } from './storage/index.js';
 
 /**
@@ -890,11 +890,11 @@ export function isolatedFingerprints(raw: Raw, box: RegionBox, tilted = true): s
   return [hashWorking(lifted), ...(tilted ? tiltedFingerprints(lifted) : [])].filter((hash): hash is string => hash !== null);
 }
 
-/** The fingerprint of a JPEG, or null for anything this cannot decode. */
+/** The fingerprint of a JPEG or a WebP, or null for anything this cannot decode. */
 export function fingerprint(bytes: Uint8Array, contentType: string): string | null {
-  if (contentType !== 'image/jpeg') return null;
+  if (!canDecode(contentType)) return null;
   try {
-    return fingerprintPixels(decodeJpeg(bytes));
+    return fingerprintPixels(decodePhoto(bytes, contentType));
   } catch {
     return null;
   }
@@ -939,11 +939,11 @@ export function printsOfPixels(raw: Raw, boxes?: RegionBox[], max = MAX_REGIONS)
   return { hash, regions };
 }
 
-/** `printsOfPixels` for a JPEG's bytes; null for anything this cannot decode. */
+/** `printsOfPixels` for a JPEG's or a WebP's bytes; null for anything this cannot decode. */
 export function printsOf(bytes: Uint8Array, contentType: string): Prints | null {
-  if (contentType !== 'image/jpeg') return null;
+  if (!canDecode(contentType)) return null;
   try {
-    return printsOfPixels(decodeJpeg(bytes));
+    return printsOfPixels(decodePhoto(bytes, contentType));
   } catch {
     return null;
   }
@@ -1363,9 +1363,9 @@ export async function storedPrintsAt(blobName: string, named: readonly RegionBox
   if (named.length === 0) return storedPrints(blobName);
   const store = await getPhotoStore();
   const found = await store.read(blobName);
-  if (!found || found.contentType !== 'image/jpeg') return null;
+  if (!found || !canDecode(found.contentType)) return null;
   try {
-    const raw = decodeJpeg(found.bytes);
+    const raw = decodePhoto(found.bytes, found.contentType);
     return printsOfPixels(raw, listedItemBoxes(raw, named), MAX_LISTED_REGIONS);
   } catch {
     return null;

@@ -1,4 +1,5 @@
 import { config } from './config.js';
+import { askOutside } from './outside.js';
 
 /**
  * Where a request probably comes from, as a dispatch region: "Pune, MH".
@@ -60,10 +61,9 @@ export async function guessRegion(ip: string): Promise<string | null> {
   if (hit && Date.now() - hit.at < DAY_MS) return hit.region;
   let region: string | null = null;
   try {
-    const response = await fetch(`https://ipapi.co/${encodeURIComponent(ip)}/json/`, {
+    const response = await askOutside('ipapi', `https://ipapi.co/${encodeURIComponent(ip)}/json/`, {
       headers: { 'user-agent': 'figmark' },
-      signal: AbortSignal.timeout(2000),
-    });
+    }, 2000);
     if (response.ok) region = regionFrom(await response.json() as Parameters<typeof regionFrom>[0]);
   } catch {
     region = null;

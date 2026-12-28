@@ -545,6 +545,10 @@ export class MemoryRepository implements Repository {
     this.orders.delete(order.id);
   }
 
+  async listOrdersByIds(ids: readonly string[]): Promise<Order[]> {
+    return [...new Set(ids)].flatMap((id) => this.orders.get(id) ?? []);
+  }
+
   async getOrder(id: string): Promise<Order | null> {
     return this.orders.get(id) ?? null;
   }
@@ -643,6 +647,13 @@ export class MemoryRepository implements Repository {
   async saveSiteContent(content: SiteContent): Promise<SiteContent> {
     this.siteContent.set(content.id, content);
     return content;
+  }
+
+  async claimSiteContent(content: SiteContent): Promise<SiteContent | null> {
+    const there = this.siteContent.get(content.id);
+    if (there) return there;
+    this.siteContent.set(content.id, content);
+    return null;
   }
 
   async mutateSiteContent(id: string, change: (current: SiteContent | null) => SiteContent): Promise<SiteContent> {

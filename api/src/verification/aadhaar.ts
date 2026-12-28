@@ -2,6 +2,7 @@ import { X509Certificate, createHash, createPublicKey, verify, type KeyObject } 
 import { existsSync, readFileSync, readdirSync } from 'node:fs';
 import { join, resolve } from 'node:path';
 import { gunzipSync, inflateRawSync, inflateSync } from 'node:zlib';
+import { logError } from '../log.js';
 
 /**
  * Aadhaar Secure QR, read and checked offline.
@@ -232,7 +233,7 @@ export function uidaiKeys(configured: string | null): KeyObject[] {
     try {
       extra = loadUidaiKeys(configured);
     } catch (err) {
-      console.error('AADHAAR_QR_CERT is set but could not be read; using the bundled UIDAI certificates only.', err instanceof Error ? err.message : err);
+      logError('AADHAAR_QR_CERT is set but could not be read; using the bundled UIDAI certificates only.', err);
     }
   }
   const keys = [...bundledUidaiKeys(), ...extra];

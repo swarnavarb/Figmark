@@ -1,5 +1,6 @@
 /**
- * The clock app's other trigger: held notices sent the moment they are due.
+ * The clock app's other trigger: held notices sent the moment they are due,
+ * and jobs left by a request (jobs.ts) finished if it could not.
  *
  * Woken by the messages push-queue.ts drops on the wake queue, each invisible
  * until its notice's hold ends. Clock app only (imported by clock-host.ts):
@@ -9,6 +10,7 @@
  */
 import { app, type InvocationContext } from '@azure/functions';
 import { getRepository } from './data/index.js';
+import { runDueJobs } from './jobs.js';
 import { sendHeldPushes } from './push.js';
 import { wakeQueueName } from './push-queue.js';
 
@@ -25,6 +27,12 @@ if (wakeQueueName()) {
         if (sent > 0) context.log(`push-wake: sent ${sent} held notice(s)`);
       } catch (err) {
         context.error('push-wake failed; the clock will retry', err);
+      }
+      try {
+        const done = await runDueJobs(await getRepository());
+        if (done > 0) context.log(`push-wake: finished ${done} job(s)`);
+      } catch (err) {
+        context.error('Jobs failed; the clock will retry', err);
       }
     },
   });

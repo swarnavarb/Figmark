@@ -1,6 +1,8 @@
 import { createPublicKey, verify, type JsonWebKey, type KeyObject } from 'node:crypto';
 import { config } from '../config.js';
 import { AuthError } from './errors.js';
+import { logError } from '../log.js';
+import { askOutside } from '../outside.js';
 
 /**
  * "Continue with Google": checking the ID token Google's button hands the page.
@@ -40,7 +42,7 @@ async function googleKey(kid: string): Promise<KeyObject | null> {
   const known = cache && now < cache.until ? cache.keys.get(kid) : undefined;
   if (known) return known;
   if (!cache || now >= cache.until || now - cache.fetchedAt > REFETCH_MS) {
-    const response = await fetch(KEYS_URL, { signal: AbortSignal.timeout(5000) });
+    const response = await askOutside('google-keys', KEYS_URL, {}, 5000);
     if (!response.ok) throw new Error(`Google's keys answered ${response.status}.`);
     const body = (await response.json()) as { keys?: (JsonWebKey & { kid?: string })[] };
     const keys = new Map<string, KeyObject>();
@@ -78,7 +80,7 @@ export async function verifyGoogleToken(credential: unknown): Promise<GoogleIden
   try {
     key = await googleKey(header.kid);
   } catch (err) {
-    console.error('Google sign-in: could not read Google\'s keys.', err);
+    logError('Google sign-in: could not read Google\'s keys.', err);
     throw new AuthError(503, 'google_unreachable', 'We could not reach Google just now. Please try again in a moment.');
   }
   if (!key || !verify('RSA-SHA256', Buffer.from(`${head}.${body}`), key, Buffer.from(signature, 'base64url'))) throw refused();

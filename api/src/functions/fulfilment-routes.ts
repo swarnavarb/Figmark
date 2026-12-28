@@ -32,6 +32,7 @@ import { AuthError } from '../auth/errors.js';
 import { getAuthService } from '../auth/index.js';
 import { bookingFor, forwarderWorks } from '../service-access.js';
 import { tellCrew, tellForwarders } from '../forwarder-news.js';
+import { ordersAt } from '../data/batch.js';
 import { getRepository } from '../data/index.js';
 import { mapLimit } from '../data/lot-view.js';
 import {
@@ -1812,13 +1813,13 @@ async function setCheckpoints(request: HttpRequest, context: InvocationContext) 
     try {
       const repository = await getRepository();
       const user = await auth.requireAuth(request);
-      const orders = (await Promise.all(landed.map((id) => repository.getOrder(id)))).filter((order): order is Order => Boolean(order));
+      const orders = (await ordersAt(repository, landed)).filter((order): order is Order => Boolean(order));
       const byLot = new Map<string, Order[]>();
       for (const order of orders) if (inLot(order)) byLot.set(order.lotId, [...(byLot.get(order.lotId) ?? []), order]);
-      for (const [lotId, theirs] of byLot) {
+      await mapLimit([...byLot], 6, async ([lotId, theirs]) => {
         const lot = await repository.getLot(theirs[0]!.sellerId, lotId);
         if (lot) await tellHandlerReady(repository, theirs, lot, body.on !== false, { except: user.id });
-      }
+      });
     } catch {
       // The ticks are saved; the handler still sees them on their board.
     }
@@ -1862,7 +1863,7 @@ async function setBox(
   const { on } = body;
   const undoing = typeof body.undoOf === 'string' && body.undoOf ? body.undoOf : null;
   const repository = await getRepository();
-  const orders = (await Promise.all(ids.map((id) => repository.getOrder(id)))).filter((order): order is Order => Boolean(order));
+  const orders = (await ordersAt(repository, ids)).filter((order): order is Order => Boolean(order));
   if (orders.length !== ids.length) return error(404, 'not_found', 'No such order.');
   const first = orders[0]!;
   if (orders.some((order) => order.sellerId !== first.sellerId || order.buyerId !== first.buyerId)) {
@@ -1929,7 +1930,7 @@ async function setBox(
        is delivered - naming each one, so none is missed. It used to be one
        per order, written from parallel ticks, and a buyer could end up told
        about only one of them. */
-    const fresh = (await Promise.all(ids.map((id) => repository.getOrder(id)))).filter((order): order is Order => Boolean(order));
+    const fresh = (await ordersAt(repository, ids)).filter((order): order is Order => Boolean(order));
     const held = fresh.some((order) => order.hold.state === 'held');
     const named = await orderNames(repository, first);
     const count = fresh.length;
@@ -1949,7 +1950,7 @@ async function setBox(
       { origin: lot?.originCountry, destination: lot?.destinationCountry });
     const count = orders.length;
     /* Shipping this very press made due is asked for in the same notice, as one sum for the box. */
-    const fresh = (await Promise.all(ids.map((id) => repository.getOrder(id)))).filter((order): order is Order => Boolean(order));
+    const fresh = (await ordersAt(repository, ids)).filter((order): order is Order => Boolean(order));
     const dueNow = fresh.some((order) => order.shippingDueAt && !charged.has(order.id)) ? shippingDueWords(fresh) : null;
     await notifyBuyers(repository, orders, ({ shop }) => ({
       kind: dueNow ? 'payment_reminder' : 'lot_moved',
@@ -2070,7 +2071,7 @@ async function paymentReminder(request: HttpRequest, _context: InvocationContext
   if (own && own.length > REMINDER_TEXT_MAX) return error(400, 'invalid_text', `Keep it under ${REMINDER_TEXT_MAX} characters.`);
 
   const repository = await getRepository();
-  const found = await Promise.all(ids.map((id) => repository.getOrder(id)));
+  const found = await ordersAt(repository, ids);
   const orders = found.filter((order): order is Order => Boolean(order));
   if (orders.length !== ids.length) return error(404, 'not_found', 'No such order.');
   const [first] = orders;

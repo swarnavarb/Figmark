@@ -1,4 +1,5 @@
 import { createHash, randomBytes, scrypt, scryptSync, timingSafeEqual } from 'node:crypto';
+import { askOutside } from '../outside.js';
 
 /**
  * Password hashing for the mock auth provider only.
@@ -139,10 +140,9 @@ export async function isBreached(password: string): Promise<boolean> {
   const prefix = digest.slice(0, 5);
   const suffix = digest.slice(5);
   try {
-    const response = await fetch(`https://api.pwnedpasswords.com/range/${prefix}`, {
+    const response = await askOutside('pwnedpasswords', `https://api.pwnedpasswords.com/range/${prefix}`, {
       headers: { 'Add-Padding': 'true' },
-      signal: AbortSignal.timeout(2500),
-    });
+    }, 2500);
     if (!response.ok) return false;
     const body = await response.text();
     for (const line of body.split('\n')) {

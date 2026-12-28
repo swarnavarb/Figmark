@@ -14,6 +14,7 @@ import { actorName, gistOf, stars, toWhom, whose } from '../../../shared/notific
 import { notify } from './notify.js';
 import { messagesBlocked } from './message-routes.js';
 import { getAuthService } from '../auth/index.js';
+import { ordersAt } from '../data/batch.js';
 import { getRepository } from '../data/index.js';
 import { moderation } from '../moderation.js';
 import { joinedAt, worksFor } from '../crew.js';
@@ -25,6 +26,7 @@ import { GONE_STATUSES } from '../../../shared/customers.js';
 import { sellerTierOf, verifiedChecks } from '../../../shared/verification.js';
 import { getPhotoStore, ownPhotoName, ownPhotos } from '../storage/index.js';
 import { claimPhotos } from '../storage/release.js';
+import { logError } from '../log.js';
 
 /** The page a page-review request is about: `?side=store` or the person's own. */
 function sideOf(request: HttpRequest): 'store' | 'person' {
@@ -344,7 +346,7 @@ async function tradeReviews(request: HttpRequest, _context: InvocationContext) {
 
   const [authors, orders] = await Promise.all([
     repository.listUsersByIds([...new Set(visible.map((entry) => entry.authorId))]),
-    Promise.all(visible.map((entry) => repository.getOrder(entry.orderId))),
+    ordersAt(repository, visible.map((entry) => entry.orderId)),
   ]);
   // A review of a seller was written by a buyer, so their name opens their own
   // page - where their record as a buyer is - rather than any shop they run.
@@ -510,7 +512,7 @@ async function saveAbout(request: HttpRequest, _context: InvocationContext) {
   };
   record.updatedAt = now;
   await repository.updateUser(record);
-  if (name) await renameEverywhere(repository, record, before).catch((err: unknown) => console.error('Renaming old posts failed.', err));
+  if (name) await renameEverywhere(repository, record, before).catch((err: unknown) => logError('Renaming old posts failed', err));
   return json(200, { about: record.about });
 }
 

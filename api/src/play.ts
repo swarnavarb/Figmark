@@ -13,6 +13,7 @@ import { verifiedChecks } from '../../shared/verification.js';
 import { changeUser } from './change.js';
 import type { getRepository } from './data/index.js';
 import { notify, storeCrew } from './functions/notify.js';
+import { logError } from './log.js';
 
 /**
  * Settling the games posts run, and paying what they hand out.
@@ -76,7 +77,7 @@ async function rewardOne(repository: Repo, userId: string, given: Reward, credit
   try {
     return await reward(repository, userId, given, creditDays);
   } catch (err) {
-    console.error('A prize was not paid', given.credit?.id ?? given.badge?.id, err);
+    logError('A prize was not paid', err, { prize: given.credit?.id ?? given.badge?.id });
     return { credit: false, badge: false };
   }
 }

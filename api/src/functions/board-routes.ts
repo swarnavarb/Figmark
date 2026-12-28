@@ -8,6 +8,7 @@ import type { Listing, User } from '../../../shared/models.js';
 import { countsAsSale } from '../../../shared/orders.js';
 import { PERSON_FOLLOW, isPersonFollow } from '../../../shared/storefront.js';
 import { getAuthService } from '../auth/index.js';
+import { listingsAt } from '../data/batch.js';
 import { inBatches } from '../data/concurrency.js';
 import { getRepository } from '../data/index.js';
 import { error, handler, json } from './http.js';
@@ -77,6 +78,13 @@ async function activityOf(repository: Repo, member: User, boardId: string, listi
     }
     return onBoard.get(listingId)!;
   };
+  // Everything the count looks at, in one read rather than one after another.
+  const looked = [...new Set([
+    ...placed.map((order) => order.listingId), ...(member.collection ?? []).map((item) => item.listingId),
+    ...posts.flatMap((post) => post.listingId ?? []),
+  ])].filter((id) => !listings.has(id));
+  const read = listingsAt(repository, looked).catch((): (Listing | null)[] => []);
+  looked.forEach((id, at) => listings.set(id, read.then((rows) => rows[at] ?? null)));
   for (const order of placed) await check(order.listingId);
   const hobbyOrders = placed.filter((order) => onBoard.get(order.listingId));
   const delivered = hobbyOrders.filter((order) => order.status === 'delivered' && !order.buyerWonDispute).map(arrivedAt);
@@ -86,8 +94,9 @@ async function activityOf(repository: Repo, member: User, boardId: string, listi
     if (await check(item.listingId)) collected.push(item.addedAt);
   }
 
-  const reviews = (await Promise.all(hobbyOrders.map((order) => repository.listReviewsForOrder(order.id))))
-    .flat().filter((review) => review.authorId === member.id).map((review) => review.createdAt);
+  const hobbyIds = new Set(hobbyOrders.map((order) => order.id));
+  const reviews = hobbyIds.size === 0 ? [] : (await repository.listReviewsByAuthor(member.id))
+    .filter((review) => hobbyIds.has(review.orderId)).map((review) => review.createdAt);
 
   const postStamps: string[] = [];
   for (const post of posts) {

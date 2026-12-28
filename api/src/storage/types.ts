@@ -1,3 +1,5 @@
+import { isWebp } from './webp.js';
+
 export interface StorageStatus {
   backend: 'azure_blob' | 'memory';
   connected: boolean;
@@ -77,10 +79,13 @@ export interface PublicPhotoInfo {
 }
 
 /**
- * The small copy's name: `abc.jpg` keeps its thumbnail at `abc.t.jpg`. Kept
- * out of listings and removed with its photo, so it is never an orphan of its own.
+ * The small copy's name: `abc.jpg` keeps its thumbnail at `abc.t.jpg`,
+ * whatever kind of picture either is - the name is how the one is found from
+ * the other, and what it holds is said by its content type. Kept out of listings and removed with its photo, so it is never an orphan of its own.
  */
 export const thumbNameOf = (blobName: string) => blobName.replace(/\.[a-z]+$/i, '.t.jpg');
+/** What a small copy is made as (`thumbOf`): JPEG only where WebP could not be. */
+export const thumbType = (thumb: Uint8Array) => (isWebp(thumb) ? 'image/webp' : 'image/jpeg');
 export const isThumbName = (blobName: string) => /\.t\.jpg$/i.test(blobName);
 
 /** Which container a blob lives in: the public-read photos, or the private chat ones. */

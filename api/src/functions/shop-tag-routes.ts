@@ -4,6 +4,7 @@ import { isExpired } from '../../../shared/payments.js';
 import { countsAsSale, isCancelledLike } from '../../../shared/orders.js';
 import { affinity, cleanIdentity, shopMatchScore, tagFromSlug, tagKey } from '../../../shared/shop-tags.js';
 import { getAuthService } from '../auth/index.js';
+import { listingsAt } from '../data/batch.js';
 import { getRepository } from '../data/index.js';
 import { shopCard, shopIndex, type IndexedShop } from '../shop-identity.js';
 import { shopFor } from './insight-routes.js';
@@ -92,7 +93,7 @@ async function shopsForYou(request: HttpRequest, _context: InvocationContext) {
       ...recent(likes, 30).map((like) => ({ id: like.listingId, by: 1 })),
       ...recent(orders.filter((order) => !isCancelledLike(order.status)), 20).map((order) => ({ id: order.listingId, by: 2 })),
     ];
-    const listings = await Promise.all(ids.map((row) => repository.getListing(row.id).catch(() => null)));
+    const listings = await listingsAt(repository, ids.map((row) => row.id)).catch(() => []);
     listings.forEach((listing, at) => {
       if (listing) for (const key of keysOf(listing)) bump(key, ids[at]!.by);
     });

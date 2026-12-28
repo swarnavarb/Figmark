@@ -69,6 +69,9 @@ export function PurchasesPage() {
   const [paying, setPaying] = useState<ItemGroup | null>(null);
   const [peeking, setPeeking] = useState<ItemGroup | null>(null);
   const [cartCount, setCartCount] = useState(0);
+  // What arrived long ago is counted by the server and fetched only when asked for.
+  const [olderCount, setOlderCount] = useState(0);
+  const [allHistory, setAllHistory] = useState(false);
   const [services, setServices] = useState<{ requests: RequestRow[]; quotes: QuoteRow[] } | null>(null);
   // Null until asked, so an empty list is never shown before the answer comes back.
   const [waitlists, setWaitlists] = useState<MyWaitlistEntry[] | null>(null);
@@ -79,13 +82,15 @@ export function PurchasesPage() {
   const load = useCallback(async () => {
     try {
       setError(null);
-      const all = (await api.myItems()).groups;
+      const answer = await api.myItems(allHistory ? { history: 'all' } : {});
+      const all = answer.groups;
+      setOlderCount(answer.olderCount ?? 0);
       setGroups(placedOnly(all));
       setCartCount(cartOnly(all).length);
     } catch (err) {
       setError(err instanceof ApiRequestError ? err.message : 'Could not load your purchases.');
     }
-  }, []);
+  }, [allHistory]);
   useEffect(() => { void load(); }, [load]);
   // Pre-orders they joined the waitlist of: not orders yet, but theirs to follow.
   useEffect(() => {
@@ -210,9 +215,9 @@ export function PurchasesPage() {
           <h1 className="cartbox__title">My Purchases</h1>
           <p className="cartbox__lede">Everything you ordered or booked, and where it is.</p>
         </div>
-        {items.length > 0 && (
+        {items.length + olderCount > 0 && (
           <div className="cartbox__sum">
-            <span>{items.length} {items.length === 1 ? 'item' : 'items'}</span>
+            <span>{items.length + olderCount} {items.length + olderCount === 1 ? 'item' : 'items'}</span>
             {owedMinor > 0 && <b>{formatMoney(owedMinor, owing[0]?.currency)} due</b>}
           </div>
         )}
@@ -231,12 +236,12 @@ export function PurchasesPage() {
           before a waitlist or a service request shows up. */}
       {!groups || !services || !waitlists ? (
         !error && <SkelPurchases />
-      ) : groups.length === 0 && (hasServices || waits.length > 0) ? (
+      ) : groups.length === 0 && olderCount === 0 && (hasServices || waits.length > 0) ? (
         <div className="stack purch">
           {waitlistSection}
           {serviceSection}
         </div>
-      ) : groups.length === 0 ? (
+      ) : groups.length === 0 && olderCount === 0 ? (
         <EmptyState icon="🛍️" title="No purchases yet">
           Orders you pay for or book show up here.{' '}
           {cartCount > 0 ? <Link to="/cart">Finish what is in your cart →</Link> : <Link to="/">Go find something fun →</Link>}
@@ -313,6 +318,12 @@ export function PurchasesPage() {
                 <Link to="/me?tab=collection#ready" className="btn btn--quiet btn--block">🎁 Add them to your collection</Link>
               )}
             </section>
+          )}
+
+          {olderCount > 0 && (
+            <button type="button" className="btn btn--quiet btn--sm" onClick={() => setAllHistory(true)}>
+              Show {olderCount} older {olderCount === 1 ? 'purchase' : 'purchases'}
+            </button>
           )}
         </div>
       )}

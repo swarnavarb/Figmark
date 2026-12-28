@@ -49,6 +49,7 @@ import {
 import { asBuyerSees } from '../../../shared/fulfilment.js';
 import { DISPUTE_SUBJECT_LABELS, DISPUTE_TOPIC_LABELS, currentRound, reasonsFor } from '../../../shared/disputes.js';
 import { getAuthService } from '../auth/index.js';
+import { ordersAt } from '../data/batch.js';
 import { getRepository } from '../data/index.js';
 import { confirmReceived, openDisputeOn, settleDue } from '../delivery.js';
 import { compressPhotoAsync } from '../storage/compress.js';
@@ -1349,7 +1350,7 @@ async function payMore(request: HttpRequest, _context: InvocationContext) {
 
   const selected: Order[] = [];
   // Read together, then judged in the order they were asked for.
-  const read = await Promise.all(ids.map((id) => repository.getOrder(id)));
+  const read = await ordersAt(repository, ids);
   for (const order of read) {
     if (!order || order.buyerId !== user.id) return error(404, 'not_found', 'No such purchase of yours.');
     if (!payable(order)) {
@@ -2460,10 +2461,9 @@ async function pendingReviews(request: HttpRequest, _context: InvocationContext)
     && actionsFor(order, user.id).includes('confirm'));
   const releaseDays = toConfirm.length > 0 ? await autoReleaseDays(repository) : 0;
 
-  const listings = new Map<string, Awaited<ReturnType<typeof repository.getListing>>>();
-  for (const order of [...owed.map(({ order }) => order), ...toConfirm]) {
-    if (!listings.has(order.listingId)) listings.set(order.listingId, await repository.getListing(order.listingId));
-  }
+  const listings = new Map((await repository.listListingsByIds(
+    [...owed.map(({ order }) => order), ...toConfirm].map((order) => order.listingId),
+  )).map((listing) => [listing.id, listing]));
   const photoOf = (order: Order) =>
     listings.get(order.listingId)?.photos?.[0]?.thumbUrl ?? listings.get(order.listingId)?.photos?.[0]?.url ?? null;
   // Parcels with a forwarder: dispatched three days or more (or marked delivered by

@@ -36,6 +36,7 @@ import { isPaymentWayEmpty, orderMoney, rupees, upiProblem } from '../../../shar
 import { can } from '../../../shared/stores.js';
 import { getAuthService } from '../auth/index.js';
 import { ratingIsNews, ratingRefusal } from '../rating-guard.js';
+import { listingsAt } from '../data/batch.js';
 import { getRepository } from '../data/index.js';
 import { withOwners } from '../data/lot-owners.js';
 import { forwarderTookLot } from '../service-access.js';
@@ -63,6 +64,7 @@ import { ownPhotoName, ownPhotos } from '../storage/index.js';
 import { claimPhotos } from '../storage/release.js';
 import { REVIEW_PHOTO_MAX } from '../../../shared/models.js';
 import { money, text } from './fields.js';
+import { logError } from '../log.js';
 
 /**
  * Service stores: applying for one, running one, and the people it serves.
@@ -606,7 +608,7 @@ async function askAboutCopies(repository: Repo, owner: User, before: PortfolioPi
       await noteHabit(repository, owner.id, { kind: 'portfolio_copies', ref: `${piece.id}:${piece.url}`, detail: `The studio is ${profile.companyName}; the piece is "${piece.title || piece.caption || 'untitled'}".` });
     }
   } catch (err) {
-    console.error('Could not check a portfolio for copied photos:', err);
+    logError('Could not check a portfolio for copied photos', err);
   }
 }
 
@@ -923,7 +925,7 @@ async function artistAct(request: HttpRequest, _context: InvocationContext) {
     try {
       await step();
     } catch (err) {
-      console.error('A step after a commission moved did not finish', order.id, input.action, err);
+      logError('A step after a commission moved did not finish', err, { order: order.id, action: input.action });
     }
   }
   await notify(repository, [order.buyerId], {
@@ -1917,7 +1919,7 @@ async function crewLot(request: HttpRequest, _context: InvocationContext) {
   const route = routeOf(lot);
   /* The piece's picture, for the tiles: the listing's lead photo, the same
      one the buyer bought from. Read once per listing, not once per order. */
-  const listings = await Promise.all([...new Set(orders.map((order) => order.listingId))].map((id) => repository.getListing(id)));
+  const listings = await listingsAt(repository, [...new Set(orders.map((order) => order.listingId))]);
   const leadPhoto = new Map(listings.flatMap((listing) => {
     if (!listing) return [];
     const lead = listing.photos.find((photo) => photo.isPrimary) ?? listing.photos[0];
