@@ -556,4 +556,4 @@ a.discweek__row:active { transform: scale(0.99); }
 .deckhold { height: 400px; padding: 34px 0 66px; }
 .deckhold .skel, .labhold .skel { display: block; height: 100%; border-radius: var(--r-xl); }
 /* As tall as the Product DNA row, with its margins. */
-.labhold { height: 454px; margin: 8px 0; }
+.labhold { height: 517px; margin: 8px 0; }

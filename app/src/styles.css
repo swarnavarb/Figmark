@@ -9726,20 +9726,12 @@ button.wincard { width: 100%; font: inherit; text-align: left; cursor: pointer; 
   100% { opacity: 0; transform: translate(-6px, -340px) rotate(var(--r)); }
 }
 
-/* ── The lab: a strand turning over on the bench ──────────────────────── */
+/* ── The lab: beakers on a bench, the shelves behind out of focus ─────── */
 .story--lab {
   --tone: 103, 232, 249; --story-in: story-unzip;
   --story-bg: radial-gradient(80% 70% at 85% 10%, rgba(34, 211, 238, 0.2), transparent 60%), linear-gradient(180deg, #062A33 0%, #061C24 60%, #04131A 100%);
 }
 @keyframes story-unzip { from { opacity: 0; transform: perspective(600px) rotateY(-55deg) translateX(-14px); transform-origin: left center; } }
-@keyframes sc-turn { 0%, 100% { transform: scaleY(1); } 50% { transform: scaleY(-1); } }
-@keyframes sc-scan { 0% { opacity: 0; transform: translateY(20px); } 10%, 60% { opacity: 0.7; } 70%, 100% { opacity: 0; transform: translateY(300px); } }
-@keyframes sc-bubble {
-  0% { opacity: 0; transform: translate(0, 0); }
-  15% { opacity: 0.8; }
-  50% { transform: translate(6px, -110px); }
-  100% { opacity: 0; transform: translate(-4px, -230px); }
-}
 
 /* ── The treasure: one dive, on a loop ────────────────────────────────────
    Light plays on the surface; a diver swims down past a wreck to a chest in
@@ -9982,11 +9974,12 @@ button.wincard { width: 100%; font: inherit; text-align: left; cursor: pointer; 
   --hem-line-top: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 160 18' preserveAspectRatio='none'%3E%3Cpath d='M0 13.5 L9.9 8.9 L20.3 20.4 L32.7 8 L42.6 19.2 L52.8 6.5 L63.3 17.1 L71.8 7.6 L82 17.2 L92.8 6.6 L104.4 17.8 L112.4 6.1 L121.5 18.6 L129.4 7.3 L141.2 19.9 L152.3 7.6 L160 13.5' fill='none' stroke='%23FCD34D' stroke-width='1.6' stroke-linecap='round' stroke-linejoin='round' stroke-dasharray='5 3 9 3 3 3' vector-effect='non-scaling-stroke'/%3E%3C/svg%3E");
   --hem-line-bottom: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 160 18' preserveAspectRatio='none'%3E%3Cpath d='M0 4.5 L10.4 10.8 L20.1 -2.4 L30.6 9.5 L40.1 1 L48.6 11.4 L60.8 -2.2 L73 10.6 L84.4 -2.4 L95.2 10.8 L103.9 0.7 L112.2 10.1 L120.8 -1.7 L128.3 11.2 L139.4 0.7 L148.6 11 L160 4.5' fill='none' stroke='%23FCD34D' stroke-width='1.6' stroke-linecap='round' stroke-linejoin='round' stroke-dasharray='8 3 4 3' vector-effect='non-scaling-stroke'/%3E%3C/svg%3E");
 }
+/* The lab's edges are ruled, not cut: a steel shelf over it, the bench's front edge under it. */
 .story--lab {
-  --hem-top: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 160 18' preserveAspectRatio='none'%3E%3Cpath d='M0 9 L17.5 8 L33.4 9.4 L44.3 7.9 L56.2 8.8 L67 8.2 L77.4 8.4 L93.6 10.3 L105 9.8 L119.4 8.5 L132.8 10.1 L144.3 8.2 L160 9 L160 18 L0 18Z'/%3E%3C/svg%3E");
-  --hem-bottom: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 160 18' preserveAspectRatio='none'%3E%3Cpath d='M0 9 L13.1 8.8 L29.9 9.7 L45 8.7 L55.8 9.4 L73.6 9.1 L85.4 7.7 L97.5 9 L113.6 8.8 L126.2 8 L138.6 9.9 L149.2 10 L160 9 L160 0 L0 0Z'/%3E%3C/svg%3E");
-  --hem-line-top: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 160 18' preserveAspectRatio='none'%3E%3Cg fill='none' stroke='%2367E8F9' stroke-width='1.7' stroke-linecap='round' vector-effect='non-scaling-stroke'%3E%3Cpath d='M2.7 12.4 Q9.9 12.8 17.1 12.3'/%3E%3Cpath d='M24.9 14 Q29.3 14.1 33.6 13.8'/%3E%3Cpath d='M39.6 12 Q43.6 12.5 47.6 14'/%3E%3Cpath d='M54.5 13.7 Q59.2 13.1 63.8 13.2'/%3E%3Cpath d='M68.9 12.1 Q75.7 12.3 82.4 12.4'/%3E%3Cpath d='M89.9 12.5 Q96.2 12.7 102.4 13.9'/%3E%3Cpath d='M107 12.9 Q111.7 11.9 116.4 12'/%3E%3Cpath d='M122.2 12.2 Q128.3 13.1 134.4 12.7'/%3E%3Cpath d='M142.3 13.4 Q148.8 12.7 155.2 13.2'/%3E%3C/g%3E%3C/svg%3E");
-  --hem-line-bottom: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 160 18' preserveAspectRatio='none'%3E%3Cg fill='none' stroke='%2367E8F9' stroke-width='1.7' stroke-linecap='round' vector-effect='non-scaling-stroke'%3E%3Cpath d='M0.1 5.4 Q7.6 4.9 15.2 6'/%3E%3Cpath d='M22 5.5 Q27.6 6 33.3 4.6'/%3E%3Cpath d='M38.1 5.5 Q44 6.1 50 5.9'/%3E%3Cpath d='M57 5.9 Q64 5.6 71.1 4.7'/%3E%3Cpath d='M78.7 4.8 Q86.2 5.9 93.6 5.6'/%3E%3Cpath d='M100.1 4.7 Q106.4 5.2 112.7 5.2'/%3E%3Cpath d='M117.5 6.1 Q123.9 6.4 130.3 5.8'/%3E%3Cpath d='M136.1 5.2 Q142.9 5.6 149.7 4.9'/%3E%3C/g%3E%3C/svg%3E");
+  --hem-top: linear-gradient(180deg, transparent 8px, #000 9px);
+  --hem-bottom: linear-gradient(0deg, transparent 8px, #000 9px);
+  --hem-line-top: linear-gradient(180deg, transparent 9px, rgba(207, 238, 247, 0.5) 9px 10px, rgba(120, 160, 174, 0.35) 10px 13px, rgba(3, 12, 17, 0.7) 13px, transparent 18px);
+  --hem-line-bottom: linear-gradient(0deg, transparent 9px, rgba(3, 10, 14, 0.9) 9px 12px, rgba(150, 196, 210, 0.45) 12px 13px, transparent 13px);
 }
 .story--ocean {
   --hem-top: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 160 18' preserveAspectRatio='none'%3E%3Cpath d='M0 9 C10.6 5 24.7 5 35.2 9 C46.3 12.9 61.1 12.9 72.1 9 C84.6 4.7 101.2 4.7 113.7 9 C127.6 15.2 146.1 15.2 160 9 L160 18 L0 18Z'/%3E%3C/svg%3E");
