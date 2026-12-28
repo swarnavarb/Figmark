@@ -20,6 +20,7 @@ import { can } from '../../../shared/stores.js';
 import { acceptedPlace, unavailableReason } from './placement.js';
 import { notify } from './notify.js';
 import { proRefusal } from '../billing.js';
+import { bookFigures, bookLines, lineSteps, type BookLine } from '../profit-book.js';
 
 
 /** How many earlier versions of an item's costs are kept to step back to. */
@@ -67,33 +68,6 @@ function photoOf(listing: Listing | undefined): string | null {
 /** On sale right now. */
 const onSale = (listing: Listing) => listing.status === 'active' && !isExpired(listing);
 
-/**
- * The lines an order makes in the profit book: one, or - for pieces ticked
- * off one photo and checked out together - one per piece, each with its share
- * of the order's price, so two figures bought at once are costed apart.
- * `key` is what the line's own costs and book figures are kept under.
- */
-interface BookLine { key: string; pieceId: string | null; itemName: string; unitPriceMinor: number; quantity: number; share: number }
-
-const lineKey = (orderId: string, pieceId: string | null) => (pieceId ? `${orderId}~${pieceId}` : orderId);
-
-function bookLines(order: Order): BookLine[] {
-  const pieces = order.pieces ?? [];
-  if (pieces.length < 2) {
-    return [{ key: order.id, pieceId: null, itemName: order.itemName, unitPriceMinor: order.unitPriceMinor, quantity: order.quantity, share: 1 }];
-  }
-  const listed = pieces.reduce((sum, piece) => sum + piece.priceMinor, 0);
-  const whole = order.unitPriceMinor * order.quantity;
-  let left = whole;
-  return pieces.map((piece, at) => {
-    const share = listed > 0 ? piece.priceMinor / listed : 1 / pieces.length;
-    // The last piece takes what rounding leaves, so the lines add up to the order.
-    const price = at === pieces.length - 1 ? left : Math.round(whole * share);
-    left -= price;
-    return { key: lineKey(order.id, piece.id), pieceId: piece.id, itemName: piece.title, unitPriceMinor: price, quantity: 1, share };
-  });
-}
-
 /** Split a sum over an order's lines by their shares, to the paisa. */
 function shareOut(total: number, lines: BookLine[]): number[] {
   let left = total;
@@ -102,12 +76,6 @@ function shareOut(total: number, lines: BookLine[]): number[] {
     left -= part;
     return part;
   });
-}
-
-/** A line's selling price per unit and quantity as the profit book counts them: the seller's, else the order's. */
-function bookFigures(line: BookLine, listing: Listing | undefined): { unitPriceMinor: number; quantity: number } {
-  const own = listing?.orderBook?.[line.key];
-  return { unitPriceMinor: own?.unitPriceMinor ?? line.unitPriceMinor, quantity: own?.quantity ?? line.quantity };
 }
 
 /** The most a book figure may be: ₹1 crore a unit, 100,000 units. */
@@ -206,7 +174,7 @@ async function costs(request: HttpRequest, _context: InvocationContext) {
         /** Owed when the seller closed it unpaid: never coming, so off the profit. */
         writtenOffMinor: writtenOff[at]!,
         /** What one unit cost, step by step. A piece has only its own: the item's costs are for the whole photo. */
-        steps: own ?? (line.pieceId ? [] : listing?.costSheet?.steps ?? []),
+        steps: lineSteps(line, listing),
         /** The steps are this line's own, not the item's. */
         own: Boolean(own),
         /** The calculator the item's costs came from, for the sums of costs saved without them. */
@@ -330,7 +298,7 @@ async function saveOrderCostsBatch(request: HttpRequest, _context: InvocationCon
       const book = bookFigures(line, saved);
       rows.push({
         rowId: line.key, orderId: order.id, own: Boolean(own),
-        steps: own ?? (line.pieceId ? [] : saved.costSheet?.steps ?? []), ...book,
+        steps: lineSteps(line, saved), ...book,
       });
     }
   }

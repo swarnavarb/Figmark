@@ -598,6 +598,7 @@ function PowerSaleBuilderOpen() {
             attributes: own.attributes,
             condition: conditionTagFor(own.category, own.attributes) ?? 'MISB',
             shippingMinor: terms.shippingMinor,
+            shippingBands: terms.shippingBands,
             offers: terms.offers,
             priceMinor: Math.round(Number(item.price) * 100),
             listPriceMinor: Math.round(publicPrice(item) * 100),

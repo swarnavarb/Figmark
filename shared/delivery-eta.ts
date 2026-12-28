@@ -9,7 +9,7 @@
  * types a date it could quietly move.
  */
 import type { Order } from './models.js';
-import { isStopped } from './orders.js';
+import { countsAsSale, isStopped } from './orders.js';
 
 /** Days from the order being placed to the buyer receiving it in hand. */
 export interface DeliveryEta {
@@ -150,15 +150,17 @@ export function onTimeStats(orders: readonly Parameters<typeof punctuality>[0][]
 
 /**
  * Share of a shop's buyers who ordered more than once, 0-1, or null with too
- * few buyers to say. Only placed orders that were not turned down count.
+ * few buyers to say. Only orders that stayed sales count: not one called off,
+ * given back, or still waiting for the shop to say the money came.
  */
 export function repeatCustomerRate(
-  orders: readonly Pick<Order, 'buyerId' | 'status' | 'placedAt'>[],
+  orders: readonly (Pick<Order, 'buyerId' | 'status' | 'placedAt' | 'paymentStatus'>
+    & Partial<Pick<Order, 'accepted' | 'paymentClaim' | 'payments'>>)[],
   minimumBuyers = ON_TIME_MIN_ORDERS,
 ): number | null {
   const counts = new Map<string, number>();
   for (const order of orders) {
-    if (order.placedAt === null || order.status === 'rejected' || order.status === 'cancelled') continue;
+    if (!countsAsSale(order) || order.status === 'cancelled_reversed' || order.status === 'payment_reversal_pending') continue;
     counts.set(order.buyerId, (counts.get(order.buyerId) ?? 0) + 1);
   }
   if (counts.size < minimumBuyers) return null;

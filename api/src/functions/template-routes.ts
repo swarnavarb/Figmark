@@ -7,6 +7,7 @@ import { canJoinLot, filedStatus, isPlaced } from '../../../shared/orders.js';
 import type { Order, StageEvent } from '../../../shared/models.js';
 import { coarseStage, currentStepOf, itemStepOn, laneFlags, lotRefOf, lotTag, normaliseSteps, routeOf, ticksOf } from '../../../shared/routes.js';
 import type { PostTemplate, TemplateTerms } from '../../../shared/templates.js';
+import { shippingBandsProblem } from '../../../shared/shipping-bands.js';
 import { cleanOffers } from '../../../shared/offers.js';
 import { cleanTags } from '../../../shared/shop-tags.js';
 import { canonicalCategory, conditionTagFor, pruneAttributes } from '../../../shared/catalog.js';
@@ -91,6 +92,8 @@ function readTerms(raw: Partial<TemplateTerms> | null | undefined): TemplateTerm
   if (!raw || typeof raw !== 'object') return null;
   const whole = (value: unknown, min: number, max: number) =>
     Number.isFinite(Number(value)) ? Math.min(max, Math.max(min, Math.round(Number(value)))) : null;
+  const bands = Array.isArray(raw.shippingBands) && raw.shippingBands.length > 0 && !shippingBandsProblem(raw.shippingBands)
+    ? raw.shippingBands : null;
   return {
     quantityMode: raw.quantityMode === 'multiple' ? 'multiple' : 'fixed',
     quantity: whole(raw.quantity, 1, 9999) ?? 1,
@@ -101,7 +104,8 @@ function readTerms(raw: Partial<TemplateTerms> | null | undefined): TemplateTerm
     deliveryEta: cleanEta(raw.deliveryEta),
     // Offers are checked as they are on a listing, without a price to compare
     // against; the price is checked when an item is made from the template.
-    shippingMinor: raw.shippingMinor == null ? null : whole(raw.shippingMinor, 0, 10_000_000),
+    shippingMinor: bands ? bands[0]! : raw.shippingMinor == null ? null : whole(raw.shippingMinor, 0, 10_000_000),
+    shippingBands: bands,
     offers: cleanOffers(raw.offers).offers,
     affiliateMinor: raw.affiliateMinor == null ? null : whole(raw.affiliateMinor, 100, 100_000_000),
     affiliateOffMinor: raw.affiliateOffMinor == null ? null : whole(raw.affiliateOffMinor, 100, 100_000_000),
@@ -136,6 +140,9 @@ async function saveTemplate(request: HttpRequest, _context: InvocationContext) {
     const problem = cleanOffers(body.terms.offers).error;
     if (problem) return error(400, 'invalid_offer', problem);
   }
+
+  const bandsProblem = shippingBandsProblem(body.terms?.shippingBands);
+  if (bandsProblem) return error(400, 'invalid_shipping', bandsProblem);
 
   const repository = await getRepository();
   const shop = await listingShop(request, user.id, repository);

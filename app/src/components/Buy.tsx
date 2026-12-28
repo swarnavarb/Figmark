@@ -112,11 +112,15 @@ export function termsDraft(listing?: Partial<Terms & Pick<Listing, 'advancePerce
     shipping: listing?.shippingMinor == null ? 'unset' : listing.shippingMinor === 0 ? 'free' : 'paid',
     shippingFee: listing?.shippingMinor ? String(listing.shippingMinor / 100) : '',
     shippingMode: shippingModeOf(listing?.shippingBands),
-    shippingBands: listing?.shippingBands?.length && listing.shippingBands.length > 1
-      ? listing.shippingBands.map((band) => String(band / 100))
-      : bandStarter(listing?.shippingMinor),
+    shippingBands: bandsTyped(listing),
     offers: listing?.offers ?? [],
   };
+}
+
+/** The steps as the form holds them: those set, else a start from the per-piece fee. */
+function bandsTyped(from: { shippingMinor?: number | null; shippingBands?: number[] | null } | undefined): string[] {
+  const bands = from?.shippingBands ?? [];
+  return bands.length > 1 ? bands.map((band) => String(band / 100)) : bandStarter(from?.shippingMinor);
 }
 
 /** Three steps to start from: 1, 2, 3 or more - from a per-piece fee where there is one. */
@@ -156,6 +160,7 @@ export function termsToTemplate(draft: TermsDraft): TemplateTerms {
     limitedDays: draft.limited ? Math.max(1, Number(draft.days) || 7) : null,
     allowMultiple: false,
     shippingMinor: shippingMinorOf(draft),
+    shippingBands: shippingBandsOf(draft),
     offers: draft.offers,
     affiliateMinor: body.affiliateMinor,
     affiliateOffMinor: body.affiliateOffMinor,
@@ -179,7 +184,8 @@ export function termsFromTemplate(draft: TermsDraft, terms: TemplateTerms | null
     was: null,
     shipping: terms.shippingMinor == null ? 'unset' : terms.shippingMinor === 0 ? 'free' : 'paid',
     shippingFee: terms.shippingMinor ? String(terms.shippingMinor / 100) : '',
-    shippingMode: 'per_item',
+    shippingMode: shippingModeOf(terms.shippingBands),
+    shippingBands: bandsTyped(terms),
     offers: terms.offers ?? [],
     affiliate: terms.affiliateMinor != null,
     affiliateAmount: terms.affiliateMinor != null ? String(terms.affiliateMinor / 100) : draft.affiliateAmount,

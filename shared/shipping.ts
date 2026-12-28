@@ -120,16 +120,57 @@ export function addressProblems(input: AddressInput): Partial<Record<AddressFiel
   if (!state) out.state = 'Choose the state.';
   else if (!(INDIAN_STATES as readonly string[]).includes(state)) out.state = 'Choose the state from the list.';
   else if (!out.pincode) {
-    const fromPin = stateForPin(pincode);
-    if (fromPin && fromPin !== state) out.pincode = `This PIN code is in ${fromPin}, not ${state}. Check one or the other.`;
+    const states = statesForPin(pincode);
+    if (states.length > 0 && !(states as readonly string[]).includes(state)) {
+      out.pincode = `This PIN code is in ${states.length > 3 ? 'another part of India' : orList(states)}, not ${state}. Check one or the other.`;
+    }
   }
   return out;
 }
 
+const orList = (names: readonly string[]) => (names.length < 2 ? names.join('') : `${names.slice(0, -1).join(', ')} or ${names.at(-1)}`);
+
+const NORTH_EAST = ['Assam', 'Arunachal Pradesh', 'Meghalaya', 'Manipur', 'Mizoram', 'Nagaland', 'Tripura'] as const;
+
 /**
- * PIN codes by their first digits: the postal circle, and so the state. The
- * longest matching prefix wins, so the few places that share a circle with a
- * neighbour (Goa, Chandigarh, Sikkim, Puducherry...) come out right.
+ * Every state a PIN code's first two digits can be in. Circles were drawn for
+ * the post, not for state borders, and new states kept their old numbers: 24
+ * is Saharanpur in Uttar Pradesh and Haridwar in Uttarakhand, 39 is Vapi and
+ * Daman. An address is only refused for a state that is not here at all.
+ */
+const CIRCLE_STATES: Record<string, readonly (typeof INDIAN_STATES)[number][]> = {
+  '11': ['Delhi'], '12': ['Haryana'], '13': ['Haryana', 'Chandigarh'],
+  '14': ['Punjab', 'Chandigarh'], '15': ['Punjab'], '16': ['Punjab', 'Chandigarh', 'Haryana'],
+  '17': ['Himachal Pradesh'], '18': ['Jammu and Kashmir', 'Ladakh'], '19': ['Jammu and Kashmir', 'Ladakh'],
+  '20': ['Uttar Pradesh'], '21': ['Uttar Pradesh'], '22': ['Uttar Pradesh'], '23': ['Uttar Pradesh'],
+  '24': ['Uttar Pradesh', 'Uttarakhand'], '25': ['Uttar Pradesh'], '26': ['Uttar Pradesh', 'Uttarakhand'],
+  '27': ['Uttar Pradesh'], '28': ['Uttar Pradesh'],
+  '30': ['Rajasthan'], '31': ['Rajasthan'], '32': ['Rajasthan'], '33': ['Rajasthan'], '34': ['Rajasthan'],
+  '36': ['Gujarat', 'Dadra and Nagar Haveli and Daman and Diu'], '37': ['Gujarat'], '38': ['Gujarat'],
+  '39': ['Gujarat', 'Dadra and Nagar Haveli and Daman and Diu'],
+  '40': ['Maharashtra', 'Goa'], '41': ['Maharashtra'], '42': ['Maharashtra'], '43': ['Maharashtra'], '44': ['Maharashtra'],
+  '45': ['Madhya Pradesh'], '46': ['Madhya Pradesh'], '47': ['Madhya Pradesh'],
+  '48': ['Madhya Pradesh', 'Chhattisgarh'], '49': ['Chhattisgarh', 'Madhya Pradesh'],
+  '50': ['Telangana', 'Andhra Pradesh'], '51': ['Andhra Pradesh', 'Telangana'], '52': ['Andhra Pradesh', 'Telangana'],
+  '53': ['Andhra Pradesh', 'Telangana', 'Puducherry'],
+  '56': ['Karnataka'], '57': ['Karnataka'], '58': ['Karnataka'], '59': ['Karnataka'],
+  '60': ['Tamil Nadu', 'Puducherry'], '61': ['Tamil Nadu', 'Puducherry'], '62': ['Tamil Nadu'], '63': ['Tamil Nadu'], '64': ['Tamil Nadu'],
+  '67': ['Kerala', 'Puducherry'], '68': ['Kerala', 'Lakshadweep'], '69': ['Kerala'],
+  '70': ['West Bengal'], '71': ['West Bengal'], '72': ['West Bengal'], '73': ['West Bengal', 'Sikkim'],
+  '74': ['West Bengal', 'Andaman and Nicobar Islands'],
+  '75': ['Odisha'], '76': ['Odisha'], '77': ['Odisha'], '78': NORTH_EAST, '79': NORTH_EAST,
+  '80': ['Bihar'], '81': ['Bihar', 'Jharkhand'], '82': ['Jharkhand', 'Bihar'], '83': ['Jharkhand', 'Bihar'], '84': ['Bihar'], '85': ['Bihar'],
+};
+
+/** Every state a six-digit PIN code could be in; empty when the number says nothing. */
+export function statesForPin(pin: string): readonly (typeof INDIAN_STATES)[number][] {
+  return /^[1-9]\d{5}$/.test(pin) ? CIRCLE_STATES[pin.slice(0, 2)] ?? [] : [];
+}
+
+/**
+ * The likeliest state for a PIN code by its first digits, to fill the form in
+ * with. The longest matching prefix wins. A guess: near a border it can be the
+ * neighbour's, so nothing is refused on it (see `CIRCLE_STATES`).
  */
 const PIN_PREFIXES: Record<string, (typeof INDIAN_STATES)[number]> = {
   '11': 'Delhi',
@@ -138,26 +179,26 @@ const PIN_PREFIXES: Record<string, (typeof INDIAN_STATES)[number]> = {
   '17': 'Himachal Pradesh',
   '18': 'Jammu and Kashmir', '19': 'Jammu and Kashmir', '194': 'Ladakh',
   '20': 'Uttar Pradesh', '21': 'Uttar Pradesh', '22': 'Uttar Pradesh', '23': 'Uttar Pradesh', '24': 'Uttar Pradesh',
-  '246': 'Uttarakhand', '247': 'Uttarakhand', '248': 'Uttarakhand', '249': 'Uttarakhand',
-  '25': 'Uttar Pradesh', '26': 'Uttar Pradesh', '262': 'Uttarakhand', '263': 'Uttarakhand', '27': 'Uttar Pradesh', '28': 'Uttar Pradesh',
+  '2447': 'Uttarakhand', '246': 'Uttarakhand', '2467': 'Uttar Pradesh', '2476': 'Uttarakhand', '248': 'Uttarakhand', '249': 'Uttarakhand',
+  '25': 'Uttar Pradesh', '26': 'Uttar Pradesh', '2623': 'Uttarakhand', '2624': 'Uttarakhand', '2625': 'Uttarakhand', '263': 'Uttarakhand', '27': 'Uttar Pradesh', '28': 'Uttar Pradesh',
   '30': 'Rajasthan', '31': 'Rajasthan', '32': 'Rajasthan', '33': 'Rajasthan', '34': 'Rajasthan',
-  '36': 'Gujarat', '37': 'Gujarat', '38': 'Gujarat', '39': 'Gujarat', '396': 'Dadra and Nagar Haveli and Daman and Diu',
+  '36': 'Gujarat', '37': 'Gujarat', '38': 'Gujarat', '39': 'Gujarat', '3962': 'Dadra and Nagar Haveli and Daman and Diu',
   '40': 'Maharashtra', '403': 'Goa', '41': 'Maharashtra', '42': 'Maharashtra', '43': 'Maharashtra', '44': 'Maharashtra',
   '45': 'Madhya Pradesh', '46': 'Madhya Pradesh', '47': 'Madhya Pradesh', '48': 'Madhya Pradesh', '49': 'Chhattisgarh',
   '50': 'Telangana', '51': 'Andhra Pradesh', '52': 'Andhra Pradesh', '53': 'Andhra Pradesh',
   '56': 'Karnataka', '57': 'Karnataka', '58': 'Karnataka', '59': 'Karnataka',
-  '60': 'Tamil Nadu', '605': 'Puducherry', '609': 'Puducherry', '61': 'Tamil Nadu', '62': 'Tamil Nadu', '63': 'Tamil Nadu', '64': 'Tamil Nadu',
+  '60': 'Tamil Nadu', '6050': 'Puducherry', '6096': 'Puducherry', '61': 'Tamil Nadu', '62': 'Tamil Nadu', '63': 'Tamil Nadu', '64': 'Tamil Nadu',
   '67': 'Kerala', '68': 'Kerala', '6825': 'Lakshadweep', '69': 'Kerala',
   '70': 'West Bengal', '71': 'West Bengal', '72': 'West Bengal', '73': 'West Bengal', '737': 'Sikkim', '74': 'West Bengal',
   '744': 'Andaman and Nicobar Islands',
   '75': 'Odisha', '76': 'Odisha', '77': 'Odisha', '78': 'Assam',
   '790': 'Arunachal Pradesh', '791': 'Arunachal Pradesh', '792': 'Arunachal Pradesh', '793': 'Meghalaya', '794': 'Meghalaya',
   '795': 'Manipur', '796': 'Mizoram', '797': 'Nagaland', '798': 'Nagaland', '799': 'Tripura',
-  '80': 'Bihar', '81': 'Bihar', '813': 'Jharkhand', '814': 'Jharkhand', '815': 'Jharkhand', '816': 'Jharkhand',
-  '82': 'Jharkhand', '83': 'Jharkhand', '84': 'Bihar', '85': 'Bihar',
+  '80': 'Bihar', '81': 'Bihar', '814': 'Jharkhand', '815': 'Jharkhand', '816': 'Jharkhand',
+  '82': 'Jharkhand', '821': 'Bihar', '823': 'Bihar', '824': 'Bihar', '83': 'Jharkhand', '84': 'Bihar', '85': 'Bihar',
 };
 
-/** The state a six-digit PIN code belongs to, or null when it cannot be told from the number. */
+/** The state a six-digit PIN code most likely belongs to, or null when it cannot be told from the number. */
 export function stateForPin(pin: string): (typeof INDIAN_STATES)[number] | null {
   if (!/^[1-9]\d{5}$/.test(pin)) return null;
   for (let length = 4; length >= 2; length -= 1) {

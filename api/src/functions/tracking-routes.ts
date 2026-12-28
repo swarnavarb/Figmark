@@ -701,7 +701,7 @@ async function rerouteLot(repository: Repo, lot: Lot, next: LotRoute, userId: st
   /* Read before the lot changes, while it still says which items hold a
      place of their own rather than following the lot. */
   const orders = (await repository.listOrdersForLot(lot.id))
-    .filter((order) => !isCancelledLike(order.status) && order.status !== 'delivered');
+    .filter((order) => !isStopped(order.status) && order.status !== 'delivered');
   const updated = await repository.updateLot({
     ...lot,
     route: next,
@@ -802,7 +802,7 @@ async function applyRoute(request: HttpRequest, _context: InvocationContext) {
       const now = currentStepOf(lot);
       const after = reroutedStep(lot, next);
       const people = new Set((await repository.listOrdersForLot(lot.id))
-        .filter((order) => !isCancelledLike(order.status) && order.status !== 'delivered')
+        .filter((order) => !isStopped(order.status) && order.status !== 'delivered')
         .map((order) => order.buyerId)).size;
       return {
         lotId: lot.id,
@@ -934,7 +934,7 @@ async function closeLot(request: HttpRequest, _context: InvocationContext) {
     updatedAt: now,
   });
   const orders = (await repository.listOrdersForLot(lot.id))
-    .filter((order) => !isCancelledLike(order.status) && order.status !== 'delivered');
+    .filter((order) => !isStopped(order.status) && order.status !== 'delivered');
   if (closed) {
     await notifyBuyers(repository, orders, ({ items, shop }) => ({
       kind: 'lot_moved',
@@ -1010,7 +1010,7 @@ async function noteOnLot(request: HttpRequest, _context: InvocationContext) {
   });
 
   const orders = (await repository.listOrdersForLot(lot.id))
-    .filter((order) => !isCancelledLike(order.status));
+    .filter((order) => !isStopped(order.status));
 
   await notifyBuyers(repository, orders, ({ items, shop }) => ({
     kind: 'lot_moved',
@@ -1228,7 +1228,7 @@ async function myItems(request: HttpRequest, _context: InvocationContext) {
         repository.getLot(order.sellerId, order.lotId),
         /** How many people are in each lot, this buyer included: a box is shared. */
         repository.listOrdersForLot(order.lotId)
-          .then((everyone) => new Set(everyone.filter((row) => !isCancelledLike(row.status)).map((row) => row.buyerId)).size)
+          .then((everyone) => new Set(everyone.filter((row) => !isStopped(row.status)).map((row) => row.buyerId)).size)
           .catch(() => 1),
       ]);
       return { lotId: order.lotId, lot, people };
