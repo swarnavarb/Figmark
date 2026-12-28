@@ -37,6 +37,7 @@ import { NOT_RECEIVED_EXTRA_DAYS } from '../../../shared/orders.js';
 import { forgetPageStats, lanesOf } from './store-routes.js';
 import { messageFromServiceStore, messagesBlocked } from './message-routes.js';
 import { money, text } from './fields.js';
+import { logError } from '../log.js';
 
 /** "24 Dec", in India's time. */
 const shortDate = (iso: string) => new Date(iso).toLocaleDateString('en-IN', { day: 'numeric', month: 'short', timeZone: 'Asia/Kolkata' });
@@ -1104,7 +1105,7 @@ async function actOnRequest(request: HttpRequest, _context: InvocationContext) {
     try {
       await step();
     } catch (err) {
-      console.error('A step after a request moved did not finish', doc.id, action, err);
+      logError('A step after a request moved did not finish', err, { request: doc.id, action });
     }
   }
 

@@ -14,6 +14,7 @@ import { MockAuthProvider } from '../auth/mock-provider.js';
 import { aadhaarTestAllowed, testAadhaarQr } from '../verification/aadhaar-test.js';
 import { forgetIndex } from '../shop-identity.js';
 import { error, handler, json } from './http.js';
+import { logError } from '../log.js';
 
 /**
  * Verification: email by code, phone over WhatsApp, Aadhaar by its signed QR.
@@ -147,7 +148,7 @@ async function aadhaar(request: HttpRequest) {
   const before = [user.displayName, fullNameOf(user)];
   await verifyAadhaar(repository, user, String(body.qr ?? ''), body.consent === true);
   // Verified either way: an old post still under the name typed before is no reason to say it failed.
-  await renameEverywhere(repository, user, before).catch((err: unknown) => console.error('Renaming old posts failed.', err));
+  await renameEverywhere(repository, user, before).catch((err: unknown) => logError('Renaming old posts failed', err));
   return json(200, { status: statusOf(user) });
 }
 

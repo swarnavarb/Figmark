@@ -1,6 +1,7 @@
 import type { SiteContent } from '../../../shared/models.js';
 import { config, type EmailProviderConfig } from '../config.js';
 import type { Repository } from '../data/repository.js';
+import { logWarn } from '../log.js';
 
 /**
  * Sending an email through whichever free tier still has room today.
@@ -192,7 +193,7 @@ export async function sendEmail(repository: Repository, message: EmailMessage, n
   // The log is read by whoever runs the site and kept for weeks: the address is
   // masked, here and wherever a provider's reply quoted it back.
   const said = failures.map((failure) => failure.replace(EMAIL_PATTERN, maskEmail)).join('; ');
-  console.warn(`Email to ${maskEmail(message.to)} not sent: ${said || 'no provider configured'}`);
+  logWarn(`Email to ${maskEmail(message.to)} not sent: ${said || 'no provider configured'}`);
   throw new EmailUnavailableError(failures.join('; '));
 }
 

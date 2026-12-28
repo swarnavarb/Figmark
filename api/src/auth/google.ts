@@ -1,6 +1,7 @@
 import { createPublicKey, verify, type JsonWebKey, type KeyObject } from 'node:crypto';
 import { config } from '../config.js';
 import { AuthError } from './errors.js';
+import { logError } from '../log.js';
 
 /**
  * "Continue with Google": checking the ID token Google's button hands the page.
@@ -78,7 +79,7 @@ export async function verifyGoogleToken(credential: unknown): Promise<GoogleIden
   try {
     key = await googleKey(header.kid);
   } catch (err) {
-    console.error('Google sign-in: could not read Google\'s keys.', err);
+    logError('Google sign-in: could not read Google\'s keys.', err);
     throw new AuthError(503, 'google_unreachable', 'We could not reach Google just now. Please try again in a moment.');
   }
   if (!key || !verify('RSA-SHA256', Buffer.from(`${head}.${body}`), key, Buffer.from(signature, 'base64url'))) throw refused();

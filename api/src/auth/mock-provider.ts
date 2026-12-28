@@ -39,6 +39,7 @@ import { googleIdentifier } from '../data/memory-repository.js';
 import { forget, limited } from '../rate-limit.js';
 import { hashRecovery, matchStep, newRecoveryCodes, newSecret, otpauthUri } from './totp.js';
 import { VerificationError, passwordResetCodeIsRight, spendPasswordResetCode, startPasswordReset } from '../verification/index.js';
+import { logError } from '../log.js';
 
 /** Who a request turned out to be, and the session and account record that said so. */
 interface Resolution {
@@ -113,7 +114,7 @@ export class MockAuthProvider implements AuthService {
     if (this.sessionSecret) return;
     // The fix (set AUTH_SESSION_SECRET) is for an operator, and belongs in the
     // server log: whoever is at the sign-in form is told nothing about setup.
-    console.error('Sign-in is off: no session signing key. Set AUTH_SESSION_SECRET and restart.');
+    logError('Sign-in is off: no session signing key. Set AUTH_SESSION_SECRET and restart.');
     throw AuthError.signInUnavailable('Sign-in is temporarily unavailable. Please try again later.');
   }
 
@@ -307,11 +308,11 @@ export class MockAuthProvider implements AuthService {
     if (!user) {
       const status = this.repository.status();
       if (!status.connected) {
-        console.error(`Sign-in unavailable: the ${this.repository.backend} store is not reachable. ${status.detail}`);
+        logError(`Sign-in unavailable: the ${this.repository.backend} store is not reachable. ${status.detail}`);
         throw AuthError.signInUnavailable('Sign-in is temporarily unavailable. Please try again later.');
       }
       if (status.signInAccounts === 0) {
-        console.error(`Sign-in unavailable: the store holds no accounts. ${status.detail}`);
+        logError(`Sign-in unavailable: the store holds no accounts. ${status.detail}`);
         throw AuthError.signInUnavailable('Sign-in is temporarily unavailable. Please try again later.');
       }
     }

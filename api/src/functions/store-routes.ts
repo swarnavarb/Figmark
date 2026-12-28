@@ -61,6 +61,7 @@ import { ownPhotoName, ownPhotos } from '../storage/index.js';
 import { claimPhotos } from '../storage/release.js';
 import { REVIEW_PHOTO_MAX } from '../../../shared/models.js';
 import { money, text } from './fields.js';
+import { logError } from '../log.js';
 
 /**
  * Service stores: applying for one, running one, and the people it serves.
@@ -604,7 +605,7 @@ async function askAboutCopies(repository: Repo, owner: User, before: PortfolioPi
       await noteHabit(repository, owner.id, { kind: 'portfolio_copies', ref: `${piece.id}:${piece.url}`, detail: `The studio is ${profile.companyName}; the piece is "${piece.title || piece.caption || 'untitled'}".` });
     }
   } catch (err) {
-    console.error('Could not check a portfolio for copied photos:', err);
+    logError('Could not check a portfolio for copied photos', err);
   }
 }
 
@@ -913,7 +914,7 @@ async function artistAct(request: HttpRequest, _context: InvocationContext) {
     try {
       await step();
     } catch (err) {
-      console.error('A step after a commission moved did not finish', order.id, input.action, err);
+      logError('A step after a commission moved did not finish', err, { order: order.id, action: input.action });
     }
   }
   await notify(repository, [order.buyerId], {

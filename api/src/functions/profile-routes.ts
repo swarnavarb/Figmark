@@ -24,6 +24,7 @@ import { GONE_STATUSES } from '../../../shared/customers.js';
 import { sellerTierOf, verifiedChecks } from '../../../shared/verification.js';
 import { getPhotoStore, ownPhotoName, ownPhotos } from '../storage/index.js';
 import { claimPhotos } from '../storage/release.js';
+import { logError } from '../log.js';
 
 /** The page a page-review request is about: `?side=store` or the person's own. */
 function sideOf(request: HttpRequest): 'store' | 'person' {
@@ -502,7 +503,7 @@ async function saveAbout(request: HttpRequest, _context: InvocationContext) {
   };
   record.updatedAt = now;
   await repository.updateUser(record);
-  if (name) await renameEverywhere(repository, record, before).catch((err: unknown) => console.error('Renaming old posts failed.', err));
+  if (name) await renameEverywhere(repository, record, before).catch((err: unknown) => logError('Renaming old posts failed', err));
   return json(200, { about: record.about });
 }
 
