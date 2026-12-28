@@ -247,12 +247,17 @@ function forgetReads(): void {
  * if something actually asks.
  */
 const BOOT_PATHS = ['/auth/me', '/health', '/route-words', '/push/key', '/me/items', '/invite/me', '/quest/me', '/notifications', '/me/stores'];
-/** Paths primed from the bootstrap and not yet answered, with whether something has asked. */
+/** The shelves Home draws around its items, asked as one request (/api/home) rather than five. Spelled as each one's own read is. */
+const HOME_PATHS = ['/showcase/drops', '/showcase/lots', '/shops/for-you', '/service-search/forwarder?', '/service-search/artist'];
+type Answers = Record<string, { status: number; body: unknown }>;
+/** Paths primed from a request that carries several, and not yet answered, with whether something has asked. */
 const primed = new Map<string, { asked: boolean; settle: (answer: { status: number; body: unknown } | null) => void }>();
 
-export function primeStartupReads(): void {
+/** File each of `paths` as on its way, and answer them all from `url`. */
+function primeTogether(paths: string[], url: string, warm: boolean, missing: (path: string, carried: Answers) => Answers[string] | null = () => null): void {
   const at = Date.now();
-  for (const path of BOOT_PATHS) {
+  const mine: [string, { asked: boolean; settle: (answer: Answers[string] | null) => void }][] = [];
+  for (const path of paths) {
     let settle!: (answer: { status: number; body: unknown } | null) => void;
     const promise = new Promise<unknown>((resolve, reject) => {
       settle = (answer) => {
@@ -271,16 +276,14 @@ export function primeStartupReads(): void {
       if (reads.get(path)?.promise === promise) reads.delete(path);
     });
     remember(path, promise);
-    reads.set(path, { at, promise });
-    primed.set(path, { asked: false, settle });
+    reads.set(path, { at, promise, warm });
+    const entry = { asked: false, settle };
+    primed.set(path, entry);
+    mine.push([path, entry]);
   }
-  const finish = (answers: Record<string, { status: number; body: unknown }>) => {
-    // Nobody is signed in: the account's own reads can only be refused, so they are not sent.
-    const me = answers['/auth/me'];
-    const guest = Boolean(me && !(me.body as { user?: unknown } | null)?.user);
-    for (const [path, entry] of [...primed]) {
-      const answer = answers[path] ?? (guest && path.startsWith('/me/')
-        ? { status: 401, body: { error: 'unauthenticated', message: 'Sign in to continue.' } } : null);
+  const finish = (carried: Answers) => {
+    for (const [path, entry] of mine) {
+      const answer = carried[path] ?? missing(path, carried);
       if (answer || entry.asked) entry.settle(answer);
       else {
         // Nobody wanted it and it was not carried: forget it unanswered.
@@ -289,10 +292,30 @@ export function primeStartupReads(): void {
       }
     }
   };
-  void fetchOpening('/api/bootstrap', { credentials: 'same-origin' })
+  void fetchOpening(url, { credentials: 'same-origin' })
     .then((response) => (response.ok ? response.json() : { answers: {} }))
-    .then((body: { answers?: Record<string, { status: number; body: unknown }> }) => finish(body.answers ?? {}))
+    .then((body: { answers?: Answers }) => finish(body.answers ?? {}))
     .catch(() => finish({}));
+}
+
+export function primeStartupReads(): void {
+  // Nobody is signed in: the account's own reads can only be refused, so they are not sent.
+  primeTogether(BOOT_PATHS, '/api/bootstrap', false, (path, carried) => {
+    const me = carried['/auth/me'];
+    const guest = Boolean(me && !(me.body as { user?: unknown } | null)?.user);
+    return guest && path.startsWith('/me/')
+      ? { status: 401, body: { error: 'unauthenticated', message: 'Sign in to continue.' } } : null;
+  });
+}
+
+/** Start Home's shelves before its code has arrived, as warmReads does one at a time. Any already asked for stay as they are. */
+export function primeHomeReads(): void {
+  const now = Date.now();
+  const wanted = HOME_PATHS.filter((path) => {
+    const held = reads.get(path);
+    return !primed.has(path) && !(held && now - held.at < READ_TTL_MS);
+  });
+  if (wanted.length > 0) primeTogether(wanted, '/api/home', true);
 }
 
 /**
