@@ -376,15 +376,16 @@ def hops(t, legs, high=.10):
 
 
 # ---- the camera rolls -------------------------------------------------------
-def film(name, pose, seconds, actors, extra=(), knobs=(), strip=1.0, samples=22, scale=2.0, pad=(.35, .35), reach=None, still=None, before=None):
+def film(name, pose, seconds, actors, extra=(), knobs=(), strip=1.0, samples=22, scale=2.0, pad=(.35, .35), reach=None, still=None, before=None, bare=0):
     """
     What to do is on the command line:
       look 1.5,4       a few moments, the whole frame, small and quick
       strip 1.5,4      the same, only the part of the band that moves
       still            the whole band at the last moment: the picture that is there before, after, and instead
-      set              the strip with nobody in it
+      set              the strip with nobody in it, and nothing they move
       roll [from to]   every frame, but only as wide as the actors need: cut.py lays them over the set
     reach(t) -> (x0, x1) widens what is redrawn, for a light that moves.
+    bare is the moment whose light the empty set is seen in.
     """
     s = bpy.context.scene; tall = s['tall']
     out_ = os.environ.get('OUT', os.path.join(tempfile.gettempdir(), 'stories')); os.makedirs(f'{out_}/{name}', exist_ok=True)
@@ -408,9 +409,10 @@ def film(name, pose, seconds, actors, extra=(), knobs=(), strip=1.0, samples=22,
         for t in sys.argv[2].split(','): at_(float(t)); shoot(f'{out_}/{name}/{cmd}-{t}.png', 0, W if cmd == 'strip' else None)
     elif cmd == 'still': s.cycles.samples = samples * 5; at_(ends); shoot(f'{out_}/{name}/still.png')
     elif cmd == 'set':
-        s.cycles.samples = samples * 5; at_(0)
-        for a in actors:
-            for o in [a.root, *a.root.children_recursive]: o.hide_render = True
+        s.cycles.samples = samples * 5; at_(bare)
+        # What they carry goes too, or it would hang there without them all film long.
+        for r in [a.root for a in actors] + [e for e in extra if e.type != 'LIGHT']:
+            for o in [r, *r.children_recursive]: o.hide_render = True
         shoot(f'{out_}/{name}/set.png', 0, W)
     else:
         bpy.context.preferences.edit.keyframe_new_interpolation_type = 'LINEAR'

@@ -64,4 +64,4 @@ def pose(t):
     for o, a, rx, ry, w in roses:
         k = clamp((t - a) / .62); z = G + .02 + (1 - k) * (.9 - .1 * k) + .9 * k * (1 - k); b2 = .05 * hop(t, a + .62, a + .82)
         o.location = (rx + (1 - k) * w * .5, ry - (1 - k) * .9, z + b2 if t > a else -1); o.rotation_euler = (1.45 + (1 - k) * 7, .1, w * 2 + (1 - k) * 3)
-film('cast', pose, 13.5, [bot, chick], [spot, *(r[0] for r in roses)], [spot.data], strip=.68, reach=lambda t: (-2.9, 2.6) if t < 5.4 else (-1.6, 1.5))
+film('cast', pose, 13.5, [bot, chick], [spot, *(r[0] for r in roses)], [spot.data], strip=.68, reach=lambda t: (-2.9, 2.6) if t < 5.4 else (-1.6, 1.5), bare=13.5)
