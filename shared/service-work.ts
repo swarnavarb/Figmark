@@ -1183,6 +1183,28 @@ export function requestIsOpen(request: Pick<ServiceRequest, 'status'>): boolean 
   return !['delivered', 'declined', 'cancelled'].includes(request.status);
 }
 
+/** Requests added up, for a dashboard that is not sent every one of them. */
+export interface RequestTotals {
+  count: number;
+  delivered: number;
+  /** What was paid straight to the store. */
+  takenMinor: number;
+  stars: number;
+  rated: number;
+  /** Where to go on reading from, when there are more. */
+  next: string | null;
+}
+
+export function requestTotals(rows: readonly ServiceRequest[], next: string | null = null): RequestTotals {
+  const totals: RequestTotals = { count: rows.length, delivered: 0, takenMinor: 0, stars: 0, rated: 0, next };
+  for (const row of rows) {
+    if (row.status === 'delivered') totals.delivered += 1;
+    totals.takenMinor += (row.payment?.confirmedAt ? row.payment.amountMinor : 0) + requestPartsMinor(row);
+    if (row.review?.stars) { totals.stars += row.review.stars; totals.rated += 1; }
+  }
+  return totals;
+}
+
 /** A short reference, readable down a phone line. */
 export function requestNumber(kind: StoreKind): string {
   const letters = 'ABCDEFGHJKMNPQRSTUVWXYZ23456789';

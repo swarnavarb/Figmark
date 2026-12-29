@@ -3,7 +3,7 @@ import { takePieces } from '../../../shared/pieces.js';
 import { blockedByHold, pruneHolds } from '../../../shared/stock-holds.js';
 import { StaleWriteError } from './concurrency.js';
 import { isPersonFollow, personFollowId } from '../../../shared/storefront.js';
-import type { CustomQuote, ServiceRequest, ServiceWorkDoc } from '../../../shared/service-work.js';
+import { requestIsOpen, type CustomQuote, type ServiceRequest, type ServiceWorkDoc } from '../../../shared/service-work.js';
 import { AWAITING_LOT_ID } from '../../../shared/fulfilment.js';
 import { isCancelledLike, isPlaced } from '../../../shared/orders.js';
 import { ROUTE_TEMPLATES, stepForStage, type TrackingRoute } from '../../../shared/routes.js';
@@ -890,7 +890,7 @@ export class MemoryRepository implements Repository {
   private readonly serviceWork = new Map<string, ServiceWorkDoc>();
   private serviceKey = (storeId: string, id: string) => `${storeId}|${id}`;
 
-  async listServiceWork<T extends ServiceWorkDoc>(storeId: string, type: T['type'], limit = 500): Promise<T[]> {
+  async listServiceWork<T extends ServiceWorkDoc>(storeId: string, type: T['type'], limit?: number): Promise<T[]> {
     return [...this.serviceWork.values()]
       .filter((doc) => doc.storeId === storeId && doc.type === type)
       .sort((a, b) => b.createdAt.localeCompare(a.createdAt))
@@ -953,10 +953,11 @@ export class MemoryRepository implements Repository {
   }
 
   async listServiceRequestsAssignedTo(userId: string): Promise<ServiceRequest[]> {
+    let finished = 0;
     return [...this.serviceWork.values()]
       .filter((doc): doc is ServiceRequest => doc.type === 'request' && doc.assigneeId === userId)
       .sort((a, b) => b.updatedAt.localeCompare(a.updatedAt))
-      .slice(0, 100)
+      .filter((doc) => requestIsOpen(doc) || (finished += 1) <= 100)
       .map((doc) => structuredClone(doc));
   }
 

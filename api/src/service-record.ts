@@ -47,11 +47,11 @@ export async function serviceRecord(repository: Repo, owner: User, kind: StoreKi
   const key = storeKey(kind, owner.id);
   const store = storeOf(owner, kind)!;
   const [requests, chats, quotes, lots, follows, followers, pageReviews, lotsCarried, commissionOrders] = await Promise.all([
-    repository.listServiceWork<ServiceRequest>(key, 'request', 2000),
+    repository.listServiceWork<ServiceRequest>(key, 'request'),
     repository.listServiceWork<ChannelMessage>(key, 'chat', 1000).catch(() => [] as ChannelMessage[]),
-    kind === 'forwarder' ? repository.listServiceWork<CustomQuote>(key, 'quote', 1000).catch(() => [] as CustomQuote[]) : Promise.resolve([] as CustomQuote[]),
-    kind === 'forwarder' ? repository.listServiceWork<ParcelLot>(key, 'parcel_lot', 1000).catch(() => [] as ParcelLot[]) : Promise.resolve([] as ParcelLot[]),
-    repository.listServiceWork<StoreFollow>(key, 'follow', 2000).catch(() => [] as StoreFollow[]),
+    kind === 'forwarder' ? repository.listServiceWork<CustomQuote>(key, 'quote').catch(() => [] as CustomQuote[]) : Promise.resolve([] as CustomQuote[]),
+    kind === 'forwarder' ? repository.listServiceWork<ParcelLot>(key, 'parcel_lot').catch(() => [] as ParcelLot[]) : Promise.resolve([] as ParcelLot[]),
+    repository.listServiceWork<StoreFollow>(key, 'follow').catch(() => [] as StoreFollow[]),
     repository.countServiceFollowers(key),
     repository.listStoreReviews(pageReviewSubject(kind, owner.id)),
     kind === 'forwarder'

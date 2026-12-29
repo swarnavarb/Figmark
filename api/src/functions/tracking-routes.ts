@@ -6,7 +6,7 @@ import { AWAITING_LOT_ID, DIRECT_LOT_ID, LOT_CLOSED_MESSAGE, asBuyerSees, inLot,
 import type { Listing, Lot, Order, StageEvent, User } from '../../../shared/models.js';
 import { acceptedPlace, preOrderBlock, repriceCheckout, unavailableReason } from './placement.js';
 import {
-  BUILT_IN_ROUTE, coarseStage, currentStepOf, learnedStepDays, lotNo, lotNumberFrom, lotRefOf, lotTag, itemStepOn, lotEndIndex, lotOffset, normaliseSteps, renderStepText, routeJoinsLot, routeOf, sameSteps, stepForStage, stepId, type LotRoute, type StageIcon, type StepAssignee, type StepSide, type StepTrigger, type TrackingRoute, ticksOf
+  BUILT_IN_ROUTE, ROUTE_NAME_MAX, ROUTE_STEPS_MAX, STEP_NAME_MAX, STEP_TEXT_MAX, coarseStage, currentStepOf, learnedStepDays, lotNo, lotNumberFrom, lotRefOf, lotTag, itemStepOn, lotEndIndex, lotOffset, normaliseSteps, renderStepText, routeJoinsLot, routeOf, sameSteps, stepForStage, stepId, type LotRoute, type StageIcon, type StepAssignee, type StepSide, type StepTrigger, type TrackingRoute, ticksOf
 } from '../../../shared/routes.js';
 import { actionsFor, canJoinLot, filedStatus, isCancelledLike, isStopped, shippingOwedMinor, shippingToComeMinor, travellingStatus } from '../../../shared/orders.js';
 import { creditIsLive, isMultiple, methodOf, orderMoney } from '../../../shared/payments.js';
@@ -45,13 +45,7 @@ import { shopDays } from '../step-days.js';
 
 type Repo = Awaited<ReturnType<typeof getRepository>>;
 
-/* Longest words a person can store on a route or a lot's timeline. Every
-   lot carries a copy of its route and its whole history in one document,
-   and each note goes out as a push notice, so none of it is left unbounded. */
-const ROUTE_NAME_MAX = 80;
-const ROUTE_STEPS_MAX = 40;
-const STEP_NAME_MAX = 120;
-const STEP_TEXT_MAX = 500;
+/* How long the words of a route may be is in shared/routes.ts. */
 const NOTE_MAX = 1000;
 const TRACKING_ID_MAX = 80;
 const SHIPPER_MAX = 80;

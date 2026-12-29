@@ -66,8 +66,8 @@ async function exportMine(request: HttpRequest, _context: InvocationContext) {
     repository.listServiceQuotesFor(user.id),
     // The job is the artist's; the rest of that order is between its buyer and the shop.
     repository.listOrdersCommissionedFrom(user.id).then((rows) => rows.map((order) => ({ orderId: order.id, itemName: order.itemName, job: order.artistJob }))),
-    Promise.all(kinds.map((kind) => repository.listServiceWork<ServiceRequest>(storeKey(kind, user.id), 'request', 10_000))).then((rows) => rows.flat()),
-    Promise.all(kinds.map((kind) => repository.listServiceWork<CustomQuote>(storeKey(kind, user.id), 'quote', 10_000))).then((rows) => rows.flat()),
+    Promise.all(kinds.map((kind) => repository.listServiceWork<ServiceRequest>(storeKey(kind, user.id), 'request'))).then((rows) => rows.flat()),
+    Promise.all(kinds.map((kind) => repository.listServiceWork<CustomQuote>(storeKey(kind, user.id), 'quote'))).then((rows) => rows.flat()),
   ]);
 
   const body = {

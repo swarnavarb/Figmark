@@ -20,7 +20,7 @@ import {
 } from '../api';
 import {
   BATTERY_RULE_LABELS, PARCEL_TAGS, parcelBatteryText, parcelItemsText, parcelItemsValueMinor, PARCEL_TAG_LABELS, parcelTag, QUOTE_MAX_DAYS, LOT_STAGE_LABELS, addressLine, canJoinLot, coverOwedMinor, coverToReturnMinor, deliveryOf, lotStageLabel, requestIsOpen, type LotStage, type ParcelLotView, type ParcelTag, type ServiceRequest,
-  requestLeftMinor, requestPartsMinor,
+  requestLeftMinor, requestTotals, type RequestTotals,
 } from '@shared/service-work';
 import type { BatteryRule } from '@shared/models';
 import type { InsightRow, StoreInsights } from '@shared/service-insights';
@@ -73,7 +73,9 @@ export function StoreConsolePage() {
   const [console, setConsole] = useState<StoreConsole | null>(null);
   const [work, setWork] = useState<StoreWork | null>(null);
   const [parcelLots, setParcelLots] = useState<ParcelLotView[]>([]);
-  const [requests, setRequests] = useState<{ requests: RequestRow[]; team: TeamRow[] } | null>(null);
+  const [requests, setRequests] = useState<{ requests: RequestRow[]; rest: RequestTotals; team: TeamRow[] } | null>(null);
+  /** A finished request a link points at, from before the ones loaded. */
+  const [older, setOlder] = useState<RequestRow | null>(null);
   const [error, setError] = useState<string | null>(null);
 
   const load = useCallback(async () => {
@@ -106,6 +108,26 @@ export function StoreConsolePage() {
     setRequests(direct);
     setParcelLots(own.lots);
   }, [kind, ownerId]);
+
+  /** The next finished requests, added below the ones already here. */
+  const loadOlder = useCallback(async () => {
+    if (!kind || !requests?.rest.next) return;
+    const more = await api.storeRequests(kind, ownerId, requests.rest.next);
+    setRequests((current) => {
+      if (!current) return current;
+      const have = new Set(current.requests.map((row) => row.request.id));
+      return { ...current, rest: more.rest, requests: [...current.requests, ...more.requests.filter((row) => !have.has(row.request.id))] };
+    });
+  }, [kind, ownerId, requests]);
+
+  const focus = tab === 'requests' ? params.get('r') : null;
+  const missing = focus && requests && requests.rest.count > 0 && older?.request.id !== focus
+    && !requests.requests.some((row) => row.request.id === focus) ? focus : null;
+  useEffect(() => {
+    if (!missing || !kind) return;
+    void api.serviceRequest(kind, ownerId, missing)
+      .then((view) => setOlder({ request: view.request, actions: view.actions, due: view.due })).catch(() => undefined);
+  }, [missing, kind, ownerId]);
 
   // Weights and stages change on the Parcels tab; the lots are read again whenever they are opened.
   useEffect(() => {
@@ -192,11 +214,12 @@ export function StoreConsolePage() {
 
       {error && <ErrorNotice message={error} />}
 
-      {(tab === 'overview' || tab === 'coach') && <Overview kind={kind} console={console} work={work} requests={requests?.requests ?? []} onGo={go} />}
+      {(tab === 'overview' || tab === 'coach') && <Overview kind={kind} console={console} work={work} requests={requests?.requests ?? []} rest={requests?.rest ?? null} onGo={go} />}
       {tab === 'requests' && !requests && live && <Working label="Loading parcels" />}
       {tab === 'work' && !work && live && <Working label="Loading lots" />}
       {tab === 'requests' && requests && (
-        <RequestsBoard kind={kind} as={console.handle} ownerId={ownerId} lots={parcelLots} onReload={reloadLots} rows={requests.requests} team={requests.team} focus={params.get('r')} startLinking={params.get('link') === '1'}
+        <RequestsBoard kind={kind} as={console.handle} ownerId={ownerId} lots={parcelLots} onReload={reloadLots} rows={older && !requests.requests.some((row) => row.request.id === older.request.id) ? [...requests.requests, older] : requests.requests}
+          rest={requests.rest.count} onOlder={loadOlder} team={requests.team} focus={params.get('r')} startLinking={params.get('link') === '1'}
           onChanged={(next) => setRequests((current) => current ? {
             ...current, requests: current.requests.some((row) => row.request.id === next.request.id)
               ? current.requests.map((row) => (row.request.id === next.request.id ? next : row))
@@ -382,7 +405,7 @@ function InsightsPanel({ kind, ownerId }: { kind: StoreKind; ownerId: string }) 
 
 /* ── Overview ────────────────────────────────────────────────────────── */
 
-function Overview({ kind, console, work, requests, onGo }: { kind: StoreKind; console: StoreConsole; work: StoreWork | null; requests: RequestRow[]; onGo: (tab: Tab) => void }) {
+function Overview({ kind, console, work, requests, rest, onGo }: { kind: StoreKind; console: StoreConsole; work: StoreWork | null; requests: RequestRow[]; rest: RequestTotals | null; onGo: (tab: Tab) => void }) {
   const store = console.store;
   const history = store.application?.history ?? [];
   const decision = [...history].reverse().find((event) => event.status !== 'pending');
@@ -409,6 +432,9 @@ function Overview({ kind, console, work, requests, onGo }: { kind: StoreKind; co
 
   const fresh = requests.filter((row) => row.request.status === 'submitted' || row.request.status === 'booked').length;
   const toConfirm = requests.filter((row) => row.actions.includes('confirm_payment')).length;
+  // The requests here, and the finished ones that were not sent.
+  const totals = requestTotals(requests.map((row) => row.request));
+  const [stars, rated] = [totals.stars + (rest?.stars ?? 0), totals.rated + (rest?.rated ?? 0)];
   const direct = (
     <>
       {(fresh > 0 || toConfirm > 0) && (
@@ -421,12 +447,9 @@ function Overview({ kind, console, work, requests, onGo }: { kind: StoreKind; co
       )}
       <div className="sc-stats">
         <StatTile value={requests.filter((row) => requestIsOpen(row.request) && !['submitted', 'booked'].includes(row.request.status)).length} label="Requests on" tone="accent" />
-        <StatTile value={requests.filter((row) => row.request.status === 'delivered').length} label="Delivered" tone="ok" />
-        <StatTile value={formatMoney(requests.reduce((sum, { request }) => sum + (request.payment?.confirmedAt ? request.payment.amountMinor : 0) + requestPartsMinor(request), 0))} label="Taken direct" />
-        <StatTile value={(() => {
-          const rated = requests.map((row) => row.request.review?.stars).filter((stars): stars is number => Boolean(stars));
-          return rated.length ? `★ ${(rated.reduce((a, b) => a + b, 0) / rated.length).toFixed(1)}` : '—';
-        })()} label="Rating" />
+        <StatTile value={totals.delivered + (rest?.delivered ?? 0)} label="Delivered" tone="ok" />
+        <StatTile value={formatMoney(totals.takenMinor + (rest?.takenMinor ?? 0))} label="Taken direct" />
+        <StatTile value={rated > 0 ? `★ ${(stars / rated).toFixed(1)}` : '—'} label="Rating" />
       </div>
     </>
   );
@@ -500,13 +523,17 @@ function Glance({ title, value, onClick }: { title: string; value: ReactNode; on
  * board the whole team works from. Grouped by who has to move next, so the
  * top of the list is always the work.
  */
-function RequestsBoard({ kind, as, ownerId, lots, onReload, rows, team, focus, startLinking, onChanged }: {
-  kind: StoreKind; as: string | null; ownerId: string; lots: ParcelLotView[]; onReload: () => Promise<void>; rows: RequestRow[]; team: TeamRow[]; focus: string | null; startLinking: boolean; onChanged: (row: RequestRow) => void;
+function RequestsBoard({ kind, as, ownerId, lots, onReload, rows, rest, onOlder, team, focus, startLinking, onChanged }: {
+  kind: StoreKind; as: string | null; ownerId: string; lots: ParcelLotView[]; onReload: () => Promise<void>; rows: RequestRow[]; /** Finished requests not loaded yet. */ rest: number; onOlder: () => Promise<void>; team: TeamRow[]; focus: string | null; startLinking: boolean; onChanged: (row: RequestRow) => void;
 }) {
   // A payment link just made opens; a parcel picked from a lot is only pointed at.
   const [open, setOpen] = useState<string | null>(() => (rows.some((row) => row.request.id === focus && (row.request.origin === 'link' || row.actions.includes('send_refund'))) ? focus : null));
   const [flash, setFlash] = useState<string | null>(null);
   const pointed = useRef<string | null>(null);
+  const [view, setView] = useState<'active' | 'completed'>(() => {
+    const target = rows.find((row) => row.request.id === focus);
+    return target && !requestIsOpen(target.request) ? 'completed' : 'active';
+  });
   // Arriving from a lot: bring that parcel into view, still closed, and make it glow for a moment.
   useEffect(() => {
     if (!focus || pointed.current === focus) return;
@@ -517,7 +544,7 @@ function RequestsBoard({ kind, as, ownerId, lots, onReload, rows, team, focus, s
     setFlash(focus);
     const done = window.setTimeout(() => setFlash(null), 2600);
     return () => window.clearTimeout(done);
-  }, [focus, rows.length]);
+  }, [focus, rows.length, view]);
   const [filter, setFilter] = useState<'all' | 'mine'>('all');
   const [linking, setLinking] = useState(startLinking);
   const { user } = useSession();
@@ -531,10 +558,10 @@ function RequestsBoard({ kind, as, ownerId, lots, onReload, rows, team, focus, s
     && (!needle || awbOf(row.request).toLowerCase().replace(/\s+/g, '').includes(needle) || row.request.number.toLowerCase().includes(needle)));
   // A forwarder's parcels are either still moving or done; only the moving ones can go in a lot.
   const forwarder = kind === 'forwarder';
-  const [view, setView] = useState<'active' | 'completed'>(() => {
-    const target = rows.find((row) => row.request.id === focus);
-    return target && !requestIsOpen(target.request) ? 'completed' : 'active';
-  });
+  // One from before the ones loaded arrives after the board is drawn: turn to the side it is on.
+  const late = rows.find((row) => row.request.id === focus);
+  const lateDone = Boolean(late && !requestIsOpen(late.request));
+  useEffect(() => { if (lateDone && pointed.current !== focus) setView('completed'); }, [lateDone, focus]);
   const [picked, setPicked] = useState<string[]>([]);
   // Nothing has a tick box until "Add to a lot" is pressed.
   const [picking, setPicking] = useState(false);
@@ -564,7 +591,7 @@ function RequestsBoard({ kind, as, ownerId, lots, onReload, rows, team, focus, s
         <div className="sc-desk">
           <div className="sc-desk__top">
             <SegPill label="Parcels" value={view} onChange={setView}
-              options={[{ id: 'active', label: 'Active', count: activeCount }, { id: 'completed', label: 'Completed', count: rows.length - activeCount }]} />
+              options={[{ id: 'active', label: 'Active', count: activeCount }, { id: 'completed', label: 'Completed', count: rows.length - activeCount + rest }]} />
             <SegPill label="Whose" value={filter} onChange={setFilter}
               options={[{ id: 'all', label: 'Everyone’s' }, { id: 'mine', label: 'Mine' }]} />
           </div>
@@ -600,7 +627,9 @@ function RequestsBoard({ kind, as, ownerId, lots, onReload, rows, team, focus, s
           </div>
         </div>
       )}
-      {needle && visible.length === 0 && <p className="faint">Nothing with that tracking number. Check the label, or message the customer.</p>}
+      {needle && visible.length === 0 && (
+        <p className="faint">{rest > 0 ? 'Not among the ones loaded. It may be older: load more below.' : 'Nothing with that tracking number. Check the label, or message the customer.'}</p>
+      )}
       {linking && !forwarder && <PaymentLinkForm kind={kind} ownerId={ownerId} onMade={(row) => { onChanged(row); setLinking(false); setOpen(row.request.id); }} />}
       {rows.length === 0 && !linking && (
         <EmptyState icon={<Icon name={kind === 'forwarder' ? 'plane' : 'spark'} size={26} />} title="No requests yet">
@@ -665,6 +694,27 @@ function RequestsBoard({ kind, as, ownerId, lots, onReload, rows, team, focus, s
           ))}
         </section>
       ))}
+      {rest > 0 && (!forwarder || view === 'completed' || needle) && <OlderButton rest={rest} onOlder={onOlder} />}
+    </div>
+  );
+}
+
+/** Finished requests from before the ones loaded, a page at a time. */
+function OlderButton({ rest, onOlder }: { rest: number; onOlder: () => Promise<void> }) {
+  const [busy, setBusy] = useState(false);
+  const [failed, setFailed] = useState(false);
+  async function load() {
+    setBusy(true);
+    setFailed(false);
+    await onOlder().catch(() => setFailed(true));
+    setBusy(false);
+  }
+  return (
+    <div className="stack" style={{ justifyItems: 'center' }}>
+      <button type="button" className="btn btn--ghost btn--sm" disabled={busy} onClick={() => void load()}>
+        {busy && <Spinner size={14} />} Load older finished ones ({rest.toLocaleString('en-IN')} more)
+      </button>
+      {failed && <span className="sc-req__err">Those did not load. Try again.</span>}
     </div>
   );
 }

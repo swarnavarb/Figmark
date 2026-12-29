@@ -121,7 +121,7 @@
 .meter.is-hot .meter__fill { background: linear-gradient(135deg, var(--coral), var(--warn)); }
 .meter.is-full .meter__fill { background: var(--grad-play); }
 /* Dashed: they are in, but they have not paid. The bar says the same thing. */
-.lp__title { margin: 0; font-family: var(--display); font-size: clamp(26px, 4vw, 38px); line-height: 1.1; letter-spacing: -0.02em; }
+.lp__title { margin: 0; overflow-wrap: anywhere; font-family: var(--display); font-size: clamp(26px, 4vw, 38px); line-height: 1.1; letter-spacing: -0.02em; }
 .buybox__price { font-family: var(--display); font-size: calc(30px * var(--text-scale)); font-weight: var(--w-bold); letter-spacing: -0.03em; line-height: 1; }
 .buybox__was { font-size: var(--t-md); font-weight: var(--w-medium); color: var(--text-faint); letter-spacing: 0; }
 .buybox__buy:active:not(:disabled) { transform: scale(0.97); }
