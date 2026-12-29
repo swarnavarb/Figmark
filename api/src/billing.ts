@@ -13,7 +13,9 @@ import { orderMoney, rupees } from '../../shared/payments.js';
 import { STORE_KINDS, storeOf } from '../../shared/service-stores.js';
 import { requestPartsMinor, storeKey, type ServiceRequest } from '../../shared/service-work.js';
 import { addChunked, changeChunked, readChunked, type ChunkedList } from './chunked.js';
+import { changeOrder } from './change.js';
 import { StaleWriteError } from './data/concurrency.js';
+import { alone } from './log.js';
 import type { getRepository } from './data/index.js';
 import { mapLimit } from './data/lot-view.js';
 import { holdItems } from './suspension.js';
@@ -373,11 +375,15 @@ export async function settleFees(
  */
 export async function recordEarning(
   repository: Repo,
-  entry: { kind: 'platform' | 'pro'; payerId: string; amountMinor: number; gstMinor: number; reference: string; gatewayRef: string },
+  entry: {
+    kind: 'platform' | 'pro'; payerId: string; amountMinor: number; gstMinor: number; reference: string; gatewayRef: string;
+    /** For an earning that may be written twice: the same id on the same day is one entry. */
+    id?: string; paidAt?: string;
+  },
 ): Promise<void> {
-  const paidAt = new Date().toISOString();
+  const paidAt = entry.paidAt ?? new Date().toISOString();
   await recordLedgerEntry(repository, {
-    id: `fee_${randomUUID().slice(0, 12)}`,
+    id: entry.id ?? `fee_${randomUUID().slice(0, 12)}`,
     kind: entry.kind,
     payerId: entry.payerId,
     amountMinor: entry.amountMinor,
@@ -392,15 +398,35 @@ export async function recordEarning(
   });
 }
 
-/** The fee on a protected order, taken from the money as the gateway releases it. */
-export async function takeFeeOnRelease(repository: Repo, order: Order): Promise<number> {
+/** The fee on a protected order, taken from the money as the gateway releases it. Saved on the order with the release. */
+export function feeOnRelease(order: Order): Order['releaseFee'] {
   const line = orderFeeLine(order);
-  if (!line || line.via !== 'gateway') return 0;
+  return line && line.via === 'gateway' ? { totalMinor: line.totalMinor, gstMinor: line.gstMinor } : null;
+}
+
+/**
+ * Writes a released order's fee in the ledger and crosses it off the order.
+ * Named by the order and dated by its release, so doing it twice is one entry.
+ */
+export async function bookReleaseFee(repository: Repo, order: Order): Promise<Order> {
+  const fee = order.releaseFee;
+  if (!fee) return order;
   await recordEarning(repository, {
-    kind: 'platform', payerId: order.sellerId, amountMinor: line.totalMinor, gstMinor: line.gstMinor,
+    id: `fee_rel_${order.id}`, paidAt: order.hold.releasedAt ?? order.updatedAt,
+    kind: 'platform', payerId: order.sellerId, amountMinor: fee.totalMinor, gstMinor: fee.gstMinor,
     reference: order.id, gatewayRef: `gw_${randomUUID().replace(/-/g, '').slice(0, 16)}`,
   });
-  return line.totalMinor;
+  return (await changeOrder(repository, order.id, (current) => (current.releaseFee ? { ...current, releaseFee: null } : null)))
+    ?? (await repository.getOrder(order.id)) ?? order;
+}
+
+/** Fees of released orders that did not reach the ledger at the time. Returns how many were written. */
+export async function sweepReleaseFees(repository: Repo): Promise<number> {
+  let booked = 0;
+  for (const order of await repository.listOrdersOwingReleaseFee()) {
+    if (await alone('A released order\'s fee is not in the ledger yet', { order: order.id }, () => bookReleaseFee(repository, order), null)) booked += 1;
+  }
+  return booked;
 }
 
 /* ── The daily check ─────────────────────────────────────────────────────── */
@@ -439,7 +465,7 @@ export function feeReminderStage(
 export async function sweepFees(repository: Repo, now = Date.now()): Promise<number> {
   const index = await loadFeeIndex(repository);
   let changed = 0;
-  await mapLimit(Object.keys(index), 4, async (ownerId) => {
+  await mapLimit(Object.keys(index), 4, (ownerId) => alone('A shop\'s fees were not looked at', { owner: ownerId }, async () => {
     const owner = await repository.getUserById(ownerId);
     if (!owner) return;
     const wasLocked = Boolean(owner.feeLock);
@@ -464,7 +490,7 @@ export async function sweepFees(repository: Repo, now = Date.now()): Promise<num
         link: '/fees',
       });
     await writeIndex(repository, ownerId, { name: index[ownerId]!.name, remindedFor: stage.key });
-  });
+  }, undefined));
   return changed;
 }
 

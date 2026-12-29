@@ -1,4 +1,4 @@
-import type { Post } from '../../shared/models.js';
+import type { Payout, Post } from '../../shared/models.js';
 import {
   BADGE_META, LAST_CALL_MS, LEADER_POINTS, PICK_DAYS, PICK_REMIND_DAYS, PICK_WARN_DAYS, PLACE_LABELS, SHORTLIST_MIN, VOTE_POINTS_CAP, closestGuess, contestPhase,
   type Badge, type BadgeKind, type ContestWinner, type GameStage, type PlayerRow, type StoreCredit,
@@ -7,12 +7,12 @@ import { actorName, possessive } from '../../shared/notifications.js';
 import { rupees } from '../../shared/payments.js';
 import { monthKey } from '../../shared/quest.js';
 import { percentages } from '../../shared/social.js';
-import { referralLeaders, type ReferralPayout } from '../../shared/referral.js';
+import { referralLeaders, type PostReferral, type ReferralPayout } from '../../shared/referral.js';
 import { creditExpiry } from '../../shared/play.js';
 import { verifiedChecks } from '../../shared/verification.js';
 import { changeUser } from './change.js';
 import type { getRepository } from './data/index.js';
-import { notify, storeCrew } from './functions/notify.js';
+import { notify, storeCrew, type NoticeDraft } from './functions/notify.js';
 import { logError } from './log.js';
 
 /**
@@ -24,6 +24,10 @@ import { logError } from './log.js';
  * step is marked on the post first, through the same read-change-write a vote
  * uses, so two readers arriving together settle it once, and every payment
  * has an id made from what it pays for, so paying it twice is a no-op.
+ *
+ * The mark also says what is owed from it (`payoutsDue`), in the same write,
+ * and that is crossed off only once everybody has it. A payment the database
+ * refused, or a server put away half-way, is taken up again by the clock.
  */
 
 type Repo = Awaited<ReturnType<typeof getRepository>>;
@@ -72,24 +76,81 @@ export async function reward(
   return won;
 }
 
-/** `reward` for one of several winners: a prize that could not be saved never costs the others theirs. */
-async function rewardOne(repository: Repo, userId: string, given: Reward, creditDays: number | null): ReturnType<typeof reward> {
+/**
+ * `reward` for one of several winners: a prize that could not be saved never
+ * costs the others theirs. False when it has to be tried again.
+ */
+async function give(repository: Repo, userId: string, given: Reward, creditDays: number | null): Promise<boolean> {
   try {
-    return await reward(repository, userId, given, creditDays);
+    await reward(repository, userId, given, creditDays);
+    return true;
   } catch (err) {
-    logError('A prize was not paid', err, { prize: given.credit?.id ?? given.badge?.id });
-    return { credit: false, badge: false };
+    logError('A prize was not paid yet; the clock will try again', err, { prize: given.credit?.id ?? given.badge?.id });
+    return false;
+  }
+}
+
+/* ── What a settled game still owes ─────────────────────────────────────── */
+
+/** The change that says `kind` is owed from now, to go in the same write that decides it. */
+export const owing = (post: Post, kind: Payout, at: string): Pick<Post, 'payoutsDue'> => ({ payoutsDue: { ...post.payoutsDue, [kind]: at } });
+
+/** How long a payout is left to whoever started it before somebody else takes it up. */
+const RETRY_MS = 2 * 60_000;
+const leftOver = (post: Post, now: number): Payout[] => (Object.entries(post.payoutsDue ?? {}) as [Payout, string][])
+  .filter(([, at]) => now - Date.parse(at) >= RETRY_MS).map(([kind]) => kind);
+
+type Tell = (audience: readonly (string | null | undefined)[], name: string, draft: NoticeDraft) => Promise<void>;
+/** Pays one thing a game owes and tells everybody. False when some of it still has to be paid. */
+type Pay = (repository: Repo, post: Post, tell: Tell) => Promise<boolean>;
+
+/**
+ * Pays what this post owes and crosses it off. What could not be paid stays
+ * on the post for the clock, and only those paid are told they were. `again`
+ * is a second go at it: nobody is told anything twice.
+ */
+export async function payOut(repository: Repo, post: Post, kind: Payout, again = false): Promise<void> {
+  const at = post.payoutsDue?.[kind];
+  if (!at) return;
+  const tell: Tell = (audience, name, draft) => notify(repository, audience, draft, { key: `play_${post.id}_${name}`, once: again });
+  try {
+    if (!(await PAY[kind](repository, post, tell))) return;
+    await repository.mutatePost(post.channelId, post.id, (current) => {
+      if (current.payoutsDue?.[kind] !== at) return null;
+      const { [kind]: _paid, ...left } = current.payoutsDue;
+      const { payoutsDue: _due, ...rest } = current;
+      return Object.keys(left).length ? { ...rest, payoutsDue: left } : rest;
+    });
+  } catch (err) {
+    logError('A game was not paid out yet; the clock will try again', err, { post: post.id, kind });
+  }
+}
+
+/** Takes up payouts that were cut short, one at a time and never the same one twice at once. */
+async function payLeftOver(repository: Repo, post: Post, now: number): Promise<void> {
+  const stamp = new Date(now).toISOString();
+  for (const kind of leftOver(post, now)) {
+    const mine = await repository.mutatePost(post.channelId, post.id, (current) =>
+      (leftOver(current, now).includes(kind) ? { ...current, ...owing(current, kind, stamp) } : null));
+    if (mine?.payoutsDue?.[kind] === stamp) await payOut(repository, mine, kind, true);
   }
 }
 
 /**
- * Who of these may be paid a shop's prize: a real person each, so a verified
- * phone, and never the shop's own people - it is their credit.
+ * Who of these may be paid a prize: a real person each, so a verified phone,
+ * not a suspended account, and never the shop's own people - it is their
+ * credit. `phone: false` where a phone was already asked for on the way in.
+ * `storeId` is null for a prize no shop puts up.
  */
-async function mayWin(repository: Repo, storeId: string, userIds: readonly string[]): Promise<Set<string>> {
-  const [people, shop] = await Promise.all([repository.listUsersByIds([...new Set(userIds)]), repository.getUserById(storeId)]);
+export async function mayWin(
+  repository: Repo, storeId: string | null, userIds: readonly string[], options: { phone?: boolean } = {},
+): Promise<Set<string>> {
+  const [people, shop] = await Promise.all([
+    repository.listUsersByIds([...new Set(userIds)]), storeId ? repository.getUserById(storeId) : null,
+  ]);
   const crew = new Set(shop ? storeCrew(shop) : [storeId]);
-  return new Set(people.filter((person) => verifiedChecks(person).phone && !person.suspended && !crew.has(person.id)).map((person) => person.id));
+  return new Set(people.filter((person) => (options.phone === false || verifiedChecks(person).phone) && !person.suspended && !crew.has(person.id))
+    .map((person) => person.id));
 }
 
 /**
@@ -136,8 +197,9 @@ function prizeLine(amountMinor: number, storeName: string | null, note: string |
 /**
  * The audience's top three, by votes; ties go to whoever entered first. An
  * entry with no votes does not place: a podium of nobody's picks is noise.
+ * `able` is who may be paid the prize; anybody else is passed over.
  */
-export function audienceWinners(post: Post): ContestWinner[] {
+export function audienceWinners(post: Post, able: ReadonlySet<string> | null = null): ContestWinner[] {
   const contest = post.contest!;
   const votes = new Map((post.poll?.options ?? []).map((option) => [option.id, option.voterIds.length]));
   const eligible = contest.judging === 'mixed' && contest.shortlist?.length
@@ -145,7 +207,7 @@ export function audienceWinners(post: Post): ContestWinner[] {
     : contest.entries;
   return eligible
     .map((entry, order) => ({ entry, order, votes: votes.get(entry.id) ?? 0 }))
-    .filter((row) => row.votes > 0)
+    .filter((row) => row.votes > 0 && (!able || able.has(row.entry.userId)))
     .sort((a, b) => b.votes - a.votes || a.order - b.order)
     .slice(0, 3)
     .map((row, index) => ({
@@ -161,29 +223,32 @@ export function audienceWinners(post: Post): ContestWinner[] {
 /**
  * Pay a competition's winners and tell everybody who took part.
  *
- * Called once, by whoever set `settledAt` - the clock for a vote, the shop
- * for its own pick. Credit only for a shop's competition; Figmark's weekly
- * challenge is for the badge.
+ * Owed from the moment `settledAt` is set - by the clock for a vote, by the
+ * shop for its own pick. Credit only for a shop's competition; Figmark's
+ * weekly challenge is for the badge.
  */
-export async function payContest(repository: Repo, post: Post): Promise<void> {
+const payContest: Pay = async (repository, post, tell) => {
   const contest = post.contest;
-  if (!contest) return;
+  if (!contest) return true;
   const link = linkOf(post);
   if (!contest.winners?.length) {
     // Over, and nobody won: said, rather than left looking as if it is still being counted.
-    await notify(repository, [...contest.entries.map((entry) => entry.userId), post.authorId], {
+    const voted = post.poll?.options.some((option) => option.voterIds.length > 0);
+    await tell([...contest.entries.map((entry) => entry.userId), post.authorId], 'over', {
       kind: 'contest_update',
       title: `${contest.title} ended without a winner`,
-      body: contest.entries.length ? 'Nobody voted, so no prize went out.' : 'Nobody entered, so no prize went out.',
+      body: !contest.entries.length ? 'Nobody entered, so no prize went out.'
+        : voted ? 'No entry with votes could be given the prize, so none went out.' : 'Nobody voted, so no prize went out.',
       link,
     });
-    return;
+    return true;
   }
   const kind: BadgeKind = contest.host === 'figmark' ? 'challenge_winner' : 'contest_winner';
+  let paid = true;
   for (const winner of contest.winners) {
     const prize = contest.prizes.find((entry) => entry.place === winner.place);
     const amountMinor = contest.host === 'store' && contest.storeId ? prize?.amountMinor ?? 0 : 0;
-    await rewardOne(repository, winner.userId, {
+    const given = await give(repository, winner.userId, {
       credit: amountMinor > 0 && contest.storeId
         ? {
             id: `prz_${post.id}_${winner.place}`,
@@ -196,7 +261,11 @@ export async function payContest(repository: Repo, post: Post): Promise<void> {
         : null,
       badge: { id: `bdg_${post.id}_${winner.place}`, kind, detail: `${PLACE_LABELS[winner.place]} in ${contest.title}`, link },
     }, post.creditDays ?? null);
-    await notify(repository, [winner.userId], {
+    if (!given) {
+      paid = false;
+      continue;
+    }
+    await tell([winner.userId], `won_${winner.place}`, {
       kind: 'prize_won',
       title: `You placed ${PLACE_LABELS[winner.place]} in ${contest.title}!`,
       body: `You won ${prizeLine(amountMinor, contest.hostName, prize?.note || null)}.`,
@@ -206,21 +275,22 @@ export async function payContest(repository: Repo, post: Post): Promise<void> {
   const winnerIds = new Set(contest.winners.map((winner) => winner.userId));
   const top = contest.winners[0]!;
   const others = [...new Set(contest.entries.map((entry) => entry.userId))].filter((id) => !winnerIds.has(id));
-  await notify(repository, others, {
+  await tell(others, 'over', {
     kind: 'contest_update',
     title: `${contest.title}: the winners are in`,
     body: `${top.name} took 1st. Thanks for entering.`,
     link,
   });
   if (post.authorId && !winnerIds.has(post.authorId)) {
-    await notify(repository, [post.authorId], {
+    await tell([post.authorId], 'host', {
       kind: 'contest_update',
       title: `${contest.title} has its winners`,
       body: `${contest.winners.map((winner) => `${PLACE_LABELS[winner.place]} ${winner.name}`).join(' · ')}`,
       link,
     });
   }
-}
+  return paid;
+};
 
 /**
  * Move a competition on: tell entrants voting opened, ask the shop for its
@@ -235,8 +305,9 @@ async function settleContest(repository: Repo, post: Post, now: number): Promise
   if (nobodyEntered(post, now)) {
     const stamp = new Date(now).toISOString();
     const over = await repository.mutatePost(post.channelId, post.id, (current) =>
-      (nobodyEntered(current, now) ? { ...current, contest: { ...current.contest!, winners: [], settledAt: stamp } } : null));
-    if (over?.contest?.settledAt === stamp) await payContest(repository, over);
+      (nobodyEntered(current, now)
+        ? { ...current, contest: { ...current.contest!, winners: [], settledAt: stamp }, ...owing(current, 'contest', stamp) } : null));
+    if (over?.contest?.settledAt === stamp) await payOut(repository, over, 'contest');
     return;
   }
   // Too few entries for a shortlist: they all go to the vote.
@@ -271,11 +342,15 @@ async function settleContest(repository: Repo, post: Post, now: number): Promise
   if (contest.judging !== 'store' && !contest.settledAt && now >= Date.parse(contest.endsAt)
     && (contest.judging === 'audience' || contest.shortlist?.length)) {
     const stamp = new Date(now).toISOString();
+    // Everybody who entered had a verified phone; since then they may have been suspended, or joined the shop's crew.
+    const able = await mayWin(repository, contest.host === 'store' ? contest.storeId : null, entrants, { phone: false });
     const settled = await repository.mutatePost(post.channelId, post.id, (current) => {
       if (!current.contest || current.contest.settledAt) return null;
-      return { ...current, contest: { ...current.contest, winners: audienceWinners(current), settledAt: stamp } };
+      return {
+        ...current, contest: { ...current.contest, winners: audienceWinners(current, able), settledAt: stamp }, ...owing(current, 'contest', stamp),
+      };
     });
-    if (settled?.contest?.settledAt === stamp) await payContest(repository, settled);
+    if (settled?.contest?.settledAt === stamp) await payOut(repository, settled, 'contest');
   }
 }
 
@@ -392,9 +467,9 @@ async function settlePick(repository: Repo, post: Post, now: number): Promise<vo
       if (pickDue(current, now) !== 'decide' || !current.guess?.prize) return null;
       const winners = closestGuess(current.guess).filter((entry) => able.has(entry.userId)).slice(0, 1)
         .map((entry) => ({ userId: entry.userId, name: entry.name, amountMinor: entry.amountMinor }));
-      return { ...current, guess: { ...current.guess, prize: { ...current.guess.prize, judge: 'closest' }, winners, paidAt: stamp } };
+      return { ...current, guess: { ...current.guess, prize: { ...current.guess.prize, judge: 'closest' }, winners, paidAt: stamp }, ...owing(current, 'guess', stamp) };
     });
-    if (marked?.guess?.paidAt === stamp) await payGuess(repository, marked);
+    if (marked?.guess?.paidAt === stamp) await payOut(repository, marked, 'guess');
     return;
   }
   if (post.debate?.prize) {
@@ -408,9 +483,10 @@ async function settlePick(repository: Repo, post: Post, now: number): Promise<vo
           ...current.debate, prize: { ...current.debate.prize, judge: 'likes' },
           best: top ? { userId: top.authorId, name: top.authorName, commentId: top.id, side: top.side ?? null } : null,
         },
+        ...(top ? owing(current, 'best', stamp) : {}),
       };
     });
-    if (marked?.debate?.best) await payDebate(repository, marked);
+    if (marked?.payoutsDue?.best === stamp) await payOut(repository, marked, 'best');
   }
 }
 
@@ -419,6 +495,7 @@ async function settlePick(repository: Repo, post: Post, now: number): Promise<vo
  * Taking the post down then would take the prize with it, untold and unpaid.
  */
 export function prizeUnsettled(post: Post): boolean {
+  if (post.payoutsDue) return true;
   const { contest, guess, referral, debate, poll } = post;
   if (contest) return !contest.settledAt && contest.entries.length > 0;
   if (guess?.prize) return !guess.paidAt && guess.guesses.length > 0;
@@ -441,24 +518,26 @@ export function bestArgument(post: Post, among: ReadonlySet<string> | null = nul
 }
 
 /** Pay a debate's best argument: a badge, and the shop's credit when it put up a prize. */
-export async function payDebate(repository: Repo, post: Post): Promise<void> {
+const payBest: Pay = async (repository, post, tell) => {
   const best = post.debate?.best;
-  if (!best) return;
+  if (!best) return true;
   const prize = post.debate?.prize ?? null;
   const link = linkOf(post);
-  await reward(repository, best.userId, {
+  const given = await give(repository, best.userId, {
     credit: prize && prize.amountMinor > 0
       ? { id: `prz_${post.id}_best`, storeId: prize.storeId, storeName: prize.storeName, amountMinor: prize.amountMinor, reason: `Best argument: ${gist(post.body)}`, link }
       : null,
     badge: { id: `bdg_${post.id}_best`, kind: 'debate_winner', detail: `Best argument: ${gist(post.body)}`, link },
   }, post.creditDays ?? null);
-  await notify(repository, [best.userId], {
+  if (!given) return false;
+  await tell([best.userId], 'best', {
     kind: 'prize_won',
     title: 'You made the best argument!',
     body: `${gist(post.body)} — you won ${prizeLine(prize?.amountMinor ?? 0, prize?.storeName ?? null, null)}.`,
     link,
   });
-}
+  return true;
+};
 
 /**
  * Tell the voters how a closed debate came out, and name its best argument
@@ -478,14 +557,19 @@ async function settleDebate(repository: Repo, post: Post, nowIso: string): Promi
       ...(top && current.debate
         ? { debate: { ...current.debate, best: { userId: top.authorId, name: top.authorName, commentId: top.id, side: top.side ?? null } } }
         : {}),
+      payoutsDue: { ...current.payoutsDue, debate: nowIso, ...(top ? { best: nowIso } : {}) },
     };
   });
   if (!marked || marked.resultsSentAt !== nowIso) return;
-  if (marked.debate?.best && post.debate?.best?.commentId !== marked.debate.best.commentId) await payDebate(repository, marked);
+  if (marked.payoutsDue?.best === nowIso) await payOut(repository, marked, 'best');
+  await payOut(repository, marked, 'debate');
+}
 
+/** How a closed debate came out, told to its voters and whoever started it. */
+const tellDebate: Pay = async (_repository, marked, tell) => {
   const options = marked.poll!.options;
   const total = options.reduce((sum, option) => sum + option.voterIds.length, 0);
-  if (total === 0) return;
+  if (total === 0) return true;
   const ranked = [...options].sort((a, b) => b.voterIds.length - a.voterIds.length);
   const tie = ranked.length > 1 && ranked[0]!.voterIds.length === ranked[1]!.voterIds.length;
   const shares = percentages(options.map((option) => option.voterIds.length));
@@ -493,20 +577,21 @@ async function settleDebate(repository: Repo, post: Post, nowIso: string): Promi
   const link = linkOf(marked);
   for (const option of options) {
     const won = !tie && option.id === ranked[0]!.id;
-    await notify(repository, option.voterIds.filter((id) => id !== marked.authorId), {
+    await tell(option.voterIds.filter((id) => id !== marked.authorId), 'result', {
       kind: 'debate_result',
       title: tie ? 'A debate you voted in ended level' : won ? `Your pick won: ${option.label}` : `${ranked[0]!.label} won the debate`,
       body: `${split} — ${gist(marked.body)}`,
       link,
     });
   }
-  await notify(repository, [marked.authorId], {
+  await tell([marked.authorId], 'result', {
     kind: 'debate_result',
     title: tie ? 'Your debate ended level' : `Your debate closed: ${ranked[0]!.label} won`,
     body: `${split} from ${total} ${total === 1 ? 'vote' : 'votes'}`,
     link,
   });
-}
+  return true;
+};
 
 /* ── Polls with a reward ────────────────────────────────────────────────── */
 
@@ -515,33 +600,47 @@ async function settleDebate(repository: Repo, post: Post, nowIso: string): Promi
  * up to the number the shop set. A tie pays every leading answer's voters,
  * because none of them picked wrong.
  */
-async function payVoters(repository: Repo, post: Post, nowIso: string): Promise<void> {
-  const marked = await repository.mutatePost(post.channelId, post.id, (current) =>
-    (!current.poll?.reward || current.poll.reward.paidAt ? null : { ...current, poll: { ...current.poll, reward: { ...current.poll.reward, paidAt: nowIso } } }));
-  const prize = marked?.poll?.reward;
-  if (!marked || !prize || prize.paidAt !== nowIso) return;
-  const top = Math.max(0, ...marked.poll!.options.map((option) => option.voterIds.length));
-  if (top === 0) return;
-  const picked = marked.poll!.options.filter((option) => option.voterIds.length === top)
-    .flatMap((option) => option.voterIds)
-    .filter((id) => id !== marked.authorId);
-  const able = await mayWin(repository, prize.storeId, picked);
-  const voters = picked.filter((id) => able.has(id)).slice(0, prize.maxVoters);
-  const link = linkOf(marked);
+async function settleVoters(repository: Repo, post: Post, nowIso: string): Promise<void> {
+  const pickedOn = (current: Post) => {
+    const options = current.poll!.options;
+    const top = Math.max(0, ...options.map((option) => option.voterIds.length));
+    return top === 0 ? [] : options.filter((option) => option.voterIds.length === top)
+      .flatMap((option) => option.voterIds).filter((id) => id !== current.authorId);
+  };
+  const able = await mayWin(repository, post.poll!.reward!.storeId, pickedOn(post));
+  // Who is paid is written down with the mark, so a second go at it pays the same people.
+  const marked = await repository.mutatePost(post.channelId, post.id, (current) => {
+    const reward = current.poll?.reward;
+    if (!current.poll || !reward || reward.paidAt) return null;
+    const paidTo = pickedOn(current).filter((id) => able.has(id)).slice(0, reward.maxVoters);
+    return {
+      ...current, poll: { ...current.poll, reward: { ...reward, paidAt: nowIso, paidTo, paidCount: paidTo.length } },
+      ...(paidTo.length ? owing(current, 'poll', nowIso) : {}),
+    };
+  });
+  if (marked?.payoutsDue?.poll === nowIso) await payOut(repository, marked, 'poll');
+}
+
+const payVoters: Pay = async (repository, post, tell) => {
+  const prize = post.poll?.reward;
+  if (!prize) return true;
+  const link = linkOf(post);
+  const paid: string[] = [];
+  const voters = prize.paidTo ?? [];
   for (const id of voters) {
-    await rewardOne(repository, id, {
-      credit: { id: `prz_${marked.id}_${id}`, storeId: prize.storeId, storeName: prize.storeName, amountMinor: prize.amountMinor, reason: `Voted for the winner: ${gist(marked.body)}`, link },
-    }, marked.creditDays ?? null);
+    const given = await give(repository, id, {
+      credit: { id: `prz_${post.id}_${id}`, storeId: prize.storeId, storeName: prize.storeName, amountMinor: prize.amountMinor, reason: `Voted for the winner: ${gist(post.body)}`, link },
+    }, post.creditDays ?? null);
+    if (given) paid.push(id);
   }
-  await notify(repository, voters, {
+  await tell(paid, 'voted', {
     kind: 'prize_won',
     title: `Your pick won — ${rupees(prize.amountMinor)} from ${prize.storeName}`,
-    body: `Store credit for voting in "${gist(marked.body)}". It comes off your next order there.`,
+    body: `Store credit for voting in "${gist(post.body)}". It comes off your next order there.`,
     link,
   });
-  await repository.mutatePost(marked.channelId, marked.id, (current) =>
-    (current.poll?.reward ? { ...current, poll: { ...current.poll, reward: { ...current.poll.reward, paidCount: voters.length } } } : null));
-}
+  return paid.length === voters.length;
+};
 
 /* ── Guess the price ────────────────────────────────────────────────────── */
 
@@ -564,17 +663,26 @@ async function revealGuess(repository: Repo, post: Post, nowIso: string): Promis
         winner: top ? { userId: top.userId, name: top.name, amountMinor: top.amountMinor } : null,
         ...(paid ? { winners: paid, paidAt: nowIso } : {}),
       },
+      payoutsDue: { ...current.payoutsDue, reveal: nowIso, ...(paid ? { guess: nowIso } : {}) },
     };
   });
-  const guess = marked?.guess;
-  if (!marked || !guess || guess.revealedAt !== nowIso) return;
+  if (!marked || marked.guess?.revealedAt !== nowIso) return;
+  if (marked.payoutsDue?.guess === nowIso) await payOut(repository, marked, 'guess');
+  await payOut(repository, marked, 'reveal');
+}
+
+/** The closest guess gets its badge, and everybody who guessed hears the price. */
+const tellGuess: Pay = async (repository, marked, tell) => {
+  const guess = marked.guess;
+  if (!guess) return true;
   const link = linkOf(marked);
+  let given = true;
   if (guess.winner) {
-    await reward(repository, guess.winner.userId, {
+    given = await give(repository, guess.winner.userId, {
       badge: { id: `bdg_${marked.id}_guess`, kind: 'guess_winner', detail: `Closest guess: ${gist(marked.body)}`, link },
-    }, post.creditDays ?? null);
-    if (!guess.prize) {
-      await notify(repository, [guess.winner.userId], {
+    }, marked.creditDays ?? null);
+    if (!guess.prize && given) {
+      await tell([guess.winner.userId], 'closest', {
         kind: 'prize_won',
         title: 'Your guess was the closest! 🎯',
         body: `It was ${rupees(guess.answerMinor)}; you said ${rupees(guess.winner.amountMinor)}.`,
@@ -582,10 +690,9 @@ async function revealGuess(repository: Repo, post: Post, nowIso: string): Promis
       });
     }
   }
-  if (guess.paidAt === nowIso) await payGuess(repository, marked);
   const told = new Set([...(guess.winners ?? []).map((entry) => entry.userId), ...(guess.prize ? [] : [guess.winner?.userId])]);
   const rest = [...new Set(guess.guesses.map((entry) => entry.userId))].filter((id) => !told.has(id));
-  await notify(repository, [...rest, marked.authorId], {
+  await tell([...rest, marked.authorId], 'revealed', {
     kind: 'contest_update',
     title: `The price is out: ${rupees(guess.answerMinor)}`,
     body: guess.prize?.judge === 'store' && marked.authorId
@@ -593,29 +700,33 @@ async function revealGuess(repository: Repo, post: Post, nowIso: string): Promis
       : guess.winner ? `${guess.winner.name} got closest — ${gist(marked.body)}` : gist(marked.body),
     link,
   });
-}
+  return given;
+};
 
 /** Pay a guess-the-price's prize to everybody it names: idempotent by id, like every payment here. */
-export async function payGuess(repository: Repo, post: Post): Promise<void> {
+const payGuess: Pay = async (repository, post, tell) => {
   const guess = post.guess;
   const prize = guess?.prize;
-  if (!guess || !prize || !guess.winners?.length) return;
+  if (!guess || !prize || !guess.winners?.length) return true;
   const link = linkOf(post);
+  const paid: string[] = [];
   for (const [index, winner] of guess.winners.entries()) {
-    await rewardOne(repository, winner.userId, {
+    const given = await give(repository, winner.userId, {
       credit: {
         id: `prz_${post.id}_guess_${winner.userId}`, storeId: prize.storeId, storeName: prize.storeName, amountMinor: prize.amountMinor,
         reason: `${prize.judge === 'store' ? 'Picked guess' : index === 0 ? 'Closest guess' : `#${index + 1} closest guess`}: ${gist(post.body)}`, link,
       },
     }, post.creditDays ?? null);
+    if (given) paid.push(winner.userId);
   }
-  await notify(repository, guess.winners.map((winner) => winner.userId), {
+  await tell(paid, 'won', {
     kind: 'prize_won',
     title: `You won ${rupees(prize.amountMinor)} from ${prize.storeName} 🎯`,
     body: `It was ${rupees(guess.answerMinor)}. Store credit for your guess on "${gist(post.body)}" comes off your next order there.`,
     link,
   });
-}
+  return paid.length === guess.winners.length;
+};
 
 /* ── Who hears, and the last call ───────────────────────────────────────── */
 
@@ -740,94 +851,108 @@ async function lastCall(repository: Repo, post: Post, now: number): Promise<void
  * failure part-way pays nobody twice.
  */
 async function settleReferral(repository: Repo, post: Post, nowIso: string): Promise<void> {
-  const marked = await repository.mutatePost(post.channelId, post.id, (current) =>
-    (current.referral && !current.referral.settledAt && current.referral.endsAt < nowIso
-      ? { ...current, referral: { ...current.referral, settledAt: nowIso } }
-      : null));
-  if (marked?.referral?.settledAt !== nowIso) return;
-  const referral = marked.referral;
-  const people = await repository.listUsersByIds([...new Set(referral.joins.map((join) => join.userId))]);
+  // Nobody can join any more, so what it holds now is what it is settled on.
+  const drive = (await repository.getPost(post.channelId, post.id))?.referral;
+  if (!drive || drive.settledAt) return;
+  const [people, sharers] = await Promise.all([
+    repository.listUsersByIds([...new Set(drive.joins.map((join) => join.userId))]),
+    // A sharer suspended since, or on the shop's own crew by now, is not paid.
+    mayWin(repository, drive.storeId, drive.joins.map((join) => join.sharerId), { phone: false }),
+  ]);
   const verified = new Set(people.filter((person) => verifiedChecks(person).phone && !person.suspended).map((person) => person.id));
-  const counted = { ...referral, joins: referral.joins.filter((join) => verified.has(join.userId)) };
+  const joins = drive.joins.filter((join) => verified.has(join.userId));
   // The goals are judged on the verified count: the same people who are paid for.
-  const reachedGoals = (referral.milestones ?? []).filter((goal) => counted.joins.length >= goal.at);
-  const goalsMinor = reachedGoals.reduce((sum, goal) => sum + goal.creditMinor, 0);
-  const leaders = referralLeaders(counted);
+  const goalsMinor = goalsReached(drive, joins.length).reduce((sum, goal) => sum + goal.creditMinor, 0);
+  const leaders = referralLeaders({ ...drive, joins }).filter((row) => sharers.has(row.userId));
   // Everybody on the board brought at least one verified buyer, so every one of them shares in the goals.
   const payouts: ReferralPayout[] = leaders.map((row, index) => {
-    const joins = Math.min(row.joins, referral.maxPerPerson);
-    const top = index === 0 && referral.topPrizeMinor > 0;
+    const counted = Math.min(row.joins, drive.maxPerPerson);
+    const top = index === 0 && drive.topPrizeMinor > 0;
     return {
-      userId: row.userId, name: row.name, joins,
-      amountMinor: joins * referral.rewardMinor + (top ? referral.topPrizeMinor : 0) + goalsMinor,
+      userId: row.userId, name: row.name, joins: counted,
+      amountMinor: counted * drive.rewardMinor + (top ? drive.topPrizeMinor : 0) + goalsMinor,
       ...(top ? { top } : {}),
       ...(goalsMinor ? { goalsMinor } : {}),
     };
   });
+  // Every verified new buyer gets the shop's welcome credit, whoever brought them.
+  const welcomed = (drive.welcomeMinor ?? 0) > 0 ? [...new Set(joins.map((join) => join.userId))] : [];
+  const marked = await repository.mutatePost(post.channelId, post.id, (current) =>
+    (current.referral && !current.referral.settledAt && current.referral.endsAt < nowIso
+      ? { ...current, referral: { ...current.referral, settledAt: nowIso, payouts, welcomed, counted: joins.length }, ...owing(current, 'referral', nowIso) }
+      : null));
+  if (marked?.referral?.settledAt === nowIso) await payOut(repository, marked, 'referral');
+}
+
+const goalsReached = (referral: Pick<PostReferral, 'milestones'>, count: number) => (referral.milestones ?? []).filter((goal) => count >= goal.at);
+
+const payReferral: Pay = async (repository, post, tell) => {
+  const referral = post.referral;
+  if (!referral) return true;
+  const link = linkOf(post);
+  const count = referral.counted ?? 0;
+  const reachedGoals = goalsReached(referral, count);
   const goalWords = reachedGoals.length
     ? ` and ${reachedGoals.length === 1 ? 'a goal' : `${reachedGoals.length} goals`} everyone reached together` : '';
-  for (const payout of payouts) {
+  const { storeId, storeName } = referral;
+  let paid = true;
+  for (const payout of referral.payouts ?? []) {
     if (payout.amountMinor <= 0) continue;
-    const { credit } = await rewardOne(repository, payout.userId, {
+    const given = await give(repository, payout.userId, {
       credit: {
-        id: `ref_${marked.id}_${payout.userId}`,
-        storeId: referral.storeId,
-        storeName: referral.storeName,
-        amountMinor: payout.amountMinor,
-        reason: `Brought ${payout.joins} ${payout.joins === 1 ? 'person' : 'people'} to ${referral.storeName}${payout.top ? ' - the most of anyone' : ''}${goalWords}`,
-        link: linkOf(marked),
+        id: `ref_${post.id}_${payout.userId}`, storeId, storeName, amountMinor: payout.amountMinor,
+        reason: `Brought ${payout.joins} ${payout.joins === 1 ? 'person' : 'people'} to ${storeName}${payout.top ? ' - the most of anyone' : ''}${goalWords}`,
+        link,
       },
-    }, marked.creditDays ?? null);
-    if (credit) {
-      await notify(repository, [payout.userId], {
-        kind: 'prize_won',
-        title: `${rupees(payout.amountMinor)} store credit at ${referral.storeName} 📣`,
-        body: `For the ${payout.joins} ${payout.joins === 1 ? 'person' : 'people'} you brought${payout.top ? ', the most of anyone' : ''}${goalWords}. Spend it there at checkout.`,
-        link: linkOf(marked),
-      });
+    }, post.creditDays ?? null);
+    if (!given) {
+      paid = false;
+      continue;
     }
+    await tell([payout.userId], 'brought', {
+      kind: 'prize_won',
+      title: `${rupees(payout.amountMinor)} store credit at ${storeName} 📣`,
+      body: `For the ${payout.joins} ${payout.joins === 1 ? 'person' : 'people'} you brought${payout.top ? ', the most of anyone' : ''}${goalWords}. Spend it there at checkout.`,
+      link,
+    });
   }
-  // Every verified new buyer gets the shop's welcome credit, whoever brought them.
   const welcome = referral.welcomeMinor ?? 0;
-  if (welcome > 0) {
-    for (const join of counted.joins) {
-      const { credit } = await rewardOne(repository, join.userId, {
-        credit: {
-          id: `refw_${marked.id}_${join.userId}`,
-          storeId: referral.storeId,
-          storeName: referral.storeName,
-          amountMinor: welcome,
-          reason: `Welcome to ${referral.storeName}`,
-          link: linkOf(marked),
-        },
-      }, marked.creditDays ?? null);
-      if (credit) {
-        await notify(repository, [join.userId], {
-          kind: 'prize_won',
-          title: `${rupees(welcome)} welcome credit at ${referral.storeName} 🎁`,
-          body: 'For joining through a friend’s link. Spend it there at checkout.',
-          link: linkOf(marked),
-        });
-      }
+  for (const userId of referral.welcomed ?? []) {
+    const given = await give(repository, userId, {
+      credit: { id: `refw_${post.id}_${userId}`, storeId, storeName, amountMinor: welcome, reason: `Welcome to ${storeName}`, link },
+    }, post.creditDays ?? null);
+    if (!given) {
+      paid = false;
+      continue;
     }
+    await tell([userId], 'welcome', {
+      kind: 'prize_won',
+      title: `${rupees(welcome)} welcome credit at ${storeName} 🎁`,
+      body: 'For joining through a friend’s link. Spend it there at checkout.',
+      link,
+    });
   }
-  await repository.mutatePost(marked.channelId, marked.id, (current) =>
-    (current.referral ? { ...current, referral: { ...current.referral, payouts, counted: counted.joins.length } } : null));
-  const paid = payouts.reduce((sum, row) => sum + row.amountMinor, 0) + welcome * counted.joins.length;
-  const shop = await repository.getUserById(referral.storeId);
+  const totalMinor = (referral.payouts ?? []).reduce((sum, row) => sum + row.amountMinor, 0) + welcome * (referral.welcomed ?? []).length;
+  const shop = await repository.getUserById(storeId);
   const perks = reachedGoals.filter((goal) => goal.perk).map((goal) => goal.perk);
-  await notify(repository, shop ? storeCrew(shop, 'posts') : [referral.storeId], {
+  await tell(shop ? storeCrew(shop, 'posts') : [storeId], 'ended', {
     kind: 'prize_won',
-    title: `Spread the word ended: ${counted.joins.length} new ${counted.joins.length === 1 ? 'buyer' : 'buyers'}`,
+    title: `Spread the word ended: ${count} new ${count === 1 ? 'buyer' : 'buyers'}`,
     body: [
-      paid > 0
-        ? `${rupees(paid)} in store credit went out, spendable at your shop.`
-        : referral.joins.length > 0 ? 'Nobody who joined has verified a phone yet, so no credit was paid.' : 'Nobody joined through a link this time.',
+      totalMinor > 0
+        ? `${rupees(totalMinor)} in store credit went out, spendable at your shop.`
+        : count > 0 ? 'No store credit was due.'
+          : referral.joins.length > 0 ? 'Nobody who joined has verified a phone yet, so no credit was paid.' : 'Nobody joined through a link this time.',
       perks.length ? `Unlocked, for you to deliver: ${perks.join('; ')}.` : '',
     ].filter(Boolean).join(' '),
-    link: linkOf(marked),
+    link,
   });
-}
+  return paid;
+};
+
+const PAY: Record<Payout, Pay> = {
+  contest: payContest, reveal: tellGuess, guess: payGuess, debate: tellDebate, best: payBest, poll: payVoters, referral: payReferral,
+};
 
 /**
  * Tell everyone in a drive that the goal they were working towards is reached.
@@ -870,6 +995,7 @@ const SETTLE_PER_READ = 6;
 export function isDue(post: Post, now: number): boolean {
   const nowIso = new Date(now).toISOString();
   const pollClosed = Boolean(post.poll?.closesAt && post.poll.closesAt < nowIso);
+  if (leftOver(post, now).length) return true;
   if (post.debate && pollClosed && !post.resultsSentAt) return true;
   if (post.poll?.reward && pollClosed && !post.poll.reward.paidAt) return true;
   if (post.guess && !post.guess.revealedAt && post.guess.revealAt < nowIso) return true;
@@ -894,9 +1020,10 @@ export async function settlePlay(recent: readonly Post[], repository: Repo, now 
   const touched = new Set<string>();
   for (const post of recent.filter((entry) => isDue(entry, now)).slice(0, SETTLE_PER_READ)) {
     touched.add(post.id);
+    await payLeftOver(repository, post, now);
     const pollClosed = Boolean(post.poll?.closesAt && post.poll.closesAt < nowIso);
     if (post.debate && post.poll && pollClosed && !post.resultsSentAt) await settleDebate(repository, post, nowIso);
-    if (post.poll?.reward && pollClosed && !post.poll.reward.paidAt) await payVoters(repository, post, nowIso);
+    if (post.poll?.reward && pollClosed && !post.poll.reward.paidAt) await settleVoters(repository, post, nowIso);
     if (post.guess && !post.guess.revealedAt && post.guess.revealAt < nowIso) await revealGuess(repository, post, nowIso);
     if (post.contest && !post.contest.settledAt) await settleContest(repository, post, now);
     if (post.referral && !post.referral.settledAt && post.referral.endsAt < nowIso) await settleReferral(repository, post, nowIso);

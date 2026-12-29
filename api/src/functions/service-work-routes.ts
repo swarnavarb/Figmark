@@ -37,7 +37,7 @@ import { NOT_RECEIVED_EXTRA_DAYS } from '../../../shared/orders.js';
 import { forgetPageStats, lanesOf } from './store-routes.js';
 import { messageFromServiceStore, messagesBlocked } from './message-routes.js';
 import { money, text } from './fields.js';
-import { logError } from '../log.js';
+import { alone, logError } from '../log.js';
 
 /** "24 Dec", in India's time. */
 const shortDate = (iso: string) => new Date(iso).toLocaleDateString('en-IN', { day: 'numeric', month: 'short', timeZone: 'Asia/Kolkata' });
@@ -1541,46 +1541,51 @@ export async function sweepShippedParcels(repository: Repo): Promise<number> {
   const askFrom = new Date(now.getTime() - PARCEL_REMIND_AFTER_DAYS * 86_400_000).toISOString();
   let done = 0;
   for await (const row of shippedBefore(repository, askFrom)) {
-    if (row.status !== 'shipped' || !row.tracking) continue;
-    // A problem raised about it holds the clock: it is not "delivered with nobody objecting".
-    const disputes = await repository.listDisputesForOrder(subjectPartition('parcel', row.id));
-    if (disputes.some((entry) => !isClosed(entry))) continue;
-    const closes = parcelClosesAt(row)!;
-    if (Date.parse(closes) > now.getTime()) {
-      // Not closing yet: from the third day after dispatch the customer is asked once a day whether it has come.
-      if (row.customerId && (!row.receiptAskedAt || now.getTime() - Date.parse(row.receiptAskedAt) >= 86_400_000 - 600_000)) {
-        const left = Math.max(1, Math.ceil((Date.parse(closes) - now.getTime()) / 86_400_000));
-        await notify(repository, [row.customerId], {
-          kind: 'service_store',
-          title: `Has ${refOf(row)} reached you? It closes in ${left} ${left === 1 ? 'day' : 'days'}`,
-          body: `Tap "I received it" once it is with you, or "Not received yet" if it has not come. Otherwise it counts as delivered on ${shortDate(closes)}.`,
-          link: customerLink(row),
-        });
-        await changeWork<ServiceRequest>(repository, row.storeId, row.id, (fresh) => { fresh.receiptAskedAt = now.toISOString(); });
-      }
-      continue;
-    }
-    row.status = 'delivered';
-    row.history = [...row.history, { at: now.toISOString(), by: 'system', byName: row.storeName, note: `Closed automatically: no problem raised within ${PARCEL_AUTO_DELIVER_DAYS + (row.closeExtraDays ?? 0)} days of dispatch.`, status: 'delivered' as const }].slice(-80);
-    row.updatedAt = now.toISOString();
-    try {
-      await repository.saveServiceWork(row);
-    } catch (err) {
-      // Somebody pressed something on it this very moment; the next run looks again.
-      if (err instanceof StaleWriteError) continue;
-      throw err;
-    }
-    forgetPageStats(row.kind, row.ownerId);
-    const owner = await repository.getUserById(row.ownerId);
-    if (row.customerId) {
-      await notify(repository, [row.customerId], { kind: 'service_store', title: `${row.storeName}: ${refOf(row)} delivered`, body: `Tell others how it went — rate ${row.storeName}.`, link: customerLink(row) });
-    }
-    if (owner) {
-      await notify(repository, crewIds(owner, row.kind), { kind: 'service_store', title: `${row.customerName}'s parcel counts as delivered`, body: `Rate ${row.customerName}.`, link: consoleLink(row) });
-    }
-    done += 1;
+    if (await alone('A dispatched parcel was not looked at', { request: row.id }, () => settleParcel(repository, row, now), false)) done += 1;
   }
   return done;
+}
+
+/** One dispatched parcel: closed when its time is up, or its customer asked. True when it was closed. */
+async function settleParcel(repository: Repo, row: ServiceRequest, now: Date): Promise<boolean> {
+  if (row.status !== 'shipped' || !row.tracking) return false;
+  // A problem raised about it holds the clock: it is not "delivered with nobody objecting".
+  const disputes = await repository.listDisputesForOrder(subjectPartition('parcel', row.id));
+  if (disputes.some((entry) => !isClosed(entry))) return false;
+  const closes = parcelClosesAt(row)!;
+  if (Date.parse(closes) > now.getTime()) {
+    // Not closing yet: from the third day after dispatch the customer is asked once a day whether it has come.
+    if (row.customerId && (!row.receiptAskedAt || now.getTime() - Date.parse(row.receiptAskedAt) >= 86_400_000 - 600_000)) {
+      const left = Math.max(1, Math.ceil((Date.parse(closes) - now.getTime()) / 86_400_000));
+      await notify(repository, [row.customerId], {
+        kind: 'service_store',
+        title: `Has ${refOf(row)} reached you? It closes in ${left} ${left === 1 ? 'day' : 'days'}`,
+        body: `Tap "I received it" once it is with you, or "Not received yet" if it has not come. Otherwise it counts as delivered on ${shortDate(closes)}.`,
+        link: customerLink(row),
+      });
+      await changeWork<ServiceRequest>(repository, row.storeId, row.id, (fresh) => { fresh.receiptAskedAt = now.toISOString(); });
+    }
+    return false;
+  }
+  row.status = 'delivered';
+  row.history = [...row.history, { at: now.toISOString(), by: 'system', byName: row.storeName, note: `Closed automatically: no problem raised within ${PARCEL_AUTO_DELIVER_DAYS + (row.closeExtraDays ?? 0)} days of dispatch.`, status: 'delivered' as const }].slice(-80);
+  row.updatedAt = now.toISOString();
+  try {
+    await repository.saveServiceWork(row);
+  } catch (err) {
+    // Somebody pressed something on it this very moment; the next run looks again.
+    if (err instanceof StaleWriteError) return false;
+    throw err;
+  }
+  forgetPageStats(row.kind, row.ownerId);
+  const owner = await repository.getUserById(row.ownerId);
+  if (row.customerId) {
+    await notify(repository, [row.customerId], { kind: 'service_store', title: `${row.storeName}: ${refOf(row)} delivered`, body: `Tell others how it went — rate ${row.storeName}.`, link: customerLink(row) });
+  }
+  if (owner) {
+    await notify(repository, crewIds(owner, row.kind), { kind: 'service_store', title: `${row.customerName}'s parcel counts as delivered`, body: `Rate ${row.customerName}.`, link: consoleLink(row) });
+  }
+  return true;
 }
 
 /** Every parcel dispatched before then, a page at a time, so ones held by a dispute never hide the rest. */
@@ -1608,37 +1613,41 @@ export async function sweepLapsedPieces(repository: Repo): Promise<number> {
   const rows = await repository.listLapsedPieceHolds(now.toISOString(), new Date(now.getTime() - PIECE_HOLD_HOURS * 3_600_000).toISOString(), 200);
   let done = 0;
   for (const row of rows) {
-    // A part payment is money the studio has: that is theirs to settle, not the clock's.
-    if ((row.paidParts?.length ?? 0) > 0) continue;
-    row.status = 'cancelled';
-    row.history = [...row.history, { at: now.toISOString(), by: 'system', byName: row.storeName, note: 'Not paid in time, so it went back on sale.', status: 'cancelled' as const }].slice(-80);
-    row.updatedAt = now.toISOString();
-    try {
-      await repository.saveServiceWork(row);
-    } catch (err) {
-      if (err instanceof StaleWriteError) continue;
-      throw err;
-    }
-    await settlePiece(repository, row.ownerId, row, 'release');
-    // Set aside and not paid for, like a shop's item: it counts towards the same warning sign.
-    if (row.customerId && row.piece) {
-      await noteUnpaidHolds(repository, [{
-        buyerId: row.customerId, orderId: row.id, at: now.toISOString(), listingId: pieceHoldId(row.piece.id), sellerId: row.ownerId, title: row.piece.title,
-      }]);
-    }
-    await notify(repository, [row.customerId], {
-      kind: 'service_store', title: `${row.title} is back on sale`,
-      body: `It was reserved for you, but ${row.storeName} did not get a payment in time. You can buy it again while it is there.`, link: customerLink(row),
-    });
-    const owner = await repository.getUserById(row.ownerId);
-    if (owner) {
-      await notify(repository, crewIds(owner, 'artist'), {
-        kind: 'service_store', title: `${row.title} is back on sale`, body: `${row.customerName} reserved it and did not pay in time.`, link: consoleLink(row),
-      });
-    }
-    done += 1;
+    if (await alone('An unpaid artwork was not put back on sale', { request: row.id }, () => releaseUnpaid(repository, row, now), false)) done += 1;
   }
   return done;
+}
+
+async function releaseUnpaid(repository: Repo, row: ServiceRequest, now: Date): Promise<boolean> {
+  // A part payment is money the studio has: that is theirs to settle, not the clock's.
+  if ((row.paidParts?.length ?? 0) > 0) return false;
+  row.status = 'cancelled';
+  row.history = [...row.history, { at: now.toISOString(), by: 'system', byName: row.storeName, note: 'Not paid in time, so it went back on sale.', status: 'cancelled' as const }].slice(-80);
+  row.updatedAt = now.toISOString();
+  try {
+    await repository.saveServiceWork(row);
+  } catch (err) {
+    if (err instanceof StaleWriteError) return false;
+    throw err;
+  }
+  await settlePiece(repository, row.ownerId, row, 'release');
+  // Set aside and not paid for, like a shop's item: it counts towards the same warning sign.
+  if (row.customerId && row.piece) {
+    await noteUnpaidHolds(repository, [{
+      buyerId: row.customerId, orderId: row.id, at: now.toISOString(), listingId: pieceHoldId(row.piece.id), sellerId: row.ownerId, title: row.piece.title,
+    }]);
+  }
+  await notify(repository, [row.customerId], {
+    kind: 'service_store', title: `${row.title} is back on sale`,
+    body: `It was reserved for you, but ${row.storeName} did not get a payment in time. You can buy it again while it is there.`, link: customerLink(row),
+  });
+  const owner = await repository.getUserById(row.ownerId);
+  if (owner) {
+    await notify(repository, crewIds(owner, 'artist'), {
+      kind: 'service_store', title: `${row.title} is back on sale`, body: `${row.customerName} reserved it and did not pay in time.`, link: consoleLink(row),
+    });
+  }
+  return true;
 }
 
 /**

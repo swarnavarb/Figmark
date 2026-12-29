@@ -468,6 +468,8 @@ export interface DnaReviewCard {
   createdAt: string;
   /** Set when the author bought this product on Figmark: the shop they bought it from. */
   owner: { shop: string; handle: string | null } | null;
+  /** The author sells this product: shown, and left out of the stars. */
+  sells?: boolean;
   mine: boolean;
 }
 
@@ -529,6 +531,8 @@ export interface DnaView {
   yours: { rating: number; body: string; photoUrls: string[] } | null;
   /** Whether the reader bought it here, so the form can say they will be shown as an owner. */
   youOwn: { shop: string } | null;
+  /** The reader sells it, or works for a shop that does, so it is not theirs to review. */
+  youSell?: boolean;
   posts: DnaPostCard[];
   hunts: DnaHuntCard[];
   gallery: DnaPhoto[];
@@ -647,7 +651,14 @@ export interface DnaAsk {
 }
 
 export const DNA_REPORT_PREFIX = 'dnarep:';
-export const dnaReportDocId = (listingId: string, piece: string | null) => `${DNA_REPORT_PREFIX}${listingId}${piece ? `#${piece}` : ''}`;
+/** Between a listing and the thing in it: the database takes no `#`, `/`, `\` or `?` in an id. */
+const REPORT_PIECE = '~';
+export const dnaReportDocId = (listingId: string, piece: string | null) => `${DNA_REPORT_PREFIX}${listingId}${piece ? `${REPORT_PIECE}${piece}` : ''}`;
+/** A report's own id (the document's, less the prefix), taken apart again. */
+export function dnaReportOf(id: string): { listingId: string; piece: string | null } {
+  const at = id.indexOf(REPORT_PIECE);
+  return at < 0 ? { listingId: id, piece: null } : { listingId: id.slice(0, at), piece: id.slice(at + 1) };
+}
 
 /* -------------------------------------------------------------------------- */
 /* Following a DNA                                                            */

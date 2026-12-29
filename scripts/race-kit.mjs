@@ -47,6 +47,8 @@ const wins = (statuses) => statuses.filter((status) => status < 300).length;
 export let passed = 0;
 /** Several rounds: which of the two gets there first is not the same each time. */
 const check = async (name, rounds, fn) => {
+  // Called without its rounds, it would say "ok" having run nothing.
+  assert.ok(Number.isInteger(rounds) && rounds > 0 && typeof fn === 'function', `check(name, rounds, fn): "${name}" says how many rounds`);
   for (let round = 0; round < rounds; round += 1) await fn(round);
   passed += 1;
   console.log(`  ok  ${name}`);

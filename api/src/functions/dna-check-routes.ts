@@ -1,6 +1,6 @@
 import { app, type HttpRequest, type HttpResponseInit, type InvocationContext } from '@azure/functions';
 import {
-  DNA_REPORT_PREFIX, DNA_YES_SETTLES, dnaReportDocId, productWords, wordLikeness,
+  DNA_REPORT_PREFIX, DNA_YES_SETTLES, dnaReportDocId, dnaReportOf, productWords, wordLikeness,
   type DnaAsk, type DnaCheck, type DnaDoubt, type DnaReport, type ProductDna,
 } from '../../../shared/dna.js';
 import type { Listing, RegionBox } from '../../../shared/models.js';
@@ -13,6 +13,7 @@ import { everListed } from '../photo-sales.js';
 import { listPhotoDna, photoDnaRecord, savePhotoDna } from '../photo-dna-gate.js';
 import { getPhotoStore, ownPhotoName } from '../storage/index.js';
 import { everyListing, forgetCatalogue } from './catalog-routes.js';
+import { logError } from '../log.js';
 import { error, handler, json } from './http.js';
 import { notify } from './notify.js';
 
@@ -103,9 +104,21 @@ const freshReport = (listing: Listing, piece: string | null, dna: ProductDna, no
  * A shop said its listing is not `from` and moved it: is that really so?
  * When the pictures, an eye on them or the very same name still say it is,
  * the move stands - it is the shop's listing - but operators get a report
- * to look at, and a notification.
+ * to look at, and a notification. The move is already made by now, so a
+ * report that could not be written is logged and never fails it.
  */
 export async function weighShopsNo(
+  ...given: Parameters<typeof weigh>
+): Promise<DnaDoubt | null> {
+  try {
+    return await weigh(...given);
+  } catch (err) {
+    logError('A shop\'s "not this product" could not be reported', err, { listing: given[1].id });
+    return null;
+  }
+}
+
+async function weigh(
   repository: Repo, listing: Listing, item: ListingItem, from: ProductDna, to: { id: string; name: string } | null,
   catalogue: Listing[],
 ): Promise<DnaDoubt | null> {
@@ -356,10 +369,10 @@ async function resolve(request: HttpRequest, _context: InvocationContext) {
   if (body.status !== 'fixed' && body.status !== 'right' && body.status !== 'open') {
     return error(400, 'invalid_status', 'Fixed, right, or open again.');
   }
-  const [listingId, piece = null] = (request.params.id ?? '').split('#');
+  const { listingId, piece } = dnaReportOf(request.params.id ?? '');
   const now = new Date().toISOString();
   const status = body.status;
-  const saved = await saveReport(repository, listingId!, piece, (current) => (current ? {
+  const saved = await saveReport(repository, listingId, piece, (current) => (current ? {
     ...current, status, updatedAt: now,
     resolvedAt: status === 'open' ? null : now, resolvedBy: status === 'open' ? null : user.displayName,
   } : null));

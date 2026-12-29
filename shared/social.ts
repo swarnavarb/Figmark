@@ -154,6 +154,8 @@ export interface VoterReward {
   /** Set once paid, with how many it reached. */
   paidAt?: string | null;
   paidCount?: number;
+  /** Who it goes to, decided with `paidAt`. */
+  paidTo?: string[];
   terms?: string | null;
 }
 

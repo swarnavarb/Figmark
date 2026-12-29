@@ -1,6 +1,8 @@
 import { moderationIndex, type ContentReport } from '../../shared/moderation.js';
 import type { Post } from '../../shared/models.js';
 import type { getRepository } from './data/index.js';
+import { DNA_PREFIX } from '../../shared/dna.js';
+import { logWarn } from './log.js';
 import { DOC_BUDGET_BYTES, sizeOf } from './site-log.js';
 
 /**
@@ -30,23 +32,45 @@ export async function loadReports(repository: Repo): Promise<ContentReport[]> {
  * how they should be, or the same list when there is nothing to do. It runs
  * again if somebody else's report or decision got in first, so a report filed
  * at the same moment is never dropped, nor a decision undone.
+ *
+ * A product review taken down or put back moves the stars on its product's cards.
  */
 export async function changeReports(
   repository: Repo, by: string, change: (reports: ContentReport[]) => ContentReport[],
 ): Promise<void> {
+  let products = new Set<string>();
   await repository.mutateSiteContent(REPORTS_ID, (current) => {
     const data = current?.data as { reports?: ContentReport[] } | undefined;
     const reports = Array.isArray(data?.reports) ? data.reports : [];
     const now = new Date().toISOString();
+    const next = trimmed(change(reports));
+    products = productsMoved(reports, next);
     return {
       id: REPORTS_ID,
-      data: { reports: trimmed(change(reports)) },
+      data: { reports: next },
       updatedBy: by,
       createdAt: current?.createdAt ?? now,
       updatedAt: now,
     };
   });
   indexCache.delete(repository);
+  if (products.size === 0) return;
+  const { rescoreDna } = await import('./functions/dna-reviews.js');
+  for (const id of products) {
+    await rescoreDna(repository, id).catch((err: unknown) => logWarn('A product\'s stars were not counted again', err, { dna: id }));
+  }
+}
+
+/** The products with a review that is down in one of these and up in the other. */
+function productsMoved(before: ContentReport[], after: ContentReport[]): Set<string> {
+  const reviews = (reports: ContentReport[]) => reports.filter((report) => report.targetType === 'store_review' && report.parentId?.startsWith(DNA_PREFIX));
+  const had = reviews(before);
+  const has = reviews(after);
+  if (had.length + has.length === 0) return new Set();
+  const [was, is] = [moderationIndex(had), moderationIndex(has)];
+  return new Set([...had, ...has]
+    .filter((report) => was.isRemoved('store_review', report.targetId) !== is.isRemoved('store_review', report.targetId))
+    .map((report) => report.parentId.slice(DNA_PREFIX.length)));
 }
 
 /** The reports with the oldest that came to nothing dropped, once there are too many to keep. */

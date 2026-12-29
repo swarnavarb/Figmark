@@ -11,6 +11,7 @@ import { notify } from './functions/notify.js';
 import { reconcilePreOrder } from './functions/preorder.js';
 import { consoleLink, crewIds, refOf } from './functions/service-work-routes.js';
 import { studioCrew, studioJobsLink } from './studio-refunds.js';
+import { alone } from './log.js';
 
 /*
  * Money that can no longer reach the person it was for, because they closed
@@ -179,6 +180,8 @@ export async function sweepRefundsToNobody(repository: Repo): Promise<number> {
   ]);
   const here = new Set((await repository.listUsersByIds([...waiting])).map((user) => user.id));
   let closed = 0;
-  for (const id of waiting) if (!here.has(id)) closed += await giveUpWhatIsOwed(repository, id, null);
+  for (const id of waiting) {
+    if (!here.has(id)) closed += await alone('Refunds owed to a closed account were not settled', { user: id }, () => giveUpWhatIsOwed(repository, id, null), 0);
+  }
   return closed;
 }

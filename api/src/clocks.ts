@@ -24,7 +24,7 @@ import { settleDueGames } from './play.js';
 import { sendHeldPushes } from './push.js';
 import { sweepExpiredQuotes, sweepLapsedPieces, sweepShippedParcels } from './functions/service-work-routes.js';
 import { refreshAllSellerStats } from './seller-stats.js';
-import { sweepFees } from './billing.js';
+import { sweepFees, sweepReleaseFees } from './billing.js';
 import { settleSuspensions } from './suspension.js';
 import { sweepRefundsToNobody } from './given-up.js';
 import { refreshBoards } from './functions/board-routes.js';
@@ -104,6 +104,10 @@ app.timer('clock', {
       await run(context, 'refund-reminder-clock', () => sweepRefundReminders(repository), (n) => `reminded about ${n} refund(s)`);
       await run(context, 'studio-refund-clock', () => sweepStudioRefunds(repository), (n) => `reminded about ${n} studio refund(s)`);
       await run(context, 'refund-watch-clock', () => sweepOverdueRefunds(repository), (n) => `warned ${n} seller(s) about overdue refunds`);
+    }
+    /* Platform fees taken as a payment was released whose ledger entry could not be written then: once an hour. */
+    if (new Date().getUTCMinutes() < 5) {
+      await run(context, 'release-fee-clock', () => sweepReleaseFees(repository), (n) => `wrote ${n} released fee(s)`);
     }
     /* Dispute deadlines and the release of money they hold: once an hour, on the first run of it. */
     if (new Date().getUTCMinutes() < 5) await disputeClock(timer, context);
