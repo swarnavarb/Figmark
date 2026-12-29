@@ -1,3 +1,4 @@
+import { alone } from './log.js';
 import { randomUUID } from 'node:crypto';
 import type { CreditRecord, Message, MessageLink, MessageParty, Order, User } from '../../shared/models.js';
 import { threadIdFor } from '../../shared/handles.js';
@@ -79,8 +80,15 @@ export function syncOfferChoice(order: Order, at: string, reason = 'An offer low
   return 'opened';
 }
 
-/** A line in the two sides' own chat, said by the seller's shop or by the buyer, with a button into the app. */
-export async function orderMessage(
+/**
+ * A line in the two sides' own chat, said by the seller's shop or by the
+ * buyer, with a button into the app. What it is about is done already, so one
+ * that cannot be sent is logged and never fails that.
+ */
+export const orderMessage = (repository: Repo, order: Order, from: 'seller' | 'buyer', body: string, link?: MessageLink): Promise<void> =>
+  alone('A message about an order was not sent', { order: order.id }, () => sendOrderMessage(repository, order, from, body, link), undefined);
+
+async function sendOrderMessage(
   repository: Repo, order: Order, from: 'seller' | 'buyer', body: string, link?: MessageLink,
 ): Promise<void> {
   const [seller, buyer] = await Promise.all([repository.getUserById(order.sellerId), repository.getUserById(order.buyerId)]);

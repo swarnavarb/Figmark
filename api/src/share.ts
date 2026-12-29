@@ -4,6 +4,7 @@ import type { ShareEvent, ShareKind, ShareOpen, User } from '../../shared/models
 import { tidyGrowth } from '../../shared/store-growth.js';
 import { REFERRAL_MAX_JOINS, REFERRAL_MAX_SHARERS, parseDriveTag, referralPhase } from '../../shared/referral.js';
 import { accessFor } from '../../shared/stores.js';
+import { changeUser } from './change.js';
 import { notify } from './functions/notify.js';
 import { announceGoals } from './play.js';
 import type { getRepository } from './data/index.js';
@@ -123,27 +124,23 @@ export async function recordOpen(
   const { visitor, cookies } = visitorOf(request, viewerId);
   try {
     const at = new Date().toISOString();
-    const sharer = await repository.getUserById(sharerId);
-    if (sharer && !sharer.suspended) {
+    // A link going round is opened by many people at once, and each of them counts.
+    await changeUser(repository, sharerId, (sharer) => {
       const opens = sharer.shareOpens ?? [];
       const seen = opens.some((row) => row.visitor === visitor && row.kind === open.kind && row.target === open.target);
-      if (!seen) {
-        sharer.shareOpens = [...opens, { at, kind: open.kind, target: open.target, visitor }].slice(-OPENS_KEPT);
-        await repository.updateUser(sharer);
-      }
-    }
+      return sharer.suspended || seen ? null
+        : { ...sharer, shareOpens: [...opens, { at, kind: open.kind, target: open.target, visitor }].slice(-OPENS_KEPT) };
+    });
     const storeId = open.storeOwnerId;
     if (storeId && storeId !== viewerId) {
-      const owner = await repository.getUserById(storeId);
-      const shop = owner?.sellerProfile;
-      if (owner && shop) {
+      await changeUser(repository, storeId, (owner) => {
+        const shop = owner.sellerProfile;
+        if (!shop) return null;
         const growth = shop.growth ?? { claimed: {}, spotlights: 0 };
         const opens = growth.opens ?? [];
-        if (!opens.some((row) => row.visitor === visitor && row.target === open.target)) {
-          shop.growth = tidyGrowth({ ...growth, opens: [...opens, { at, visitor, target: open.target }] });
-          await repository.updateUser(owner);
-        }
-      }
+        if (opens.some((row) => row.visitor === visitor && row.target === open.target)) return null;
+        return { ...owner, sellerProfile: { ...shop, growth: tidyGrowth({ ...growth, opens: [...opens, { at, visitor, target: open.target }] }) } };
+      });
     }
   } catch {
     // Counting is a bonus on top of opening the link; it never blocks it.
@@ -230,12 +227,12 @@ export async function claimInvite(repository: Repo, request: HttpRequest, userId
   if (!inviter || inviter.id === user.id) return;
   const at = new Date().toISOString();
   const tag = parseDriveTag(drive);
-  user.invitedBy = { userId: inviter.id, at, asSeller: flag === 's', ...(tag ? { drive: tag } : {}) };
-  await repository.updateUser(user);
-  if (!(inviter.invitees ?? []).some((entry) => entry.userId === user.id)) {
-    inviter.invitees = [...(inviter.invitees ?? []), { userId: user.id, at }].slice(-INVITEES_KEPT);
-    await repository.updateUser(inviter);
-  }
+  const joined = await changeUser(repository, user.id, (current) => (current.invitedBy ? null
+    : { ...current, invitedBy: { userId: inviter.id, at, asSeller: flag === 's', ...(tag ? { drive: tag } : {}) } }));
+  if (!joined) return;
+  // A link in a busy group brings several people in the same second: every one of them counts.
+  await changeUser(repository, inviter.id, (current) => ((current.invitees ?? []).some((entry) => entry.userId === user.id) ? null
+    : { ...current, invitees: [...(current.invitees ?? []), { userId: user.id, at }].slice(-INVITEES_KEPT) }));
   if (tag) await countDriveJoin(repository, tag, inviter, user.id, at);
 }
 

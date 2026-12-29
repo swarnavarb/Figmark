@@ -13,14 +13,14 @@ import { orderMoney, rupees } from '../../shared/payments.js';
 import { STORE_KINDS, storeOf } from '../../shared/service-stores.js';
 import { requestPartsMinor, storeKey, type ServiceRequest } from '../../shared/service-work.js';
 import { addChunked, changeChunked, readChunked, type ChunkedList } from './chunked.js';
-import { changeOrder } from './change.js';
+import { changeOrder, changeUser } from './change.js';
 import { StaleWriteError } from './data/concurrency.js';
 import { alone } from './log.js';
 import type { getRepository } from './data/index.js';
 import { mapLimit } from './data/lot-view.js';
 import { holdItems } from './suspension.js';
 import { notify } from './functions/notify.js';
-import { recordLedgerEntry } from './community.js';
+import { recordLedger, saveCharged, type LedgerEntry } from './community.js';
 
 /**
  * Figmark's own money: the pricing document, platform fees on every sale, the
@@ -343,46 +343,38 @@ export async function settleFees(
     ...(options.waived ? { waived: true } : {}),
     note: options.note ?? null,
   };
-  await repository.mutateSiteContent(`${SETTLEMENTS_PREFIX}${owner.id}`, (current) => {
+  const id = `${SETTLEMENTS_PREFIX}${owner.id}`;
+  const settle = () => repository.mutateSiteContent(id, (current) => {
     const list = (current?.data as { settlements?: FeeSettlement[] } | undefined)?.settlements ?? [];
     const known = new Set(seen.settlements.map((entry) => entry.id));
     if (list.some((entry) => !known.has(entry.id))) throw new StaleWriteError('These fees were just paid. Reload to see what is left.');
-    return {
-      id: `${SETTLEMENTS_PREFIX}${owner.id}`,
-      data: { settlements: [...list, settlement] },
-      updatedBy: by,
-      createdAt: current?.createdAt ?? now,
-      updatedAt: now,
-    };
+    return { id, data: { settlements: [...list, settlement] }, updatedBy: by, createdAt: current?.createdAt ?? now, updatedAt: now };
   });
-  if (!options.waived) {
+  if (options.waived) await settle();
+  else {
     const pricing = await loadPricing(repository);
     // The statement already holds the GST it charged; the ledger keeps the share.
     const gst = gstFor(pricing.gst, 'platform');
     const split = gst?.mode === 'exclusive'
       ? { gstMinor: Math.round((amountMinor * gst.rateBp) / (10_000 + gst.rateBp)) }
       : gstSplit(gst, amountMinor);
-    await recordEarning(repository, {
+    await saveCharged(repository, earning({
       kind: 'platform', payerId: owner.id, amountMinor, gstMinor: split.gstMinor, reference: `fees:${owner.id}`, gatewayRef: settlement.gatewayRef!,
-    });
+    }), { type: 'site', id }, settle);
   }
   return settlement;
 }
 
 /**
- * Figmark's own earnings - a platform fee, Pro - written to the same ledger
- * as the dispute and protection fees, all of it Figmark's (no manager share).
+ * One of Figmark's own earnings - a platform fee, Pro - as an entry for the same
+ * ledger as the dispute and protection fees, all of it Figmark's (no manager share).
  */
-export async function recordEarning(
-  repository: Repo,
-  entry: {
-    kind: 'platform' | 'pro'; payerId: string; amountMinor: number; gstMinor: number; reference: string; gatewayRef: string;
-    /** For an earning that may be written twice: the same id on the same day is one entry. */
-    id?: string; paidAt?: string;
-  },
-): Promise<void> {
-  const paidAt = entry.paidAt ?? new Date().toISOString();
-  await recordLedgerEntry(repository, {
+export function earning(entry: {
+  kind: 'platform' | 'pro'; payerId: string; amountMinor: number; gstMinor: number; reference: string; gatewayRef: string;
+  /** For an earning that may be written twice: the same id on the same day is one entry. */
+  id?: string; paidAt?: string;
+}): LedgerEntry {
+  return {
     id: entry.id ?? `fee_${randomUUID().slice(0, 12)}`,
     kind: entry.kind,
     payerId: entry.payerId,
@@ -392,10 +384,10 @@ export async function recordEarning(
     managerShareMinor: 0,
     gstMinor: entry.gstMinor,
     gatewayRef: entry.gatewayRef,
-    paidAt,
+    paidAt: entry.paidAt ?? new Date().toISOString(),
     reference: entry.reference,
     managerId: null,
-  });
+  };
 }
 
 /** The fee on a protected order, taken from the money as the gateway releases it. Saved on the order with the release. */
@@ -411,11 +403,11 @@ export function feeOnRelease(order: Order): Order['releaseFee'] {
 export async function bookReleaseFee(repository: Repo, order: Order): Promise<Order> {
   const fee = order.releaseFee;
   if (!fee) return order;
-  await recordEarning(repository, {
+  await recordLedger(repository, earning({
     id: `fee_rel_${order.id}`, paidAt: order.hold.releasedAt ?? order.updatedAt,
     kind: 'platform', payerId: order.sellerId, amountMinor: fee.totalMinor, gstMinor: fee.gstMinor,
     reference: order.id, gatewayRef: `gw_${randomUUID().replace(/-/g, '').slice(0, 16)}`,
-  });
+  }));
   return (await changeOrder(repository, order.id, (current) => (current.releaseFee ? { ...current, releaseFee: null } : null)))
     ?? (await repository.getOrder(order.id)) ?? order;
 }
@@ -504,22 +496,23 @@ export async function spendStoreCredit(
   repository: Repo, userId: string, storeId: string, owing: number, spend: { orderId: string; itemName: string },
 ): Promise<number> {
   if (owing <= 0) return 0;
-  const person = await repository.getUserById(userId);
-  const credits = person?.storeCredits ?? [];
-  // Lapsed credit is left as it is: there is nothing in it to spend.
-  if (!person || !credits.some((credit) => credit.storeId === storeId && storeCreditLeft(credit) > 0)) return 0;
   const at = new Date().toISOString();
-  let left = owing;
+  // Set again on every attempt: only the one that was written counts.
   let spent = 0;
-  const next = [...credits].sort((a, b) => a.createdAt.localeCompare(b.createdAt)).map((credit) => {
-    if (left <= 0 || credit.storeId !== storeId) return credit;
-    const take = Math.min(storeCreditLeft(credit), left);
-    if (take <= 0) return credit;
-    left -= take;
-    spent += take;
-    return { ...credit, spentMinor: credit.spentMinor + take, spends: [...credit.spends, { ...spend, amountMinor: take, at }] };
+  await changeUser(repository, userId, (person) => {
+    let left = owing;
+    spent = 0;
+    const next = [...(person.storeCredits ?? [])].sort((a, b) => a.createdAt.localeCompare(b.createdAt)).map((credit) => {
+      if (left <= 0 || credit.storeId !== storeId) return credit;
+      // Lapsed credit is left as it is: there is nothing in it to spend.
+      const take = Math.min(storeCreditLeft(credit), left);
+      if (take <= 0) return credit;
+      left -= take;
+      spent += take;
+      return { ...credit, spentMinor: credit.spentMinor + take, spends: [...credit.spends, { ...spend, amountMinor: take, at }] };
+    });
+    return spent > 0 ? { ...person, storeCredits: next } : null;
   });
-  if (spent > 0) await repository.updateUser({ ...person, storeCredits: next });
   return spent;
 }
 
@@ -528,18 +521,19 @@ export async function spendStoreCredit(
  * Saves the person; returns what went back.
  */
 export async function unspendStoreCredit(repository: Repo, userId: string, storeId: string, orderId: string): Promise<number> {
-  const person = await repository.getUserById(userId);
-  if (!person?.storeCredits?.length) return 0;
   let back = 0;
-  const next = person.storeCredits.map((credit) => {
-    if (credit.storeId !== storeId) return credit;
-    const mine = credit.spends.filter((spend) => spend.orderId === orderId);
-    if (mine.length === 0) return credit;
-    const amount = mine.reduce((sum, spend) => sum + spend.amountMinor, 0);
-    back += amount;
-    return { ...credit, spentMinor: Math.max(0, credit.spentMinor - amount), spends: credit.spends.filter((spend) => spend.orderId !== orderId) };
+  await changeUser(repository, userId, (person) => {
+    back = 0;
+    const next = (person.storeCredits ?? []).map((credit) => {
+      if (credit.storeId !== storeId) return credit;
+      const mine = credit.spends.filter((spend) => spend.orderId === orderId);
+      if (mine.length === 0) return credit;
+      const amount = mine.reduce((sum, spend) => sum + spend.amountMinor, 0);
+      back += amount;
+      return { ...credit, spentMinor: Math.max(0, credit.spentMinor - amount), spends: credit.spends.filter((spend) => spend.orderId !== orderId) };
+    });
+    return back > 0 ? { ...person, storeCredits: next } : null;
   });
-  if (back > 0) await repository.updateUser({ ...person, storeCredits: next });
   return back;
 }
 

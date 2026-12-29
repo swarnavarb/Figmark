@@ -47,12 +47,12 @@ export function json(status: number, body: unknown, cookies: string[] = []): Htt
  *
  * And who is waiting on an item: the accounts that asked to be told when it is
  * back (`restockWatch`), and the buyer it is set aside for while they pay
- * (`stockHolds`). Feeds and searches send whole listings, so this is where
+ * (`stockHolds`) or that last took one (`stockMoves`). Feeds and searches send whole listings, so this is where
  * those are kept in. Readers get counts and "someone is buying this" instead.
  */
 const STORE_FIELDS = new Set([
   '_rid', '_self', '_etag', '_attachments', '_ts', '_parts', 'passwordHash', 'googleSub', 'searchKey', 'mfa', 'challenges', 'viewLog',
-  'restockWatch', 'stockHolds', 'chatAddress',
+  'restockWatch', 'stockHolds', 'stockMoves', 'chatAddress',
 ]);
 
 /**

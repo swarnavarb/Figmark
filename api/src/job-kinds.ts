@@ -1,4 +1,10 @@
+import { finishCharged } from './community.js';
+import { finishEscalation, finishOrderDispute, finishSubjectDispute } from './functions/dispute-routes.js';
 import { notify } from './functions/notify.js';
+import { finishEnding } from './functions/order-finish.js';
+import { finishPlacing } from './functions/placement.js';
+import { finishPieceHeld, finishStudioCredit, finishStudioMove } from './functions/service-work-routes.js';
+import { finishChosenCredit, finishGift } from './gifts.js';
 import type { JobWork } from './jobs.js';
 import { sendEmail, type EmailMessage } from './verification/email-providers.js';
 
@@ -38,4 +44,22 @@ const email: JobWork<EmailMessage> = async (repository, message) => {
   return null;
 };
 
-export const JOBS = { announcement, email } as unknown as Record<string, JobWork<never>>;
+/** The rest of a change that was cut short (see `writeAhead`): done in one go. */
+const finish = <T>(work: (repository: Parameters<JobWork<T>>[0], data: T) => Promise<unknown>): JobWork<T> =>
+  async (repository, data) => { await work(repository, data); return null; };
+
+export const JOBS = {
+  announcement,
+  email,
+  charged: finish(finishCharged),
+  'chosen-credit': finish(finishChosenCredit),
+  escalated: finish(finishEscalation),
+  gift: finish(finishGift),
+  'order-dispute': finish(finishOrderDispute),
+  'order-ended': finish(finishEnding),
+  'order-placed': finish(finishPlacing),
+  'piece-held': finish(finishPieceHeld),
+  'studio-credit': finish(finishStudioCredit),
+  'studio-move': finish(finishStudioMove),
+  'subject-dispute': finish(finishSubjectDispute),
+} as unknown as Record<string, JobWork<never>>;

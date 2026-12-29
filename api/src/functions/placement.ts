@@ -1,12 +1,16 @@
 import { noteHabit } from '../habits.js';
 import { changeOrder, changeUser } from '../change.js';
+import { StaleWriteError } from '../data/concurrency.js';
+import { everyStep, writeAhead } from '../jobs.js';
+import { logWarn } from '../log.js';
+import { stockBack, withSold } from '../../../shared/stock-moves.js';
 import { termsFor } from '../billing.js';
 import { defaultAddress, shipToFrom } from '../../../shared/shipping.js';
 import { sellerRefusal } from '../../../shared/shop-status.js';
 import { BANNED_FROM_BUYING, isBanned } from '../../../shared/shop-bans.js';
 import { randomUUID } from 'node:crypto';
 import type { Listing, Order, WaitlistEntry } from '../../../shared/models.js';
-import { countsAsSale, isCancelledLike, isPlaced, unitsOf } from '../../../shared/orders.js';
+import { countsAsSale, isCancelledLike, isPlaced } from '../../../shared/orders.js';
 import { etaStartOf, fullRuleOf, isGoingAhead } from '../../../shared/preorder.js';
 import { isPieceSold } from '../../../shared/pieces.js';
 import { creditLeft, isExpired, isMultiple, orderMoney, rupees } from '../../../shared/payments.js';
@@ -40,7 +44,7 @@ const HOW_TEXT: Record<PlacedHow, string> = {
 export const NO_ADDRESS = 'Add a delivery address before you pay, so the seller knows where to send it.';
 
 export interface Refusal {
-  code: 'unavailable' | 'price_changed' | 'too_many_holds' | 'holds_paused' | 'no_address';
+  code: 'unavailable' | 'still_placing' | 'price_changed' | 'too_many_holds' | 'holds_paused' | 'no_address';
   message: string;
 }
 
@@ -142,7 +146,8 @@ export const HELD_REFUSAL = `${HOLD_MESSAGE} If they don't finish paying, it com
 export function preOrderRefusal(listing: Listing, entries: readonly WaitlistEntry[], buyerId: string): string | null {
   const preOrder = listing.preOrder;
   if (!preOrder) return null;
-  if (preOrder.closedAt) return 'This pre-order is over.';
+  // Being closed: every booking in it is being called off, so none can be added.
+  if (preOrder.closedAt || preOrder.closing) return 'This pre-order is over.';
   if (preOrder.decisionDueAt) return 'The seller is deciding whether this goes ahead, so new spots are paused.';
   // Accepted off the waitlist: theirs to buy, even after bookings close.
   if (entries.some((entry) => entry.userId === buyerId && holdsPlace(entry))) return null;
@@ -258,27 +263,25 @@ export async function preOrderBlock(repository: Repo, listing: Listing, order: O
  * saves with the order. Never fails the request: a count is not the trade.
  */
 export async function syncSoldCount(repository: Repo, order: Order): Promise<void> {
+  // Left as it was, the next change to the order tries again.
+  await moveSoldCount(repository, order).catch(() => false);
+}
+
+/** The same, saying when it could not be done. True when the order has to be saved. */
+async function moveSoldCount(repository: Repo, order: Order): Promise<boolean> {
   // Older orders carry no marker: taking their stock counted them.
   const counted = order.soldCounted ?? isPlaced(order);
   const should = countsAsSale(order);
-  if (counted === should) {
-    order.soldCounted = should;
-    return;
-  }
-  const units = unitsOf(order);
-  try {
+  if (counted !== should) {
     const listing = await repository.getListing(order.listingId);
-    if (listing && units > 0) {
-      await repository.changeListing(listing.id, listing.sellerId, (current) => ({
-        ...current,
-        soldCount: Math.max(0, (current.soldCount ?? 0) + (should ? units : -units)),
-        updatedAt: new Date().toISOString(),
-      }));
+    if (listing) {
+      // The item knows which orders are in its count, so one that was counted and never saved so is not counted again.
+      await repository.changeListing(listing.id, listing.sellerId, (current) => withSold(current, order, should, counted, new Date().toISOString()));
     }
-    order.soldCounted = should;
-  } catch {
-    /* Left as it was: the next change to the order tries again. */
   }
+  const moved = order.soldCounted !== should;
+  order.soldCounted = should;
+  return moved;
 }
 
 /** Takes this checkout's limited offers for it, and prices it again without any that somebody else had just taken. */
@@ -302,9 +305,20 @@ export async function placeOrder(
   order: Order,
   how: PlacedHow,
   actorId: string,
-  options: { tellSeller?: boolean } = {},
+  options: {
+    tellSeller?: boolean;
+    /** Puts the payment on it, saved in the same write that places it: an order is never placed with its payment lost. Not called when it was placed already. */
+    pay?: () => Promise<void>;
+  } = {},
 ): Promise<Refusal | null> {
-  if (order.placedAt !== null) return null;
+  if (order.placedAt !== null) {
+    if (!order.placing) return null;
+    // Begun by another request: being placed this moment, or cut short halfway.
+    if (Date.now() - Date.parse(order.placing) < PLACING_MS) {
+      return { code: 'still_placing', message: 'This order is still being placed. Wait half a minute, then try again.' };
+    }
+    await undoPlacing(repository, order);
+  }
 
   let fetched = await repository.getListing(order.listingId);
   // A pre-order as it is now: a cutoff passing or a entry lapsing is noticed
@@ -364,6 +378,7 @@ export async function placeOrder(
   // the second is refused here rather than taking the stock a second time.
   const now = new Date().toISOString();
   order.placedAt = now;
+  order.placing = now;
   // Where it goes: the address the buyer chose for this order, else their default.
   if (!order.shipTo) {
     const home = defaultAddress((await repository.getUserById(order.buyerId))?.shippingAddresses);
@@ -374,107 +389,178 @@ export async function placeOrder(
   order.deliveryEta = listing.deliveryEta ?? order.deliveryEta ?? null;
   // A pre-order's days count from its release window, not from today.
   order.etaFromAt = etaStartOf(listing.preOrder);
-  await repository.updateOrder(order);
-
-  // Stock comes off next, in one checked write: the check above can be beaten
-  // by another buyer pressing at the same moment, and this cannot.
-  if (!(await repository.takeStock(order))) {
-    order.placedAt = null;
+  // Placing it moves the item, the buyer's credit and the order itself. Cut
+  // short before the last of those it is put back as it was; after it, the
+  // clock does whatever of the rest is missing.
+  const job = await writeAhead(repository, 'order-placed', { orderId: order.id, how, actorId, tellSeller: options.tellSeller !== false } satisfies PlacedJob);
+  try {
     await repository.updateOrder(order);
-    await unclaimLimited(repository, order, listing);
-    return {
-      code: 'unavailable',
-      message: order.pieces?.length ? 'One of those pieces has just sold. Pick again from what is left.'
-        : isMultiple(listing) ? 'This item is no longer for sale.' : 'This item has just sold out.',
-    };
-  }
-  // Taking the stock counted its units sold; see syncSoldCount.
-  order.soldCounted = true;
-  if (listing.privateFor) order.privateDeal = true;
-  // Whatever was set aside for paying is now the order's own stock.
-  order.stockHold = null;
-  order.priceHeldUntil = null;
-  order.lapsedHolds = undefined;
-
-  // Whoever's link brought the buyer, if the checkout opened before they
-  // followed it - the account remembers, so the credit is not lost.
-  if (!order.affiliate) order.affiliate = await affiliateFor(repository, order.buyerId, listing);
-  // Pieces picked from one photo are one line, and a sale each.
-  if (order.affiliate && order.pieces?.length) order.affiliate = { ...order.affiliate, units: order.pieces.length };
-
-  order.createdAt = now;
-  order.updatedAt = now;
-  // Figmark's platform fee, on the terms of this moment: a later change of
-  // rate, or of the shop's Pro, never moves what this sale owes.
-  const seller = await repository.getUserById(order.sellerId);
-  order.feeTerms = await termsFor(repository, 'shop', seller);
-  // A lot sold all together pays the fee per item in it, as counted now; so
-  // does a listing called one item whose photo shows several different things.
-  order.feeUnits = listing.bundleCount && listing.bundleCount.charged > 1 ? listing.bundleCount.charged : null;
-  // Shown on the checkout only; an order is at the price it was placed at.
-  order.priceChange = null;
-  // The timeline opens when the order did, not when Buy was first pressed.
-  order.stageHistory = order.stageHistory.map((event) =>
-    event.kind === 'joined' || event.note === 'Order placed.' ? { ...event, enteredAt: now } : event);
-
-  // Somebody accepted off the waitlist keeps their place - on the waitlist -
-  // until the money for it arrives; the pre-order turns it into this order then.
-
-  // Credit the seller kept for this buyer goes toward it first.
-  await adjustHeldCredit(repository, order, actorId);
-
-  await repository.updateOrder(order);
-
-  // Only now does it count towards the buyer's other orders from this shop: an
-  // offer the two earn together brings the earlier one's price down here, not
-  // when this was still an unpaid item in the cart.
-  await repriceBasket(repository, order.sellerId, order.buyerId, 'ordered', { include: [order], actorId });
-
-  // A sale the post made: counted once per buyer, on the post itself.
-  if (order.fromPost) {
-    const buyer = order.buyerId;
-    await repository.mutatePost(order.fromPost.channelId, order.fromPost.postId, (post) =>
-      (post.boughtBy ?? []).includes(buyer)
-        ? null
-        : { ...post, buyCount: (post.buyCount ?? 0) + 1, boughtBy: [...(post.boughtBy ?? []), buyer] },
-    ).catch(() => null);
+  } catch (err) {
+    if (err instanceof StaleWriteError) await job.done();
+    throw err;
   }
 
-  if (listing.preOrder) {
-    // Re-read: taking stock moved the fill counter.
-    const fresh = await repository.getListing(listing.id);
-    if (fresh) await reconcilePreOrder(repository, fresh, { actorId });
+  try {
+    // Stock comes off next, in one checked write: the check above can be beaten
+    // by another buyer pressing at the same moment, and this cannot.
+    if (!(await repository.takeStock(order))) {
+      order.placedAt = null;
+      order.placing = null;
+      await repository.updateOrder(order);
+      await unclaimLimited(repository, order, listing);
+      await job.done();
+      return {
+        code: 'unavailable',
+        message: order.pieces?.length ? 'One of those pieces has just sold. Pick again from what is left.'
+          : isMultiple(listing) ? 'This item is no longer for sale.' : 'This item has just sold out.',
+      };
+    }
+    // Taking the stock counted its units sold; see syncSoldCount.
+    order.soldCounted = true;
+    if (listing.privateFor) order.privateDeal = true;
+    // Whatever was set aside for paying is now the order's own stock.
+    order.stockHold = null;
+    order.priceHeldUntil = null;
+    order.lapsedHolds = undefined;
+
+    // Whoever's link brought the buyer, if the checkout opened before they
+    // followed it - the account remembers, so the credit is not lost.
+    if (!order.affiliate) order.affiliate = await affiliateFor(repository, order.buyerId, listing);
+    // Pieces picked from one photo are one line, and a sale each.
+    if (order.affiliate && order.pieces?.length) order.affiliate = { ...order.affiliate, units: order.pieces.length };
+
+    order.createdAt = now;
+    order.updatedAt = now;
+    // Figmark's platform fee, on the terms of this moment: a later change of
+    // rate, or of the shop's Pro, never moves what this sale owes.
+    const seller = await repository.getUserById(order.sellerId);
+    order.feeTerms = await termsFor(repository, 'shop', seller);
+    // A lot sold all together pays the fee per item in it, as counted now; so
+    // does a listing called one item whose photo shows several different things.
+    order.feeUnits = listing.bundleCount && listing.bundleCount.charged > 1 ? listing.bundleCount.charged : null;
+    // Shown on the checkout only; an order is at the price it was placed at.
+    order.priceChange = null;
+    // The timeline opens when the order did, not when Buy was first pressed.
+    order.stageHistory = order.stageHistory.map((event) =>
+      event.kind === 'joined' || event.note === 'Order placed.' ? { ...event, enteredAt: now } : event);
+
+    // Somebody accepted off the waitlist keeps their place - on the waitlist -
+    // until the money for it arrives; the pre-order turns it into this order then.
+
+    // Credit the seller kept for this buyer goes toward it first.
+    await adjustHeldCredit(repository, order, actorId);
+    await options.pay?.();
+
+    order.placing = null;
+    await repository.updateOrder(order);
+  } catch (err) {
+    // Taken back now if it can be, so they may try again at once; the clock does it otherwise.
+    const half = await repository.getOrder(order.id).catch(() => null);
+    if (half?.placing === now) {
+      await undoPlacing(repository, half).then(job.done)
+        .catch((again: unknown) => logWarn('An order cut short was not taken back; the clock will', again, { order: order.id }));
+    }
+    throw err;
   }
 
-  // The affiliate who brought the buyer hears it the moment it is a sale.
-  if (order.affiliate) {
-    await creditAffiliate(repository, order);
-    // One buyer again and again through one link may be a second account: for the operators to look at.
-    await noteHabit(repository, order.affiliate.referrerId, {
-      kind: 'referral_pair', ref: order.id, who: order.buyerId, detail: `The buyer is account ${order.buyerId}; the latest order is ${order.id}.`,
-    });
-    await notify(repository, [order.affiliate.referrerId], {
-      kind: 'order_placed',
-      title: `Your link made a sale — ${rupees(affiliateCommissionMinor(order))} commission`,
-      body: `${order.itemName}. It is yours once the item is delivered.`,
-      link: '/wallet?tab=earnings',
-    });
+  // It is an order now, so nothing after this can say it is not.
+  try {
+    await afterPlacing(repository, order, { orderId: order.id, how, actorId, tellSeller: options.tellSeller !== false }, listing);
+    await job.done();
+  } catch (err) {
+    logWarn('What follows an order was cut short; the clock will finish it', err, { order: order.id });
   }
-
-  if (options.tellSeller !== false) {
-    const named = await orderNames(repository, order);
-    await notify(repository, [order.sellerId], {
-      kind: 'order_placed',
-      title: `${named.buyer} ordered from ${named.forShop}`,
-      body: `${order.itemName} · chose ${HOW_TEXT[how]}`,
-      link: `/order/${order.id}`,
-    });
-  }
-  // Kept credit spent on it may already have paid for a pre-order place.
-  if (listing.preOrder) await preOrderMoneyMoved(repository, [order]);
-  // Let it run out before, and paying for it now: that no longer counts against them.
-  await settleUnpaidHolds(repository, order);
   return null;
+}
+
+/** How long placing an order may take before it counts as cut short. */
+const PLACING_MS = 25_000;
+
+/** An order being placed, for the clock (see `writeAhead`). */
+export interface PlacedJob { orderId: string; how: PlacedHow; actorId: string; tellSeller: boolean }
+
+/** What an order sets off once it is placed. Each step looks before it does anything, so all of it may run again. */
+async function afterPlacing(repository: Repo, order: Order, job: PlacedJob, listing: Listing | null, again = false): Promise<void> {
+  const told = { key: `placed:${order.id}`, once: again };
+  await everyStep([
+    // Only now does it count towards the buyer's other orders from this shop: an
+    // offer the two earn together brings the earlier one's price down here, not
+    // when this was still an unpaid item in the cart.
+    () => repriceBasket(repository, order.sellerId, order.buyerId, 'ordered', { include: [order], actorId: job.actorId }),
+    // A sale the post made: counted once per buyer, on the post itself.
+    async () => {
+      if (!order.fromPost) return;
+      const buyer = order.buyerId;
+      await repository.mutatePost(order.fromPost.channelId, order.fromPost.postId, (post) =>
+        (post.boughtBy ?? []).includes(buyer)
+          ? null
+          : { ...post, buyCount: (post.buyCount ?? 0) + 1, boughtBy: [...(post.boughtBy ?? []), buyer] },
+      ).catch(() => null);
+    },
+    async () => {
+      // Re-read: taking stock moved the fill counter.
+      const fresh = listing?.preOrder ? await repository.getListing(listing.id) : null;
+      if (fresh) await reconcilePreOrder(repository, fresh, { actorId: job.actorId });
+    },
+    // The affiliate who brought the buyer hears it the moment it is a sale.
+    async () => {
+      if (!order.affiliate) return;
+      await creditAffiliate(repository, order);
+      // One buyer again and again through one link may be a second account: for the operators to look at.
+      await noteHabit(repository, order.affiliate.referrerId, {
+        kind: 'referral_pair', ref: order.id, who: order.buyerId, detail: `The buyer is account ${order.buyerId}; the latest order is ${order.id}.`,
+      });
+      await notify(repository, [order.affiliate.referrerId], {
+        kind: 'order_placed',
+        title: `Your link made a sale — ${rupees(affiliateCommissionMinor(order))} commission`,
+        body: `${order.itemName}. It is yours once the item is delivered.`,
+        link: '/wallet?tab=earnings',
+      }, told);
+    },
+    async () => {
+      if (!job.tellSeller) return;
+      const named = await orderNames(repository, order);
+      await notify(repository, [order.sellerId], {
+        kind: 'order_placed',
+        title: `${named.buyer} ordered from ${named.forShop}`,
+        body: `${order.itemName} · chose ${HOW_TEXT[job.how]}`,
+        link: `/order/${order.id}`,
+      }, told);
+    },
+    // Kept credit spent on it may already have paid for a pre-order place.
+    async () => { if (listing?.preOrder) await preOrderMoneyMoved(repository, [order]); },
+    // Let it run out before, and paying for it now: that no longer counts against them.
+    () => settleUnpaidHolds(repository, order),
+    // Held for the buyer, not sold: "N sold" waits for the shop to confirm the money.
+    async () => { if (await moveSoldCount(repository, order)) await repository.updateOrder(order); },
+  ]);
+}
+
+/**
+ * An order whose placing was cut short, a checkout again: its stock and credit
+ * go back and nobody was ever told. The buyer was shown an error, so going on
+ * without them would place an order they think failed.
+ */
+async function undoPlacing(repository: Repo, order: Order): Promise<void> {
+  const now = new Date().toISOString();
+  const listing = await repository.getListing(order.listingId);
+  if (listing) {
+    await repository.changeListing(listing.id, listing.sellerId, (current) => stockBack(current, order, now, true));
+    await unclaimLimited(repository, order, listing);
+  }
+  await giveCreditBack(repository, order, order.placedAt ?? now, order.buyerId);
+  order.placedAt = null;
+  order.placing = null;
+  order.updatedAt = now;
+  await repository.updateOrder(order);
+}
+
+/** The clock's half of `placeOrder`, for one that was cut short. */
+export async function finishPlacing(repository: Repo, job: PlacedJob): Promise<void> {
+  const order = await repository.getOrder(job.orderId);
+  if (!order || order.placedAt === null) return;
+  if (order.placing) await undoPlacing(repository, order);
+  else if (!isCancelledLike(order.status)) await afterPlacing(repository, order, job, await repository.getListing(order.listingId), true);
 }
 
 /**
@@ -586,16 +672,57 @@ function withWonCreditBack(credits: readonly StoreCredit[], order: Order, grace:
 }
 
 /**
- * Credit coming off an order that is being called off or turned down.
+ * Credit an order spent, put back where it came from once the order is saved
+ * without it (see `takeOffStoreCredit` and `takeOffKeptCredit`).
  *
  * In two halves, because the money sits in two documents and a write can lose
  * a race. The order is changed in hand first and saved by the caller; only
- * then does `giveBack` put the credit where it came from. The other way round,
- * a save refused as stale left the credit returned and still on the order, and
- * the second try owed the same money back again in cash. `giveBack` may run
- * twice: it returns only what this order is still written down as having spent.
+ * then is this run. The other way round, a save refused as stale left the
+ * credit returned and still on the order, and the second try owed the same
+ * money back again in cash. It may run twice: it returns only what this order
+ * is still written down as having spent.
+ *
+ * `at` is when the order was called off. `keptBy` is who turned it down, when
+ * money the shop was keeping for the buyer goes back to being kept.
  */
-export interface CreditOff { backMinor: number; giveBack: () => Promise<void> }
+export async function giveCreditBack(repository: Repo, order: Order, at: string, keptBy: string | null): Promise<void> {
+  const grace = creditGraceMs(order, Date.parse(at));
+  for (const { id } of keptBy ? await keptCreditSources(repository, order) : []) {
+    await changeOrder(repository, id, (source) => {
+      const back = appliedTo(source, order.id);
+      if (back <= 0) return null;
+      return {
+        ...source,
+        credits: (source.credits ?? []).map((credit) => {
+          const amount = (credit.applications ?? []).filter((entry) => entry.orderId === order.id).reduce((sum, entry) => sum + entry.amountMinor, 0);
+          return amount === 0 ? credit : {
+            ...credit,
+            appliedMinor: Math.max(0, (credit.appliedMinor ?? 0) - amount),
+            applications: (credit.applications ?? []).filter((entry) => entry.orderId !== order.id),
+            status: credit.status === 'applied' ? 'held' as const : credit.status,
+          };
+        }),
+        stageHistory: [
+          ...source.stageHistory,
+          { stage: source.stage, enteredAt: at, note: `💰 ${rupees(back)} of kept credit came back from "${order.itemName}".`, recordedBy: keptBy! },
+        ],
+        updatedAt: at,
+      };
+    });
+  }
+  await changeUser(repository, order.buyerId, (buyer) => {
+    const { next, back } = withWonCreditBack(buyer.storeCredits ?? [], order, grace);
+    return back > 0 ? { ...buyer, storeCredits: next } : null;
+  });
+}
+
+/** Credit kept on this order that another one spent. */
+const appliedTo = (source: Order, orderId: string) => (source.credits ?? []).flatMap((credit) => credit.applications ?? [])
+  .filter((entry) => entry.orderId === orderId).reduce((sum, entry) => sum + entry.amountMinor, 0);
+
+const keptCreditSources = async (repository: Repo, order: Order): Promise<Order[]> =>
+  (await repository.listOrdersForBuyer(order.buyerId))
+    .filter((entry) => entry.id !== order.id && entry.sellerId === order.sellerId && appliedTo(entry, order.id) > 0);
 
 /** "3 days", "1 day 4 hours", "5 hours": a grace, said the way a person would. */
 function graceWords(days: number): string {
@@ -610,10 +737,10 @@ function graceWords(days: number): string {
  * called off goes back as store credit - never into the refund the seller owes,
  * which is money the buyer paid and never lapses. Run before `callOffOrder`, so
  * the refund it raises is only what the buyer actually paid. Mutates `order`:
- * the caller saves it, then calls `giveBack` (see `CreditOff`).
+ * the caller saves it, then the credit goes back (see `giveCreditBack`).
  */
-export async function takeOffStoreCredit(repository: Repo, order: Order, actorId: string): Promise<CreditOff> {
-  const now = Date.now();
+export async function takeOffStoreCredit(repository: Repo, order: Order, actorId: string, at: string): Promise<void> {
+  const now = Date.parse(at);
   const grace = creditGraceMs(order, now);
   const buyer = await repository.getUserById(order.buyerId);
   const { back, extended } = withWonCreditBack(buyer?.storeCredits ?? [], order, grace);
@@ -634,14 +761,6 @@ export async function takeOffStoreCredit(repository: Repo, order: Order, actorId
     // to show for it, and the full price is owed back in cash as well.
     if (order.paymentStatus !== 'claimed') order.paymentStatus = statusOfPayments(order);
   }
-  return { backMinor: back, giveBack: () => giveWonCreditBack(repository, order, grace) };
-}
-
-async function giveWonCreditBack(repository: Repo, order: Order, grace: number): Promise<void> {
-  await changeUser(repository, order.buyerId, (buyer) => {
-    const { next, back } = withWonCreditBack(buyer.storeCredits ?? [], order, grace);
-    return back > 0 ? { ...buyer, storeCredits: next } : null;
-  });
 }
 
 /**
@@ -743,58 +862,22 @@ export async function adjustHeldCredit(repository: Repo, order: Order, actorId: 
  * The reverse of `adjustHeldCredit`: each source order gets its credit back as
  * `held`, and this order drops the credit payments, since none of that money
  * was ever the buyer paying for it. Mutates `order`: the caller saves it, then
- * calls `giveBack` (see `CreditOff`).
+ * the credit goes back (see `giveCreditBack`).
  */
-export async function takeOffKeptCredit(repository: Repo, order: Order, actorId: string): Promise<CreditOff> {
-  const spent = (order.payments ?? []).filter((payment) => payment.kind === 'credit');
-  if (spent.length === 0) return { backMinor: 0, giveBack: async () => {} };
-
-  const now = new Date().toISOString();
-  const grace = creditGraceMs(order, Date.now());
-  const appliedHere = (source: Order) => (source.credits ?? []).flatMap((credit) => credit.applications ?? [])
-    .filter((entry) => entry.orderId === order.id).reduce((sum, entry) => sum + entry.amountMinor, 0);
-  const sources = (await repository.listOrdersForBuyer(order.buyerId))
-    .filter((entry) => entry.id !== order.id && entry.sellerId === order.sellerId && appliedHere(entry) > 0);
+export async function takeOffKeptCredit(repository: Repo, order: Order, actorId: string, at: string): Promise<void> {
+  if (!(order.payments ?? []).some((payment) => payment.kind === 'credit')) return;
   const buyer = await repository.getUserById(order.buyerId);
-  const backMinor = sources.reduce((sum, source) => sum + appliedHere(source), 0)
-    + withWonCreditBack(buyer?.storeCredits ?? [], order, grace).back;
+  const backMinor = (await keptCreditSources(repository, order)).reduce((sum, source) => sum + appliedTo(source, order.id), 0)
+    + withWonCreditBack(buyer?.storeCredits ?? [], order, creditGraceMs(order, Date.parse(at))).back;
 
   order.payments = (order.payments ?? []).filter((payment) => payment.kind !== 'credit');
   if (backMinor > 0) {
     order.stageHistory = [
       ...order.stageHistory,
-      { stage: order.stage, enteredAt: now, note: `💰 ${rupees(backMinor)} of kept credit returned to the buyer's balance with the seller.`, recordedBy: actorId },
+      { stage: order.stage, enteredAt: at, note: `💰 ${rupees(backMinor)} of kept credit returned to the buyer's balance with the seller.`, recordedBy: actorId },
     ];
   }
   order.paymentStatus = statusOfPayments(order);
-
-  const giveBack = async () => {
-    for (const { id } of sources) {
-      await changeOrder(repository, id, (source) => {
-        const back = appliedHere(source);
-        if (back <= 0) return null;
-        return {
-          ...source,
-          credits: (source.credits ?? []).map((credit) => {
-            const amount = (credit.applications ?? []).filter((entry) => entry.orderId === order.id).reduce((sum, entry) => sum + entry.amountMinor, 0);
-            return amount === 0 ? credit : {
-              ...credit,
-              appliedMinor: Math.max(0, (credit.appliedMinor ?? 0) - amount),
-              applications: (credit.applications ?? []).filter((entry) => entry.orderId !== order.id),
-              status: credit.status === 'applied' ? 'held' as const : credit.status,
-            };
-          }),
-          stageHistory: [
-            ...source.stageHistory,
-            { stage: source.stage, enteredAt: now, note: `💰 ${rupees(back)} of kept credit came back from "${order.itemName}".`, recordedBy: actorId },
-          ],
-          updatedAt: now,
-        };
-      });
-    }
-    await giveWonCreditBack(repository, order, grace);
-  };
-  return { backMinor, giveBack };
 }
 
 /** What setting stock aside came to. `until` is null when nothing needs holding. */

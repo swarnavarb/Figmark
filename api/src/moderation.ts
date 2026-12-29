@@ -1,30 +1,51 @@
 import { moderationIndex, type ContentReport } from '../../shared/moderation.js';
-import type { Post } from '../../shared/models.js';
+import type { Post, SiteContent } from '../../shared/models.js';
+import { StaleWriteError } from './data/concurrency.js';
 import type { getRepository } from './data/index.js';
 import { DNA_PREFIX } from '../../shared/dna.js';
 import { logWarn } from './log.js';
-import { DOC_BUDGET_BYTES, sizeOf } from './site-log.js';
+import { CHUNK_BYTES, sizeOf } from './site-log.js';
 
 /**
- * Where content reports are kept: one site-content document, like the Learn
- * guide and the settings.
+ * Where content reports are kept: site-content documents, like the Learn guide
+ * and the settings.
  *
  * The database is at its container ceiling, and the queue is small and read
  * whole - by the console, and by the three screens that draw reviews and
- * comments - so one document is the right size for it. Decided reports are
- * trimmed oldest-first once there are too many to keep; a removal or a
- * validation stays in force because the most recent decision per item is
- * always among those kept.
+ * comments - so it is one document until that is full (Cosmos refuses any item
+ * over 2 MB). It then carries on in `content-reports.2`, `.3` and so on: a full
+ * one is closed, and new reports only ever go in the last. Nobody can fill it
+ * and so stop everybody else from reporting.
+ *
+ * Decided reports are trimmed oldest-first once there are too many to keep; an
+ * open one, a removal and a validation never are.
  */
 type Repo = Awaited<ReturnType<typeof getRepository>>;
 
 export const REPORTS_ID = 'content-reports';
 const KEEP = 2_000;
 
+const reportsId = (n: number) => (n === 1 ? REPORTS_ID : `${REPORTS_ID}.${n}`);
+const reportsIn = (row: SiteContent | null): ContentReport[] => {
+  const data = row?.data as { reports?: ContentReport[] } | undefined;
+  return Array.isArray(data?.reports) ? data.reports : [];
+};
+const isClosed = (row: SiteContent | null) => (row?.data as { closed?: boolean } | undefined)?.closed === true;
+
+/** The full documents, and which one is open. The open one is always there to be asked for, written yet or not. */
+async function reportDocs(repository: Repo): Promise<{ closed: { id: string; reports: ContentReport[] }[]; open: { id: string; reports: ContentReport[] } }> {
+  const closed: { id: string; reports: ContentReport[] }[] = [];
+  for (let n = 1; ; n += 1) {
+    const doc = await repository.getSiteContent(reportsId(n));
+    const found = { id: reportsId(n), reports: reportsIn(doc) };
+    if (!isClosed(doc)) return { closed, open: found };
+    closed.push(found);
+  }
+}
+
 export async function loadReports(repository: Repo): Promise<ContentReport[]> {
-  const saved = await repository.getSiteContent(REPORTS_ID);
-  const data = saved?.data as { reports?: ContentReport[] } | undefined;
-  return Array.isArray(data?.reports) ? data!.reports : [];
+  const { closed, open } = await reportDocs(repository);
+  return [...closed.flatMap((doc) => doc.reports), ...open.reports];
 }
 
 /**
@@ -38,26 +59,63 @@ export async function loadReports(repository: Repo): Promise<ContentReport[]> {
 export async function changeReports(
   repository: Repo, by: string, change: (reports: ContentReport[]) => ContentReport[],
 ): Promise<void> {
-  let products = new Set<string>();
-  await repository.mutateSiteContent(REPORTS_ID, (current) => {
-    const data = current?.data as { reports?: ContentReport[] } | undefined;
-    const reports = Array.isArray(data?.reports) ? data.reports : [];
-    const now = new Date().toISOString();
-    const next = trimmed(change(reports));
-    products = productsMoved(reports, next);
-    return {
-      id: REPORTS_ID,
-      data: { reports: next },
-      updatedBy: by,
-      createdAt: current?.createdAt ?? now,
-      updatedAt: now,
-    };
-  });
+  const products = await writeReports(repository, by, change);
   indexCache.delete(repository);
   if (products.size === 0) return;
   const { rescoreDna } = await import('./functions/dna-reviews.js');
   for (const id of products) {
     await rescoreDna(repository, id).catch((err: unknown) => logWarn('A product\'s stars were not counted again', err, { dna: id }));
+  }
+}
+
+const written = (id: string, current: SiteContent | null, data: { reports: ContentReport[]; closed?: true }, by: string): SiteContent => {
+  const now = new Date().toISOString();
+  return { id, data, updatedBy: by, createdAt: current?.createdAt ?? now, updatedAt: now };
+};
+
+/**
+ * One change over all the documents. It is worked out inside the write of the
+ * open one, which is where every new report goes, so two people reporting the
+ * same thing at once are still told apart. What it changes in a full one is
+ * written there after, and refused if somebody else decided that report first.
+ */
+async function writeReports(repository: Repo, by: string, change: (reports: ContentReport[]) => ContentReport[]): Promise<Set<string>> {
+  for (;;) {
+    const { closed, open } = await reportDocs(repository);
+    const older = closed.flatMap((doc) => doc.reports);
+    // Set again on every attempt: only the one that was written counts.
+    let before: ContentReport[] = [];
+    let after: ContentReport[] = [];
+    let full = false;
+    await repository.mutateSiteContent(open.id, (current) => {
+      const here = reportsIn(current);
+      before = [...older, ...here];
+      after = before;
+      full = true;
+      // Closed since it was read: start again, with the one after it.
+      if (isClosed(current)) return current!;
+      after = trimmed(change(before));
+      const elsewhere = new Set(older.map((report) => report.id));
+      const next = after.filter((report) => !elsewhere.has(report.id));
+      full = next.length > here.length && here.length > 0 && sizeOf(next) > CHUNK_BYTES;
+      return written(open.id, current, full ? { reports: here, closed: true } : { reports: next }, by);
+    });
+    if (full) continue;
+
+    const left = new Map(after.map((report) => [report.id, report]));
+    for (const doc of closed) {
+      const moved = new Map(doc.reports.filter((report) => left.get(report.id) !== report).map((report) => [report.id, JSON.stringify(report)]));
+      if (moved.size === 0) continue;
+      await repository.mutateSiteContent(doc.id, (current) => {
+        const reports = reportsIn(current).flatMap((report) => {
+          if (!moved.has(report.id)) return [report];
+          if (JSON.stringify(report) !== moved.get(report.id)) throw new StaleWriteError('Somebody else just decided that report. Reload to see it.');
+          return left.get(report.id) ?? [];
+        });
+        return written(doc.id, current, { reports, closed: true }, by);
+      });
+    }
+    return productsMoved(before, after);
   }
 }
 
@@ -83,22 +141,6 @@ function trimmed(reports: ContentReport[]): ContentReport[] {
       .filter((report) => report.status === 'kept' || report.status === 'declined')
       .sort((a, b) => a.createdAt.localeCompare(b.createdAt));
     const drop = new Set(disposable.slice(0, kept.length - KEEP).map((report) => report.id));
-    kept = kept.filter((report) => !drop.has(report.id));
-  }
-  // The count alone does not bound the document: long report notes could
-  // still push it toward Cosmos's 2 MB item limit. The same disposable ones go
-  // first, oldest first, until it fits.
-  if (sizeOf(kept) > DOC_BUDGET_BYTES) {
-    const disposable = kept
-      .filter((report) => report.status === 'kept' || report.status === 'declined')
-      .sort((a, b) => a.createdAt.localeCompare(b.createdAt));
-    const drop = new Set<string>();
-    let size = sizeOf(kept);
-    for (const report of disposable) {
-      if (size <= DOC_BUDGET_BYTES) break;
-      drop.add(report.id);
-      size -= sizeOf(report) + 1;
-    }
     kept = kept.filter((report) => !drop.has(report.id));
   }
   return kept;

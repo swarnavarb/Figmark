@@ -20,7 +20,7 @@ export type Action = 'post' | 'seen' | 'feedpref' | 'comment' | 'react' | 'share
   | 'upload' | 'login' | 'signup' | 'login_fail' | 'login_fail_account' | 'handle_check'
   | 'reset' | 'reset_account' | 'reset_guess' | 'export' | 'clienterror' | 'billing' | 'voucher' | 'gift'
   | 'aiscan' | 'aicoach' | 'paylink' | 'rating' | 'rating_news' | 'moderate' | 'moderate_news'
-  | 'staff_add' | 'dispute' | 'waitlist' | 'waitlist_news' | 'price_news';
+  | 'staff_add' | 'dispute' | 'report' | 'waitlist' | 'waitlist_news' | 'price_news';
 
 const MINUTE = 60_000;
 const HOUR = 3_600_000;
@@ -57,6 +57,8 @@ const LIMITS: Record<Action, { max: number; ms: number }[]> = {
   moderate_news: [{ max: 5, ms: DAY }],
   // Disputes about words or people: each takes up a community manager and may hide what somebody wrote.
   dispute: [{ max: 5, ms: HOUR }, { max: 10, ms: DAY }],
+  // Reporting a review, a comment or a post: each one is an operator's to read.
+  report: [{ max: 10, ms: MINUTE }, { max: 40, ms: DAY }],
   // Joining a pre-order's waitlist, and how often one person joining the same one is news to its shop.
   waitlist: [{ max: 10, ms: MINUTE }, { max: 60, ms: DAY }],
   waitlist_news: [{ max: 1, ms: DAY }],

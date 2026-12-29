@@ -20,12 +20,14 @@ import { getAuthService } from '../auth/index.js';
 import { staffMfaMissing } from '../auth/mock-provider.js';
 import { changeOrder } from '../change.js';
 import { StaleWriteError } from '../data/concurrency.js';
+import { everyStep, seeThrough, writeAhead } from '../jobs.js';
+import { logWarn } from '../log.js';
 import { getRepository } from '../data/index.js';
 import { stableId } from '../stable-id.js';
 import { countCompleted, dropFromCollection, stampCards } from '../delivery.js';
 import {
   Busy, Refusal, activeAlert, activeNotices, availableManagers, bringReleaseUpToDate, bringUpToDate, favouredName, feeGst, finalizeDecided,
-  commit, holdSubject, isManager, loadLedger, settleSubject, takeDownSubject, managerName, newRound, openCaseCount, orderOf, payoutRef, personName, quoteFee, recordFee, sideName, pickManager,
+  commit, holdSubject, isManager, loadLedger, settleSubject, takeDownSubject, managerName, newRound, openCaseCount, orderOf, payoutRef, personName, quoteFee, sideName, pickManager, entryOf, recordLedger, type LedgerEntry,
   pickManagerFor, recordSettled, releaseOrderFromDispute, saleLost, feeNow, worksWithParty, KEPT_FOR_PURCHASES, MAX_OPEN_CASES,
 } from '../community.js';
 import { rupees } from '../../../shared/payments.js';
@@ -311,7 +313,7 @@ export async function openDisputeRecord(
   const id = stableId('dsp', order.id, String(before.length));
 
   let round;
-  let charge: (() => Promise<void>) | null = null;
+  let entry: LedgerEntry | null = null;
   if (protectionActive(order)) {
     // Bought with the protection: the manager assigned to the purchase hears
     // it, and the fee for that was paid at checkout. If they are no longer a
@@ -331,7 +333,7 @@ export async function openDisputeRecord(
       reference: id, managerId: manager.id,
     };
     const payment = quoteFee(fee, settings, await feeGst(repository, fee.kind));
-    charge = () => recordFee(repository, fee, payment);
+    entry = entryOf({ input: fee, payment });
     round = newRound(1, manager, 'system', settings, payment, null);
   }
   // Round one cannot be decided until the other side has had its days, so
@@ -365,7 +367,14 @@ export async function openDisputeRecord(
     createdAt: now,
     updatedAt: now,
   };
-  if (!await repository.createDispute(record)) throw taken();
+  // The dispute, the order that says it has one and the fee are three
+  // documents. Cut short between them, the clock settles it: a dispute the
+  // order never heard of goes, and one it has is paid for.
+  const job = await writeAhead(repository, 'order-dispute', { orderId: order.id, id, entry } satisfies OrderDisputeJob);
+  if (!await repository.createDispute(record)) {
+    await job.done();
+    throw taken();
+  }
 
   const saved = await changeOrder(repository, order.id, (fresh) => {
     if (mark(fresh, record) === false) return null;
@@ -374,18 +383,25 @@ export async function openDisputeRecord(
     }];
     fresh.updatedAt = now;
     return fresh;
-  }).catch((err: unknown) => {
+  }).catch(async (err: unknown) => {
     // Refused, so it is taken back below. On any other failure the order may
     // have been saved, and a held payment must not be frozen by a dispute that is gone.
     if (err instanceof StaleWriteError) return null;
-    throw err;
+    const now = await repository.getOrder(order.id);
+    return now && hasDispute(now, id) ? now : null;
   });
   if (!saved) {
     // The order would not have it: nobody was told, and nothing was charged.
     await repository.deleteDispute(order.id, id);
+    await job.done();
     throw new Refusal(409, 'changed_meanwhile', 'This order just changed. Reload it and try again.');
   }
-  if (charge) await charge();
+  try {
+    if (entry) await recordLedger(repository, entry);
+    await job.done();
+  } catch (err) {
+    logWarn('A dispute fee was not in the ledger yet; the clock will add it', err, { dispute: id });
+  }
 
   // The other end of the trade, and the manager deciding it: a dispute nobody
   // was told about is one that runs down its clock unanswered.
@@ -410,6 +426,20 @@ export async function openDisputeRecord(
   });
 
   return { dispute: record, order: saved };
+}
+
+const hasDispute = (order: Order, id: string) => (order.disputeLinks ?? []).some((link) => link.id === id);
+
+/** A dispute being opened on an order, and the fee for it when there is one. */
+export interface OrderDisputeJob { orderId: string; id: string; entry: LedgerEntry | null }
+
+/** The clock's half of `openDisputeRecord`. */
+export async function finishOrderDispute(repository: Repo, { orderId, id, entry }: OrderDisputeJob): Promise<void> {
+  const [dispute, order] = await Promise.all([repository.getDispute(orderId, id), repository.getOrder(orderId)]);
+  if (!dispute || !order) return;
+  if (!hasDispute(order, id)) await repository.deleteDispute(orderId, id);
+  // Another one may have taken its place, with a fee of its own.
+  else if (entry && JSON.stringify(dispute).includes(entry.gatewayRef)) await recordLedger(repository, entry);
 }
 
 /* ── Raising ─────────────────────────────────────────────────────────────── */
@@ -638,10 +668,11 @@ async function raise(request: HttpRequest, _context: InvocationContext) {
     updatedAt: now,
   };
   // Claimed before the fee is taken or anything is hidden.
-  if (!await repository.createDispute(record)) return taken();
-  await recordFee(repository, fee, payment);
-  // Hidden from the public from now until it is sorted; a review is marked instead.
-  await holdSubject(repository, record, user.id, user.displayName ?? 'Someone');
+  // Hidden from the public from then until it is sorted; a review is marked instead.
+  const job: SubjectDisputeJob = { partition, id, entry: entryOf({ input: fee, payment }), byId: user.id, byName: user.displayName ?? 'Someone' };
+  const opened = await seeThrough(repository, 'subject-dispute', job,
+    () => repository.createDispute(record), async (made) => { if (made) await finishSubjectDispute(repository, job); });
+  if (!opened) return taken();
 
   const what = DISPUTE_SUBJECT_LABELS[type].toLowerCase();
   await notify(repository, [ownerId], {
@@ -664,6 +695,18 @@ async function raise(request: HttpRequest, _context: InvocationContext) {
   });
 
   return json(201, { dispute: record, payment, simulatedPayment: true });
+}
+
+/** A dispute about something other than an order, just opened: its fee, and what it is about held back. */
+export interface SubjectDisputeJob { partition: string; id: string; entry: LedgerEntry; byId: string; byName: string }
+
+export async function finishSubjectDispute(repository: Repo, job: SubjectDisputeJob): Promise<void> {
+  const dispute = await repository.getDispute(job.partition, job.id);
+  if (!dispute || !JSON.stringify(dispute).includes(job.entry.gatewayRef || job.id)) return;
+  await everyStep([
+    () => recordLedger(repository, job.entry),
+    async () => { if (!isClosed(dispute) && !roundsOf(dispute).some((round) => round.decision)) await holdSubject(repository, dispute, job.byId, job.byName); },
+  ]);
 }
 
 /* ── Reading and talking ─────────────────────────────────────────────────── */
@@ -1243,30 +1286,8 @@ async function escalate(request: HttpRequest, _context: InvocationContext) {
   round.payment = payment;
   // The round is claimed, in one save, before the fee is taken: two presses at
   // once charge once and open one round, and a reply cannot land halfway.
-  const saved = await commit(repository, dispute);
-  await recordFee(repository, fee, payment);
-
-  // The decision it was closed on is being heard again: the order is open again.
-  if (order?.managerClosure?.disputeId === dispute.id) {
-    const fresh = (await repository.getOrder(order.id)) ?? order;
-    const before = fresh.managerClosure?.before;
-    if (before) {
-      fresh.status = before.status;
-      fresh.stage = before.stage;
-      fresh.completedAt = before.completedAt;
-      fresh.checkpoints = { ...(fresh.checkpoints ?? {}), delivered: before.delivered };
-    }
-    fresh.managerClosure = null;
-    if (fresh.buyerWonDispute === dispute.id) fresh.buyerWonDispute = null;
-    fresh.updatedAt = now;
-    note(fresh, `Reopened: the dispute was escalated to round ${n}, so the community manager's closing no longer stands.`, 'system');
-    await repository.updateOrder(fresh);
-    await notify(repository, [fresh.buyerId, fresh.sellerId], {
-      kind: 'dispute_escalated', title: 'An order is open again',
-      body: `${fresh.itemName}: its dispute went to round ${n}, so the order is active again until it is decided.`,
-      link: `/order/${fresh.id}`,
-    });
-  }
+  const job: EscalatedJob = { partition: dispute.orderId, id: dispute.id, n, entry: entryOf({ input: fee, payment }), at: now };
+  const saved = await seeThrough(repository, 'escalated', job, () => commit(repository, dispute), () => finishEscalation(repository, job));
 
   await notify(repository, [manager.id], {
     kind: 'dispute_assigned', title: `You have an escalated dispute to decide (round ${n})`,
@@ -1278,6 +1299,43 @@ async function escalate(request: HttpRequest, _context: InvocationContext) {
   }, { except: user.id });
 
   return json(200, { dispute: saved, payment, simulatedPayment: true });
+}
+
+/** Round `n` of a dispute, just asked and paid for. */
+export interface EscalatedJob { partition: string; id: string; n: number; entry: LedgerEntry; at: string }
+
+/** The fee for it in the ledger, and the order open again if it was closed on the round before. */
+export async function finishEscalation(repository: Repo, { partition, id, n, entry, at }: EscalatedJob): Promise<void> {
+  const dispute = await repository.getDispute(partition, id);
+  const round = dispute && roundsOf(dispute).find((row) => row.n === n);
+  // Two pressed at once are two of the same round: only the one that was saved was paid for.
+  if (!round || (round.payment?.gatewayRef ?? '') !== entry.gatewayRef) return;
+  await everyStep([
+    () => recordLedger(repository, entry),
+    async () => {
+      const opened = await changeOrder(repository, partition, (fresh) => {
+        // Closed on this round's own decision by now: that closing stands.
+        if (fresh.managerClosure?.disputeId !== id || fresh.managerClosure.round >= n) return null;
+        const before = fresh.managerClosure.before;
+        if (before) {
+          fresh.status = before.status;
+          fresh.stage = before.stage;
+          fresh.completedAt = before.completedAt;
+          fresh.checkpoints = { ...(fresh.checkpoints ?? {}), delivered: before.delivered };
+        }
+        fresh.managerClosure = null;
+        if (fresh.buyerWonDispute === id) fresh.buyerWonDispute = null;
+        fresh.updatedAt = at;
+        note(fresh, `Reopened: the dispute was escalated to round ${n}, so the community manager's closing no longer stands.`, 'system');
+        return fresh;
+      });
+      if (opened) await notify(repository, [opened.buyerId, opened.sellerId], {
+        kind: 'dispute_escalated', title: 'An order is open again',
+        body: `${opened.itemName}: its dispute went to round ${n}, so the order is active again until it is decided.`,
+        link: `/order/${opened.id}`,
+      });
+    },
+  ]);
 }
 
 /**

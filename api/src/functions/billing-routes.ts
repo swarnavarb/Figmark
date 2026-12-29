@@ -7,7 +7,7 @@ import {
   type GiftMethod, type GiverKind, type ProGrant, type ProVoucher, type Pricing, type StoreGift,
 } from '../../../shared/billing.js';
 import type { User } from '../../../shared/models.js';
-import { CREDIT_LIFE_MAX_DAYS, creditExpiry, creditLifeFrom, storeCreditLeft, type StoreCredit } from '../../../shared/play.js';
+import { CREDIT_LIFE_MAX_DAYS, creditExpiry, creditLifeFrom, storeCreditLeft } from '../../../shared/play.js';
 import { rupees } from '../../../shared/payments.js';
 import { rightsIn, storeOf } from '../../../shared/service-stores.js';
 import { can } from '../../../shared/stores.js';
@@ -17,11 +17,15 @@ import { getAuthService } from '../auth/index.js';
 import { getRepository } from '../data/index.js';
 import { audited } from '../audit.js';
 import {
-  loadFeeIndex, loadPricing, primeFor, recordEarning, refreshFees, savePricing, settleFees,
+  loadFeeIndex, loadPricing, primeFor, earning, refreshFees, savePricing, settleFees,
   unspendStoreCredit,
 } from '../billing.js';
-import { loadLedger, mutateList } from '../community.js';
+import { loadLedger, saveCharged } from '../community.js';
+import { seeThrough } from '../jobs.js';
+import { afterGiving, giveCredit, GIFTS_IN_PREFIX, GIFTS_PREFIX, loadGifts, logGift, mutateGifts, refundCreditAt, takeRefundCredit, type GiftJob } from '../gifts.js';
+import { alone } from '../log.js';
 import { changeUser } from '../change.js';
+import { addChunked, changeChunked, readChunked, type ChunkedList } from '../chunked.js';
 import { tooFast } from '../rate-limit.js';
 import { messagesBlocked } from './message-routes.js';
 import { AuthError } from '../auth/errors.js';
@@ -103,6 +107,11 @@ async function myFees(request: HttpRequest, _context: InvocationContext) {
 }
 
 /** POST /api/me/fees/pay { amountMinor? } - pays through the gateway; all that is owed unless told less. */
+const refreshed = (repository: Repo, id: string) => alone('A paid fee page was not worked out again', { shop: id }, async () => {
+  const fresh = await repository.getUserById(id);
+  return fresh ? refreshFees(repository, fresh) : null;
+}, null);
+
 async function payFees(request: HttpRequest, _context: InvocationContext) {
   const refused = simulatedBillingRefused();
   if (refused) return refused;
@@ -116,8 +125,10 @@ async function payFees(request: HttpRequest, _context: InvocationContext) {
   if (amount <= 0) return error(400, 'invalid_amount', 'Enter an amount to pay.');
   if (amount > statement.owedMinor) return error(400, 'too_much', `You owe ${rupees(statement.owedMinor)}.`);
   const settlement = await settleFees(repository, account, amount, user.id, statement);
-  const fresh = (await repository.getUserById(account.id)) ?? account;
-  const after = await refreshFees(repository, fresh);
+  // Paid: a page that cannot be worked out again this moment is no reason to say it was not.
+  const after = await refreshed(repository, account.id) ?? {
+    statement: { ...statement, owedMinor: statement.owedMinor - amount, settlements: [...statement.settlements, settlement] }, owner: account,
+  };
   await notify(repository, [account.id], {
     kind: 'platform_fees',
     title: `Paid ${rupees(amount)} in platform fees`,
@@ -206,12 +217,9 @@ async function buyPro(request: HttpRequest, _context: InvocationContext) {
   };
   account.pro = extendPro(account.pro, grant.days, grant, now);
   addBumps(account, plan.bumpPoints);
-  await repository.updateUser(account);
-  if (charge.totalMinor > 0) {
-    await recordEarning(repository, {
-      kind: 'pro', payerId: account.id, amountMinor: charge.totalMinor, gstMinor: charge.gstMinor, reference: grant.id, gatewayRef: ref,
-    });
-  }
+  await saveCharged(repository, earning({
+    kind: 'pro', payerId: account.id, amountMinor: charge.totalMinor, gstMinor: charge.gstMinor, reference: grant.id, gatewayRef: ref,
+  }), { type: 'account', id: account.id }, () => repository.updateUser(account));
   await notify(repository, [account.id], {
     kind: 'pro_plan',
     title: `You're Pro until ${indiaDate(account.pro.until!, true)}`,
@@ -223,14 +231,38 @@ async function buyPro(request: HttpRequest, _context: InvocationContext) {
 
 const VOUCHERS_ID = 'pro-vouchers';
 
-async function loadVouchers(repository: Repo): Promise<ProVoucher[]> {
-  const saved = await repository.getSiteContent(VOUCHERS_ID);
-  const list = (saved?.data as { vouchers?: ProVoucher[] } | undefined)?.vouchers;
-  return Array.isArray(list) ? list : [];
+/** Every code ever made, over as many documents as they need (see `chunked.ts`): none is dropped to make room. */
+const VOUCHERS: ChunkedList<ProVoucher> = {
+  read: (data) => (Array.isArray(data?.vouchers) ? data.vouchers as ProVoucher[] : []),
+  write: (vouchers) => ({ vouchers }),
+  same: (a, b) => a.code === b.code,
+};
+
+const loadVouchers = (repository: Repo): Promise<ProVoucher[]> => readChunked(repository, VOUCHERS_ID, VOUCHERS);
+
+/** Changes one code, against what is stored at that moment. Null when there is no such code, or `change` left it as it was. */
+async function changeVoucher(repository: Repo, code: string, by: string, change: (voucher: ProVoucher) => ProVoucher): Promise<ProVoucher | null> {
+  return (await changeChunked(repository, VOUCHERS_ID, VOUCHERS, (voucher) => (voucher.code === code ? change(voucher) : voucher), by))[0] ?? null;
 }
 
-const mutateVouchers = (repository: Repo, by: string, change: (list: ProVoucher[]) => ProVoucher[]) =>
-  mutateList<ProVoucher>(repository, VOUCHERS_ID, 'vouchers', 5_000, by, change);
+/** One account's use of one code. `grantId` is the Pro it is for, `done` once they have it. */
+interface VoucherClaim { userId: string; code: string; grantId: string; at: string; done?: boolean }
+
+const claimId = (code: string, userId: string) => `pro-voucher-use:${code}:${userId}`;
+const claimOf = async (repository: Repo, code: string, userId: string) =>
+  ((await repository.getSiteContent(claimId(code, userId)))?.data ?? null) as VoucherClaim | null;
+
+const saveClaim = async (repository: Repo, claim: VoucherClaim, next: (current: VoucherClaim) => VoucherClaim): Promise<VoucherClaim> =>
+  (await repository.mutateSiteContent(claimId(claim.code, claim.userId), (current) => {
+    const now = new Date().toISOString();
+    return {
+      id: claimId(claim.code, claim.userId), data: next((current?.data as VoucherClaim | undefined) ?? claim),
+      updatedBy: claim.userId, createdAt: current?.createdAt ?? now, updatedAt: now,
+    };
+  })).data as VoucherClaim;
+
+const VOUCHER_RECENT = 3;
+const USED_ALREADY = 'You have already used that code.';
 
 /**
  * POST /api/me/pro/redeem/check { code } - what a code is, before it is used:
@@ -246,13 +278,22 @@ async function checkVoucher(request: HttpRequest, _context: InvocationContext) {
   if (!code) return error(400, 'no_code', 'Enter the code.');
   const pricing = await loadPricing(repository);
   if (!pricing.pro.enabled) return error(409, 'pro_off', 'Pro is free for everyone right now, so codes are not needed.');
-  const voucher = (await loadVouchers(repository)).find((entry) => entry.code === code);
-  const refused = voucherProblem(voucher, user.id);
+  const [vouchers, claim] = await Promise.all([loadVouchers(repository), claimOf(repository, code, user.id)]);
+  const voucher = vouchers.find((entry) => entry.code === code);
+  // Applied before and cut short: it is theirs, and applying it again finishes it.
+  const refused = claim?.done ? USED_ALREADY : claim && voucher?.recent?.some((use) => use.userId === user.id) ? null : voucherProblem(voucher, user.id);
   if (refused || !voucher) return error(400, 'bad_code', refused ?? 'That code does not exist.');
   return json(200, { voucher: voucherPreview(voucher) });
 }
 
-/** POST /api/me/pro/redeem { code } */
+/**
+ * POST /api/me/pro/redeem { code }
+ *
+ * Three records: this account's use of the code, the code's count, and the Pro
+ * itself. Each is written once however often this runs, so one cut short
+ * halfway - the code counted, the days never given - is finished by pressing
+ * Apply again instead of being told the code was used.
+ */
 async function redeemVoucher(request: HttpRequest, _context: InvocationContext) {
   const { user, repository, account } = await me(request);
   // Codes are guessable by brute force otherwise.
@@ -262,36 +303,38 @@ async function redeemVoucher(request: HttpRequest, _context: InvocationContext) 
   const code = cleanVoucherCode(input?.code);
   if (!code) return error(400, 'no_code', 'Enter the code.');
   const pricing = await loadPricing(repository);
-  let days = 0;
+  const voucher = (await loadVouchers(repository)).find((entry) => entry.code === code);
+  const before = await claimOf(repository, code, user.id);
+  const problem = before?.done ? USED_ALREADY : before ? null : voucherProblem(voucher, user.id);
+  if (problem || !voucher) return error(400, 'bad_code', problem ?? 'That code does not exist.');
+
+  const at = new Date().toISOString();
+  const claim = await saveClaim(repository, { userId: user.id, code, grantId: `pro_${randomUUID().slice(0, 12)}`, at }, (current) => current);
+  if (claim.done) return error(400, 'bad_code', USED_ALREADY);
+  // Checked and counted in one write, so a code with one use left is used once.
   let refused: string | null = null;
-  // Checked and claimed in one write, so a code with one use left is used once.
-  await mutateVouchers(repository, user.id, (list) => {
-    const voucher = list.find((entry) => entry.code === code);
-    refused = voucherProblem(voucher, user.id);
-    if (refused || !voucher) return list;
-    days = voucher.days;
-    return list.map((entry) => entry === voucher
-      ? { ...entry, redeemed: [...entry.redeemed, { userId: user.id, name: account.displayName, at: new Date().toISOString() }] }
-      : entry);
+  await changeVoucher(repository, code, user.id, (current) => {
+    refused = null;
+    if (current.recent?.some((use) => use.userId === user.id)) return current;
+    refused = voucherProblem(current, user.id);
+    return refused ? current : {
+      ...current, used: (current.used ?? 0) + 1,
+      recent: [...(current.recent ?? []), { userId: user.id, name: account.displayName, at }].slice(-VOUCHER_RECENT),
+    };
   });
-  if (refused) return error(400, 'bad_code', refused);
-  const grant: ProGrant = { id: `pro_${randomUUID().slice(0, 12)}`, at: new Date().toISOString(), source: 'voucher', days, code, by: user.id };
-  account.pro = extendPro(account.pro, days, grant);
-  try {
-    await repository.updateUser(account);
-  } catch (err) {
-    /* The days never reached the account, so the use is handed back: a code
-       spent on a write that lost a race would otherwise be gone for nothing. */
-    await mutateVouchers(repository, user.id, (list) => list.map((entry) => entry.code === code
-      ? { ...entry, redeemed: entry.redeemed.filter((use, index, all) =>
-        !(use.userId === user.id && index === all.map((row) => row.userId).lastIndexOf(user.id))) }
-      : entry)).catch(() => undefined);
-    throw err;
+  if (refused) {
+    await repository.deleteSiteContent(claimId(code, user.id));
+    return error(400, 'bad_code', refused);
   }
+  const grant: ProGrant = { id: claim.grantId, at, source: 'voucher', days: voucher.days, code, by: user.id };
+  const saved = await changeUser(repository, account.id, (current) => ((current.pro?.history ?? []).some((row) => row.id === grant.id) ? null
+    : { ...current, pro: extendPro(current.pro, grant.days, grant) }))
+    ?? (await repository.getUserById(account.id)) ?? account;
+  await saveClaim(repository, claim, (current) => ({ ...current, done: true }));
   await notify(repository, [account.id], {
-    kind: 'pro_plan', title: `Voucher applied: ${days} days of Pro`, body: 'Every Pro tool is open.', link: '/pro',
+    kind: 'pro_plan', title: `Voucher applied: ${voucher.days} days of Pro`, body: 'Every Pro tool is open.', link: '/pro',
   });
-  return json(200, proView(account, pricing));
+  return json(200, proView(saved, pricing));
 }
 
 /** POST /api/me/pro/trial - the free days, once per account. */
@@ -307,41 +350,6 @@ async function startTrial(request: HttpRequest, _context: InvocationContext) {
 }
 
 /* ── Paying or crediting anybody ─────────────────────────────────────────── */
-
-const GIFTS_PREFIX = 'store-gifts-';
-export const GIFTS_IN_PREFIX = 'gifts-in-';
-
-export async function loadGifts(repository: Repo, id: string): Promise<StoreGift[]> {
-  const saved = await repository.getSiteContent(id);
-  const list = (saved?.data as { gifts?: StoreGift[] } | undefined)?.gifts;
-  return Array.isArray(list) ? list : [];
-}
-/** Everything this owner's stores have paid out or credited. */
-export const giftsFrom = (repository: Repo, ownerId: string): Promise<StoreGift[]> => loadGifts(repository, `${GIFTS_PREFIX}${ownerId}`);
-
-const refundCreditAt = (user: Pick<User, 'storeCredits'> | null, storeId: string) => (user?.storeCredits ?? [])
-  .filter((credit) => credit.refund && credit.storeId === storeId).reduce((sum, credit) => sum + storeCreditLeft(credit), 0);
-
-/** Takes money paid back off somebody's refund credit, oldest first. False when they no longer have that much. */
-async function takeRefundCredit(repository: Repo, userId: string, storeId: string, gift: Pick<StoreGift, 'id' | 'amountMinor'>, at: string): Promise<boolean> {
-  return Boolean(await changeUser(repository, userId, (person) => {
-    if ((person.storeCredits ?? []).some((credit) => credit.spends.some((spend) => spend.orderId === gift.id))) return person;
-    if (refundCreditAt(person, storeId) < gift.amountMinor) return null;
-    let left = gift.amountMinor;
-    return {
-      ...person,
-      storeCredits: [...person.storeCredits!].sort((a, b) => a.createdAt.localeCompare(b.createdAt)).map((credit) => {
-        const take = credit.refund && credit.storeId === storeId ? Math.min(left, storeCreditLeft(credit)) : 0;
-        if (take <= 0) return credit;
-        left -= take;
-        return { ...credit, spentMinor: credit.spentMinor + take, spends: [...credit.spends, { orderId: gift.id, itemName: 'Paid back to you', amountMinor: take, at }] };
-      }),
-    };
-  }));
-}
-
-const mutateGifts = (repository: Repo, id: string, by: string, change: (list: StoreGift[]) => StoreGift[]) =>
-  mutateList<StoreGift>(repository, id, 'gifts', 2_000, by, change);
 
 const isGiver = (value: unknown): value is GiverKind => typeof value === 'string' && (GIVER_KINDS as readonly string[]).includes(value);
 const isMethod = (value: unknown): value is GiftMethod => typeof value === 'string' && (GIFT_METHODS as readonly string[]).includes(value);
@@ -476,43 +484,48 @@ async function give(request: HttpRequest, _context: InvocationContext) {
     ...(input.method === 'credit' ? { refund: asRefund, expiresAt: asRefund ? null : creditExpiry(creditDays, Date.parse(now)) } : {}),
   };
 
-  if (fromCredit && !await takeRefundCredit(repository, recipient.id, creditStoreId(kind, found.owner.id), gift, now)) {
-    return error(409, 'not_enough', `They have ${rupees(refundCreditAt(await repository.getUserById(recipient.id), creditStoreId(kind, found.owner.id)))} of refund credit here. Pay back up to that.`);
+  const storeId = creditStoreId(kind, found.owner.id);
+  const job: GiftJob = {
+    gift,
+    ...(gift.method === 'credit' ? {
+      credit: {
+        id: gift.id,
+        storeId,
+        storeName: found.name,
+        amountMinor: amount,
+        spentMinor: 0,
+        reason,
+        link: kind === 'shop' ? `/${found.owner.sellerProfile?.username ?? found.owner.username ?? ''}` : `/services/${kind}/${storeOf(found.owner, kind)?.directorySlug ?? ''}`,
+        createdAt: now,
+        spends: [],
+        kind,
+        given: true,
+        expiresAt: gift.expiresAt ?? null,
+        ...(asRefund ? { refund: true } : {}),
+      },
+    } : {}),
+    notice: {
+      kind: 'store_gift',
+      title: gift.method === 'credit'
+        ? `${found.name} gave you ${rupees(amount)} store credit`
+        : `${found.name} sent you ${rupees(amount)}`,
+      body: gift.method === 'credit'
+        ? `${reason}. It comes off your next order there on its own${!asRefund && creditDays ? ` - use it within ${creditDays} days` : ''}.`
+        : gift.method === 'gateway'
+          ? `${reason}. Paid through the gateway · ${gift.gatewayRef}.`
+          : `${reason}. Ref ${reference}. Tell them whether it arrived.`,
+      link: '/wallet?tab=gifts',
+    },
+  };
+  const given = await seeThrough(repository, 'gift', job, async () => {
+    if (fromCredit) return takeRefundCredit(repository, recipient.id, storeId, gift, now);
+    if (job.credit) return Boolean(await giveCredit(repository, recipient.id, job.credit));
+    await logGift(repository, `${GIFTS_PREFIX}${gift.ownerId}`, gift);
+    return true;
+  }, async (done) => { if (done) await afterGiving(repository, job); });
+  if (!given) {
+    return error(409, 'not_enough', `They have ${rupees(refundCreditAt(await repository.getUserById(recipient.id), storeId))} of refund credit here. Pay back up to that.`);
   }
-  if (gift.method === 'credit') {
-    const credit: StoreCredit = {
-      id: gift.id,
-      storeId: creditStoreId(kind, found.owner.id),
-      storeName: found.name,
-      amountMinor: amount,
-      spentMinor: 0,
-      reason,
-      link: kind === 'shop' ? `/${found.owner.sellerProfile?.username ?? found.owner.username ?? ''}` : `/services/${kind}/${storeOf(found.owner, kind)?.directorySlug ?? ''}`,
-      createdAt: now,
-      spends: [],
-      kind,
-      given: true,
-      expiresAt: asRefund ? null : creditExpiry(creditDays, Date.parse(now)),
-      ...(asRefund ? { refund: true } : {}),
-    };
-    await repository.updateUser({ ...recipient, storeCredits: [...(recipient.storeCredits ?? []), credit] });
-  }
-  await Promise.all([
-    mutateGifts(repository, `${GIFTS_PREFIX}${found.owner.id}`, user.id, (list) => [...list, gift]),
-    mutateGifts(repository, `${GIFTS_IN_PREFIX}${recipient.id}`, user.id, (list) => [...list, gift]),
-  ]);
-  await notify(repository, [recipient.id], {
-    kind: 'store_gift',
-    title: gift.method === 'credit'
-      ? `${found.name} gave you ${rupees(amount)} store credit`
-      : `${found.name} sent you ${rupees(amount)}`,
-    body: gift.method === 'credit'
-      ? `${reason}. It comes off your next order there on its own${!asRefund && creditDays ? ` - use it within ${creditDays} days` : ''}.`
-      : gift.method === 'gateway'
-        ? `${reason}. Paid through the gateway · ${gift.gatewayRef}.`
-        : `${reason}. Ref ${reference}. Tell them whether it arrived.`,
-    link: '/wallet?tab=gifts',
-  });
   return json(201, { gift });
 }
 
@@ -663,26 +676,16 @@ async function opsMakeVouchers(request: HttpRequest, _context: InvocationContext
   const named = cleanVoucherCode(input?.code);
   const prefix = cleanVoucherCode(input?.prefix).slice(0, 10);
   const now = new Date().toISOString();
-  const made: ProVoucher[] = [];
-  let clash = false;
-  await mutateVouchers(repository, user.id, (list) => {
-    const taken = new Set(list.map((voucher) => voucher.code));
-    if (named && (count > 1 || taken.has(named))) {
-      clash = true;
-      return list;
-    }
-    for (let index = 0; index < count; index += 1) {
-      let code = named || newCode(prefix);
-      while (taken.has(code)) code = newCode(prefix);
-      taken.add(code);
-      made.push({
-        code, days, maxUses, expiresAt: expires ? expires.toISOString() : null, disabled: false,
-        note: text(input?.note, 120), title: text(input?.title, VOUCHER_TITLE_MAX), details: text(input?.details, VOUCHER_DETAILS_MAX), createdAt: now, createdBy: user.displayName ?? user.email, redeemed: [],
-      });
-    }
-    return [...list, ...made];
-  });
-  if (clash) return error(409, 'code_taken', named && count > 1 ? 'A named code is one code; leave the name empty for a batch.' : 'That code already exists.');
+  if (named && count > 1) return error(409, 'code_taken', 'A named code is one code; leave the name empty for a batch.');
+  // Settled before the write, which may run more than once: a batch is made once.
+  const codes = new Set(named ? [named] : []);
+  while (codes.size < count) codes.add(newCode(prefix));
+  const made = await addChunked(repository, VOUCHERS_ID, VOUCHERS, [...codes].map((code): ProVoucher => ({
+    code, days, maxUses, expiresAt: expires ? expires.toISOString() : null, disabled: false,
+    note: text(input?.note, 120), title: text(input?.title, VOUCHER_TITLE_MAX), details: text(input?.details, VOUCHER_DETAILS_MAX),
+    createdAt: now, createdBy: user.displayName ?? user.email, redeemed: [],
+  })), user.id);
+  if (named && made.length === 0) return error(409, 'code_taken', 'That code already exists.');
   return json(201, { vouchers: made });
 }
 
@@ -690,12 +693,7 @@ async function opsMakeVouchers(request: HttpRequest, _context: InvocationContext
 async function opsToggleVoucher(request: HttpRequest, _context: InvocationContext) {
   const user = await operator(request);
   const code = cleanVoucherCode(request.params.code);
-  let found = false;
-  await mutateVouchers(await getRepository(), user.id, (list) => list.map((voucher) => {
-    if (voucher.code !== code) return voucher;
-    found = true;
-    return { ...voucher, disabled: !voucher.disabled };
-  }));
+  const found = await changeVoucher(await getRepository(), code, user.id, (voucher) => ({ ...voucher, disabled: !voucher.disabled }));
   return found ? json(200, { ok: true }) : error(404, 'not_found', 'No such code.');
 }
 
@@ -707,16 +705,11 @@ async function opsEditVoucher(request: HttpRequest, _context: InvocationContext)
   const user = await operator(request);
   const code = cleanVoucherCode(request.params.code);
   const input = await body<Record<string, unknown>>(request);
-  let found: ProVoucher | null = null;
-  await mutateVouchers(await getRepository(), user.id, (list) => list.map((voucher) => {
-    if (voucher.code !== code) return voucher;
-    found = {
-      ...voucher,
-      ...(typeof input?.title === 'string' ? { title: text(input.title, VOUCHER_TITLE_MAX) } : {}),
-      ...(typeof input?.details === 'string' ? { details: text(input.details, VOUCHER_DETAILS_MAX) } : {}),
-      ...(typeof input?.note === 'string' ? { note: text(input.note, 120) } : {}),
-    };
-    return found;
+  const found = await changeVoucher(await getRepository(), code, user.id, (voucher) => ({
+    ...voucher,
+    ...(typeof input?.title === 'string' ? { title: text(input.title, VOUCHER_TITLE_MAX) } : {}),
+    ...(typeof input?.details === 'string' ? { details: text(input.details, VOUCHER_DETAILS_MAX) } : {}),
+    ...(typeof input?.note === 'string' ? { note: text(input.note, 120) } : {}),
   }));
   return found ? json(200, { voucher: found }) : error(404, 'not_found', 'No such code.');
 }

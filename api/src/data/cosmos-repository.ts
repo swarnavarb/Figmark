@@ -1,5 +1,6 @@
 import { takePieces } from '../../../shared/pieces.js';
 import { blockedByHold, pruneHolds } from '../../../shared/stock-holds.js';
+import { lastMove, withMove } from '../../../shared/stock-moves.js';
 import { isPersonFollow, personFollowId } from '../../../shared/storefront.js';
 import type { CustomQuote, ServiceRequest, ServiceWorkDoc } from '../../../shared/service-work.js';
 import { AWAITING_LOT_ID } from '../../../shared/fulfilment.js';
@@ -1481,6 +1482,7 @@ export class CosmosRepository implements Repository {
         + ' AND NOT IS_STRING(c.preOrder.closedAt) AND ('
         + '(c.preOrder.cutoffAt <= @now AND NOT IS_STRING(c.preOrder.filledAt)'
         + ' AND NOT IS_STRING(c.preOrder.proceededShortAt) AND NOT IS_STRING(c.preOrder.decisionDueAt))'
+        + ' OR (IS_STRING(c.preOrder.closing.until) AND c.preOrder.closing.until <= @now)'
         + ' OR (IS_STRING(c.preOrder.decisionDueAt) AND c.preOrder.decisionDueAt <= @now)'
         + ' OR (IS_STRING(c.preOrder.offerCheckAt) AND c.preOrder.offerCheckAt <= @now))'
         + ' OFFSET 0 LIMIT @limit',
@@ -2638,14 +2640,12 @@ export class CosmosRepository implements Repository {
     // a write in the seller's own partition.
     const done = await mapLimit(listingIds, 6, async (id) => {
       try {
-        const { resource } = await this.container('listings').item(id, sellerId).read<Listing>();
-        if (!resource) return false;
-        await this.container('listings')
-          .item(id, sellerId)
-          .replace({ ...resource, lotId, sourcing: lotId ? 'import' : 'in_hand', updatedAt: new Date().toISOString() });
-        return true;
+        // Only the lot moves: an order taking stock, or a new price, at the
+        // same moment is kept. Null for one that is gone or another seller's.
+        return await this.mutateListing(id, sellerId, (listing) =>
+          ({ ...listing, lotId, sourcing: lotId ? 'import' : 'in_hand', updatedAt: new Date().toISOString() })) !== null;
       } catch (error) {
-        // Not this seller's listing, or already gone: skip rather than fail.
+        // Gone between the read and the write: skip rather than fail.
         if (!isNotFound(error)) throw error;
         return false;
       }
@@ -2737,7 +2737,12 @@ export class CosmosRepository implements Repository {
   async takeStock(order: Order): Promise<boolean> {
     const listing = await this.getListing(order.listingId);
     if (!listing) return false;
+    // Set again on every attempt, like everything a change works out.
+    let already = false;
     const taken = await this.mutateListing(listing.id, listing.sellerId, (found) => {
+      // Taken already, by a request that was cut short: once is all it takes.
+      already = lastMove(found, order.id)?.way === 'out';
+      if (already) return null;
       // Somebody else paying the seller for it right now keeps it until their hold lapses.
       if (blockedByHold(found, order)) return null;
       // This order's own hold, if it had one, is spent by taking the stock.
@@ -2748,6 +2753,7 @@ export class CosmosRepository implements Repository {
         return next && {
           ...next,
           soldCount: (current.soldCount ?? 0) + order.pieces.length,
+          stockMoves: withMove(current, order.id, 'out', new Date().toISOString()),
           updatedAt: new Date().toISOString(),
         };
       }
@@ -2764,10 +2770,11 @@ export class CosmosRepository implements Repository {
           : null,
         // A booking holds the stock but is not a sale until the seller says yes.
         soldCount: (current.soldCount ?? 0) + order.quantity,
+        stockMoves: withMove(current, order.id, 'out', new Date().toISOString()),
         updatedAt: new Date().toISOString(),
       };
     });
-    return taken !== null;
+    return already || taken !== null;
   }
 
   /**

@@ -231,7 +231,9 @@ export interface OrderNames {
 }
 
 export async function orderNames(repository: Repo, order: Pick<Order, 'buyerId' | 'sellerId'>): Promise<OrderNames> {
-  const [buyer, seller] = await Promise.all([repository.getUserById(order.buyerId), repository.getUserById(order.sellerId)]);
+  // Read after the order is saved as often as before: a name that cannot be
+  // looked up this moment must not turn a refund that was sent into an error.
+  const [buyer, seller] = await Promise.all([order.buyerId, order.sellerId].map((id) => repository.getUserById(id).catch(() => null)));
   const storeName = seller?.sellerProfile?.storefrontName ?? seller?.displayName ?? null;
   return {
     buyer: buyer ? actorName(buyer.displayName, buyer.username) : 'Your buyer',
