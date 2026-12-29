@@ -1,5 +1,6 @@
 import { useEffect, useId, useState, type CSSProperties, type ReactNode } from 'react';
 import { DnaStrand, type StrandShape } from './DnaStrand';
+import { Ocean } from './Ocean';
 import '../styles/Story.css';
 
 /**
@@ -47,12 +48,7 @@ export function useStory(theme: StoryTheme): { ref: (node: HTMLElement | null) =
   return {
     ref: setNode,
     className: `story story--${theme}${state === 'armed' ? ' is-armed' : state === 'shown' ? ' is-shown' : ''}${live ? ' is-live' : ''}`,
-    scene: (
-      <>
-        <StoryScene theme={theme} />
-        {theme === 'ocean' && <OceanFront />}
-      </>
-    ),
+    scene: theme === 'ocean' ? <Ocean /> : <StoryScene theme={theme} />,
   };
 }
 
@@ -123,7 +119,6 @@ function StoryScene({ theme }: { theme: StoryTheme }) {
     <div className={`storyscene storyscene--${theme}`} aria-hidden="true">
       {theme === 'carnival' && <Carnival />}
       {theme === 'lab' && <Lab />}
-      {theme === 'ocean' && <Ocean />}
       {theme === 'stage' && <Stage />}
       {theme === 'map' && <QuestMap />}
       {theme === 'cinema' && <Cinema />}
@@ -162,83 +157,6 @@ function Lab() {
       <span className="sc-strand"><DnaStrand shape={LAB_STRAND} sharpness={0.8} /></span>
       <span className="sc-bench" />
     </>
-  );
-}
-
-/**
- * The treasure: one dive, told on a loop. Light plays on the surface; a diver
- * swims down past a sunken ship and the corals to a chest half-buried in the
- * sand; the lid lifts, gold light spills out and coins float up; the diver
- * turns and kicks away with the find, and the lid settles shut for the next.
- *
- * The sea, the wreck and the reef are behind the cards; the fish, the chest
- * and the diver swim in front of them ({@link OceanFront}).
- */
-function Ocean() {
-  return (
-    <>
-      <span className="sc-caustics" />
-      <span className="sc-ray" style={at({ '--x': '10%', '--d': '0s' })} />
-      <span className="sc-ray" style={at({ '--x': '52%', '--d': '-4s' })} />
-      <span className="sc-wreck" />
-      <span className="sc-jelly" />
-      <span className="sc-sand" />
-      <span className="sc-coral sc-coral--fan" />
-      <span className="sc-coral sc-coral--brain" />
-      <span className="sc-coral sc-coral--branch" />
-      <span className="sc-coral sc-coral--branch sc-coral--far" />
-      {['3%', '16%', '90%'].map((x, n) => (
-        <span key={x} className="sc-weed" style={at({ '--x': x, '--d': `${n * -0.9}s`, '--h': `${40 + (n % 2) * 18}px` })} />
-      ))}
-    </>
-  );
-}
-
-/** The treasure's foreground: the fish, the chest and its light, and the diver, over the cards. */
-function OceanFront() {
-  return (
-    <div className="storyscene storyscene--front" aria-hidden="true">
-      <span className="sc-school"><i /></span>
-      <span className="sc-school sc-school--late"><i /></span>
-      <span className="sc-chest">
-        <i className="sc-chest__glow" />
-        {[0, 1, 2, 3].map((n) => <i key={n} className="sc-coin" style={at({ '--n': String(n) })} />)}
-        <i className="sc-chest__box" />
-        <i className="sc-chest__lid" />
-      </span>
-      <span className="sc-dive">
-        <i className="sc-diver">
-          <b className="sc-diver__lamp" />
-          <Diver />
-          {[0, 1, 2].map((n) => <b key={n} className="sc-diver__bubble" style={at({ '--n': String(n) })} />)}
-        </i>
-      </span>
-    </div>
-  );
-}
-
-/** The diver, swimming left: mask and lamp out front, tank on the back, fins kicking. */
-function Diver() {
-  return (
-    <svg className="sc-diver__body" viewBox="0 0 84 32">
-      <g className="sc-diver__fin sc-diver__fin--far">
-        <path d="M60 17 L70 18 L82 12 L80 21 L70 22 L60 21Z" fill="#0891B2" stroke="#CFFAFE" strokeWidth="0.6" />
-      </g>
-      <path d="M44 15.5 C52 14.5 58 15.5 64 17.5 L64 22 C58 22 52 22 44 21.5Z" fill="#334155" stroke="#CBD5E1" strokeWidth="0.8" />
-      <g className="sc-diver__fin">
-        <path d="M60 19 L70 21 L83 18 L80 27 L70 25 L60 23Z" fill="#22D3EE" stroke="#CFFAFE" strokeWidth="0.6" />
-      </g>
-      <path d="M14 14 C18 9 30 9 44 12 C50 13 50 22 44 22 C30 24 18 22 14 18Z" fill="#F97316" stroke="#FFEDD5" strokeWidth="0.9" />
-      <path d="M24 13 C30 12 38 12.5 46 14.5 L45.5 19 C38 18.5 30 18.5 24.5 19.5Z" fill="#334155" />
-      <rect x="22" y="3.5" width="22" height="7.5" rx="3.7" fill="#FACC15" stroke="#FEF9C3" strokeWidth="0.8" />
-      <rect x="40" y="4.5" width="4.5" height="5.5" rx="1.2" fill="#CBD5E1" />
-      <path d="M22 8.5 C18 9 16 11 15 13" fill="none" stroke="#E2E8F0" strokeWidth="1.2" />
-      <path d="M26 20 C22 23 16 24 9 23" fill="none" stroke="#F97316" strokeWidth="3.6" strokeLinecap="round" />
-      <circle cx="11" cy="14" r="6.5" fill="#334155" stroke="#CBD5E1" strokeWidth="0.9" />
-      <path d="M4.5 11.5 C4.5 10 7.5 9.3 11.5 9.8 L11.5 16.2 C7.5 16.7 4.5 16 4.5 14.5Z" fill="#7DD3FC" stroke="#F8FAFC" strokeWidth="1.1" />
-      <path d="M6 12 L8.4 11.3" stroke="#F0F9FF" strokeWidth="1" strokeLinecap="round" />
-      <rect x="3.5" y="21" width="6.5" height="4.2" rx="1.5" fill="#FDE68A" stroke="#A16207" strokeWidth="0.6" />
-    </svg>
   );
 }
 
