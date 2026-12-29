@@ -397,6 +397,7 @@
 .discitem__why--restock { color: var(--aqua-pale); background: var(--aqua-soft); }
 .discitem__why { max-width: 100%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .discitem__name {
+  overflow-wrap: anywhere;
   display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden;
   font-size: var(--t-sm); font-weight: var(--w-semi); line-height: 1.35;
 }

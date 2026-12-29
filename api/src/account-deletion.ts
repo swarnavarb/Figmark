@@ -74,9 +74,9 @@ async function closeOpenWork(id: string, repository: Repo): Promise<void> {
     repository.listServiceQuotesFor(id),
     repository.listOrdersForBuyer(id),
     repository.listOrdersCommissionedFrom(id),
-    ...kinds.map((kind) => repository.listServiceWork<ServiceRequest>(storeKey(kind, id), 'request', 10_000)),
+    ...kinds.map((kind) => repository.listServiceWork<ServiceRequest>(storeKey(kind, id), 'request')),
   ]);
-  const ofMine = await Promise.all(kinds.map((kind) => repository.listServiceWork<CustomQuote>(storeKey(kind, id), 'quote', 10_000)));
+  const ofMine = await Promise.all(kinds.map((kind) => repository.listServiceWork<CustomQuote>(storeKey(kind, id), 'quote')));
 
   await inBatches([...asked, ...books.flat()].filter(requestIsOpen), 10, async (request) => {
     const mine = request.ownerId !== id;

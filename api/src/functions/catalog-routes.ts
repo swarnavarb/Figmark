@@ -33,7 +33,8 @@ import {
 import { PERSON_FOLLOW, isPersonFollow, storeTag } from '../../../shared/storefront.js';
 import { can } from '../../../shared/stores.js';
 import { AWAITING_LOT_ID, DIRECT_LOT_ID, lotIsDone } from '../../../shared/fulfilment.js';
-import { lotNo, lotNumberFrom, normaliseSteps } from '../../../shared/routes.js';
+import { LISTING_TITLE_MAX, listingTextProblem } from '../../../shared/listing-text.js';
+import { lotNo, lotNumberFrom, readPreLot } from '../../../shared/routes.js';
 import type {
   ForwarderProfile,
   FirstDibs, Listing, ListingComment, Order, PreOrderFullRule, PreOrderShortRule, RegionBox, StageEvent,
@@ -1196,6 +1197,8 @@ async function createListing(request: HttpRequest, _context: InvocationContext) 
 
   const title = body.title?.trim();
   if (!title) return error(400, 'invalid_listing', 'A title is required.');
+  const tooLong = listingTextProblem(body);
+  if (tooLong) return error(400, 'invalid_listing', tooLong);
   // Refused rather than rounded: a shop that typed 0 or 1.5 meant something
   // else, and a unit it does not have would be sold. "Multiple" keeps no count.
   if (body.quantityAvailable != null && body.quantityMode !== 'multiple'
@@ -1362,12 +1365,8 @@ async function createListing(request: HttpRequest, _context: InvocationContext) 
   const sourcing: Sourcing = lotId ? 'import' : (body.sourcing === 'import' ? 'import' : 'in_hand');
 
   /* A template's before-lot ladder, snapshotted onto the listing so editing the
-     template later cannot rewrite what a buyer of this item reads. Two steps or
-     none: one step before the wall says nothing. */
-  const preLotSteps = normaliseSteps(body.preLotSteps ?? []);
-  const preLot = preLotSteps.length >= 2
-    ? { routeId: null, name: body.preLotName?.trim() || 'Before the lot', steps: preLotSteps }
-    : null;
+     template later cannot rewrite what a buyer of this item reads. */
+  const preLot = readPreLot(body.preLotSteps, body.preLotName);
 
   // An unknown category would be a heading nothing can reach and a tag that
   // never matches, so it falls back rather than being stored as typed. A name
@@ -2495,6 +2494,8 @@ async function editListing(request: HttpRequest, _context: InvocationContext) {
   }
 
   if (body.title !== undefined && !body.title?.trim()) return error(400, 'invalid_listing', 'A title is required.');
+  const tooLong = listingTextProblem(body, listing);
+  if (tooLong) return error(400, 'invalid_listing', tooLong);
   // The category's answers, checked as on the way in; "Mixed" only for several items in one photo.
   let attributes: Record<string, string> | undefined;
   if (body.attributes !== undefined && body.attributes !== null) {
@@ -2876,7 +2877,7 @@ async function detectPieces(request: HttpRequest, _context: InvocationContext) {
   // checked now, while they fill the form in, so publishing need not wait.
   if (body.check === true) {
     const hint = {
-      ...(typeof body.title === 'string' && body.title.trim() ? { title: body.title.trim().slice(0, 160) } : {}),
+      ...(typeof body.title === 'string' && body.title.trim() ? { title: body.title.trim().slice(0, LISTING_TITLE_MAX) } : {}),
       ...(typeof body.category === 'string' && body.category.trim() ? { category: body.category.trim().slice(0, 60) } : {}),
     };
     await photoOpinion(name, hint).catch(() => null);

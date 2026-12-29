@@ -45,7 +45,7 @@ import type { FindWhy } from '@shared/discover-finds';
 import type { BoxEstimate, LotPhase, Timings } from '@shared/insights';
 import type { CrewRole, ServiceKind, ServiceMeta } from '@shared/services';
 import type { ArtistJobAction, StoreKind } from '@shared/service-stores';
-import type { AddressValue, ChannelMessage, CustomQuote, Dimensions, LotStage, LotTrack, ParcelLotView, PublicPiece, RequestAction, ServiceRequest, Standing } from '@shared/service-work';
+import type { AddressValue, ChannelMessage, CustomQuote, Dimensions, LotStage, LotTrack, ParcelLotView, PublicPiece, RequestAction, RequestTotals, ServiceRequest, Standing } from '@shared/service-work';
 import type { RouteStep, StageIcon, StepAssignee, StepSide, StepTrigger, TrackingRoute } from '@shared/routes';
 import type { CardButton, SerialButton } from '@shared/buttons';
 import type { LevelTag, MergedRating, StoreLevel } from '@shared/storefront';
@@ -4091,8 +4091,10 @@ export const api = {
     weightKg?: number; box?: Dimensions | null; photoUrls?: string[]; added?: { label: string; minor: number }[];
     address?: AddressValue | null; restock?: boolean | null; received?: boolean;
   }) => post<RequestView & { team: TeamRow[] }>(`/service-requests/${kind}/${encodeURIComponent(ownerId)}/${encodeURIComponent(id)}/act`, body),
-  storeRequests: (kind: StoreKind, ownerId: string) =>
-    send<{ requests: RequestRow[]; team: TeamRow[] }>(`/service-stores/${kind}/${encodeURIComponent(ownerId)}/requests`),
+  /** Everything in hand and the newest finished; `before` reads the finished ones `rest` left out. */
+  storeRequests: (kind: StoreKind, ownerId: string, before?: string) =>
+    send<{ requests: RequestRow[]; rest: RequestTotals; team: TeamRow[] }>(
+      `/service-stores/${kind}/${encodeURIComponent(ownerId)}/requests${before ? `?before=${encodeURIComponent(before)}` : ''}`),
   parcelLots: (ownerId: string) =>
     send<{ lots: ParcelLotView[] }>(`/service-stores/forwarder/${encodeURIComponent(ownerId)}/parcel-lots`),
   makeParcelLot: (ownerId: string, body: { name: string; add: string[] }) =>

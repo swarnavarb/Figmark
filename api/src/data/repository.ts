@@ -337,7 +337,8 @@ export interface Repository {
   listWaitlist(listingId: string): Promise<WaitlistEntry[]>;
   /**
    * A forwarder or artist store's work of one type - requests, channel
-   * messages, followers - newest first. One partition: the store's.
+   * messages, followers - newest first. One partition: the store's. All of
+   * them, unless a `limit` says how many of the newest are wanted.
    */
   listServiceWork<T extends ServiceWorkDoc>(storeId: string, type: T['type'], limit?: number): Promise<T[]>;
   getServiceWork<T extends ServiceWorkDoc>(storeId: string, id: string): Promise<T | null>;

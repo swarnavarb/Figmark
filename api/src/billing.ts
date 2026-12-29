@@ -201,7 +201,7 @@ export async function feeLinesFor(repository: Repo, owner: User): Promise<FeeLin
   const kinds = STORE_KINDS.filter((kind) => storeOf(owner, kind));
   const [orders, ...requests] = await Promise.all([
     repository.listOrdersForSeller(owner.id),
-    ...kinds.map((kind) => repository.listServiceWork<ServiceRequest>(storeKey(kind, owner.id), 'request', 5_000)),
+    ...kinds.map((kind) => repository.listServiceWork<ServiceRequest>(storeKey(kind, owner.id), 'request')),
   ]);
   return [
     ...orders.map(orderFeeLine),
