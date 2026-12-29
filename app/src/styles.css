@@ -9654,16 +9654,15 @@ button.wincard { width: 100%; font: inherit; text-align: left; cursor: pointer; 
 
 /* ── Discover's chapters ─────────────────────────────────────────────────────
    Each section is a chapter of one story (src/components/Story.tsx): a band
-   running edge to edge between two hand-cut hems, with its own little scene
+   running edge to edge between two hand-cut hems, with its own short film
    playing behind the cards - like the street behind "Shops for you", each
    its own. The hems are irregular SVG tiles (scripted once, seeded, so they
-   look drawn rather than ruled): a mask cuts the band's edge, and a drawn
-   line - dashes, stitches, ink - follows it just inside.
+   look cut rather than ruled): a mask cuts the band's edge, and a thin line of
+   light, or of ink on the map, follows it just inside.
 
    Cards stay visible unless the observer is known to work (.is-armed) and
-   play in once (.is-shown); scenes move only on screen (.is-live). Reduced
-   motion settles everything at once, like every other animation here.
-   Scenes animate transform and opacity only. */
+   play in once (.is-shown); films play only on screen (.is-live). Reduced
+   motion settles everything at once, like every other animation here. */
 .story {
   --hem: 18px;
   --tone: 167, 139, 250;
@@ -9705,8 +9704,6 @@ button.wincard { width: 100%; font: inherit; text-align: left; cursor: pointer; 
 .story.is-shown .story__row > :nth-child(n+6) { animation-delay: 360ms; }
 @keyframes story-rise { from { opacity: 0; transform: translateY(12px); } }
 
-/* The scene: behind everything, never in the way of a tap. */
-/* A scene's foreground (the treasure's fish, chest and diver): over the cards, never in the way of a tap. */
 /* Flung: the row's cards lean against the slide and swing back (Story.tsx, swingRows). */
 .story__row.is-flung > * { rotate: calc(var(--fling, 0) * 3deg); }
 
@@ -9716,15 +9713,6 @@ button.wincard { width: 100%; font: inherit; text-align: left; cursor: pointer; 
   --story-bg: radial-gradient(90% 70% at 70% 0%, rgba(251, 146, 60, 0.28), transparent 65%), linear-gradient(180deg, #2B1238 0%, #1D0F27 55%, #140A1C 100%);
 }
 @keyframes story-deal { from { opacity: 0; transform: translate(-30px, 12px) rotate(-7deg); } }
-@keyframes sc-breathe { from { opacity: 0.4; transform: scale(0.9); } to { opacity: 1; transform: scale(1.08); } }
-@keyframes sc-sway { from { transform: rotate(-0.8deg) translateY(-1px); } to { transform: rotate(0.8deg) translateY(2px); } }
-@keyframes sc-float {
-  0% { opacity: 0; transform: translate(0, 0) rotate(var(--r)); }
-  12% { opacity: 0.75; }
-  50% { transform: translate(14px, -170px) rotate(calc(var(--r) * -1)); }
-  85% { opacity: 0.6; }
-  100% { opacity: 0; transform: translate(-6px, -340px) rotate(var(--r)); }
-}
 
 /* ── The lab: beakers on a bench, the shelves behind out of focus ─────── */
 .story--lab {
@@ -9733,13 +9721,12 @@ button.wincard { width: 100%; font: inherit; text-align: left; cursor: pointer; 
 }
 @keyframes story-unzip { from { opacity: 0; transform: perspective(600px) rotateY(-55deg) translateX(-14px); transform-origin: left center; } }
 
-/* ── The treasure: a trade, on a loop ───────────────────────────────────
+/* ── The treasure: a trade ───────────────────────────────────
    A diver follows a glint down to a chest by a wreck, and the octopus that
-   lives in it swaps a coin for a pearl (components/Ocean.tsx, src/ocean).
-   The band is taller at the foot, so the seabed shows under the cards. */
+   lives in it swaps a coin for a pearl. */
 .story--ocean {
   --tone: 165, 233, 250; --story-in: story-surface;
-  padding-bottom: calc(var(--hem) + 114px);
+  padding-bottom: calc(var(--hem) + 72px);
   --story-bg: linear-gradient(180deg, #1B5570 0%, #123C58 35%, #0C2A47 62%, #1C4A4C 74%, #6D7A66 100%);
 }
 @keyframes story-surface {
@@ -9753,12 +9740,10 @@ button.wincard { width: 100%; font: inherit; text-align: left; cursor: pointer; 
   --story-bg: radial-gradient(70% 90% at 50% 0%, rgba(167, 139, 250, 0.22), transparent 65%), linear-gradient(180deg, #24102A 0%, #1A0B1E 60%, #110713 100%);
 }
 @keyframes story-focus { from { opacity: 0; transform: scale(0.94); } }
-@keyframes sc-haze { from { transform: translateX(-4%); opacity: 0.7; } to { transform: translateX(4%); opacity: 1; } }
-@keyframes sc-flicker { 0%, 100% { opacity: 0.85; } 40% { opacity: 0.6; } 70% { opacity: 1; } }
 
 /* ── The quest: a treasure map ────────────────────────────────────────── */
 .story--map {
-  --tone: 154, 52, 18; --story-in: story-step; --quest: 15s;
+  --tone: 154, 52, 18; --story-in: story-step;
   padding-bottom: calc(var(--hem) + 60px);
   --story-bg:
     radial-gradient(40% 50% at 12% 30%, rgba(146, 64, 14, 0.14), transparent 70%),
@@ -9774,154 +9759,20 @@ button.wincard { width: 100%; font: inherit; text-align: left; cursor: pointer; 
   0% { opacity: 0; transform: translateX(-24px) rotate(-3deg); }
   50% { opacity: 1; transform: translateX(4px) rotate(1.5deg); }
 }
-@keyframes sc-ink { to { clip-path: inset(0 0 0 0); } }
-/* The story along the bottom of the map: footprints the explorer leaves, the X, the dig. */
-@keyframes sc-prints {
-  0% { clip-path: inset(0 100% 0 0); opacity: 1; }
-  50% { clip-path: inset(0 calc(20% + 36px) 0 0); }
-  86% { clip-path: inset(0 calc(20% + 36px) 0 0); opacity: 1; }
-  92% { opacity: 0; }
-  100% { clip-path: inset(0 calc(20% + 36px) 0 0); opacity: 0; }
-}
-@keyframes sc-mark { 0%, 66% { opacity: 1; transform: scale(1); } 70%, 96% { opacity: 0; transform: scale(0.6); } 100% { opacity: 1; transform: scale(1); } }
-@keyframes sc-walk {
-  0% { transform: translateX(-36px); opacity: 0; }
-  3% { opacity: 1; }
-  50%, 100% { transform: translateX(calc(80% - 36px)); }
-  86% { opacity: 1; }
-  92%, 100% { opacity: 0; }
-}
-@keyframes sc-explorer {
-  0.00% { transform: translateY(0px); }
-  2.50% { transform: translateY(-4px); }
-  5.00% { transform: translateY(0px); }
-  7.50% { transform: translateY(-4px); }
-  10.00% { transform: translateY(0px); }
-  12.50% { transform: translateY(-4px); }
-  15.00% { transform: translateY(0px); }
-  17.50% { transform: translateY(-4px); }
-  20.00% { transform: translateY(0px); }
-  22.50% { transform: translateY(-4px); }
-  25.00% { transform: translateY(0px); }
-  27.50% { transform: translateY(-4px); }
-  30.00% { transform: translateY(0px); }
-  32.50% { transform: translateY(-4px); }
-  35.00% { transform: translateY(0px); }
-  37.50% { transform: translateY(-4px); }
-  40.00% { transform: translateY(0px); }
-  42.50% { transform: translateY(-4px); }
-  45.00% { transform: translateY(0px); }
-  47.50% { transform: translateY(-4px); }
-  50.00% { transform: translateY(0px); }
-  74% { transform: translateY(0); }
-  76% { transform: translateY(-11px); }
-  78% { transform: translateY(0); }
-  80% { transform: translateY(-8px); }
-  82%, 100% { transform: translateY(0); }
-}
-@keyframes sc-shovel {
-  0%, 50% { opacity: 0; transform: rotate(0deg); }
-  51% { opacity: 1; }
-  54%, 60%, 66% { transform: rotate(30deg); }
-  57%, 63%, 69% { transform: rotate(-6deg); }
-  72% { opacity: 1; transform: rotate(0deg); }
-  74%, 100% { opacity: 0; }
-}
-@keyframes sc-dirt {
-  0%, 54% { opacity: 0; transform: translate(0, 0); }
-  55%, 61%, 67% { opacity: 1; transform: translate(0, 0); }
-  58%, 64%, 70% { opacity: 0; transform: translate(calc((var(--n) - 0.4) * 9px), -14px); }
-  71%, 100% { opacity: 0; transform: translate(0, 0); }
-}
-/* What the dig turns up: the chest, out of the ground and open. */
-@keyframes sc-unearth {
-  0%, 68% { opacity: 0; transform: translateY(10px) scale(0.5); }
-  74% { opacity: 1; transform: translateY(-4px) scale(1.06); }
-  76%, 86% { opacity: 1; transform: translateY(0) scale(1); }
-  92%, 100% { opacity: 0; transform: translateY(0) scale(1); }
-}
-@keyframes sc-dig-lid { 0%, 76% { transform: rotate(0deg); } 80% { transform: rotate(42deg); } 83%, 100% { transform: rotate(34deg); } }
-@keyframes sc-dig-glow { 0%, 77% { opacity: 0; transform: scale(0.6); } 82% { opacity: 1; transform: scale(1); } 90%, 100% { opacity: 0; transform: scale(0.8); } }
-@keyframes sc-spark {
-  0%, 78% { opacity: 0; transform: translate(0, 0) scale(0.4); }
-  83% { opacity: 1; transform: translate(calc((var(--n) - 2) * 10px), calc(-18px - var(--n) * 2px)) scale(1) rotate(45deg); }
-  90%, 100% { opacity: 0; transform: translate(calc((var(--n) - 2) * 15px), -30px) scale(0.6) rotate(90deg); }
-}
-@keyframes sc-needle { 0%, 100% { transform: rotate(-18deg); } 30% { transform: rotate(24deg); } 60% { transform: rotate(-6deg); } 80% { transform: rotate(8deg); } }
 
 /* ── The scene: a cinema ──────────────────────────────────────────────── */
 .story--cinema {
-  --tone: 253, 230, 138; --story-in: story-reel; --film: 16s;
+  --tone: 253, 230, 138; --story-in: story-reel;
   padding-bottom: calc(var(--hem) + 82px);
   --story-bg: radial-gradient(120% 90% at 50% 50%, #1C1510 0%, #110D0A 70%, #080605 100%);
 }
 @keyframes story-reel { from { opacity: 0; transform: translateX(40px); } }
-@keyframes sc-projector { from { opacity: 0.85; } to { opacity: 1; } }
-@keyframes sc-dust { 0%, 100% { opacity: 0; transform: translate(0, 0); } 30% { opacity: 0.8; } 50% { transform: translate(10px, -14px); } 70% { opacity: 0.4; } }
-/* The screen: a strip of film along the bottom, sprocket holes and all, the short playing on it. */
-@keyframes sc-film-count { 0%, 13% { opacity: 1; } 13.5%, 100% { opacity: 0; } }
-@keyframes sc-film-3 { 0% { opacity: 1; } 4.5%, 100% { opacity: 0; } }
-@keyframes sc-film-2 { 0% { opacity: 0; } 4.5% { opacity: 1; } 9%, 100% { opacity: 0; } }
-@keyframes sc-film-1 { 0% { opacity: 0; } 9% { opacity: 1; } 13.5%, 100% { opacity: 0; } }
-@keyframes sc-film-flash { 0%, 13% { opacity: 0; } 13.8% { opacity: 1; } 15.5%, 100% { opacity: 0; } }
-@keyframes sc-film-walk {
-  0%, 14% { transform: translateX(-30px); opacity: 0; }
-  15% { opacity: 1; }
-  45%, 100% { transform: translateX(38%); }
-  87% { opacity: 1; }
-  90%, 100% { opacity: 0; }
-}
-@keyframes sc-film-step {
-  15.00% { transform: translateY(0px); }
-  17.14% { transform: translateY(-2px); }
-  19.29% { transform: translateY(0px); }
-  21.43% { transform: translateY(-2px); }
-  23.57% { transform: translateY(0px); }
-  25.71% { transform: translateY(-2px); }
-  27.86% { transform: translateY(0px); }
-  30.00% { transform: translateY(-2px); }
-  32.14% { transform: translateY(0px); }
-  34.29% { transform: translateY(-2px); }
-  36.43% { transform: translateY(0px); }
-  38.57% { transform: translateY(-2px); }
-  40.71% { transform: translateY(0px); }
-  42.86% { transform: translateY(-2px); }
-  45.00% { transform: translateY(0px); }
-  58% { transform: translateY(0); }
-  60% { transform: translateY(-9px); }
-  62% { transform: translateY(0); }
-  64% { transform: translateY(-6px); }
-  66%, 100% { transform: translateY(0); }
-}
-@keyframes sc-film-held { 0% { opacity: 1; } 45.5%, 100% { opacity: 0; } }
-@keyframes sc-film-box { 0%, 45.4% { opacity: 0; } 45.5%, 87% { opacity: 1; } 90%, 100% { opacity: 0; } }
-@keyframes sc-film-pop {
-  0%, 54% { opacity: 0; transform: translateY(8px) scale(0.3); }
-  57% { opacity: 1; transform: translateY(-6px) scale(1.15); }
-  60%, 87% { opacity: 1; transform: translateY(0) scale(1); }
-  90%, 100% { opacity: 0; transform: translateY(0) scale(1); }
-}
-@keyframes sc-film-heart {
-  0%, 59% { opacity: 0; transform: translate(0, 0) scale(0.5); }
-  62% { opacity: 1; transform: translate(0, -4px) scale(1); }
-  80%, 100% { opacity: 0; transform: translate(calc((var(--n) - 1) * 8px), -22px) scale(1.2); }
-}
-@keyframes sc-film-end { 0%, 89% { opacity: 0; transform: scale(0.9); } 92%, 98% { opacity: 1; transform: scale(1); } 100% { opacity: 0; } }
-@keyframes sc-scratch {
-  0% { opacity: 0.5; transform: translateX(80px); }
-  12% { opacity: 0; }
-  40% { opacity: 0.4; transform: translateX(260px); }
-  48% { opacity: 0; }
-  72% { opacity: 0.35; transform: translateX(170px); }
-  78% { opacity: 0; }
-}
-@keyframes sc-countdown { to { transform: rotate(360deg); } }
 
 .story--carnival {
   --hem-top: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 160 18' preserveAspectRatio='none'%3E%3Cpath d='M0 9 L9.9 4.4 L20.3 15.9 L32.7 3.5 L42.6 14.7 L52.8 2 L63.3 12.6 L71.8 3.1 L82 12.7 L92.8 2.1 L104.4 13.3 L112.4 1.6 L121.5 14.1 L129.4 2.8 L141.2 15.4 L152.3 3.1 L160 9 L160 18 L0 18Z'/%3E%3C/svg%3E");
   --hem-bottom: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 160 18' preserveAspectRatio='none'%3E%3Cpath d='M0 9 L10.4 15.3 L20.1 2.1 L30.6 14 L40.1 5.5 L48.6 15.9 L60.8 2.3 L73 15.1 L84.4 2.1 L95.2 15.3 L103.9 5.2 L112.2 14.6 L120.8 2.8 L128.3 15.7 L139.4 5.2 L148.6 15.5 L160 9 L160 0 L0 0Z'/%3E%3C/svg%3E");
-  --hem-line-top: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 160 18' preserveAspectRatio='none'%3E%3Cpath d='M0 13.5 L9.9 8.9 L20.3 20.4 L32.7 8 L42.6 19.2 L52.8 6.5 L63.3 17.1 L71.8 7.6 L82 17.2 L92.8 6.6 L104.4 17.8 L112.4 6.1 L121.5 18.6 L129.4 7.3 L141.2 19.9 L152.3 7.6 L160 13.5' fill='none' stroke='%23FCD34D' stroke-width='1.6' stroke-linecap='round' stroke-linejoin='round' stroke-dasharray='5 3 9 3 3 3' vector-effect='non-scaling-stroke'/%3E%3C/svg%3E");
-  --hem-line-bottom: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 160 18' preserveAspectRatio='none'%3E%3Cpath d='M0 4.5 L10.4 10.8 L20.1 -2.4 L30.6 9.5 L40.1 1 L48.6 11.4 L60.8 -2.2 L73 10.6 L84.4 -2.4 L95.2 10.8 L103.9 0.7 L112.2 10.1 L120.8 -1.7 L128.3 11.2 L139.4 0.7 L148.6 11 L160 4.5' fill='none' stroke='%23FCD34D' stroke-width='1.6' stroke-linecap='round' stroke-linejoin='round' stroke-dasharray='8 3 4 3' vector-effect='non-scaling-stroke'/%3E%3C/svg%3E");
+  --hem-line-top: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 160 18' preserveAspectRatio='none'%3E%3Cpath d='M0 13.5 L9.9 8.9 L20.3 20.4 L32.7 8 L42.6 19.2 L52.8 6.5 L63.3 17.1 L71.8 7.6 L82 17.2 L92.8 6.6 L104.4 17.8 L112.4 6.1 L121.5 18.6 L129.4 7.3 L141.2 19.9 L152.3 7.6 L160 13.5' fill='none' stroke='%23FFDFA8' stroke-opacity='.42' stroke-width='1.1' stroke-linecap='round' stroke-linejoin='round' vector-effect='non-scaling-stroke'/%3E%3C/svg%3E");
+  --hem-line-bottom: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 160 18' preserveAspectRatio='none'%3E%3Cpath d='M0 4.5 L10.4 10.8 L20.1 -2.4 L30.6 9.5 L40.1 1 L48.6 11.4 L60.8 -2.2 L73 10.6 L84.4 -2.4 L95.2 10.8 L103.9 0.7 L112.2 10.1 L120.8 -1.7 L128.3 11.2 L139.4 0.7 L148.6 11 L160 4.5' fill='none' stroke='%23FFDFA8' stroke-opacity='.42' stroke-width='1.1' stroke-linecap='round' stroke-linejoin='round' vector-effect='non-scaling-stroke'/%3E%3C/svg%3E");
 }
 /* The lab's edges are ruled, not cut: a steel shelf over it, the bench's front edge under it. */
 .story--lab {
@@ -9940,8 +9791,8 @@ button.wincard { width: 100%; font: inherit; text-align: left; cursor: pointer; 
 .story--stage {
   --hem-top: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 160 18' preserveAspectRatio='none'%3E%3Cpath d='M0 15 Q11.7 -4.6 23.4 15 Q36.6 -2.6 52 15 Q65.5 0.6 80 15 Q91.5 -3.1 106.5 15 Q117.4 -4.5 130.4 15 Q143.4 -0.9 160 15 L160 18 L0 18Z'/%3E%3C/svg%3E");
   --hem-bottom: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 160 18' preserveAspectRatio='none'%3E%3Cpath d='M0 9 L15.6 8.5 L25.8 9.8 L40.3 9.9 L53.8 7.9 L65.5 8.6 L80.7 9.2 L94.4 7.9 L109 9.5 L126 8.5 L137.8 9.8 L147.8 9.2 L160 9 L160 0 L0 0Z'/%3E%3C/svg%3E");
-  --hem-line-top: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 160 18' preserveAspectRatio='none'%3E%3Cpath d='M0 18.5 Q11.7 -1.1 23.4 18.5 Q36.6 0.9 52 18.5 Q65.5 4.1 80 18.5 Q91.5 0.4 106.5 18.5 Q117.4 -1 130.4 18.5 Q143.4 2.6 160 18.5' fill='none' stroke='%23FDA4AF' stroke-width='1.4' stroke-linecap='round' stroke-linejoin='round' stroke-dasharray='4 3 7 3' vector-effect='non-scaling-stroke'/%3E%3C/svg%3E");
-  --hem-line-bottom: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 160 18' preserveAspectRatio='none'%3E%3Cg fill='none' stroke='%23FDE68A' stroke-width='1.7' stroke-linecap='round' vector-effect='non-scaling-stroke'%3E%3Cpath d='M2.4 6.8 Q10 6.4 17.6 5.7'/%3E%3Cpath d='M23.3 6 Q27.4 7 31.5 6.7'/%3E%3Cpath d='M38.5 5.5 Q46.2 5.3 54 5.3'/%3E%3Cpath d='M59.5 5.8 Q63.9 6 68.4 6.3'/%3E%3Cpath d='M74 7.1 Q81.3 5.7 88.6 5.9'/%3E%3Cpath d='M93.2 5 Q100.6 5.9 108 6.5'/%3E%3Cpath d='M113.6 4.9 Q120.7 5 127.7 5.2'/%3E%3Cpath d='M132.3 5.4 Q139.6 4.5 146.8 5.2'/%3E%3Cpath d='M153.5 6.3 Q155.7 6.9 158 6.3'/%3E%3C/g%3E%3C/svg%3E");
+  --hem-line-top: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 160 18' preserveAspectRatio='none'%3E%3Cpath d='M0 18.5 Q11.7 -1.1 23.4 18.5 Q36.6 0.9 52 18.5 Q65.5 4.1 80 18.5 Q91.5 0.4 106.5 18.5 Q117.4 -1 130.4 18.5 Q143.4 2.6 160 18.5' fill='none' stroke='%23FFC2C8' stroke-opacity='.36' stroke-width='1.1' stroke-linecap='round' stroke-linejoin='round' vector-effect='non-scaling-stroke'/%3E%3C/svg%3E");
+  --hem-line-bottom: none;
 }
 .story--map {
   --hem-top: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 160 18' preserveAspectRatio='none'%3E%3Cpath d='M0 8 L5.3 9.3 L8.5 11.2 L12.9 8.7 L16.1 12.3 L18.5 14 L22.9 14 L28.3 14 L31.5 14 L35 12.4 L38.9 14 L44.3 14 L48.9 12.6 L53.9 8.9 L59.5 8.3 L63.5 8.8 L69.3 11.2 L75.6 11.1 L78.3 6.9 L84.7 9.6 L90.1 5.7 L93.1 8.4 L97.4 5.5 L102.5 4 L108.7 6.6 L112.7 3.3 L117.5 2 L123.7 2.1 L129.5 4.2 L135.9 7.2 L140.2 8.9 L145.4 12.9 L148.7 12.9 L154.1 14 L160 8 L160 18 L0 18Z'/%3E%3C/svg%3E");
@@ -9952,14 +9803,13 @@ button.wincard { width: 100%; font: inherit; text-align: left; cursor: pointer; 
 .story--cinema {
   --hem-top: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 160 18' preserveAspectRatio='none'%3E%3Cpath d='M0 3 L5.6 3 L5 12.4 Q5 13.9 7.1 13.9 L15 14.3 Q17.2 13.9 17.2 12.4 L16.5 3 L29.4 3 L29.3 12.3 Q29.3 13.8 30.9 13.8 L39.5 14.2 Q41.1 13.8 41.1 12.3 L41 3 L53.3 3 L52.7 12.7 Q52.7 14.2 54.8 14.2 L61.5 14.1 Q63.6 14.2 63.6 12.7 L63 3 L76 3 L76.3 11.4 Q76.3 12.9 77.5 12.9 L86.2 12.4 Q87.4 12.9 87.4 11.4 L87.7 3 L97.4 3 L96.9 11.2 Q96.9 12.7 98.9 12.7 L107.6 12.9 Q109.6 12.7 109.6 11.2 L109.1 3 L122.3 3 L122.9 10.9 Q122.9 12.4 123.8 12.4 L132.4 13 Q133.3 12.4 133.3 10.9 L133.9 3 L142.9 3 L142.2 11.3 Q142.2 12.8 144.4 12.8 L152.5 12.8 Q154.7 12.8 154.7 11.3 L154 3 L160 3 L160 18 L0 18Z'/%3E%3C/svg%3E");
   --hem-bottom: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 160 18' preserveAspectRatio='none'%3E%3Cpath d='M0 15 L7.3 15 L7 5.4 Q7 3.9 8.8 3.9 L16.3 4 Q18.1 3.9 18.1 5.4 L17.8 15 L28.4 15 L28.4 7.2 Q28.4 5.7 29.9 5.7 L36.1 5.8 Q37.6 5.7 37.6 7.2 L37.6 15 L50.8 15 L51 6 Q51 4.5 52.3 4.5 L60 5 Q61.3 4.5 61.3 6 L61.5 15 L75.3 15 L75.6 6.9 Q75.6 5.4 76.8 5.4 L83.2 5 Q84.4 5.4 84.4 6.9 L84.7 15 L97 15 L96.5 4.5 Q96.5 3 98.5 3 L107.1 3.1 Q109.1 3 109.1 4.5 L108.6 15 L122.1 15 L122.4 7.3 Q122.4 5.8 123.6 5.8 L129.9 5.9 Q131 5.8 131 7.3 L131.4 15 L145 15 L144.5 5.2 Q144.5 3.7 146.5 3.7 L153.9 4.1 Q155.9 3.7 155.9 5.2 L155.4 15 L160 15 L160 0 L0 0Z'/%3E%3C/svg%3E");
-  --hem-line-top: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 160 18' preserveAspectRatio='none'%3E%3Cg fill='none' stroke='%23FDE68A' stroke-width='1.7' stroke-linecap='round' vector-effect='non-scaling-stroke'%3E%3Cpath d='M1.5 16.9 Q5.1 17.1 8.7 16.7'/%3E%3Cpath d='M16.2 15.8 Q22.5 16 28.9 16.2'/%3E%3Cpath d='M36.8 15.5 Q43.9 16.6 51 16.9'/%3E%3Cpath d='M58.3 15.8 Q65.4 17 72.6 16.9'/%3E%3Cpath d='M79.5 16.6 Q86.5 16.6 93.4 15.8'/%3E%3Cpath d='M98.2 15.9 Q103.2 15.2 108.3 14.9'/%3E%3Cpath d='M115 15.4 Q121.3 16.5 127.6 17'/%3E%3Cpath d='M133.3 16.2 Q139.8 15.9 146.2 16.1'/%3E%3C/g%3E%3C/svg%3E");
-  --hem-line-bottom: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 160 18' preserveAspectRatio='none'%3E%3Cg fill='none' stroke='%23FDE68A' stroke-width='1.7' stroke-linecap='round' vector-effect='non-scaling-stroke'%3E%3Cpath d='M1.9 2.6 Q8.6 2 15.2 3.1'/%3E%3Cpath d='M21.9 1.5 Q28.7 0.8 35.5 1.8'/%3E%3Cpath d='M40.7 1.1 Q45.9 2 51.1 1.5'/%3E%3Cpath d='M57.5 3 Q63.3 3.5 69.1 2.1'/%3E%3Cpath d='M75.8 1.1 Q83 2.1 90.1 2.2'/%3E%3Cpath d='M94.8 1.3 Q102.5 1 110.1 1.9'/%3E%3Cpath d='M116.4 1 Q122.6 1.9 128.9 3'/%3E%3Cpath d='M135.2 1.7 Q141.4 1.9 147.6 1.5'/%3E%3C/g%3E%3C/svg%3E");
+  --hem-line-top: none;
+  --hem-line-bottom: none;
 }
 
 /* ── Written in the stars: "You might also like", under an item ───────────
-   A night sky (Story.tsx, NightSky): stars twinkle, a constellation draws
-   itself star by star, a shooting star crosses and the telescope on the hill
-   follows it. The prints fall in like stars and settle pinned at a slant. */
+   A hill at dusk: a star falls, is found, and is thrown back up to its place
+   in the sky. The prints fall in like stars and settle pinned at a slant. */
 .story--night {
   --tone: 233, 213, 255; --story-in: story-starfall;
   padding-bottom: calc(var(--hem) + 46px);
@@ -9969,8 +9819,8 @@ button.wincard { width: 100%; font: inherit; text-align: left; cursor: pointer; 
     linear-gradient(180deg, #0B1026 0%, #151138 50%, #231651 100%);
   --hem-top: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 160 18' preserveAspectRatio='none'%3E%3Cpath d='M0 12 Q10 2 20 12 Q32 0 44 12 Q54 4 64 12 Q78 -1 92 12 Q102 5 112 12 Q126 0 140 12 Q150 4 160 12 L160 18 L0 18Z'/%3E%3C/svg%3E");
   --hem-bottom: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 160 18' preserveAspectRatio='none'%3E%3Cpath d='M0 8 C30 14 50 3 80 8 C110 13 130 3 160 8 L160 0 L0 0Z'/%3E%3C/svg%3E");
-  --hem-line-top: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 160 18' preserveAspectRatio='none'%3E%3Cpath d='M0 16 Q10 6 20 16 Q32 4 44 16 Q54 8 64 16 Q78 3 92 16 Q102 9 112 16 Q126 4 140 16 Q150 8 160 16' fill='none' stroke='%23E9D5FF' stroke-width='2.2' stroke-linecap='round' stroke-dasharray='0 7' vector-effect='non-scaling-stroke'/%3E%3C/svg%3E");
-  --hem-line-bottom: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 160 18' preserveAspectRatio='none'%3E%3Cpath d='M0 4 C30 10 50 -1 80 4 C110 9 130 -1 160 4' fill='none' stroke='%23FDE68A' stroke-width='2.2' stroke-linecap='round' stroke-dasharray='0 9' vector-effect='non-scaling-stroke'/%3E%3C/svg%3E");
+  --hem-line-top: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 160 18' preserveAspectRatio='none'%3E%3Cpath d='M0 16 Q10 6 20 16 Q32 4 44 16 Q54 8 64 16 Q78 3 92 16 Q102 9 112 16 Q126 4 140 16 Q150 8 160 16' fill='none' stroke='%23CDBBFF' stroke-opacity='.38' stroke-width='1.1' stroke-linecap='round' vector-effect='non-scaling-stroke'/%3E%3C/svg%3E");
+  --hem-line-bottom: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 160 18' preserveAspectRatio='none'%3E%3Cpath d='M0 4 C30 10 50 -1 80 4 C110 9 130 -1 160 4' fill='none' stroke='%23CDBBFF' stroke-opacity='.38' stroke-width='1.1' stroke-linecap='round' vector-effect='non-scaling-stroke'/%3E%3C/svg%3E");
 }
 @keyframes story-starfall {
   0% { opacity: 0; transform: translate(-26px, -64px) scale(0.6) rotate(-14deg); }
@@ -9980,31 +9830,6 @@ button.wincard { width: 100%; font: inherit; text-align: left; cursor: pointer; 
 .story--night .similar__titles h2 { color: #fff; }
 .story--night .similar__titles small { color: rgba(233, 213, 255, 0.75); }
 .story--night .similar__icon { background: linear-gradient(135deg, var(--gold-text), var(--gold)); color: #3B2300; box-shadow: 0 0 18px rgba(253, 230, 138, 0.45); }
-@keyframes sc-twinkle { 0%, 100% { opacity: 0.25; transform: scale(0.7); } 50% { opacity: 1; transform: scale(1.15); } }
-@keyframes sc-constellation {
-  0% { clip-path: inset(0 100% 0 0); opacity: 0.75; }
-  40%, 80% { clip-path: inset(0 0 0 0); opacity: 0.75; }
-  95%, 100% { clip-path: inset(0 0 0 0); opacity: 0; }
-}
-@keyframes sc-constar {
-  0% { opacity: 0; transform: scale(0.2); }
-  6% { opacity: 1; transform: scale(1.5); }
-  12%, 70% { opacity: 1; transform: scale(1); }
-  85%, 100% { opacity: 0; transform: scale(0.6); }
-}
-@keyframes sc-moon { to { transform: translateY(6px) rotate(-8deg); } }
-@keyframes sc-shoot {
-  0% { opacity: 0; transform: translate(-120px, 24px) rotate(16deg); }
-  3% { opacity: 1; }
-  14% { opacity: 0; transform: translate(min(78vw, 900px), 150px) rotate(16deg); }
-  100% { opacity: 0; transform: translate(min(78vw, 900px), 150px) rotate(16deg); }
-}
-@keyframes sc-scope {
-  0%, 100% { transform: rotate(-28deg); }
-  18% { transform: rotate(-12deg); }
-  30%, 60% { transform: rotate(-36deg); }
-  80% { transform: rotate(-20deg); }
-}
 
 /* ==========================================================================
    Desktop: the sections live in the header.
@@ -10943,4 +10768,4 @@ body:has(.buybar) .sitefoot { padding-bottom: calc(var(--tabbar-h) + 24px + 76px
   -webkit-mask: none; mask: none; width: 10px; height: 2.5px; border-radius: 2px; transform: none;
 }
 
-.story > :not(.storyscene) { position: relative; z-index: 2; }
+.story > :not(.storyfilm) { position: relative; z-index: 2; }

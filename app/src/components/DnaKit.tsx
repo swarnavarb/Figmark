@@ -555,8 +555,8 @@ export function DnaRail({ products, onAll }: { products: DnaSummary[]; onAll: ()
 }
 
 /** The strand by itself in a beaker, the one in front of a photo, and the small mark in the heading. */
-const LONE_STRAND: StrandShape = { width: 132, height: 116, axis: 64, radius: 25, turns: 1.3, rungs: 12, tube: 6.4, lean: 13 };
-const PHOTO_STRAND: StrandShape = { width: 132, height: 116, axis: 29, radius: 16.5, turns: 1.45, rungs: 12, tube: 4.8, lean: -4 };
+const LONE_STRAND: StrandShape = { width: 120, height: 80, axis: 58, radius: 19, turns: 1.2, rungs: 10, tube: 5.2, lean: 15 };
+const PHOTO_STRAND: StrandShape = { width: 120, height: 80, axis: 26, radius: 13.5, turns: 1.3, rungs: 10, tube: 4, lean: -4 };
 const HEAD_STRAND: StrandShape = { width: 22, height: 30, radius: 7, turns: 1.1, rungs: 6, tube: 2.4, lean: 14 };
 
 /**

@@ -1,7 +1,7 @@
 import { Vector3 } from 'three';
 
 /**
- * The story, told on a loop: a trade.
+ * The story: a trade. The film (../film.mjs) is the part of it near the chest.
  *
  * - Quiet. Gold leaks from under the lid of a chest half-buried by a wreck.
  * - A diver comes down out of the light, torch first, and follows it.
@@ -16,8 +16,6 @@ import { Vector3 } from 'three';
  * knows the plot; the rest of the folder draws what it says.
  */
 export const LOOP = 30;
-/** The moment the still picture shows: the pearl changing hands. */
-export const STILL_AT = 14.4;
 
 /** Where the chest sits (CHEST_AT in design/ocean/build_reef.py), and the mouth of it. */
 export const CHEST = new Vector3(0.34, -2.05, 0.30);
@@ -83,7 +81,7 @@ const X = new Vector3(1, 0, 0), Y = new Vector3(0, 1, 0), Z = new Vector3(0, 0, 
 export function pose(time: number, half: number): Pose {
   const t = ((time % LOOP) + LOOP) % LOOP;
   const bob = Math.sin(time * 1.05) * 0.028;
-  const stay: [number, number] = [1.10, -1.25];
+  const stay: [number, number] = [1.10, -1.52];
   const [x, y, z, pitch, yaw] = along([
     [1.5, half + 1.3, 1.15, 0.1, 0.42, 0.15],
     [5.5, Math.min(half * 0.72, 1.9), 0.18, 0.4, 0.52, 0.30],
