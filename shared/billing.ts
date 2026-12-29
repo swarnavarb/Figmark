@@ -236,15 +236,28 @@ export interface ProVoucher {
   details?: string;
   createdAt: string;
   createdBy: string;
-  redeemed: { userId: string; name: string; at: string }[];
+  /** Uses from before each was kept on its own (see `used`). None is added any more. */
+  redeemed: VoucherUse[];
+  /**
+   * Uses since. Only counted here: who they were is one small record each, so
+   * a code used by a hundred thousand people is no bigger than any other.
+   */
+  used?: number;
+  /** The last few uses, for the console to name. */
+  recent?: VoucherUse[];
 }
+
+export interface VoucherUse { userId: string; name: string; at: string }
+
+/** How many accounts have used a code. */
+export const voucherUses = (voucher: Pick<ProVoucher, 'redeemed' | 'used'>): number => voucher.redeemed.length + (voucher.used ?? 0);
 
 export function voucherProblem(voucher: ProVoucher | undefined, userId: string, now = Date.now()): string | null {
   if (!voucher) return 'That code does not exist.';
   if (voucher.disabled) return 'That code has been switched off.';
   if (voucher.expiresAt && Date.parse(voucher.expiresAt) <= now) return 'That code has expired.';
   if (voucher.redeemed.some((entry) => entry.userId === userId)) return 'You have already used that code.';
-  if (voucher.redeemed.length >= voucher.maxUses) return 'That code has been used up.';
+  if (voucherUses(voucher) >= voucher.maxUses) return 'That code has been used up.';
   return null;
 }
 

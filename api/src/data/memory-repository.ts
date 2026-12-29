@@ -1,6 +1,7 @@
 import { refundUnsent } from '../../../shared/studio-refund.js';
 import { takePieces } from '../../../shared/pieces.js';
 import { blockedByHold, pruneHolds } from '../../../shared/stock-holds.js';
+import { lastMove, withMove } from '../../../shared/stock-moves.js';
 import { StaleWriteError } from './concurrency.js';
 import { isPersonFollow, personFollowId } from '../../../shared/storefront.js';
 import { requestIsOpen, type CustomQuote, type ServiceRequest, type ServiceWorkDoc } from '../../../shared/service-work.js';
@@ -499,6 +500,8 @@ export class MemoryRepository implements Repository {
   async takeStock(order: Order): Promise<boolean> {
     const listing = this.listings.get(order.listingId);
     if (!listing) return false;
+    // Taken already, by a request that was cut short: once is all it takes.
+    if (lastMove(listing, order.id)?.way === 'out') return true;
     // Somebody else paying the seller for it right now keeps it until their hold lapses.
     if (blockedByHold(listing, order)) return false;
     // This order's own hold, if it had one, is spent by taking the stock.
@@ -509,6 +512,7 @@ export class MemoryRepository implements Repository {
       if (!next) return false;
       Object.assign(listing, next, {
         soldCount: (listing.soldCount ?? 0) + order.pieces.length,
+        stockMoves: withMove(listing, order.id, 'out', new Date().toISOString()),
         updatedAt: new Date().toISOString(),
       });
       return true;
@@ -525,6 +529,7 @@ export class MemoryRepository implements Repository {
       if (listing.preOrder) listing.preOrder.filledCount += order.quantity;
       // A booking holds the stock but is not a sale until the seller says yes.
       listing.soldCount = (listing.soldCount ?? 0) + order.quantity;
+      listing.stockMoves = withMove(listing, order.id, 'out', new Date().toISOString());
     }
     return true;
   }
@@ -876,6 +881,7 @@ export class MemoryRepository implements Repository {
   async listPreOrdersDue(nowIso: string, limit: number): Promise<Listing[]> {
     return [...this.listings.values()].filter(({ preOrder: pre }) => pre && !pre.closedAt && (
       (pre.cutoffAt <= nowIso && !pre.filledAt && !pre.proceededShortAt && !pre.decisionDueAt)
+      || (Boolean(pre.closing) && pre.closing!.until <= nowIso)
       || (Boolean(pre.decisionDueAt) && pre.decisionDueAt! <= nowIso)
       || (Boolean(pre.offerCheckAt) && pre.offerCheckAt! <= nowIso)
     )).slice(0, limit);

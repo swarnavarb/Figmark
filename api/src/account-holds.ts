@@ -11,7 +11,7 @@ import { statementFor } from './billing.js';
 import { simulatedMoneyAllowed } from './simulated-money.js';
 import { ordersAt } from './data/batch.js';
 import type { getRepository } from './data/index.js';
-import { giftsFrom } from './functions/billing-routes.js';
+import { giftsFrom } from './gifts.js';
 
 /*
  * The unfinished business an account would leave behind if it were deleted:

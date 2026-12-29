@@ -38,6 +38,7 @@ import { forgetPageStats, lanesOf } from './store-routes.js';
 import { messageFromServiceStore, messagesBlocked } from './message-routes.js';
 import { money, text } from './fields.js';
 import { alone, logError } from '../log.js';
+import { everyStep, seeThrough, writeAhead } from '../jobs.js';
 
 /** "24 Dec", in India's time. */
 const shortDate = (iso: string) => new Date(iso).toLocaleDateString('en-IN', { day: 'numeric', month: 'short', timeZone: 'Asia/Kolkata' });
@@ -644,7 +645,7 @@ async function actOnRequest(request: HttpRequest, _context: InvocationContext) {
   const action = input.action;
   if (!requestActions(doc, side).includes(action)) return error(409, 'not_now', 'That cannot be done on this request right now.');
   if (action === 'review' && workedForWhen(owner, user.id, kind, doc.createdAt)) return error(403, 'own_store', 'You work for this store, so you cannot rate it.');
-  const actor = await repository.getUserById(user.id);
+  let actor = await repository.getUserById(user.id);
   const byName = actor?.displayName ?? user.displayName;
   const now = new Date().toISOString();
   const note = text(input.note, 500);
@@ -652,7 +653,13 @@ async function actOnRequest(request: HttpRequest, _context: InvocationContext) {
   // What this move does outside the request itself, done only once the request
   // is saved: a move that loses a race must leave nothing behind it.
   const after: (() => Promise<unknown>)[] = [];
-  let undo: (() => Promise<unknown>) | null = null;
+  // The part of it that has to happen, whatever happens to this request: see `StudioMove`.
+  const move: StudioMove = { ownerId: owner.id, storeId: doc.storeId, id: doc.id, at: now, by: user.id, piece: null, creditBack: [] };
+  const creditBack = (paid: { creditMinor?: number; creditSpendId?: string }) => {
+    if (paid.creditMinor && doc.customerId) move.creditBack.push({ userId: doc.customerId, storeId: creditStoreId(kind, doc.ownerId), spendId: paid.creditSpendId ?? doc.id });
+  };
+  // Credit taken before the request is saved: back again if the save is refused.
+  let spending: { row: CreditSpend; job: { done: () => Promise<void> } } | null = null;
   // A payment the store says never came, counted by customer until it is confirmed.
   const denied = (part = '') => noteHabit(repository, owner.id, {
     kind: 'store_denied_payments', ref: part ? `${doc.id}:${part}` : doc.id, who: doc.customerId ?? doc.id, link: consoleLink(doc),
@@ -665,7 +672,7 @@ async function actOnRequest(request: HttpRequest, _context: InvocationContext) {
   const giveCreditBack = () => {
     const said = doc.payment;
     if (!said || said.confirmedAt || !said.creditMinor || !doc.customerId) return;
-    after.push(() => unspendStoreCredit(repository, doc.customerId!, creditStoreId(kind, doc.ownerId), said.creditSpendId ?? doc.id));
+    creditBack(said);
     doc.payment = null;
   };
 
@@ -686,8 +693,7 @@ async function actOnRequest(request: HttpRequest, _context: InvocationContext) {
       if (doc.work === 'piece') {
         // Only the artist knows whether it can still be sold, so nothing is assumed.
         if (typeof input.restock !== 'boolean') return error(400, 'choose_stock', 'Say whether the piece goes back on sale.');
-        const to = input.restock ? 'release' : 'withdraw';
-        after.push(() => settlePiece(repository, owner.id, doc, to));
+        move.piece = input.restock ? 'release' : 'withdraw';
       }
       if (holdsTheirPiece(doc)) {
         // Their own piece is at the studio: it goes home before the order is closed.
@@ -703,9 +709,7 @@ async function actOnRequest(request: HttpRequest, _context: InvocationContext) {
         const customerId = doc.customerId;
         doc.refund = newStudioRefund(paid.cashMinor, paid.creditMinor, note, now);
         // Store credit is given back here and now; only money has to be sent.
-        for (const part of paid.payments) {
-          if (part.creditMinor) after.push(() => unspendStoreCredit(repository, customerId, creditStoreId(kind, doc.ownerId), part.creditSpendId ?? doc.id));
-        }
+        for (const part of paid.payments) creditBack(part);
         const customer = await repository.getUserById(customerId);
         // They closed their account, and gave this up when they did.
         if (paid.cashMinor > 0 && !customer) doc.refund.givenUpAt = now;
@@ -770,15 +774,27 @@ async function actOnRequest(request: HttpRequest, _context: InvocationContext) {
       if (input.screenshotUrl && !shot) return error(400, 'bad_photo', 'That screenshot did not upload properly - attach it again.');
       if (shot) after.push(() => dropPublicCopy(input.screenshotUrl, user.id));
       const storeCredit = creditStoreId(kind, doc.ownerId);
+      // Credit taken for a payment on this that was cut short: it goes back before it is counted again.
+      const known = new Set([...(doc.paidParts ?? []), ...(doc.payment ? [doc.payment] : [])].map((part) => part.creditSpendId));
+      const loose = (actor?.storeCredits ?? []).flatMap((row) => row.spends)
+        .filter((row) => row.orderId.startsWith(`${doc.id}#`) && !known.has(row.orderId));
+      if (loose.some((row) => Date.now() - Date.parse(row.at) < PAYING_MS)) {
+        return error(409, 'still_paying', 'Your last payment is still being recorded. Wait half a minute, then try again.');
+      }
+      for (const row of loose) await unspendStoreCredit(repository, user.id, storeCredit, row.orderId);
+      if (loose.length > 0) actor = await repository.getUserById(user.id);
       const kept = input.useCredit === false ? 0 : (actor?.storeCredits ?? [])
         .filter((row) => row.storeId === storeCredit).reduce((sum, row) => sum + storeCreditLeft(row), 0);
       if (!shot && kept < amount) return error(400, 'no_screenshot', 'Attach a screenshot of the transfer. The transaction reference is optional.');
       // Credit the store gave this customer comes off first, on its own.
       const spendId = `${doc.id}#${randomUUID().slice(0, 8)}`;
-      const credit = input.useCredit === false ? 0
+      if (kept > 0) {
+        const row = { userId: user.id, storeId: storeCredit, spendId };
+        spending = { row, job: await writeAhead(repository, 'studio-credit', { storeId: doc.storeId, id: doc.id, row } satisfies StudioCreditJob) };
+      }
+      const credit = kept <= 0 ? 0
         : await spendStoreCredit(repository, user.id, storeCredit, amount, { orderId: spendId, itemName: `${doc.number} · ${doc.title || doc.storeName}` });
       const reference = text(input.reference, 80) || (credit >= amount ? 'Store credit' : null);
-      if (credit > 0) undo = () => unspendStoreCredit(repository, user.id, storeCredit, spendId);
       doc.payment = { amountMinor: amount, ...(credit > 0 ? { creditMinor: credit, creditSpendId: spendId } : {}), reference, screenshotUrl: shot, claimedAt: now, confirmedAt: null, confirmedBy: null };
       told = {
         to: 'store',
@@ -791,9 +807,7 @@ async function actOnRequest(request: HttpRequest, _context: InvocationContext) {
       const said = doc.payment!;
       after.push(() => denied());
       // Store credit taken for it goes back: the customer pays the whole amount again.
-      if (said.creditMinor && doc.customerId) {
-        after.push(() => unspendStoreCredit(repository, doc.customerId!, creditStoreId(kind, doc.ownerId), said.creditSpendId ?? doc.id));
-      }
+      creditBack(said);
       doc.payment = null;
       // They thought it was paid, so they get their time to pay again.
       if (doc.work === 'piece') doc.holdUntil = holdEnds();
@@ -873,7 +887,7 @@ async function actOnRequest(request: HttpRequest, _context: InvocationContext) {
       doc.status = 'paid';
       // A ready piece is sold the moment its money is in.
       if (doc.work === 'piece') {
-        after.push(() => settlePiece(repository, owner.id, doc, 'sold'));
+        move.piece = 'sold';
         if (doc.customerId && doc.piece) after.push(() => settlePieceHolds(repository, doc.customerId!, doc.piece!.id, doc.piece!.title));
       }
       told = {
@@ -1099,13 +1113,17 @@ async function actOnRequest(request: HttpRequest, _context: InvocationContext) {
     : `${done[action] ?? label(doc.status)}${note && action !== 'quote' ? ` — ${note}` : ''}.`;
   doc.history = [...doc.history, { at: now, by: user.id, byName, note: words, status: doc.status }].slice(-80);
   doc.updatedAt = now;
+  const save = () => repository.saveServiceWork(doc);
   try {
-    await repository.saveServiceWork(doc);
+    if (move.piece || move.creditBack.length > 0) await seeThrough(repository, 'studio-move', move, save, () => carryOut(repository, move));
+    else await save();
   } catch (err) {
-    // Somebody else moved it first: any credit taken for this goes back.
-    if (undo) await undo();
+    // Not saved, so credit taken for it goes back. It may have been, after some
+    // failures, so that is looked at first - by the clock, if not even that can be done now.
+    if (spending) await finishStudioCredit(repository, { storeId: doc.storeId, id: doc.id, row: spending.row }).then(spending.job.done).catch(() => undefined);
     throw err;
   }
+  await spending?.job.done();
   // The move is saved: what follows it is done as far as it can be, and never
   // told to them as a move that did not happen.
   for (const step of after) {
@@ -1124,6 +1142,55 @@ async function actOnRequest(request: HttpRequest, _context: InvocationContext) {
     }, { except: user.id });
   }
   return json(200, { ...requestView(doc, side, store, kind), ...await refundSide(repository, doc, side), team: side === 'store' ? teamOf(owner, kind) : [] });
+}
+
+/** Store credit spent on a request, by the name it was spent under. */
+interface CreditSpend { userId: string; storeId: string; spendId: string }
+
+/**
+ * What one move on a request changes elsewhere: the piece in the studio's
+ * collection, and credit back in the customer's wallet. Written down with the
+ * move, so that one cut short leaves neither a piece reserved for nobody nor
+ * credit that is gone. The move is its line on the request's history.
+ */
+export interface StudioMove {
+  ownerId: string; storeId: string; id: string; at: string; by: string;
+  piece: 'sold' | 'release' | 'withdraw' | null;
+  creditBack: CreditSpend[];
+}
+
+/** Both look at what is there first, so this may run again. */
+const carryOut = (repository: Repo, move: StudioMove, request?: ServiceRequest) => everyStep([
+  async () => {
+    const doc = move.piece ? request ?? await repository.getServiceWork<ServiceRequest>(move.storeId, move.id) : null;
+    if (doc) await settlePiece(repository, move.ownerId, doc, move.piece!);
+  },
+  ...move.creditBack.map((row) => () => unspendStoreCredit(repository, row.userId, row.storeId, row.spendId)),
+]);
+
+/** The clock's half of a move that was cut short. */
+export async function finishStudioMove(repository: Repo, move: StudioMove): Promise<void> {
+  const doc = await repository.getServiceWork<ServiceRequest>(move.storeId, move.id);
+  if (doc?.history.some((line) => line.at === move.at && line.by === move.by)) await carryOut(repository, move, doc);
+}
+
+export interface StudioCreditJob { storeId: string; id: string; row: CreditSpend }
+
+/** How long a payment may take to be recorded before the credit taken for it counts as left behind. */
+const PAYING_MS = 25_000;
+
+/** Credit taken to pay for a request that was then never saved as paid with it goes back. */
+export async function finishStudioCredit(repository: Repo, { storeId, id, row }: StudioCreditJob): Promise<void> {
+  const doc = await repository.getServiceWork<ServiceRequest>(storeId, id);
+  if (!doc || !JSON.stringify(doc).includes(row.spendId)) await unspendStoreCredit(repository, row.userId, row.storeId, row.spendId);
+}
+
+export interface PieceHeldJob { ownerId: string; storeId: string; id: string; pieceId: string }
+
+/** A piece held for a purchase that was never saved goes back on sale. */
+export async function finishPieceHeld(repository: Repo, job: PieceHeldJob): Promise<void> {
+  if (await repository.getServiceWork<ServiceRequest>(job.storeId, job.id)) return;
+  await settlePiece(repository, job.ownerId, { id: job.id, piece: { id: job.pieceId } }, 'release');
 }
 
 /* ── The team's side ─────────────────────────────────────────────────── */
@@ -1254,7 +1321,7 @@ const rupeesOf = (minor: number) => `₹${(minor / 100).toLocaleString('en-IN', 
  * sold once the money is confirmed, back on sale if the order falls through -
  * or, when the artist cancels and says so, off sale and kept in the collection.
  */
-export async function settlePiece(repository: Repo, ownerId: string, doc: ServiceRequest, to: 'sold' | 'release' | 'withdraw') {
+export async function settlePiece(repository: Repo, ownerId: string, doc: { id: string; piece?: { id: string } | null }, to: 'sold' | 'release' | 'withdraw') {
   if (!doc.piece) return;
   const now = new Date().toISOString();
   // The request is already saved, so this has to land whoever else is saving
@@ -1331,6 +1398,8 @@ async function buyPiece(request: HttpRequest, _context: InvocationContext) {
   const fresh = await repository.getUserById(owner.id);
   const live = fresh?.artistProfile?.portfolio?.find((row) => row.id === piece.id);
   if (!fresh?.artistProfile || !live || pieceState(live) !== 'ready') return error(409, 'not_for_sale', 'Someone is paying for this piece right now.');
+  const held: PieceHeldJob = { ownerId: owner.id, storeId: key, id: draft.id, pieceId: piece.id };
+  const job = await writeAhead(repository, 'piece-held', held);
   await repository.updateUser({
     ...fresh,
     artistProfile: { ...fresh.artistProfile, portfolio: fresh.artistProfile.portfolio.map((row) => row.id === piece.id ? { ...row, heldFor: draft.id } : row) },
@@ -1339,9 +1408,11 @@ async function buyPiece(request: HttpRequest, _context: InvocationContext) {
   try {
     await repository.saveServiceWork(draft);
   } catch (err) {
-    await settlePiece(repository, owner.id, draft, 'release');
+    await finishPieceHeld(repository, held);
+    await job.done();
     throw err;
   }
+  await job.done();
   await notify(repository, crewIds(owner, 'artist'), {
     kind: 'service_store', title: `${draft.customerName} bought ${title}`,
     body: `${rupeesOf(draft.quoteMinor ?? 0)} · held for them for ${PIECE_HOLD_HOURS} hours while they pay.`, link: consoleLink(draft),
@@ -1624,13 +1695,13 @@ async function releaseUnpaid(repository: Repo, row: ServiceRequest, now: Date): 
   row.status = 'cancelled';
   row.history = [...row.history, { at: now.toISOString(), by: 'system', byName: row.storeName, note: 'Not paid in time, so it went back on sale.', status: 'cancelled' as const }].slice(-80);
   row.updatedAt = now.toISOString();
+  const move: StudioMove = { ownerId: row.ownerId, storeId: row.storeId, id: row.id, at: row.updatedAt, by: 'system', piece: 'release', creditBack: [] };
   try {
-    await repository.saveServiceWork(row);
+    await seeThrough(repository, 'studio-move', move, () => repository.saveServiceWork(row), () => carryOut(repository, move, row));
   } catch (err) {
     if (err instanceof StaleWriteError) return false;
     throw err;
   }
-  await settlePiece(repository, row.ownerId, row, 'release');
   // Set aside and not paid for, like a shop's item: it counts towards the same warning sign.
   if (row.customerId && row.piece) {
     await noteUnpaidHolds(repository, [{

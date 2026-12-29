@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useState } from 'react';
-import { VOUCHER_DETAILS_MAX, VOUCHER_TITLE_MAX, type ProVoucher } from '@shared/billing';
+import { VOUCHER_DETAILS_MAX, VOUCHER_TITLE_MAX, voucherUses, type ProVoucher } from '@shared/billing';
 import { ApiRequestError, admin } from './api';
 import { useOpsFocus, useOpsTarget } from './nav';
 import { formatMoney, timeAgo } from '../format';
@@ -144,10 +144,10 @@ export function ProAdminView() {
             <div className="userrow__main">
               <span className="userrow__name"><code>{voucher.code}</code> · {voucher.days} days{voucher.title ? ` · ${voucher.title}` : ''}</span>
               <span className="userrow__meta">
-                Used {voucher.redeemed.length} of {voucher.maxUses}
+                Used {voucherUses(voucher)} of {voucher.maxUses}
                 {voucher.expiresAt ? ` · expires ${new Date(voucher.expiresAt).toLocaleDateString('en-IN')}` : ''}
                 {voucher.note ? ` · ${voucher.note}` : ''} · made {timeAgo(voucher.createdAt)} by {voucher.createdBy}
-                {voucher.redeemed.length > 0 && ` · by ${voucher.redeemed.slice(-3).map((entry) => entry.name).join(', ')}`}
+                {voucherUses(voucher) > 0 && ` · by ${[...voucher.redeemed, ...(voucher.recent ?? [])].slice(-3).map((entry) => entry.name).join(', ')}`}
               </span>
               {voucher.details && editing?.code !== voucher.code && <span className="userrow__meta">“{voucher.details}”</span>}
               {editing?.code === voucher.code && (

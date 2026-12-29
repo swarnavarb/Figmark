@@ -362,7 +362,7 @@ function publicListing(listing: Listing): Listing {
   const {
     costSheet: _cost, costSheetPrevious: _history, orderCosts: _orders, orderBook: _book, priceHistory, restockWatch: _watch, firstDibs,
     // Who is paying for it right now is nobody else's business; readers get `stockHold` instead.
-    stockHolds: _holds,
+    stockHolds: _holds, stockMoves: _moves,
     ...rest
   } = listing;
   // Who voted is the voters' business: a reader sees only when it opens.
@@ -1627,26 +1627,62 @@ async function bumpListing(request: HttpRequest, _context: InvocationContext) {
     return error(429, 'bump_rate_limited', 'This item was bumped in the last hour, so it is still near the top.');
   }
 
+  // The point goes first, against how many are left as it is written: one point
+  // pressed on three items at once lifts one of them. The shop's before their own.
   const now = new Date().toISOString();
-  listing.bumpedAt = now;
-  listing.updatedAt = now;
-  await repository.updateListing(listing);
-  if (shopLeft > 0) {
-    const growth = owner.sellerProfile!.growth ?? emptyGrowth();
-    owner.sellerProfile!.growth = tidyGrowth({
-      ...growth,
-      spotlights: shopLeft - 1,
-      spotlightLog: [...(growth.spotlightLog ?? []), { listingId: listing.id, at: now, by: principal.id }],
+  const spent = { shop: true, account: null as Awaited<ReturnType<typeof changeUser>> };
+  spent.account = await changeUser(repository, owner.id, (account) => {
+    const growth = account.sellerProfile?.growth ?? emptyGrowth();
+    if (!account.sellerProfile || (growth.spotlights ?? 0) < 1) return null;
+    return {
+      ...account,
+      sellerProfile: {
+        ...account.sellerProfile,
+        growth: tidyGrowth({
+          ...growth, spotlights: growth.spotlights! - 1,
+          spotlightLog: [...(growth.spotlightLog ?? []), { listingId: listing.id, at: now, by: principal.id }],
+        }),
+      },
+    };
+  });
+  if (!spent.account) {
+    spent.shop = false;
+    spent.account = await changeUser(repository, principal.id, (account) => {
+      const quest = account.quest ?? emptyQuestState();
+      if ((quest.bumps ?? 0) < 1) return null;
+      return { ...account, quest: tidyQuestState({ ...quest, bumps: quest.bumps! - 1, bumpLog: [...(quest.bumpLog ?? []), { listingId: listing.id, at: now }] }) };
     });
-    await repository.updateUser(owner);
-  } else {
-    const quest = presser!.quest ?? emptyQuestState();
-    presser!.quest = tidyQuestState({ ...quest, bumps: ownLeft - 1, bumpLog: [...(quest.bumpLog ?? []), { listingId: listing.id, at: now }] });
-    await repository.updateUser(presser!);
   }
-  const shop = shopLeft > 0 ? shopLeft - 1 : 0;
-  const own = shopLeft > 0 ? ownLeft : ownLeft - 1;
-  return json(200, { bumped: true, bumpedAt: now, bumps: shop + own, shop, own, spent: shopLeft > 0 ? 'shop' : 'own' });
+  if (!spent.account) return error(409, 'no_bumps', 'No bump points left. Finish a weekly or monthly quest to earn more.');
+
+  // Lifted by somebody else in that moment, or not saved: the point goes back.
+  const lifted = await repository.changeListing(listing.id, listing.sellerId, (current) =>
+    (current.bumpedAt && Date.now() - Date.parse(current.bumpedAt) < BUMP_GUARD_MS ? null : { ...current, bumpedAt: now, updatedAt: now }))
+    .catch(async (err: unknown) => { await bumpBack(repository, spent.shop ? owner.id : principal.id, spent.shop, listing.id, now); throw err; });
+  if (!lifted) {
+    await bumpBack(repository, spent.shop ? owner.id : principal.id, spent.shop, listing.id, now);
+    return error(429, 'bump_rate_limited', 'This item was bumped in the last hour, so it is still near the top.');
+  }
+  const shop = spent.shop ? spent.account.sellerProfile?.growth?.spotlights ?? 0 : 0;
+  const own = spent.shop && owner.id !== principal.id ? ownLeft : spent.account.quest?.bumps ?? 0;
+  return json(200, { bumped: true, bumpedAt: now, bumps: shop + own, shop, own, spent: spent.shop ? 'shop' : 'own' });
+}
+
+/** A point spent on a bump that did not happen, put back where it came from. */
+async function bumpBack(repository: Awaited<ReturnType<typeof getRepository>>, userId: string, fromShop: boolean, listingId: string, at: string): Promise<void> {
+  const other = (row: { listingId: string; at: string }) => !(row.listingId === listingId && row.at === at);
+  await changeUser(repository, userId, (account) => {
+    if (fromShop) {
+      const growth = account.sellerProfile?.growth;
+      if (!account.sellerProfile || !growth || (growth.spotlightLog ?? []).every(other)) return null;
+      return {
+        ...account,
+        sellerProfile: { ...account.sellerProfile, growth: tidyGrowth({ ...growth, spotlights: (growth.spotlights ?? 0) + 1, spotlightLog: growth.spotlightLog!.filter(other) }) },
+      };
+    }
+    if (!account.quest || (account.quest.bumpLog ?? []).every(other)) return null;
+    return { ...account, quest: tidyQuestState({ ...account.quest, bumps: (account.quest.bumps ?? 0) + 1, bumpLog: account.quest.bumpLog!.filter(other) }) };
+  });
 }
 
 const COMMENT_MAX = 2000;
