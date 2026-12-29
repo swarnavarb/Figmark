@@ -1381,7 +1381,8 @@ export class MemoryRepository implements Repository {
   async listOrderPlaces(sellerId: string | null, sinceIso: string): Promise<OrderPlaceFacts[]> {
     return [...this.orders.values()]
       .filter((order) => (sellerId === null || order.sellerId === sellerId) && (order.placedAt ?? null) !== null && order.placedAt! >= sinceIso)
-      .map(({ id, sellerId: shop, status, quantity, unitPriceMinor, placedAt, shipTo }) => ({ id, sellerId: shop, status, quantity, unitPriceMinor, placedAt, shipTo: shipTo ?? null }));
+      .map(({ id, sellerId: shop, status, quantity, unitPriceMinor, offerDiscountMinor, loyaltyOffMinor, placedAt, shipTo }) =>
+        ({ id, sellerId: shop, status, quantity, unitPriceMinor, offerDiscountMinor, loyaltyOffMinor, placedAt, shipTo: shipTo ?? null }));
   }
 
   async listSellerOrdersIn(lotId: string, sellerId: string): Promise<Order[]> {

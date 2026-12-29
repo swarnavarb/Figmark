@@ -81,6 +81,15 @@ export function cached(response: HttpResponseInit, cacheControl: string): HttpRe
   return response;
 }
 
+/** A part of an address as it was meant, or as it came when it does not decode: a stray `%` names nothing, and is no crash. */
+export function decoded(part: string | undefined): string {
+  try {
+    return decodeURIComponent(part ?? '');
+  } catch {
+    return part ?? '';
+  }
+}
+
 export function error(status: number, code: string, message: string): HttpResponseInit {
   const body: ApiError = { error: code, message };
   return json(status, body);

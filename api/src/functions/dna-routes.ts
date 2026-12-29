@@ -140,7 +140,8 @@ async function buildView(repository: Repo, dna: ProductDna, viewerId: string | n
   const posts = postsRead.filter((post): post is Post => Boolean(post && !post.dnaReview
     && (!post.visibleAt || post.visibleAt <= now) && !moderated.hides(post)));
   const wants = wantsRead.filter((want): want is Want => Boolean(want));
-  const openWants = wants.filter((want) => want.status === 'open');
+  // A hunt still running, by somebody whose account is: the Wanted board's own rule.
+  const openWants = wants.filter((want) => want.status === 'open' && want.expiresAt > now && !moderated.isSuspended(want.buyerId));
 
   // Who bought it, and from whom: the owner mark on a review, never shown as a list.
   const boughtFrom = new Map<string, string>();

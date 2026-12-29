@@ -1,3 +1,4 @@
+import { soldForMinor } from '../../../shared/service-stores.js';
 import { tellStudiosDetailsReady } from '../studio-refunds.js';
 import { ratingIsNews, ratingRefusal } from '../rating-guard.js';
 import { tooFast } from '../rate-limit.js';
@@ -377,7 +378,7 @@ async function tradeReviews(request: HttpRequest, _context: InvocationContext) {
               name: entry.item?.name ?? order.itemName,
               // The small card beside a verified review: the photo it was written about.
               photoUrl: entry.item?.photoUrl ?? null,
-              totalMinor: order.unitPriceMinor * order.quantity,
+              totalMinor: soldForMinor(order),
               currency: order.currency,
             }
           : null,

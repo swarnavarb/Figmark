@@ -1,3 +1,4 @@
+import { soldForMinor } from '../../../shared/service-stores.js';
 import { app, type HttpRequest, type InvocationContext } from '@azure/functions';
 import type { Listing, Lot, Order, User } from '../../../shared/models.js';
 import { isStopped } from '../../../shared/orders.js';
@@ -97,7 +98,7 @@ async function insights(request: HttpRequest, _context: InvocationContext) {
      completed order is history, and history is not a thing to act on. */
   const inFlight = real.filter((order) => order.status !== 'delivered');
   const valueOf = (rows: readonly Order[]) =>
-    rows.reduce((sum, order) => sum + order.quantity * order.unitPriceMinor, 0);
+    rows.reduce((sum, order) => sum + soldForMinor(order), 0);
 
   /** What is still to come on them: an advance already paid is not waiting on anybody. */
   const owedOn = (rows: readonly Order[]) => rows.reduce((sum, order) => sum + Math.max(0, orderMoney(order).outstandingMinor), 0);
@@ -374,7 +375,7 @@ async function interest(request: HttpRequest, _context: InvocationContext) {
       firstAt: order.createdAt,
       lastAt: order.updatedAt,
       clicks: order.buyClicks ?? 1,
-      amountMinor: order.unitPriceMinor * order.quantity,
+      amountMinor: soldForMinor(order),
       currency: order.currency,
       stillForSale: Boolean(listing && listing.status === 'active' && !isExpired(listing)),
       boughtElsewhere: boughtBy.has(`${order.buyerId}:${order.listingId}`),
@@ -430,7 +431,7 @@ async function interest(request: HttpRequest, _context: InvocationContext) {
     const at = order.placedAt ?? order.createdAt;
     const row = byBuyer.get(order.buyerId) ?? { orders: 0, spentMinor: 0, firstAt: at, lastAt: at };
     row.orders += 1;
-    row.spentMinor += order.quantity * order.unitPriceMinor;
+    row.spentMinor += soldForMinor(order);
     if (at < row.firstAt) row.firstAt = at;
     if (at > row.lastAt) row.lastAt = at;
     byBuyer.set(order.buyerId, row);
@@ -455,7 +456,7 @@ async function interest(request: HttpRequest, _context: InvocationContext) {
     dormant: dormant.length,
     repeatPercent: people.length ? Math.round((returning.length / people.length) * 100) : null,
     avgOrderMinor: real.length
-      ? Math.round(real.reduce((sum, order) => sum + order.quantity * order.unitPriceMinor, 0) / real.length)
+      ? Math.round(real.reduce((sum, order) => sum + soldForMinor(order), 0) / real.length)
       : 0,
     top: [...people].sort(bySpend).slice(0, 10),
     returningList: returning.slice(0, 12),
@@ -562,7 +563,7 @@ async function interest(request: HttpRequest, _context: InvocationContext) {
   };
   for (const like of likes) count(like.createdAt, 'saves');
   for (const order of [...stalled, ...real]) count(order.createdAt, 'buys');
-  for (const order of real) count(order.placedAt ?? order.createdAt, 'orders', order.quantity * order.unitPriceMinor);
+  for (const order of real) count(order.placedAt ?? order.createdAt, 'orders', soldForMinor(order));
 
   /** Looked at plenty, nobody saving or pressing Buy - the price or photos may be the problem. */
   const overlooked = items
@@ -586,7 +587,7 @@ async function interest(request: HttpRequest, _context: InvocationContext) {
       saves: likes.length,
       buyClicks: clicks,
       stalled: stalled.length,
-      stalledMinor: stalled.reduce((sum, order) => sum + order.unitPriceMinor * order.quantity, 0),
+      stalledMinor: stalled.reduce((sum, order) => sum + soldForMinor(order), 0),
       orders: real.length,
       paid: real.filter((order) => order.paymentStatus === 'paid').length,
       /** Of everybody who pressed Buy, the share who went ahead. */

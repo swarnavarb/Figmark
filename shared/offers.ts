@@ -417,6 +417,13 @@ export function earlyBirdOpen(offer: ListingOffer, ordersBefore: number, now: nu
   return true;
 }
 
+/** Offers settled by when the order is placed and what came before it. */
+export const TIMED_OFFER_KINDS: ReadonlySet<OfferKind> = new Set<OfferKind>(['early_bird', 'first_order', 'repeat_buyer']);
+
+/** Early birds with a number of spots, which orders placed at the same moment compete for. */
+export const limitedOffers = (offers: readonly ListingOffer[]): ListingOffer[] =>
+  offers.filter((offer) => offer.kind === 'early_bird' && Boolean(offer.limit));
+
 /** One order line, as the pricing sees it. */
 export interface OfferLine {
   id: string;

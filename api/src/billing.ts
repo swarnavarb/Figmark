@@ -12,6 +12,7 @@ import type { OrderStatus } from '../../shared/enums.js';
 import { orderMoney, rupees } from '../../shared/payments.js';
 import { STORE_KINDS, storeOf } from '../../shared/service-stores.js';
 import { requestPartsMinor, storeKey, type ServiceRequest } from '../../shared/service-work.js';
+import { addChunked, changeChunked, readChunked, type ChunkedList } from './chunked.js';
 import { StaleWriteError } from './data/concurrency.js';
 import type { getRepository } from './data/index.js';
 import { mapLimit } from './data/lot-view.js';
@@ -210,10 +211,31 @@ export async function feeLinesFor(repository: Repo, owner: User): Promise<FeeLin
 
 const BOOK_PREFIX = 'fee-book-';
 
+/** The book as it is kept: entries by id, over as many documents as they need (see `chunked.ts`). */
+const FEE_BOOK: ChunkedList<[string, FeeBookEntry]> = {
+  read: (data) => Object.entries((data?.entries ?? {}) as Record<string, FeeBookEntry>),
+  write: (rows) => ({ entries: Object.fromEntries(rows) }),
+  same: ([a], [b]) => a === b,
+};
+
 export async function loadFeeBook(repository: Repo, ownerId: string): Promise<Record<string, FeeBookEntry>> {
-  const saved = await repository.getSiteContent(`${BOOK_PREFIX}${ownerId}`);
-  const entries = (saved?.data as { entries?: Record<string, FeeBookEntry> } | undefined)?.entries;
-  return entries && typeof entries === 'object' ? entries : {};
+  return Object.fromEntries(await readChunked(repository, `${BOOK_PREFIX}${ownerId}`, FEE_BOOK));
+}
+
+/** Writes down what moved between two readings of the book, and nothing else. */
+async function saveFeeBook(repository: Repo, ownerId: string, was: Record<string, FeeBookEntry>, now: Record<string, FeeBookEntry>): Promise<void> {
+  const id = `${BOOK_PREFIX}${ownerId}`;
+  const moved = Object.keys(was).some((key) => was[key] !== now[key]);
+  if (moved) {
+    await changeChunked(repository, id, FEE_BOOK, (row) => {
+      const [key] = row;
+      if (!(key in was) || was[key] === now[key]) return row;
+      const next = now[key];
+      return next ? [key, next] satisfies [string, FeeBookEntry] : null;
+    });
+  }
+  const fresh = Object.entries(now).filter(([key]) => !(key in was));
+  if (fresh.length > 0) await addChunked(repository, id, FEE_BOOK, fresh);
 }
 
 /**
@@ -228,13 +250,7 @@ export async function statementFor(repository: Repo, owner: User, now = Date.now
     loadFeeBook(repository, owner.id),
   ]);
   const reconciled = reconcileFeeBook(live, book, now);
-  if (reconciled.changed) {
-    const id = `${BOOK_PREFIX}${owner.id}`;
-    const at = new Date().toISOString();
-    await repository.mutateSiteContent(id, (current) => ({
-      id, data: { entries: reconciled.book }, updatedBy: 'system', createdAt: current?.createdAt ?? at, updatedAt: at,
-    }));
-  }
+  if (reconciled.changed) await saveFeeBook(repository, owner.id, book, reconciled.book);
   return buildStatement(reconciled.lines, settlements, pricing.graceDays, now);
 }
 

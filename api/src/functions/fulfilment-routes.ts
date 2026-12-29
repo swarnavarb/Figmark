@@ -1,3 +1,4 @@
+import { soldForMinor } from '../../../shared/service-stores.js';
 import { randomUUID } from 'node:crypto';
 import { orderCostMinor } from '../profit-book.js';
 import { app, type HttpRequest, type InvocationContext } from '@azure/functions';
@@ -283,7 +284,7 @@ async function myLots(request: HttpRequest, _context: InvocationContext) {
       orderCount: orders.length,
       unitCount: orders.reduce((sum, order) => sum + itemsIn(order), 0),
       weightGrams: orders.reduce((sum, o) => sum + o.quantity * o.unitWeightGrams, 0),
-      valueMinor: orders.reduce((sum, o) => sum + o.quantity * o.unitPriceMinor, 0),
+      valueMinor: orders.reduce((sum, o) => sum + soldForMinor(o), 0),
       // The packing tally, off the orders already in hand. Managing a lot
       // and tracking one were two screens asking for the same rows twice;
       // this is the same answer at no extra cost.
@@ -699,7 +700,7 @@ async function lotContents(request: HttpRequest, _context: InvocationContext) {
       lines: orders.filter(countsAsOrder).length,
       units: orders.filter(countsAsOrder).reduce((sum, o) => sum + itemsIn(o), 0),
       weightGrams: orders.filter(countsAsOrder).reduce((sum, o) => sum + o.quantity * o.unitWeightGrams, 0),
-      valueMinor: orders.filter(countsAsOrder).reduce((sum, o) => sum + o.quantity * o.unitPriceMinor, 0),
+      valueMinor: orders.filter(countsAsOrder).reduce((sum, o) => sum + soldForMinor(o), 0),
     },
   });
 }

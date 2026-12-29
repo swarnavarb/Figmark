@@ -9,7 +9,8 @@ import { buildWorld, type World } from './world';
  * own two canvases: one behind its cards, one in front.
  *
  * Thirty frames a second, only while a row can be seen. A phone that cannot
- * keep up is asked for fewer pixels, twice, and then left with the still.
+ * keep up is asked for fewer pixels, twice, and then left with the still. A
+ * sea that did not open, or was lost, is tried again on a later visit.
  */
 interface Row {
   box: HTMLElement;
@@ -28,37 +29,66 @@ const rows = new Set<Row>();
 let renderer: WebGLRenderer | null = null;
 let world: World | null = null;
 let opening: Promise<void> | null = null;
-let level = 0, frame = 0, last = 0, slow = 0, dead = false, closing = 0;
+/** Times the sea may fail to open, or be taken away by the browser, before the page keeps to the still. */
+const TRIES = 3;
+let level = 0, frame = 0, last = 0, slow = 0, dead = false, closing = 0, failed = 0;
 
 function open(): Promise<void> {
   opening ??= loadModels(window.innerWidth > 520).then(async (models) => {
     const canvas = document.createElement('canvas');
-    renderer = new WebGLRenderer({ canvas, antialias: true, alpha: true, powerPreference: 'default' });
+    const mine = new WebGLRenderer({ canvas, antialias: true, alpha: true, powerPreference: 'default' });
+    renderer = mine;
     renderer.outputColorSpace = LinearSRGBColorSpace;      // the shaders finish the colour themselves
     renderer.setClearColor(0, 0);
-    canvas.addEventListener('webglcontextlost', (event) => { event.preventDefault(); giveUp(); });
+    canvas.addEventListener('webglcontextlost', (event) => {
+      event.preventDefault();
+      // Closing the sea ends its context too, which is no failure of the phone's.
+      if (renderer === mine) lost();
+    });
     const built = buildWorld(renderer, models);
     await built.ready();
-    world = built;
+    // Lost while it was being built: nothing left to draw with.
+    if (renderer === mine) world = built;
+    else built.dispose();
+  }).catch((err: unknown) => {
+    // Counted once, however many rows were waiting for it.
+    lost();
+    throw err;
   });
   return opening;
 }
 
+/** Back to the still for good: this phone cannot keep up. */
 function giveUp() {
   dead = true;
+  stop();
+}
+
+/** Back to the still for now: the next row to come on screen tries again. */
+function lost() {
+  failed += 1;
+  if (failed >= TRIES) dead = true;
+  stop();
+}
+
+function stop() {
   cancelAnimationFrame(frame);
   frame = 0;
-  for (const row of rows) row.onDrawn(false);
+  for (const row of rows) {
+    row.drawn = false;
+    row.onDrawn(false);
+  }
   close();
 }
 
 function close() {
-  world?.dispose();
-  renderer?.dispose();
-  renderer?.forceContextLoss();
+  const [oldWorld, old] = [world, renderer];
   world = null;
   renderer = null;
   opening = null;
+  oldWorld?.dispose();
+  old?.dispose();
+  old?.forceContextLoss();
 }
 
 function paint(row: Row) {
@@ -115,7 +145,7 @@ export function enter(box: HTMLElement, back: HTMLCanvasElement, front: HTMLCanv
   rows.add(row);
   window.clearTimeout(closing);
   if (dead) onDrawn(false);
-  else void open().then(() => { if (rows.size) wake(); else close(); }).catch(giveUp);
+  else void open().then(() => { if (rows.size) wake(); else close(); }).catch(() => undefined);
   const watch = new IntersectionObserver((entries) => {
     row.seen = entries[entries.length - 1]!.isIntersecting;
     if (row.seen) wake();

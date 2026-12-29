@@ -8,7 +8,7 @@ import { repriceBasket } from '../offers.js';
 import { cardsLive, changeIssued, checkoutLoyalty, dropFor, loadCards, loadIssued, saveCards, shopNameOf, syncLoyalty, walletLoyalty } from '../loyalty.js';
 import { tooFast } from '../rate-limit.js';
 import { notify } from './notify.js';
-import { error, handler, json } from './http.js';
+import { error, handler, json, decoded } from './http.js';
 
 /**
  * Loyalty cards:
@@ -147,16 +147,12 @@ async function shopRewards(request: HttpRequest, _context: InvocationContext) {
 async function useReward(request: HttpRequest, _context: InvocationContext) {
   const user = await (await getAuthService()).requireAuth(request);
   const repository = await getRepository();
-  const id = decodeURIComponent(request.params.id ?? '');
-  let hit: { buyerId: string; words: string } | null = null;
+  const id = decoded(request.params.id);
   const at = new Date().toISOString();
-  await changeIssued(repository, user.id, (rewards) => rewards.map((entry) => {
-    if (entry.id !== id || entry.status !== 'ready') return entry;
-    hit = { buyerId: entry.buyerId, words: entry.cardName };
-    return { ...entry, status: 'used', usedAt: at };
-  }));
+  const [hit] = await changeIssued(repository, user.id, (entry) =>
+    (entry.id === id && entry.status === 'ready' ? { ...entry, status: 'used', usedAt: at } : entry));
   if (!hit) return error(404, 'not_found', 'No reward waiting like that.');
-  const { buyerId, words } = hit as { buyerId: string; words: string };
+  const { buyerId, cardName: words } = hit;
   const owner = await repository.getUserById(user.id);
   await notify(repository, [buyerId], {
     kind: 'loyalty', title: `${shopNameOf(owner)} gave you your reward`, body: `${words} - enjoy it.`, link: '/wallet?tab=loyalty',

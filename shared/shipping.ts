@@ -1,3 +1,5 @@
+import { soldForMinor } from './service-stores.js';
+
 /**
  * Where a buyer wants their parcels sent.
  *
@@ -269,7 +271,9 @@ export interface OrderPlaces {
   pincodes: PlaceRow[];
 }
 
-type PlacedOrder = { shipTo?: OrderShipTo | null; quantity: number; unitPriceMinor: number };
+type PlacedOrder = {
+  shipTo?: OrderShipTo | null; quantity: number; unitPriceMinor: number; offerDiscountMinor?: number; loyaltyOffMinor?: number;
+};
 
 const tidy = (value: string) => value.trim().replace(/\s+/g, ' ').toLowerCase().replace(/\b\w/g, (c) => c.toUpperCase());
 
@@ -281,7 +285,7 @@ export function orderPlaces(orders: readonly PlacedOrder[], top = 10): OrderPlac
     const to = order.shipTo;
     if (!to) continue;
     withAddress += 1;
-    const value = order.quantity * order.unitPriceMinor;
+    const value = soldForMinor(order);
     const add = (map: Map<string, PlaceRow>, name: string) => {
       if (!name) return;
       const row = map.get(name) ?? { name, orders: 0, revenueMinor: 0, share: 0 };

@@ -20,6 +20,7 @@ import { readFile } from 'node:fs/promises';
 
 const source = await readFile(new URL('../api/src/data/cosmos-repository.ts', import.meta.url), 'utf8');
 const { CONTAINER_LIST } = await import(new URL('../api/dist/shared/containers.js', import.meta.url));
+const { ORDER_FIGURE_FIELDS, ORDER_PLACE_FIELDS } = await import(new URL('../api/dist/api/src/data/repository.js', import.meta.url));
 
 let passed = 0;
 const check = (name, fn) => {
@@ -278,6 +279,19 @@ check('no query is assembled from a template literal', () => {
     .filter((piece) => piece.quote === '`' && /\bSELECT\b|\bORDER BY\b/i.test(piece.text))
     .map((piece) => piece.text.slice(0, 90));
   assert.deepEqual(offences, [], `SQL in a template literal:\n  ${offences.join('\n  ')}`);
+});
+
+check('the slim views of an order ask for every field they promise', () => {
+  // The in-memory store copies the list; the database only answers what the
+  // statement names, so a field added to one alone is missing on the live site.
+  for (const [name, fields] of [['listOrderFiguresForSeller', ORDER_FIGURE_FIELDS], ['listOrderPlaces', ORDER_PLACE_FIELDS]]) {
+    const start = source.indexOf(`async ${name}(`);
+    assert.ok(start > 0, `${name} is still there`);
+    const body = source.slice(start, source.indexOf('fetchAll()', start)).replace(/'\s*\+\s*'/g, '');
+    const asked = [...body.matchAll(/SELECT (.*?) FROM c/g)].map(([, list]) => list.split(',').map((part) => part.trim().replace(/^c\./, '')).sort());
+    assert.ok(asked.length > 0, `${name} asks for something`);
+    for (const list of asked) assert.deepEqual(list, [...fields].sort(), name);
+  }
 });
 
 console.log(`\n${passed} checks passed`);

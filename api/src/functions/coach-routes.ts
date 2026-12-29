@@ -1,3 +1,4 @@
+import { soldForMinor } from '../../../shared/service-stores.js';
 import { app, type HttpRequest, type HttpResponseInit, type InvocationContext } from '@azure/functions';
 import { primeRefusal, proRefusal } from '../billing.js';
 import { notify } from './notify.js';
@@ -192,7 +193,7 @@ export async function buildFor(repository: Repo, owner: User, storeId: string, s
     ((order.paymentStatus === 'claimed' || order.status === 'payment_reversal_pending') && !isCancelledLike(order.status))
     || actionsFor(order, storeId).includes('reject')));
   const active = placed.filter((order) => !isDone(order));
-  const value = (order: (typeof figures)[number]) => order.quantity * order.unitPriceMinor;
+  const value = (order: (typeof figures)[number]) => soldForMinor(order);
   const shares = profile.growth?.shares ?? [];
 
   const signals: CoachSignals = {
