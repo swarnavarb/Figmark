@@ -6,10 +6,11 @@
 .storyfilm > .storyfilm__still, .storyfilm > .storyfilm__screen { position: absolute; bottom: 0; left: 50%; width: 688px; max-width: none; margin-left: -344px; }
 /* A band made tall by large text is still filled, from its foot up. */
 .storyfilm > .storyfilm__still { height: auto; min-height: 100%; object-fit: cover; object-position: center bottom; }
-/* The film is laid over the same place in the picture; its top edge is faded so the two meet without a line. */
+/* The film is laid over the same place in the picture; its top edge is faded so the two meet without a line,
+   and only just: whatever reaches up into the fade at the end would show through it all along. */
 .storyfilm > .storyfilm__screen {
   opacity: 0; transition: opacity 600ms var(--ease-out);
-  -webkit-mask: linear-gradient(180deg, transparent, #000 14px); mask: linear-gradient(180deg, transparent, #000 14px);
+  -webkit-mask: linear-gradient(180deg, transparent, #000 3px); mask: linear-gradient(180deg, transparent, #000 3px);
 }
 .storyfilm > .storyfilm__screen.is-playing { opacity: 1; }
 /* The heading is read over the top of the picture. */

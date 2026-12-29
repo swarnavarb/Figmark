@@ -9,7 +9,7 @@ picture is `still`, which is also how the film ends. Needs Pillow and ffmpeg.
 """
 import glob, os, subprocess, sys, tempfile
 from PIL import Image, ImageDraw, ImageFilter
-CALLED = dict(invitation='carnival', lab='lab', ocean='ocean', cast='stage', quest='map', scene='cinema', night='night')
+CALLED = dict(invitation='carnival', lab='lab', ocean='ocean', cast='stage', quest='map', scene='cinema', night='night', street='street')
 # All of the sea moves, so it takes the most; its water hides being drawn smaller.
 WIDTH, CRF = dict(ocean=1032), dict(ocean=28)
 FPS, SOFT = 24, 20
