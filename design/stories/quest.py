@@ -103,6 +103,7 @@ rose = lamp('AREA', (-7.5, -4.0, 4.4), (0, .3, .2), 1500, (1, .80, .54), 1.0)
 lamp('AREA', (4.5, -2, 3.5), (0, .3, .2), 90, (.70, .84, 1), 3)
 lamp('AREA', (0, -1, 7), (0, 4.8, 3), 330, (1, .92, .78), 4)
 
+# A card hangs .78 above the foot of the band, so nobody jumps higher than that.
 def pose(t):
     """0-2.3 walks; 2.4 looks; 3.7-5 to the X; digs 5.9, 6.8, 7.7 clunk; 8.6 it rises; 10 open; joy; 15"""
     a, b = clamp(t / 2.35), clamp((t - 3.65) / 1.45); a = a * (1.25 - .25 * a ** 4) if a < 1 else 1; b = ease(b, 0, 1)
@@ -114,8 +115,8 @@ def pose(t):
     armL = (track([(0, 10), (5.0, 10), (5.3, 50), (8.0, 50), (8.4, 20), (14, 20)], t) - 24 * s_ + 30 * heave + 20 * math.sin(t * 9) * (stride > 3) , 6)
     if see > .01: armL = (lerp(armL[0], 142, see), lerp(6, -14, see))
     if t > 8.5: w = 16 * math.sin(t * 15) * (joy > 0); armR = (20 + 40 * pulse(t, 8.7, 10.1) + 135 * up * (1 - .25 * end) + w, 10 + 22 * up); armL = (20 + 30 * pulse(t, 8.7, 10.1) + 138 * up * (1 - .25 * end) - w, 10 + 22 * up)
-    who.pose(x - away - .05 * wow, -.02, G, turn=track([(0, -14), (2.4, -14), (2.7, -30), (3.5, -30), (3.7, -12), (8.4, -12), (8.8, -22), (10.6, -22), (11.0, -52), (15, -46)], t), gone=x + 3, stride=stride, armR=armR, armL=armL, full=27, hop=joy * .11 + .05 * found + .06 * hop(t, 10.02, 10.3), bendR=lerp(18, 60, see * 0) + 12 * on, bendL=lerp(20, 96, see) + 14 * on,
-             lean=on * 20 + 16 * s_ - 14 * heave - 12 * wow + 2 * jar + 12 * pulse(t, 8.9, 9.9) - 4 * up, nod=10 * on + 8 * pulse(t, 8.6, 9.9) - 10 * up + 8 * end - 5 * see, twist=-14 * heave + 3 * jar, crouch=10 * on + 14 * s_ + 24 * max([0] + [clamp(1 - abs(t - q) / .12) for q in joys]) * (joy == 0 or True) * (t > 10.6) + 10 * pulse(t, 8.9, 9.9), tilt=6 * see * math.sin(t * 4) + 8 * end, look=20 * end - 10 * see, blink=1 if (t % 3.1) < .1 else (.5 * see), tuck=26 * clamp(joy))
+    who.pose(x - away - .05 * wow, -.02, G, turn=track([(0, -14), (2.4, -14), (2.7, -30), (3.5, -30), (3.7, -12), (8.4, -12), (8.8, -22), (10.6, -22), (11.0, -52), (15, -46)], t), gone=x + 3, stride=stride, armR=armR, armL=armL, full=27, hop=joy * .045 + .03 * found + .03 * hop(t, 10.02, 10.3), bendR=lerp(18, 60, see * 0) + 12 * on, bendL=lerp(20, 96, see) + 14 * on,
+             lean=on * 20 + 16 * s_ - 14 * heave - 12 * wow + 2 * jar + 12 * pulse(t, 8.9, 9.9) - 4 * up, nod=10 * on + 8 * pulse(t, 8.6, 9.9) - 10 * up + 8 * end - 5 * see, twist=-14 * heave + 3 * jar, crouch=10 * on + 14 * s_ + 24 * max([0] + [clamp(1 - abs(t - q) / .12) for q in joys]) * (joy == 0 or True) * (t > 10.6) + 10 * pulse(t, 8.9, 9.9), tilt=6 * see * math.sin(t * 4) + 8 * end, look=20 * end - 10 * see, blink=1 if (t % 3.1) < .1 else (.5 * see), tuck=44 * clamp(joy))
     bpy.context.view_layer.update(); hand = who.handR.matrix_world.translation
     ang = math.radians(track([(0, 132), (5.0, 132), (5.35, -48), (8.0, -48), (8.3, -84), (15, -84)], t) - 16 * s_ + 34 * heave) + .06 * jar
     stuck = ease(t, 8.05, 8.4); spade.location = hand.lerp(Vector((DIG - .36, .12, G + .22)), stuck) + Vector((0, 0, 0)); spade.rotation_euler = (0, -ang + .05 * math.sin(t * 40) * math.exp(-max(0, t - 8.4) * 6) * (t > 8.4), 0)
