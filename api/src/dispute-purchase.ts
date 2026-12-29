@@ -4,7 +4,7 @@ import type { Dispute, Listing, Order } from '../../shared/models.js';
 import { PAYMENT_KIND_LABELS, REFUND_ORIGIN_LABELS, creditLeft, methodOf, orderMoney } from '../../shared/payments.js';
 import { goodsMinor, liveAddOns, shippingNotYetDueMinor } from '../../shared/service-stores.js';
 import type { getRepository } from './data/index.js';
-import { GIFTS_IN_PREFIX, loadGifts } from './functions/billing-routes.js';
+import { GIFTS_IN_PREFIX, loadGifts } from './gifts.js';
 import { claimForList } from './storage/proofs.js';
 
 type Repo = Awaited<ReturnType<typeof getRepository>>;

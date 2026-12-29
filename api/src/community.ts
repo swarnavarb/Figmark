@@ -16,7 +16,9 @@ import { gstFor, gstSplit, type GstTerms } from '../../shared/billing.js';
 import { loadPricing } from './billing.js';
 import type { getRepository } from './data/index.js';
 import { loadReports, changeReports } from './moderation.js';
-import { changeOrder } from './change.js';
+import { changeOrder, changeUser } from './change.js';
+import { logWarn } from './log.js';
+import { seeThrough, writeAhead } from './jobs.js';
 import { rescore, takeDownReview } from './review-standing.js';
 import { worksFor } from './crew.js';
 import { simulatedMoneyAllowed } from './simulated-money.js';
@@ -155,18 +157,51 @@ export async function feeGst(repository: Repo, kind: FeePayment['kind']): Promis
   return gstFor(pricing.gst, kind === 'protection' ? 'protection' : kind === 'pro' ? 'pro' : kind === 'platform' ? 'platform' : 'disputes');
 }
 
+/** Where what a fee was for is written down: the fee's gateway reference is somewhere on it. */
+export type ChargedOn =
+  | { type: 'order'; id: string } | { type: 'dispute'; partition: string; id: string }
+  | { type: 'account'; id: string } | { type: 'site'; id: string };
+
+export interface ChargedJob { entry: LedgerEntry; on: ChargedOn }
+
+export const entryOf = (fee: { input: FeeInput; payment: FeePayment }): LedgerEntry =>
+  ({ ...fee.payment, reference: fee.input.reference, managerId: fee.input.managerId });
+
 /**
- * Charges a fee quoted by `quoteFee`, once what it is for is saved. Every fee
- * goes through the payment gateway; nothing is paid person to person.
+ * Charges a fee quoted by `quoteFee`, saving what it is for (`save`) and the
+ * fee in the ledger with it. Every fee goes through the payment gateway;
+ * nothing is paid person to person. There is no live gateway wired yet, so a
+ * charge is simulated and recorded with a reference, the way checkout's own
+ * payment is (`simulatedPayment`).
  *
- * There is no live gateway wired yet, so a charge is simulated and recorded
- * with a reference, the way checkout's own payment is (`simulatedPayment`).
- * Swapping in a real one changes this function and nothing that calls it.
+ * The two are different documents, so the ledger's half is written down first:
+ * a fee that was charged is never missing from it, and nobody is told it
+ * failed and charged again.
  */
-export async function recordFee(repository: Repo, input: FeeInput, payment: FeePayment): Promise<void> {
-  // Nothing was paid, so there is nothing for the ledger to remember.
-  if (payment.amountMinor === 0) return;
-  await recordLedger(repository, { ...payment, reference: input.reference, managerId: input.managerId });
+export async function saveCharged<T>(repository: Repo, fee: { input: FeeInput; payment: FeePayment } | LedgerEntry, on: ChargedOn, save: () => Promise<T>): Promise<T> {
+  const entry = 'input' in fee ? entryOf(fee) : fee;
+  if (entry.amountMinor === 0) return save();
+  return seeThrough(repository, 'charged', { entry, on } satisfies ChargedJob, save, () => recordLedger(repository, entry));
+}
+
+/** The same, for a fee saved in somebody else's write: written down now, and in the ledger once `done` is called. */
+export async function chargeAhead(repository: Repo, fee: { input: FeeInput; payment: FeePayment }, on: ChargedOn): Promise<{ done: () => Promise<void> }> {
+  const entry = entryOf(fee);
+  if (entry.amountMinor === 0) return { done: async () => undefined };
+  const job = await writeAhead(repository, 'charged', { entry, on } satisfies ChargedJob);
+  return {
+    done: () => recordLedger(repository, entry).then(job.done)
+      .catch((err: unknown) => logWarn('A fee was not in the ledger yet; the clock will add it', err, { fee: entry.id })),
+  };
+}
+
+/** The clock's half of `saveCharged`: the fee goes in the ledger if what it was for was saved. An entry already there stays one entry. */
+export async function finishCharged(repository: Repo, { entry, on }: ChargedJob): Promise<void> {
+  const saved = on.type === 'order' ? await repository.getOrder(on.id)
+    : on.type === 'account' ? await repository.getUserById(on.id)
+    : on.type === 'site' ? await repository.getSiteContent(on.id)
+    : await repository.getDispute(on.partition, on.id);
+  if (saved && JSON.stringify(saved).includes(entry.gatewayRef)) await recordLedger(repository, entry);
 }
 
 /** A payout of held money, through the same gateway. */
@@ -256,11 +291,9 @@ export async function loadLedger(repository: Repo): Promise<LedgerEntry[]> {
   return entries.sort((a, b) => a.paidAt.localeCompare(b.paidAt));
 }
 
-export async function recordLedgerEntry(repository: Repo, entry: LedgerEntry): Promise<void> {
-  await recordLedger(repository, entry);
-}
-
-async function recordLedger(repository: Repo, entry: LedgerEntry): Promise<void> {
+/** One fee in the ledger. Nothing paid is nothing to remember, and an entry already there stays one entry. */
+export async function recordLedger(repository: Repo, entry: LedgerEntry): Promise<void> {
+  if (entry.amountMinor === 0) return;
   await appendToLog(repository, ledgerMonthId(entry.paidAt), 'entries', [entry], entry.payerId);
 }
 
@@ -576,22 +609,23 @@ async function bump(repository: Repo, userId: string | null, field: Tally, order
       // The store's side is its owner or anybody on its team who raised it for the store.
       const onStore = owner && store && (userId === owner.id || (store.team ?? []).some((member) => member.userId === userId));
       if (owner && store && onStore) {
-        store.trust = store.trust ?? { score: 0, completedTransactions: 0, disputesLost: 0, computedAt: null };
-        store.trust[field] = (store.trust[field] ?? 0) + 1;
-        store.trust.computedAt = new Date().toISOString();
-        owner.updatedAt = store.trust.computedAt;
-        await repository.updateUser(owner);
+        const profile = kind === 'forwarder' ? 'forwarderProfile' as const : 'artistProfile' as const;
+        await changeUser(repository, owner.id, (current) => {
+          const mine = current[profile];
+          if (!mine) return null;
+          const at = new Date().toISOString();
+          const trust = mine.trust ?? { score: 0, completedTransactions: 0, disputesLost: 0, computedAt: null };
+          return { ...current, [profile]: { ...mine, trust: { ...trust, [field]: (trust[field] ?? 0) + 1, computedAt: at } }, updatedAt: at };
+        });
         return;
       }
     }
   }
-  const person = await repository.getUserById(userId);
-  if (!person) return;
-  const asSeller = order ? order.sellerId === userId : subject?.type === 'parcel' ? false : Boolean(person.sellerProfile);
-  const signals = asSeller ? person.sellerTrust : person.buyerTrust;
-  signals[field] = (signals[field] ?? 0) + 1;
-  person.updatedAt = new Date().toISOString();
-  await repository.updateUser(person);
+  await changeUser(repository, userId, (person) => {
+    const asSeller = order ? order.sellerId === userId : subject?.type === 'parcel' ? false : Boolean(person.sellerProfile);
+    const side = asSeller ? 'sellerTrust' as const : 'buyerTrust' as const;
+    return { ...person, [side]: { ...person[side], [field]: (person[side][field] ?? 0) + 1 }, updatedAt: new Date().toISOString() };
+  });
 }
 
 export async function orderOf(repository: Repo, dispute: Dispute): Promise<Order | null> {
@@ -1037,7 +1071,7 @@ async function republish(repository: Repo, target: ReportTarget, id: string, par
 /* ── Sanctions ───────────────────────────────────────────────────────────── */
 
 function standingOf(user: User): CommunityStanding {
-  return user.standing ?? { xpPenalty: 0, ratingPenalty: 0, alert: null, flags: [] };
+  return { ...(user.standing ?? { xpPenalty: 0, ratingPenalty: 0, alert: null, flags: [] }) };
 }
 
 /** Which report target a subject is, for hiding it through the moderation index. */
@@ -1090,8 +1124,6 @@ export async function applySanction(
   const now = new Date();
   const target = await repository.getUserById(sanction.targetUserId);
   if (!target) return;
-  const standing = standingOf(target);
-
   switch (sanction.kind) {
     case 'remove_content': {
       const subject = dispute.subjectRef;
@@ -1136,22 +1168,22 @@ export async function applySanction(
       }]);
       return;
     }
-    case 'flag':
-      standing.flags = [{ disputeId: dispute.id, message: sanction.message, at: now.toISOString() }, ...standing.flags].slice(0, 50);
-      break;
-    case 'rating_reduction':
-      standing.ratingPenalty = Math.min(100, standing.ratingPenalty + (sanction.points ?? 5));
-      break;
-    case 'alert_banner':
-      standing.alert = { message: sanction.message, until: inDays(sanction.days ?? 7, now), disputeId: dispute.id };
-      break;
-    case 'xp_deduction':
-      standing.xpPenalty += XP_PENALTY[sanction.severity ?? 'light'];
-      break;
+    default:
   }
-  target.standing = standing;
-  target.updatedAt = now.toISOString();
-  await repository.updateUser(target);
+  // On top of whatever else is being written on the account at this moment.
+  await changeUser(repository, target.id, (current) => {
+    const standing = standingOf(current);
+    if (sanction.kind === 'flag') {
+      standing.flags = [{ disputeId: dispute.id, message: sanction.message, at: now.toISOString() }, ...standing.flags].slice(0, 50);
+    } else if (sanction.kind === 'rating_reduction') {
+      standing.ratingPenalty = Math.min(100, standing.ratingPenalty + (sanction.points ?? 5));
+    } else if (sanction.kind === 'alert_banner') {
+      standing.alert = { message: sanction.message, until: inDays(sanction.days ?? 7, now), disputeId: dispute.id };
+    } else if (sanction.kind === 'xp_deduction') {
+      standing.xpPenalty += XP_PENALTY[sanction.severity ?? 'light'];
+    }
+    return { ...current, standing, updatedAt: now.toISOString() };
+  });
   await notify(repository, [target.id], {
     kind: 'dispute_action',
     title: 'A community manager\'s decision was applied to your account',

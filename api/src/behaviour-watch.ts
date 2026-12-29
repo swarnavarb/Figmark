@@ -5,7 +5,7 @@ import {
 } from '../../shared/behaviour.js';
 import { inDays } from '../../shared/disputes.js';
 import type { Order, User } from '../../shared/models.js';
-import { availableManagers, feeGst, feeNow, managerName, notifyOperators, pickManager, quoteFee, recordFee } from './community.js';
+import { availableManagers, feeGst, feeNow, managerName, notifyOperators, pickManager, quoteFee, saveCharged } from './community.js';
 import { marketSettings } from './settings.js';
 import { orderMoney } from '../../shared/payments.js';
 import type { getRepository } from './data/index.js';
@@ -574,8 +574,8 @@ export async function appealBehaviour(
     feeMinor: payment.amountMinor, gatewayRef: payment.gatewayRef,
   };
   // On the account first, then charged: a second tap loses here, before it costs anything.
-  await repository.updateUser({ ...user, behaviour: { ...base, appeals, appeal }, updatedAt: at });
-  await recordFee(repository, fee, payment);
+  await saveCharged(repository, { input: fee, payment }, { type: 'account', id: userId },
+    () => repository.updateUser({ ...user, behaviour: { ...base, appeals, appeal }, updatedAt: at }));
   // The operators keep an eye on it from their queue, in case the manager is slow.
   await markReview(repository, userId, user.displayName, true, at);
   await notify(repository, [manager.id], {

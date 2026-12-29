@@ -159,27 +159,26 @@ export async function syncLoyalty(
 
   let all = issued;
   if (fresh.length) {
-    // Checked again inside the write, so two looks at once pay once.
-    const added = await addChunked(repository, `${ISSUED}${ownerId}`, REWARDS, fresh);
-    all = await loadIssued(repository, ownerId);
-    const cash = added.filter((entry) => entry.status === 'credited' && entry.valueMinor > 0);
+    // Into the wallet first, each under its own name so two looks at once pay
+    // once. Written down as given before that, a payout cut short in between
+    // was never looked at again.
+    const cash = fresh.filter((entry) => entry.status === 'credited' && entry.valueMinor > 0);
     if (cash.length) {
       await changeUser(repository, buyerId, (person) => {
-        const credits: StoreCredit[] = [...(person.storeCredits ?? [])];
-        for (const entry of cash) {
-          const creditId = `loyalty:${entry.id}`;
-          if (credits.some((credit) => credit.id === creditId)) continue;
-          credits.push({
-            id: creditId, storeId: ownerId, storeName: shopName, amountMinor: entry.valueMinor, spentMinor: 0,
-            reason: `Loyalty cashback · ${entry.cardName}, stamp ${entry.stamp}`, link: '/wallet?tab=loyalty',
-            createdAt: entry.at, spends: [], kind: 'shop', given: true,
-            // The card says how long its cashback lasts, from when it is credited.
-            expiresAt: creditExpiry(cards.find((card) => card.id === entry.cardId)?.cashbackDays ?? null, Date.parse(entry.at)),
-          });
-        }
-        return { ...person, storeCredits: credits };
+        const had = person.storeCredits ?? [];
+        const credits: StoreCredit[] = cash.filter((entry) => !had.some((credit) => credit.id === `loyalty:${entry.id}`)).map((entry) => ({
+          id: `loyalty:${entry.id}`, storeId: ownerId, storeName: shopName, amountMinor: entry.valueMinor, spentMinor: 0,
+          reason: `Loyalty cashback · ${entry.cardName}, stamp ${entry.stamp}`, link: '/wallet?tab=loyalty',
+          createdAt: entry.at, spends: [], kind: 'shop', given: true,
+          // The card says how long its cashback lasts, from when it is credited.
+          expiresAt: creditExpiry(cards.find((card) => card.id === entry.cardId)?.cashbackDays ?? null, Date.parse(entry.at)),
+        }));
+        return credits.length > 0 ? { ...person, storeCredits: [...had, ...credits] } : null;
       });
     }
+    // Checked again inside the write, so each is told of once.
+    const added = await addChunked(repository, `${ISSUED}${ownerId}`, REWARDS, fresh);
+    all = await loadIssued(repository, ownerId);
     for (const entry of added.filter((row) => row.status !== 'used')) {
       await notify(repository, [buyerId], {
         kind: 'loyalty',

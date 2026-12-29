@@ -2,6 +2,7 @@ import { createHmac, randomInt, timingSafeEqual } from 'node:crypto';
 import type { HttpRequest } from '@azure/functions';
 import { affiliateUnitMinor, linkDiscountMinor } from '../../shared/affiliate.js';
 import type { Listing, Order, OrderAffiliate, User } from '../../shared/models.js';
+import { changeUser } from './change.js';
 import { config } from './config.js';
 import type { getRepository } from './data/index.js';
 
@@ -93,12 +94,11 @@ export async function affiliateFor(repository: Repo, buyerId: string, listing: L
  */
 export async function creditAffiliate(repository: Repo, order: Order): Promise<void> {
   if (!order.affiliate) return;
-  const referrer = await repository.getUserById(order.affiliate.referrerId);
-  if (!referrer) return;
-  const ids = referrer.affiliateOrderIds ?? [];
-  if (ids.includes(order.id)) return;
-  referrer.affiliateOrderIds = [...ids, order.id];
-  await repository.updateUser(referrer);
+  // Many buyers can come through one person's link at the same moment, and every sale is theirs.
+  await changeUser(repository, order.affiliate.referrerId, (referrer) => {
+    const ids = referrer.affiliateOrderIds ?? [];
+    return ids.includes(order.id) ? null : { ...referrer, affiliateOrderIds: [...ids, order.id] };
+  });
 }
 
 /* ── Short links ──────────────────────────────────────────────────────────

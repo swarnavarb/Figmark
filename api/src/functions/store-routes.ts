@@ -31,7 +31,7 @@ import {
 } from '../../../shared/routes.js';
 import { isCancelledLike, isStopped, protectionFeeMinor } from '../../../shared/orders.js';
 import { marketSettings } from '../settings.js';
-import { availableManagers, feeGst, managerName, pickManager, quoteFee, recordFee } from '../community.js';
+import { availableManagers, feeGst, managerName, pickManager, quoteFee, saveCharged } from '../community.js';
 import { isPaymentWayEmpty, orderMoney, rupees, upiProblem } from '../../../shared/payments.js';
 import { can } from '../../../shared/stores.js';
 import { getAuthService } from '../auth/index.js';
@@ -1646,7 +1646,7 @@ async function commissionAct(request: HttpRequest, _context: InvocationContext) 
   if (!action || !jobActionsFor(job, 'buyer').includes(action)) return error(409, 'not_now', 'That is not a move this commission can make now.');
 
   const now = new Date().toISOString();
-  let charge: (() => Promise<void>) | null = null;
+  let charged: Parameters<typeof saveCharged>[1] | null = null;
   switch (action) {
     case 'accept':
       job.status = 'accepted';
@@ -1678,9 +1678,9 @@ async function commissionAct(request: HttpRequest, _context: InvocationContext) 
           reference: order.id, managerId: manager.id,
         };
         const payment = quoteFee(fee, settings, await feeGst(repository, fee.kind));
-        charge = () => recordFee(repository, fee, payment);
+        charged = { input: fee, payment };
         job.heldMinor = price + job.protectionFeeMinor;
-        job.payments = [...job.payments, { at: now, amountMinor: job.heldMinor, method: 'protected', reference: null, confirmedAt: now }];
+        job.payments = [...job.payments, { at: now, amountMinor: job.heldMinor, method: 'protected', reference: null, confirmedAt: now, gatewayRef: payment.gatewayRef }];
         job.status = 'paid';
         jobEvent(job, user.id, `Paid with Buyer Protection. Figmark is holding it; ${job.managerName} is the community manager on it.`);
       } else {
@@ -1708,9 +1708,9 @@ async function commissionAct(request: HttpRequest, _context: InvocationContext) 
   }
   order.artistJob = job;
   order.updatedAt = now;
-  const saved = await repository.updateOrder(order);
   // Only the payment that made it onto the order is charged for.
-  if (charge) await charge();
+  const save = () => repository.updateOrder(order);
+  const saved = charged ? await saveCharged(repository, charged, { type: 'order', id: order.id }, save) : await save();
   const artist = await repository.getUserById(job.artistId);
   if (artist) {
     const buyer = (await orderNames(repository, order)).buyer;

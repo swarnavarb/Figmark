@@ -14,6 +14,7 @@
  */
 import { randomUUID } from 'node:crypto';
 import type { SiteContent } from '../../shared/models.js';
+import { StaleWriteError } from './data/concurrency.js';
 import type { Repository } from './data/repository.js';
 import { logError, logWarn } from './log.js';
 import { wakeAt } from './push-queue.js';
@@ -59,6 +60,62 @@ export async function runLater(repository: Repository, kind: string, data: unkno
   await repository.saveSiteContent(row(id, { kind, data, tries: 0, dueAt: Date.now(), heldUntil: 0 }));
   void wakeAt(new Date(Date.now() + 5_000).toISOString());
   void runJob(repository, id).catch((err: unknown) => logWarn('A job did not start; the clock will', err, { job: kind }));
+}
+
+/** Longer than any request is given to answer, so the one that wrote it is over. */
+const FINISH_AFTER_MS = 4 * 60_000;
+
+/**
+ * The same, written down before a change to more than one document rather than
+ * after it: a request can be cut short between any two writes, and then there
+ * is nobody left to write anything down. Nothing starts on it for a few
+ * minutes; `done` strikes it out once the request has done it all itself.
+ *
+ * So the work must look at what was written, and do only what is missing: it
+ * may find everything done, or that the change was never made.
+ */
+export async function writeAhead(repository: Repository, kind: string, data: unknown): Promise<{ done: () => Promise<void> }> {
+  const id = `${PREFIX}${randomUUID()}`;
+  await repository.saveSiteContent(row(id, { kind, data, tries: 0, dueAt: Date.now() + FINISH_AFTER_MS, heldUntil: 0 }));
+  return {
+    // Left there it finds nothing to do, so failing to strike it out is nobody's problem.
+    done: () => repository.deleteSiteContent(id).catch((err: unknown) => logWarn('A finished job was not struck out', err, { job: kind })),
+  };
+}
+
+/** Every step, whatever happens to the ones before it; then the first failure, if there was one. */
+export async function everyStep(steps: readonly (() => Promise<unknown>)[]): Promise<void> {
+  const failed: unknown[] = [];
+  for (const step of steps) await step().catch((err: unknown) => failed.push(err));
+  if (failed.length > 0) throw failed[0];
+}
+
+/**
+ * A change (`commit`) and what has to follow it in other documents (`rest`),
+ * with the job that finishes the rest if this request cannot.
+ *
+ * Once the change is saved this answers with it, whatever happens to the rest:
+ * told that it failed, somebody would do it again, and it would be done twice.
+ */
+export async function seeThrough<T>(
+  repository: Repository, kind: string, data: unknown, commit: () => Promise<T>, rest: (saved: T) => Promise<unknown>,
+): Promise<T> {
+  const job = await writeAhead(repository, kind, data);
+  let saved: T;
+  try {
+    saved = await commit();
+  } catch (err) {
+    // Refused, so there is nothing to finish. After any other failure the change may have been made.
+    if (err instanceof StaleWriteError) await job.done();
+    throw err;
+  }
+  try {
+    await rest(saved);
+    await job.done();
+  } catch (err) {
+    logWarn('Cut short; the clock will finish it', err, { job: kind });
+  }
+  return saved;
 }
 
 /** Every job that is due and nobody has. Returns how many were finished. */

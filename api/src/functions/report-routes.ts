@@ -9,6 +9,7 @@ import { getAuthService } from '../auth/index.js';
 import { getRepository } from '../data/index.js';
 import { changeReports, loadReports } from '../moderation.js';
 import { FIND_SLACK, storedPixels } from '../pieces.js';
+import { tooFast } from '../rate-limit.js';
 import { knownFor, learnFromOperator, learningSummary } from '../photo-check.js';
 import { fixOpen, type ListingFix } from '../../../shared/listing-fix.js';
 import type { Listing } from '../../../shared/models.js';
@@ -94,10 +95,12 @@ async function create(request: HttpRequest, _context: InvocationContext) {
   if (!REPORT_TARGETS.includes(targetType) || targetType === 'listing' || !input.targetId || !input.parentId) {
     return error(400, 'invalid_target', 'Say which review, comment or post this is about.');
   }
-  const reason = (input.reason ?? '').trim();
+  const reason = typeof input.reason === 'string' ? input.reason.trim() : '';
   if (reason.length < REASON_MIN) {
     return error(400, 'invalid_reason', `Explain in a sentence or two (at least ${REASON_MIN} characters).`);
   }
+  const slow = await tooFast(user.id, 'report');
+  if (slow) return slow;
 
   const repository = await getRepository();
   const target = await findTarget(repository, targetType, input.targetId, input.parentId);

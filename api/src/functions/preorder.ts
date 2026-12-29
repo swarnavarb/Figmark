@@ -17,6 +17,8 @@ import { mapLimit } from '../data/lot-view.js';
 import { StaleWriteError } from '../data/concurrency.js';
 import type { getRepository } from '../data/index.js';
 import { callOffOrder } from './call-off.js';
+import { endOrder } from './order-finish.js';
+import { logWarn } from '../log.js';
 import { giveUpIfBuyerGone } from '../given-up.js';
 import { capital, notify, shopLink, storeCrew } from './notify.js';
 import { checkBehaviour } from '../behaviour-watch.js';
@@ -310,15 +312,18 @@ const beingClosed = (preOrder: PreOrder, now: number) =>
  * order in it, and several people can have the page open as the date passes:
  * one of them does it, once, and the rest are shown the campaign meanwhile.
  */
-async function claimClosing(work: Working): Promise<void> {
+async function claimClosing(work: Working, terms: Omit<NonNullable<PreOrder['closing']>, 'by' | 'until'>): Promise<NonNullable<PreOrder['closing']>> {
   const current = work.listing.preOrder!;
   if (beingClosed(current, Date.now())) throw new StaleWriteError('That pre-order is being closed right now.');
-  work.listing = await work.repository.updateListing({
-    ...work.listing,
-    preOrder: { ...current, closing: { by: randomUUID(), until: new Date(Date.now() + CLOSING_LEASE_MS).toISOString() } },
-  });
+  // One that was cut short is finished as it was begun: the same words, the same count, the same name.
+  const closing = {
+    ...(current.closing?.how ? current.closing : { ...terms, by: randomUUID() }),
+    until: new Date(Date.now() + CLOSING_LEASE_MS + work.orders.length * 500).toISOString(),
+  };
+  work.listing = await work.repository.updateListing({ ...work.listing, preOrder: { ...current, closing } });
   work.claimed = true;
   work.next.closing = null;
+  return closing;
 }
 
 const audienceOf = (work: Working) => {
@@ -495,10 +500,14 @@ async function goAheadShort(work: Working): Promise<void> {
  * everybody in it is told, with what happens to their money.
  */
 async function closeCampaign(work: Working, how: 'short' | 'called_off' | 'undecided' | 'emptied', why = ''): Promise<void> {
-  await claimClosing(work);
-  const { next, names, repository } = work;
-  const audience = audienceOf(work);
-  const { filledCount, committed } = counts(work.entries, work.orders);
+  const resumed = Boolean(work.listing.preOrder!.closing?.how);
+  const { names, next, repository } = work;
+  const closing = await claimClosing(work, { how, why, actorId: work.actorId ?? null, ...countedNow(work) });
+  // Booked while this was being decided: called off with the rest.
+  work.orders = (await roundRows(repository, work.listing)).orders;
+  const actorId = closing.actorId ?? undefined;
+  const filledCount = closing.filledCount ?? 0;
+  const committed = closing.committed ?? 0;
   next.closedAt = work.iso;
   // The count at the moment it closed stays the record: the call-offs below
   // stop every order, and a closed campaign should still say how far it got.
@@ -508,55 +517,67 @@ async function closeCampaign(work: Working, how: 'short' | 'called_off' | 'undec
   const reason = how === 'called_off'
     ? `${names.shop} called off the pre-order for ${names.item}.${why ? ` Reason: ${why}` : ''}`
     : `The pre-order for ${names.item} closed ${Math.max(0, next.fillThreshold - committed)} short.`;
-  let refunds = 0;
-  let unchecked = 0;
-  let refundTotal = 0;
-  for (const [index, read] of work.orders.entries()) {
+  // Ones an earlier run called off before it was cut short are part of this closing too.
+  const stoppedHere = (order: Order) => order.cancelReason === reason && isStopped(order.status);
+  const audience = [...audienceOf(work), ...work.orders.filter(stoppedHere).map((order) => order.buyerId)];
+  const by = how === 'called_off' ? 'seller' : 'the pre-order closing';
+  const actor = actorId ?? work.listing.sellerId;
+  const callOff = async (read: Order, index: number): Promise<void> => {
     // A buyer paying, or the seller answering a payment, at this very moment
     // wins; the booking is then called off as they left it.
     for (let attempt = 1, order: Order | null = read; order; attempt += 1) {
       // A checkout never placed is not a booking; the guard keeps it from becoming one.
-      if (order.placedAt === null || !CALLABLE.has(order.status)) break;
+      if (order.placedAt === null || !CALLABLE.has(order.status)) return;
+      const at = new Date().toISOString();
       // Store credit spent on it goes back as credit, with the time it was held; the rest is a refund.
-      const credit = await takeOffStoreCredit(repository, order, work.actorId ?? work.listing.sellerId);
-      const by = how === 'called_off' ? 'seller' : 'the pre-order closing';
-      const claimOpen = Boolean(order.paymentClaim && !order.paymentClaim.decision);
-      let owed = callOffOrder(order, reason, work.actorId ?? work.listing.sellerId, by);
+      await takeOffStoreCredit(repository, order, actor, at);
+      let owed = callOffOrder(order, reason, actor, by);
       if (owed > 0 && await giveUpIfBuyerGone(repository, order)) owed = 0;
       try {
-        work.orders[index] = await repository.updateOrder(order);
+        await endOrder(repository, order, {
+          // Nothing of the round is on sale any more, and what each buyer's basket costs is settled once, below.
+          at, actorId: actor, restock: null, keptCredit: false,
+          notices: owed <= 0 ? [] : [{
+            to: [order.buyerId],
+            draft: {
+              kind: 'payment_reversal_pending',
+              title: `${names.shop} is returning ${rupees(owed)} for ${names.item}`,
+              body: reason,
+              link: `/order/${order.id}`,
+            },
+          }],
+        });
+        work.orders[index] = order;
+        return;
       } catch (err) {
         if (!(err instanceof StaleWriteError) || attempt >= SAVE_TRIES) throw err;
         order = await repository.getOrder(read.id);
-        continue;
       }
-      await credit.giveBack();
-      if (claimOpen && owed === 0) unchecked += 1;
-      if (owed > 0) {
-        refunds += 1;
-        refundTotal += owed;
-        await notify(repository, [order.buyerId], {
-          kind: 'payment_reversal_pending',
-          title: `${names.shop} is returning ${rupees(owed)} for ${names.item}`,
-          body: reason,
-          link: `/order/${order.id}`,
-        });
-      }
-      break;
     }
-  }
+  };
+  // One that cannot be called off this moment does not keep the rest waiting; the clock comes back for it.
+  const failed: unknown[] = [];
+  await mapLimit([...work.orders.entries()], 4, ([index, order]) => callOff(order, index).catch((err: unknown) => { failed.push(err); }));
+  if (failed.length > 0) throw failed[0];
 
   // Whatever those bookings were earning the same buyers elsewhere is gone too.
-  for (const buyerId of new Set(work.orders.map((order) => order.buyerId))) {
-    await repriceBasket(repository, work.listing.sellerId, buyerId, 'cancelled');
-  }
+  await mapLimit([...new Set(work.orders.map((order) => order.buyerId))], 4, (buyerId) =>
+    repriceBasket(repository, work.listing.sellerId, buyerId, 'cancelled')
+      .catch((err: unknown) => logWarn('A basket was not priced again after a pre-order closed', err)));
 
+  const stopped = work.orders.filter(stoppedHere);
+  const owing = stopped.filter((order) => order.reversal);
+  const refunds = owing.length;
+  const refundTotal = owing.reduce((sum, order) => sum + order.reversal!.amountMinor, 0);
+  const unchecked = stopped.filter((order) => !order.reversal && order.paymentClaim && !order.paymentClaim.decision).length;
   const short = Math.max(0, next.fillThreshold - committed);
   const title = how === 'called_off'
     ? `${names.item} at ${names.shop} was called off`
     : how === 'emptied' ? `The pre-order for ${names.item} at ${names.shop} has closed`
     : `${names.item} at ${names.shop} closed ${short} short`;
-  tell(work, audience, {
+  // Told before the campaign is saved as closed, which nobody else can do
+  // meanwhile: cut short in between, the clock comes back and tells the rest.
+  await notify(repository, audience, {
     kind: 'preorder_closed',
     title,
     body:
@@ -564,8 +585,8 @@ async function closeCampaign(work: Working, how: 'short' | 'called_off' | 'undec
         ? `${names.shop} placed no order. Every booking is refunded in full.${how === 'called_off' && why ? ` Reason: ${why}` : ''}`
         : `${names.shop} placed no order. Nothing was charged.`,
     link: names.link,
-  }, { except: work.actorId });
-  tell(work, names.crew, {
+  }, { except: actorId, key: `closed:${closing.by}`, once: resumed });
+  await notify(repository, names.crew, {
     kind: 'preorder_closed',
     title: how === 'called_off'
       ? `Your pre-order was called off`
@@ -577,8 +598,13 @@ async function closeCampaign(work: Working, how: 'short' | 'called_off' | 'undec
     ].filter(Boolean).join(' '),
     link: names.link,
     // Cancelling the last booking is not the same as knowing it closed the pre-order.
-  }, { except: how === 'emptied' ? undefined : work.actorId });
+  }, { except: how === 'emptied' ? undefined : actorId, key: `closed_shop:${closing.by}`, once: resumed });
 }
+
+const countedNow = (work: Working) => {
+  const { filledCount, committed } = counts(work.entries, work.orders);
+  return { filledCount, committed };
+};
 
 /** Short at the cutoff: do what the seller chose. */
 async function whenShort(work: Working): Promise<void> {
@@ -658,6 +684,8 @@ async function reconcileOnce(
   const now = options.now ?? new Date();
   // Another page is closing it this moment: show it as it is, and leave it to them.
   if (beingClosed(preOrder, Date.now())) return { listing, entries, orders };
+  // Whoever was closing it was cut short: some of its bookings are called off, so the rest have to be.
+  const unfinished = preOrder.closedAt ? null : preOrder.closing;
   const work: Working = {
     after: [],
     repository, listing, entries, orders, now,
@@ -669,6 +697,12 @@ async function reconcileOnce(
   };
   const { next, names } = work;
   const settled = () => Boolean(next.closedAt);
+
+  if (unfinished?.how) {
+    await closeCampaign(work, unfinished.how, unfinished.why);
+    return save(work, preOrder);
+  }
+  if (unfinished) next.closing = null;
 
   // Accepted, and now paid for: the place has become the order.
   // Accepted for several and bought some: the rest stay held for them.

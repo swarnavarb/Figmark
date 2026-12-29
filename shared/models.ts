@@ -1,3 +1,4 @@
+import type { StockMove } from './stock-moves.js';
 import type { StudioRefund } from './studio-refund.js';
 import type { DueTold } from './deadlines.js';
 import type { ShopBan } from './shop-bans.js';
@@ -1447,6 +1448,8 @@ export interface Listing extends BaseDocument {
    * sale again (see shared/stock-holds.ts).
    */
   stockHolds?: StockHold[];
+  /** The orders that last took stock off it or gave it back, so work cut short is never done twice (see shared/stock-moves.ts). Never sent out. */
+  stockMoves?: StockMove[];
   /**
    * Stocked because a stock poll asked for it: until `until`, only the
    * people who voted for it may buy. Everybody else sees it and when they
@@ -1643,7 +1646,16 @@ export interface PreOrder {
   /** When the campaign ended without going ahead: short at the cutoff, or called off. */
   closedAt?: string | null;
   /** The run calling its bookings off right now, and until when it has the campaign to itself. Gone once closed. */
-  closing?: { by: string; until: string } | null;
+  closing?: {
+    by: string;
+    until: string;
+    /** What it was doing, and the numbers it closed on, for whoever finishes it if it was cut short. */
+    how?: 'short' | 'called_off' | 'undecided' | 'emptied';
+    why?: string;
+    actorId?: string | null;
+    filledCount?: number;
+    committed?: number;
+  } | null;
   /**
    * What happens if the cutoff comes and it is short, chosen by the seller.
    *
@@ -2366,6 +2378,14 @@ export interface Order extends BaseDocument {
    */
   soldCounted?: boolean;
   /**
+   * When it began to be placed, until it is: between the two its stock and
+   * credit are still being taken. Left set, the request was cut short, and it
+   * goes back to being a checkout (see `undoPlacing`).
+   */
+  placing?: string | null;
+  /** Which calling-off its steps - stock, credit, notices - belong to, for finishing one cut short (see order-finish.ts). */
+  endId?: string;
+  /**
    * What shipping this order costs the buyer now, after any offer, and what
    * the offers took off the goods. Both are worked out by `priceBasket` and
    * rewritten whenever the group this order belongs to changes. Absent on
@@ -2697,6 +2717,8 @@ export interface ArtistJobPayment {
   reference: string | null;
   /** Direct payments wait on the artist saying it arrived; held ones are confirmed at once. */
   confirmedAt: string | null;
+  /** The gateway's reference for the protection fee paid with it. */
+  gatewayRef?: string;
 }
 
 export interface ArtistJobEvent {

@@ -544,40 +544,41 @@ async function messageGroup(request: HttpRequest, _context: InvocationContext) {
 
   // A day's allowance, counted on the shop's own record of what it sent.
   const logId = `shop-messages-${shopId}`;
-  type Sent = { at: string; count: number; id?: string };
+  type Sent = { at: string; count: number; id?: string; to?: string[] };
   const changeLog = (change: (rows: Sent[]) => Sent[]) => repository.mutateSiteContent(logId, (current) => {
     const at = new Date().toISOString();
     const kept = ((current?.data as { sent?: Sent[] } | null)?.sent ?? []).filter((row) => now() - Date.parse(row.at) < 7 * DAY);
     return { id: logId, data: { sent: change(kept) }, updatedBy: user.id, ttl: 8 * 86_400, createdAt: current?.createdAt ?? at, updatedAt: at };
   });
-  // Taken before anything goes out, so messages sent together cannot all see the same room left.
+  // Taken before anything goes out, with everybody it is for, so messages sent
+  // together cannot all see the same room left, nor both reach the same person.
   const turn = randomUUID();
   let left = -1;
+  // Who this shop has written to in the last day, from the same record: the
+  // buyer's own bell may have moved on, and two shops may share a name.
+  let written = new Set<string>();
   await changeLog((rows) => {
+    written = new Set(rows.filter((row) => now() - Date.parse(row.at) < DAY).flatMap((row) => row.to ?? []));
     left = GROUP_MESSAGES_PER_DAY - rows.filter((row) => now() - Date.parse(row.at) < DAY).length - 1;
-    return left < 0 ? rows : [...rows, { at: new Date().toISOString(), count: 0, id: turn }];
+    return left < 0 ? rows : [...rows, { at: new Date().toISOString(), count: 0, id: turn, to: ids }];
   });
   if (left < 0) {
     return error(429, 'too_many_today', `A shop can send ${GROUP_MESSAGES_PER_DAY} group messages a day. Try again tomorrow.`);
   }
 
   const people = await repository.listUsersByIds(ids.filter((id) => known.has(id) && !data.staff.has(id)));
-  let sent = 0;
+  const reached: string[] = [];
   let optedOut = 0;
   let recent = 0;
   await mapLimit(people, 6, async (person) => {
     // Blocking the shop, or being kept out of its messages by it, stops these like any other message.
     if (person.notificationPrefs?.shopMessagesOff || await messagesBlocked(shopId, person.id, repository)) { optedOut += 1; return; }
-    const notices = await repository.listNotifications(person.id, 30);
-    if (notices.some((row) => row.kind === 'shop_message' && row.title.startsWith(shopName) && now() - Date.parse(row.createdAt) < DAY)) {
-      recent += 1;
-      return;
-    }
+    if (written.has(person.id)) { recent += 1; return; }
     await notify(repository, [person.id], { kind: 'shop_message', title: `${shopName} says`, body: text, link }, { except: user.id });
-    sent += 1;
+    reached.push(person.id);
   });
-  await changeLog((rows) => rows.map((row) => (row.id === turn ? { ...row, count: sent } : row)));
-  return json(200, { sent, optedOut, recent, skipped: ids.length - people.length, left });
+  await changeLog((rows) => rows.map((row) => (row.id === turn ? { ...row, count: reached.length, to: reached } : row)));
+  return json(200, { sent: reached.length, optedOut, recent, skipped: ids.length - people.length, left });
 }
 
 const now = () => Date.now();
