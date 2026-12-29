@@ -29,20 +29,22 @@ import '../styles/StoryFilm.css';
  * rest of it. The picture is the film's own last moment, so the film fades in
  * over it, tells its story, and is gone again when it gets back there.
  *
+ * The night's film is the whole band, because its sky takes part.
+ *
  * It asks for little: it is fetched only as the band comes near, plays only on
  * screen, twice at most each time the band is looked at, and in between
  * nothing runs at all. With reduced motion, data saver, a phone too small for
  * it or one that will not play by itself (iOS in Low Power Mode), the picture
  * is all there is, and it is the happy ending.
  */
-const FILMS: Record<StoryTheme | 'street', { still: string; film: string; tall: number }> = {
+const FILMS: Record<StoryTheme | 'street', { still: string; film: string; tall: number; whole?: number }> = {
   carnival: { still: carnivalStill, film: carnivalFilm, tall: 72 },
   lab: { still: labStill, film: labFilm, tall: 68 },
   ocean: { still: oceanStill, film: oceanFilm, tall: 90 },
   stage: { still: stageStill, film: stageFilm, tall: 68 },
   map: { still: mapStill, film: mapFilm, tall: 92 },
   cinema: { still: cinemaStill, film: cinemaFilm, tall: 116 },
-  night: { still: nightStill, film: nightFilm, tall: 80 },
+  night: { still: nightStill, film: nightFilm, tall: 80, whole: 500 },
   street: { still: streetStill, film: streetFilm, tall: 64 },
 };
 const TIMES = 2;
@@ -55,7 +57,7 @@ function tooMuchToAsk(): boolean {
 }
 
 export function StoryFilm({ theme }: { theme: keyof typeof FILMS }) {
-  const { still, film, tall } = FILMS[theme];
+  const { still, film, tall, whole = tall } = FILMS[theme];
   const box = useRef<HTMLDivElement>(null);
   const foot = useRef<HTMLSpanElement>(null);
   const screen = useRef<HTMLVideoElement>(null);
@@ -133,7 +135,7 @@ export function StoryFilm({ theme }: { theme: keyof typeof FILMS }) {
       <img className="storyfilm__still" src={still} alt="" loading="lazy" decoding="async" />
       <span ref={foot} className="storyfilm__foot" style={{ height: tall }} />
       {reel && (
-        <video ref={screen} className={`storyfilm__screen${playing ? ' is-playing' : ''}`} style={{ height: tall }}
+        <video ref={screen} className={`storyfilm__screen${playing ? ' is-playing' : ''}`} style={{ height: whole }}
           src={reel} muted playsInline disablePictureInPicture disableRemotePlayback preload="auto" tabIndex={-1} />
       )}
     </div>
