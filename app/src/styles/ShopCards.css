@@ -131,13 +131,14 @@
     0 0 9px var(--neon),
     0 0 18px var(--sf-hue),
     0 0 30px color-mix(in srgb, var(--sf-hue) 70%, transparent);
-  animation: neon-hum 5.5s linear 4;
+  animation: neon-hum 170ms linear 5s, neon-hum 170ms linear 10.5s, neon-hum 170ms linear 16s;
 }
-/* Now and then the tube hums: a dip so brief it reads as lit, not broken. A few times, and then it is steady. */
+/* Now and then the tube hums: a dip so brief it reads as lit, not broken. A few times, and then it is steady;
+   the wait between is a delay, so nothing is drawn while nothing changes. */
 @keyframes neon-hum {
-  0%, 91%, 94%, 100% { opacity: 1; }
-  92% { opacity: 0.72; }
-  93% { opacity: 0.95; }
+  0%, 100% { opacity: 1; }
+  33% { opacity: 0.72; }
+  67% { opacity: 0.95; }
 }
 
 /* The awning: stripes in the shop's hue and cream, a little wider than the wall, scalloped along the hem. */

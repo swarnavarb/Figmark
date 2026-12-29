@@ -26,16 +26,22 @@ HOLD, LAP = dict(ocean=0, street=0), dict(ocean=1, street=0)
 OUT = os.environ.get('OUT', os.path.join(tempfile.gettempdir(), 'stories'))
 load = lambda f: Image.open(f).convert('RGB')
 def fade(w, h, rows=12): return Image.fromarray(np.repeat(np.minimum(255, (np.arange(h) + 1) * 255 // rows).astype('u1')[:, None], w, 1))
-def under(sky, town): a = np.asarray(town, 'f4'); k = a[..., 3:] / 255; return Image.fromarray(np.clip(sky * (1 - k) + a[..., :3] * k, 0, 255).astype('u1'))
+def under(t, shot):
+    """A picture of the street, out of doors at t: the sky begins where the film does, and the roofs are softened into it.
+    Over the heads of the people the town is pressed a little lower, to leave the sun and the moon some sky to cross."""
+    w = shot.width; h, foot = round(416 * w / 688), round(64 * w / 688); up = shot.height - foot; low = shot.crop((0, 0, w, up)).resize((w, round(up * .84)), Image.LANCZOS)
+    whole = Image.new('RGBA', (w, h), (120, 90, 90, 0)); whole.paste(low, (0, h - foot - low.height)); whole.paste(shot.crop((0, up, w, shot.height)), (0, h - foot)); a = np.asarray(whole, 'f4')
+    k = np.asarray(Image.fromarray(a[..., 3].astype('u1')).filter(ImageFilter.GaussianBlur(w / 688)), 'f4')[..., None] / 255
+    im = Image.fromarray(np.clip(heavens.sky(t, w, h) * (1 - k) + a[..., :3] * k, 0, 255).astype('u1')); return heavens.gulls(im, t)
 def town(hours, t):
-    """The street with nobody in it at t, between the two hours it was pictured at, with its sky."""
-    H = heavens.HOURS; i = max(j for j, h in enumerate(H[:-1]) if h <= t); k = (t - H[i]) / (H[i + 1] - H[i]); a = hours[i] * (1 - k) + hours[i + 1] * k
-    top = Image.fromarray(np.clip(a, 0, 255).astype('u1'), 'RGBA'); return heavens.gulls(under(heavens.sky(t, *top.size), top), t)
+    """The street with nobody in it at t, between the two hours it was pictured at."""
+    H = heavens.HOURS; i = max(j for j, h in enumerate(H[:-1]) if h <= t); k = (t - H[i]) / (H[i + 1] - H[i])
+    return under(t, Image.fromarray(np.clip(hours[i] * (1 - k) + hours[i + 1] * k, 0, 255).astype('u1'), 'RGBA'))
 def cut(where, name):
     at = f'{OUT}/{name}'; frames = sorted(glob.glob(f'{at}/[0-9]*-*.png')); empty = f'{at}/set.png'
     assert {int(os.path.basename(f)[:4]) for f in frames} == set(range(len(frames))), f'{name}: frames missing'
     to, h = f'{where}/{CALLED[name]}', TALL.get(name, 144); still = load(f'{at}/still.png')
-    if name == 'street': still = under(heavens.sky(0, *still.size), Image.open(f'{at}/still.png')); hours = [np.asarray(Image.open(f'{at}/hour-{h:05.2f}.png'), 'f4') for h in heavens.HOURS]
+    if name == 'street': still = under(0, Image.open(f'{at}/still.png')); hours = [np.asarray(Image.open(f'{at}/hour-{h:05.2f}.png'), 'f4') for h in heavens.HOURS]
     elif name == 'night': back = load(f'{at}/whole.png'); still = stars.draw(still, stars.END)
     else: back = still.resize((W, round(still.height * W / still.width)), Image.LANCZOS)
     base = load(empty) if os.path.exists(empty) else None

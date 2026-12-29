@@ -27,7 +27,7 @@ def _made(w, h):
     return _kept[w, h]
 _r = np.random.default_rng(9); STARS = [(_r.uniform(4, 684), _r.uniform(4, 150), _r.uniform(.35, 1) ** 2, _r.uniform(0, 6.3), _r.uniform(1.2, 3)) for _ in range(90)]
 def sky(t, w, h):
-    """The sky at t, w by h, as floats 0-255. Places are given in a band 688 wide."""
+    """The sky at t, w by h, as floats 0-255. Places are given in a band 688 wide and 416 tall, of which a phone shows the lower 394."""
     q = w / 688; d, n = _made(w, h); v = np.linspace(0, 1, h)[:, None, None] * 416 / 200
     x0 = ((t + 8) % DAY) * 1.6 * q; i = int(x0); f = x0 - i; day_ = d[:, i:i + w] * (1 - f) + d[:, i + 1:i + 1 + w] * f          # it starts over in the night, unseen
     a, g, m = daylight(t), glow(t), moonlight(t); k = a + g + m
@@ -43,15 +43,15 @@ def sky(t, w, h):
     # the sun: up on the left in the morning, over, and down on the right
     u = ((t - 33.6) % DAY) / 24.2
     if u < 1:
-        x, y = 170 + 350 * u, 176 - 128 * math.sin(u * math.pi) ** .8; warm = clamp(1 - a * .75); core = (255, 254 - 30 * warm, 243 - 100 * warm); s_ = min(1, a + g)
+        x, y = 170 + 350 * u, 176 - 112 * math.sin(u * math.pi) ** .8; warm = clamp(1 - a * .75); core = (255, 254 - 30 * warm, 243 - 100 * warm); s_ = min(1, a + g)
         blot(x, y, 70, np.array((120, 74 - 20 * warm, 40 - 14 * warm)) * s_); blot(x, y, 24, np.array((104, 80, 40)) * s_); blot(x, y, 15, core, s_)
     if m > .02:
         for x, y, b, ph, sp in STARS: blot(x, y, .95, np.array((226, 230, 255)) * b * m * (1 + .55 * math.sin(t * sp + ph)))
-        u = (t - 16.5) / 19; x, y = 250 + 270 * u, 150 - 104 * math.sin(clamp(u * 1.05 + .06) * math.pi) ** .7                # and the moon after it
+        u = (t - 16.5) / 19; x, y = 306 + 236 * u, 150 - 86 * math.sin(clamp(u * 1.05 + .06) * math.pi) ** .7                # and the moon after it
         blot(x, y, 46, np.array((40, 44, 70)) * m); blot(x, y, 11.5, (250, 244, 224), m); [blot(x + p, y + o, r, (222, 214, 196), .55 * m) for p, o, r in ((-3, -2, 3), (4, 3, 2.4), (2, -5, 1.8), (-4, 5, 1.6))]
         c = (t - 28.6) / .95
         if 0 < c < 1.25:
-            hx, hy = 470 - 210 * c, 26 + 62 * c
+            hx, hy = 470 - 210 * c, 44 + 46 * c
             for e_ in np.linspace(0, 1, 46): blot(hx + 72 * e_ * min(1, c * 3) * .96, hy - 72 * e_ * min(1, c * 3) * .28, 1.5 * (1 - e_) + .4, np.array((255, 236, 196)) * .6 * (1 - e_) ** 1.4 * clamp((1.25 - c) * 5))
     return np.clip(im, 0, 255)
 def gulls(im, t):
@@ -60,7 +60,7 @@ def gulls(im, t):
     if not 3.0 < t < 12.5: return im
     w = im.width; q = w / 688; big = 4; lay = Image.new('L', (w, round(170 * q)), 0)
     for i, (dx, dy, s) in enumerate(((0, 0, 1), (-27, -11, .82), (-29, 15, .85), (-60, -19, .7), (-64, 27, .72))):
-        x, y = (60 + (t - 3.0) * 62 + dx) * q, (62 + dy + 5 * math.sin(t * .8 + i)) * q; beat = math.sin(t * 7.5 + i * 1.7) * (.35 + .65 * (math.sin(t * 1.1 + i) > -.3)); L = 13 * s * q; n = round(L * 2.4)
+        x, y = (60 + (t - 3.0) * 62 + dx) * q, (74 + dy * .8 + 5 * math.sin(t * .8 + i)) * q; beat = math.sin(t * 7.5 + i * 1.7) * (.35 + .65 * (math.sin(t * 1.1 + i) > -.3)); L = 13 * s * q; n = round(L * 2.4)
         g = Image.new('L', (n * big, n * big), 0); d = ImageDraw.Draw(g); c = n * big / 2; b = L * big
         for sgn in (-1, 1): d.polygon([(c, c - b * .05), (c + sgn * b * .42, c - b * (.16 + .30 * beat)), (c + sgn * b * .98, c - b * (.02 + .42 * beat)), (c + sgn * b * .46, c - b * (.02 + .22 * beat)), (c, c + b * .10)], fill=205)
         d.ellipse((c - b * .10, c - b * .08, c + b * .10, c + b * .15), fill=220); g = g.resize((n, n), Image.LANCZOS); lay.paste(255, (round(x - n / 2), round(y - n / 2)), g)
