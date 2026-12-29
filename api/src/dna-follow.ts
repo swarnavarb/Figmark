@@ -7,6 +7,7 @@ import { getRepository } from './data/index.js';
 import { dnasLinked, getDna, itemOnSale, linkedItems } from './dna.js';
 import { notify } from './functions/notify.js';
 import { wholeMoney as money } from '../../shared/money.js';
+import { alone } from './log.js';
 
 /**
  * Following a Product DNA: for a while the person picks, up to three months,
@@ -160,8 +161,10 @@ export async function sweepFollows(repository: Repo, catalogue: Listing[]): Prom
   const byId = new Map(catalogue.map((listing) => [listing.id, listing]));
   let told = 0;
   for (const dnaId of new Set(follows.map((follow) => follow.dnaId))) {
-    const dna = await getDna(repository, dnaId);
-    if (dna) told += await alertFollowers(repository, dna, byId);
+    told += await alone('A product\'s followers were not told', { dna: dnaId }, async () => {
+      const dna = await getDna(repository, dnaId);
+      return dna ? alertFollowers(repository, dna, byId) : 0;
+    }, 0);
   }
   return told;
 }

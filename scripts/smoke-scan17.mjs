@@ -47,7 +47,7 @@ const saveRequest = (n, createdAt, more = {}) => repository.saveServiceWork({
 const minute = (n) => new Date(Date.now() - n * 60_000).toISOString();
 const board = (before) => ok(to(SW.storeRequestsRoute, member, studio, undefined, before ? { before } : {}));
 
-await check('a job still in hand stays on the dashboard however many finished after it', async () => {
+await check('a job still in hand stays on the dashboard however many finished after it', 1, async () => {
   await saveRequest('old', minute(20_000), { status: 'received', payment: null, assigneeId: member.id });
   for (let n = 0; n < 1_200; n += 1) await saveRequest(n, minute(n + 1), n === 1_199 ? { review: { stars: 4, text: '', at: minute(1) } } : {});
   const first = await board();
@@ -59,7 +59,7 @@ await check('a job still in hand stays on the dashboard however many finished af
   assert.equal(first.rest.stars, 4);
 });
 
-await check('the finished ones left out are read page by page, each once', async () => {
+await check('the finished ones left out are read page by page, each once', 1, async () => {
   const seen = [];
   let answer = await board();
   const totalAtFirst = answer.requests.length + answer.rest.count;
@@ -75,14 +75,14 @@ await check('the finished ones left out are read page by page, each once', async
   assert.ok(seen.includes('req_s1199'));
 });
 
-await check('a job given to somebody stays on their list past a hundred finished ones', async () => {
+await check('a job given to somebody stays on their list past a hundred finished ones', 1, async () => {
   for (let n = 0; n < 120; n += 1) await saveRequest(n, minute(n + 1), { assigneeId: member.id });
   const { requests } = await ok(to(SW.assignedRequestsRoute, member, {}));
   assert.ok(requests.some((row) => row.request.id === 'req_sold'));
   assert.equal(requests.length, 101);
 });
 
-await check('fees count every job, and none is taken back past five thousand', async () => {
+await check('fees count every job, and none is taken back past five thousand', 1, async () => {
   for (let n = 1_200; n < 4_990; n += 1) await saveRequest(n, minute(n + 1));
   const before = await billing.statementFor(repository, await repository.getUserById(own));
   for (let n = 4_990; n < 5_600; n += 1) await saveRequest(n, new Date().toISOString());
@@ -92,7 +92,7 @@ await check('fees count every job, and none is taken back past five thousand', a
   assert.equal(after.owedMinor - before.owedMinor, 610 * (before.owedMinor / before.lines.length));
 });
 
-await check('fees taken back by the old limit are owed again, once', async () => {
+await check('fees taken back by the old limit are owed again, once', 1, async () => {
   // As the old limit left it: a job of an earlier month marked called off, though it stands.
   const id = 'fee-book-' + own;
   await saveRequest('back', new Date(Date.now() - 70 * 86_400_000).toISOString());
@@ -114,7 +114,7 @@ await check('fees taken back by the old limit are owed again, once', async () =>
   assert.equal(healed.owedMinor, right.owedMinor);
 });
 
-await check('an announcement reaches every follower', async () => {
+await check('an announcement reaches every follower', 1, async () => {
   for (let n = 0; n < 700; n += 1) {
     const when = minute(n);
     await repository.saveServiceWork({ id: `follow_usr_f${n}`, type: 'follow', storeId: key, userId: `usr_f${n}`, createdAt: when, updatedAt: when });
@@ -124,7 +124,7 @@ await check('an announcement reaches every follower', async () => {
   assert.equal(told.filter((rows) => rows.length === 1).length, 700);
 });
 
-await check('somebody blocked cannot open or take an open payment link; anybody else can', async () => {
+await check('somebody blocked cannot open or take an open payment link; anybody else can', 1, async () => {
   const { request } = await ok(to(SW.paymentLinkRoute, member, studio, { title: 'Repaint', amountMinor: 200_000 }));
   const link = { ...studio, id: request.id };
   const [blocked, blocker, other] = [await newBuyer(), await newBuyer(), await newBuyer()];
@@ -145,7 +145,7 @@ await check('somebody blocked cannot open or take an open payment link; anybody 
   await changeUser(own, { messageBlocks: [] });
 });
 
-await check('a suspended store takes no new followers, and lets go of the ones it has', async () => {
+await check('a suspended store takes no new followers, and lets go of the ones it has', 1, async () => {
   const [fan, late] = [await newBuyer(), await newBuyer()];
   await ok(to(SW.followStoreRoute, fan, studio, { follow: true }));
   await changeUser(own, { suspended: true });
@@ -159,7 +159,7 @@ const item = (more) => ({
 });
 const list = (more) => call(C.createListingRoute, seller, null, item(more));
 
-await check('a listing keeps its words to a length; one longer from before can still be edited', async () => {
+await check('a listing keeps its words to a length; one longer from before can still be edited', 1, async () => {
   await refused(list({ title: 'W'.repeat(161) }), 400, 'invalid_listing');
   await refused(list({ description: 'w'.repeat(5_001) }), 400, 'invalid_listing');
   const { listing } = (await good(list({ title: 'W'.repeat(160), description: 'w'.repeat(5_000) })));
@@ -169,7 +169,7 @@ await check('a listing keeps its words to a length; one longer from before can s
   await good(call(C.editListingRoute, seller, listing.id, { title: long, priceMinor: 120_000 }));
 });
 
-await check('quick fills have a length and a number; a before-lot ladder is cut to size', async () => {
+await check('quick fills have a length and a number; a before-lot ladder is cut to size', 1, async () => {
   const save = (body) => to(T.saveTemplateRoute, seller, {}, body);
   await refused(save({ name: 'N'.repeat(81) }), 400, 'invalid_template');
   await refused(save({ name: 'Ok', description: 'd'.repeat(5_001) }), 400, 'invalid_template');

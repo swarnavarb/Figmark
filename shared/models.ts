@@ -2276,6 +2276,12 @@ export interface Order extends BaseDocument {
   /** Figmark's platform fee as agreed when the order was placed. Absent on orders from before fees. */
   feeTerms?: FeeTerms | null;
   /**
+   * The fee taken out of a protected payment as it was released, until it is in
+   * the ledger. Written with the release itself, so a ledger that could not be
+   * written that moment is caught up by the clock.
+   */
+  releaseFee?: { totalMinor: number; gstMinor: number } | null;
+  /**
    * Where the parcel goes: a copy of one of the buyer's addresses, taken when
    * the order is placed (their default unless they chose another) and
    * changeable by the buyer until it is dispatched.
@@ -3340,6 +3346,9 @@ export type PostVoice = 'store' | 'visitor';
 /** Whether a post broadcasts to followers' feeds or stays in the channel. */
 export type PostReach = 'feed' | 'channel';
 
+/** One thing a settled game hands out: its prizes, or the news of how it came out. */
+export type Payout = 'contest' | 'reveal' | 'guess' | 'debate' | 'best' | 'poll' | 'referral';
+
 export interface Post extends BaseDocument {
   /**
    * Partition key: the seller id for a channel post, the forum id for a forum
@@ -3526,6 +3535,12 @@ export interface Post extends BaseDocument {
   dwellMs?: number;
   /** When the voters were told how a debate ended. Set once, so they are told once. */
   resultsSentAt?: string | null;
+  /**
+   * What a settled game still has to pay or tell, and since when. Written in
+   * the same change that settles it and crossed off once everybody has it, so
+   * a payout cut short is finished by the clock (`play.ts`). Gone when nothing is owed.
+   */
+  payoutsDue?: Partial<Record<Payout, string>>;
   /** Set when its author last changed the words; the card says "edited". */
   editedAt?: string | null;
   /** Blurred until tapped. */

@@ -1,6 +1,7 @@
 import { randomUUID } from 'node:crypto';
 import type { HabitKind } from '../../shared/habits.js';
 import type { getRepository } from './data/index.js';
+import { withinBudget } from './site-log.js';
 
 /**
  * The operators' own inbox: alerts about the marketplace, kept apart from the
@@ -36,12 +37,23 @@ export interface OpsAlert {
 const INBOX_ID = 'ops-inbox';
 const STATS_ID = 'ops-daily-stats';
 const KEEP = 300;
+/** Alerts nobody has decided on are kept past `KEEP`, up to this many: well inside one document. */
+const KEEP_OPEN = 1_000;
 const STAT_DAYS = 60;
 
 export async function loadOpsInbox(repository: Repo): Promise<OpsAlert[]> {
   const saved = await repository.getSiteContent(INBOX_ID);
   const items = (saved?.data as { items?: OpsAlert[] } | undefined)?.items;
   return Array.isArray(items) ? items : [];
+}
+
+/** The newest alerts, and older ones the action centre still asks a decision on: those go only once somebody has made it. */
+function kept(items: OpsAlert[]): OpsAlert[] {
+  let open = 0;
+  return withinBudget(items.filter((item, at) => {
+    if (item.habit && !item.doneAt) return (open += 1) <= KEEP_OPEN;
+    return at < KEEP;
+  }).reverse()).reverse();
 }
 
 /** Raise an alert for every operator. Never throws. */
@@ -56,7 +68,7 @@ export async function addOpsAlert(
     };
     await repository.mutateSiteContent(INBOX_ID, (current) => {
       const items = (current?.data as { items?: OpsAlert[] } | undefined)?.items ?? [];
-      return { id: INBOX_ID, data: { items: [alert, ...items].slice(0, KEEP) }, updatedBy: 'system', createdAt: current?.createdAt ?? at, updatedAt: at };
+      return { id: INBOX_ID, data: { items: kept([alert, ...items]) }, updatedBy: 'system', createdAt: current?.createdAt ?? at, updatedAt: at };
     });
     await bumpOpsStat(repository, 'alerts', now);
   } catch {

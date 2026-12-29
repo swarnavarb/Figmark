@@ -672,8 +672,10 @@ async function reassign(request: HttpRequest, _context: InvocationContext) {
     if (!manager) return error(409, 'no_manager', 'No other community manager is available.');
   }
 
-  await reassignRound(repository, dispute, manager, 'admin');
-  return json(200, { dispute: await commit(repository, dispute) });
+  const tell = await reassignRound(repository, dispute, manager, 'admin');
+  const saved = await commit(repository, dispute);
+  await tell();
+  return json(200, { dispute: saved });
 }
 
 /** GET /api/ops/actions - every action community managers asked for, waiting for an admin to decide. */

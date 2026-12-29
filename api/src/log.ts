@@ -61,6 +61,19 @@ export function logWarn(message: string, err?: unknown, fields: Fields = {}): vo
   console.warn(line('warn', message, fields, err));
 }
 
+/**
+ * One of a list a clock works through, on its own: when it fails it is logged
+ * and left for the next run, and everything after it still gets its turn.
+ */
+export async function alone<T>(what: string, fields: Fields, work: () => Promise<T>, otherwise: T): Promise<T> {
+  try {
+    return await work();
+  } catch (err) {
+    logError(`${what}; the next run tries again`, err, fields);
+    return otherwise;
+  }
+}
+
 export function logInfo(message: string, fields: Fields = {}): void {
   console.log(line('info', message, fields));
 }

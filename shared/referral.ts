@@ -161,6 +161,8 @@ export interface PostReferral {
   /** Set once, when it was paid out. */
   settledAt?: string | null;
   payouts?: ReferralPayout[] | null;
+  /** New buyers who get the welcome credit: decided with `settledAt`. */
+  welcomed?: string[];
 }
 
 export type ReferralPhase = 'soon' | 'open' | 'ended';

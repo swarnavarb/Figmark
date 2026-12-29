@@ -175,7 +175,7 @@ export function DnaPage() {
         </Strand>
 
         <Strand id="reviews" base="C" title="What owners say"
-          note="Anyone can review it. People who bought it on Figmark are marked as owners.">
+          note="Anyone who does not sell it can review it. People who bought it on Figmark are marked as owners.">
           <ReviewsStrand view={view} dnaId={dna.id} open={reviewAsked} onWritten={async () => {
             if (reviewAsked) { const next = new URLSearchParams(params); next.delete('review'); setParams(next, { replace: true }); }
             await load();
@@ -697,7 +697,7 @@ function ReviewsStrand({ view, dnaId, open, onWritten }: { view: DnaView; dnaId:
   const { user, promptAuth } = useSession();
   const [writing, setWriting] = useState(open);
   useEffect(() => { if (open) setWriting(true); }, [open]);
-  const spread = useMemo(() => [5, 4, 3, 2, 1].map((stars) => ({ stars, count: reviews.filter((review) => review.rating === stars).length })), [reviews]);
+  const spread = useMemo(() => [5, 4, 3, 2, 1].map((stars) => ({ stars, count: reviews.filter((review) => review.rating === stars && !review.sells).length })), [reviews]);
   return (
     <div className="dnap__reviews">
       {rating.count > 0 && <div className="dnap__score">
@@ -718,7 +718,7 @@ function ReviewsStrand({ view, dnaId, open, onWritten }: { view: DnaView; dnaId:
           </ul>
         )}
       </div>}
-      {writing ? (
+      {view.youSell ? <p className="dnap__empty">You sell this, so its reviews are left to the people who buy it.</p> : writing ? (
         <ReviewForm dnaId={dnaId} view={view} onDone={async () => { setWriting(false); await onWritten(); }} onCancel={() => setWriting(false)} />
       ) : (
         <button type="button" className="dnap__write" onClick={() => (user ? setWriting(true) : promptAuth('Sign in to review this product.'))}>
@@ -739,6 +739,7 @@ function ReviewsStrand({ view, dnaId, open, onWritten }: { view: DnaView; dnaId:
                       ? <Link to={`/${encodeURIComponent(review.owner.handle)}`}>{review.owner.shop}</Link> : review.owner.shop}
                   </span>
                 )}
+                {review.sells && <span className="dnap__mine" title="Written by somebody who sells it, so it does not count towards the stars">Sells this</span>}
                 {review.mine && <span className="dnap__mine">You</span>}
               </header>
               <div className="dnap__reviewstars"><Stars value={review.rating} size={13} /> <time dateTime={review.createdAt}>{timeAgo(review.createdAt)}</time></div>

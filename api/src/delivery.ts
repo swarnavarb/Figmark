@@ -1,11 +1,12 @@
-import { takeFeeOnRelease } from './billing.js';
+import { bookReleaseFee, feeOnRelease } from './billing.js';
 import { rupees } from '../../shared/payments.js';
 import { inLot } from '../../shared/fulfilment.js';
 import type { Order, StageEvent } from '../../shared/models.js';
 import { CONFIRM_PROMPT_AFTER_DAYS, autoReleaseDue, awaitingBuyerConfirm, closesAt, daysFrom, daysLeft, isStopped, statusBeforeSent } from '../../shared/orders.js';
 import { isClosed } from '../../shared/disputes.js';
-import { changeUser } from './change.js';
+import { changeOrder, changeUser } from './change.js';
 import { StaleWriteError } from './data/concurrency.js';
+import { alone, logError } from './log.js';
 import { autoReleaseDays } from './settings.js';
 import { coarseStage, lotEndIndex, routeOf } from '../../shared/routes.js';
 import type { getRepository } from './data/index.js';
@@ -238,6 +239,11 @@ export async function releaseHeld(order: Order, reason: string, by: string, repo
   order.completedAt = order.completedAt ?? now;
   order.updatedAt = now;
   appendEvent(order, { note: reason, by, now });
+  // Figmark's platform fee comes out of the money on its way through the
+  // gateway: nothing for the seller to settle later. Said on the order in the
+  // same write, so it is in the ledger in the end whatever happens next.
+  const fee = wasHeld ? feeOnRelease(order) : null;
+  if (fee) order.releaseFee = fee;
   const count = countCompleted(order, repository);
   let saved = await repository.updateOrder(order);
   await count();
@@ -248,9 +254,10 @@ export async function releaseHeld(order: Order, reason: string, by: string, repo
   // The buyer may say it arrived before the shop marks it delivered: it stamps then, not when they next look.
   if (newlyDelivered) await stampCards(saved, repository);
   if (wasHeld) {
-    // Figmark's platform fee comes out of the money on its way through the
-    // gateway: nothing for the seller to settle later.
-    const fee = await takeFeeOnRelease(repository, saved).catch(() => 0);
+    saved = await bookReleaseFee(repository, saved).catch((err: unknown) => {
+      logError('A released order\'s fee is not in the ledger yet', err, { order: order.id });
+      return saved;
+    });
     const named = await orderNames(repository, order);
     await notify(
       repository,
@@ -258,7 +265,7 @@ export async function releaseHeld(order: Order, reason: string, by: string, repo
       {
         kind: 'payment_released',
         title: `${capital(possessive(named.buyer))} payment released to ${named.forShop}`,
-        body: `${order.itemName} · ${reason}${fee > 0 ? ` · ${rupees(fee)} platform fee taken` : ''}`,
+        body: `${order.itemName} · ${reason}${fee ? ` · ${rupees(fee.totalMinor)} platform fee taken` : ''}`,
         link: `/order/${encodeURIComponent(order.id)}`,
       },
       { except: by },
@@ -355,32 +362,40 @@ const REMIND_EVERY_MS = 20 * 3_600_000;
 export async function sendClosingReminders(repository: Repo, now = Date.now()): Promise<number> {
   const days = await autoReleaseDays(repository);
   let sent = 0;
+  // One order changed or unreadable that moment is one buyer's: everybody after it is still asked.
   for (const waiting of await repository.listOrdersAwaitingBuyerWord()) {
-    const order = await settleDue(waiting, repository);
-    const closes = closesAt(order, days);
-    if (!closes || Date.parse(closes) <= now) continue;
-    // Nothing is counting down while they argue it out, and they have already said it is wrong.
-    if (await openDisputeOn(order, repository)) continue;
-    // Asked from the third day after dispatch; before that it may simply still be on its way.
-    const sentAt = order.checkpoints?.dispatched ?? order.checkpoints?.delivered;
-    if (sentAt && now - Date.parse(sentAt) < CONFIRM_PROMPT_AFTER_DAYS * 86_400_000) continue;
-    if (order.closeRemindedAt && now - Date.parse(order.closeRemindedAt) < REMIND_EVERY_MS) continue;
-    const left = Math.max(1, daysLeft(closes, now));
-    const named = await orderNames(repository, order);
-    const held = order.hold.state === 'held';
-    const title = `Your order from ${named.shop} closes in ${left} ${left === 1 ? 'day' : 'days'}`;
-    await notify(repository, [order.buyerId], {
-      kind: 'order_closing',
-      title,
-      body: `${order.itemName}. Did it arrive? Tap "${held ? 'Yes, it arrived' : 'I received it'}", or "Not received yet" if it has not - `
-        + `${held ? 'otherwise the payment goes to the seller' : 'otherwise it closes as received'}. Something wrong? Raise a dispute.`,
-      link: `/order/${encodeURIComponent(order.id)}`,
-      group: { key: `closing:${order.id}`, actor: named.shop, title: () => title },
-    });
-    await repository.updateOrder({ ...order, closeRemindedAt: new Date(now).toISOString() });
-    sent += 1;
+    if (await alone('A buyer was not asked whether an order arrived', { order: waiting.id }, () => remindClosing(repository, waiting.id, days, now), false)) sent += 1;
   }
   return sent;
+}
+
+/** One buyer's reminder, on the order as it is now: they may have answered since the list was read. */
+async function remindClosing(repository: Repo, id: string, days: number, now: number): Promise<boolean> {
+  const read = await repository.getOrder(id);
+  if (!read) return false;
+  const order = await settleDue(read, repository);
+  const closes = closesAt(order, days);
+  if (!closes || Date.parse(closes) <= now) return false;
+  // Nothing is counting down while they argue it out, and they have already said it is wrong.
+  if (await openDisputeOn(order, repository)) return false;
+  // Asked from the third day after dispatch; before that it may simply still be on its way.
+  const sentAt = order.checkpoints?.dispatched ?? order.checkpoints?.delivered;
+  if (sentAt && now - Date.parse(sentAt) < CONFIRM_PROMPT_AFTER_DAYS * 86_400_000) return false;
+  if (order.closeRemindedAt && now - Date.parse(order.closeRemindedAt) < REMIND_EVERY_MS) return false;
+  const left = Math.max(1, daysLeft(closes, now));
+  const named = await orderNames(repository, order);
+  const held = order.hold.state === 'held';
+  const title = `Your order from ${named.shop} closes in ${left} ${left === 1 ? 'day' : 'days'}`;
+  await notify(repository, [order.buyerId], {
+    kind: 'order_closing',
+    title,
+    body: `${order.itemName}. Did it arrive? Tap "${held ? 'Yes, it arrived' : 'I received it'}", or "Not received yet" if it has not - `
+      + `${held ? 'otherwise the payment goes to the seller' : 'otherwise it closes as received'}. Something wrong? Raise a dispute.`,
+    link: `/order/${encodeURIComponent(order.id)}`,
+    group: { key: `closing:${order.id}`, actor: named.shop, title: () => title },
+  });
+  await changeOrder(repository, order.id, (current) => ({ ...current, closeRemindedAt: new Date(now).toISOString() }));
+  return true;
 }
 
 /** Settles every order in a list whose window has run out, keeping the order of the list. */

@@ -55,7 +55,7 @@ import {
   type DebatePrize, type PollStyle, type PostBlur, type PostCompare, type PostQuestion, type VoterReward,
 } from '../../../shared/social.js';
 import { sellerTierOf, verifiedChecks } from '../../../shared/verification.js';
-import { badgeIdOf, badgePagePath, gameAudience, gameWhat, isDue, milestone, payContest, payDebate, payGuess, prizeUnsettled, settlePlay } from '../play.js';
+import { badgeIdOf, badgePagePath, gameAudience, gameWhat, isDue, mayWin, milestone, owing, payOut, prizeUnsettled, settlePlay } from '../play.js';
 import {
   REFERRAL_DEFAULT_PER_PERSON, REFERRAL_LEADERS, REFERRAL_MAX_HOURS, REFERRAL_MAX_PER_PERSON, REFERRAL_MAX_SHARERS, REFERRAL_MIN_HOURS,
   REFERRAL_MAX_MILESTONES, goalCount, isReferralTiming, milestonesFrom, referralLeaders, referralPhase,
@@ -4503,10 +4503,17 @@ async function judge(request: HttpRequest, _context: InvocationContext) {
       const entry = contest.entries.find((candidate) => candidate.id === id)!;
       return { place: (index + 1) as 1 | 2 | 3, entryId: entry.id, userId: entry.userId, name: entry.name, photoUrl: entry.photoUrl, votes: null };
     });
+    // Suspended, gone, or on the shop's own crew by now: no prize can go to them.
+    const able = await mayWin(repository, contest.host === 'store' ? contest.storeId : null, winners.map((winner) => winner.userId), { phone: false });
+    const barred = winners.filter((winner) => !able.has(winner.userId));
+    if (barred.length) {
+      return error(400, 'invalid_winner', `${barred.map((winner) => winner.name).join(' and ')} cannot be given this prize. Pick somebody else.`);
+    }
     const saved = await repository.mutatePost(post.channelId, post.id, (current) =>
-      (!current.contest || current.contest.settledAt || current.contest.judging !== 'store' ? null : { ...current, contest: { ...current.contest, winners, settledAt: nowIso, endsAt: nowIso } }));
+      (!current.contest || current.contest.settledAt || current.contest.judging !== 'store' ? null
+        : { ...current, contest: { ...current.contest, winners, settledAt: nowIso, endsAt: nowIso }, ...owing(current, 'contest', nowIso) }));
     if (!saved) return noPost();
-    if (saved.contest?.settledAt === nowIso) await payContest(repository, saved);
+    if (saved.contest?.settledAt === nowIso) await payOut(repository, saved, 'contest');
     return json(200, { card: await cardFor(saved, repository, actor) });
   }
 
@@ -4517,11 +4524,16 @@ async function judge(request: HttpRequest, _context: InvocationContext) {
     const comment = post.comments?.find((entry) => entry.id === body.commentId && entry.parentId === null);
     if (!comment || comment.authorId === post.authorId || comment.asStore) return error(400, 'invalid_best', 'Pick somebody\'s argument.');
     if (await crewOf(repository, debate.prize.storeId, comment.authorId)) return error(400, 'invalid_best', 'The shop\'s own people cannot win its prize.');
+    if (!(await mayWin(repository, debate.prize.storeId, [comment.authorId], { phone: false })).size) return error(400, 'invalid_best', 'They cannot be given this prize. Pick somebody else.');
     const saved = await repository.mutatePost(post.channelId, post.id, (current) =>
       (!current.debate || current.debate.best || current.debate.prize?.judge !== 'store' ? null
-        : { ...current, debate: { ...current.debate, best: { userId: comment.authorId, name: comment.authorName, commentId: comment.id, side: comment.side ?? null } } }));
+        : {
+          ...current,
+          debate: { ...current.debate, best: { userId: comment.authorId, name: comment.authorName, commentId: comment.id, side: comment.side ?? null } },
+          ...owing(current, 'best', nowIso),
+        }));
     if (!saved) return noPost();
-    if (saved.debate?.best?.commentId === comment.id && !post.debate?.best) await payDebate(repository, saved);
+    if (saved.payoutsDue?.best === nowIso) await payOut(repository, saved, 'best');
     return json(200, { card: await cardFor(saved, repository, actor) });
   }
 
@@ -4533,11 +4545,12 @@ async function judge(request: HttpRequest, _context: InvocationContext) {
     const pick = guess.guesses.find((entry) => entry.userId === body.userId);
     if (!pick) return error(400, 'invalid_winner', 'Pick one of the guesses.');
     if (await crewOf(repository, guess.prize.storeId, pick.userId)) return error(400, 'invalid_winner', 'The shop\'s own people cannot win its prize.');
+    if (!(await mayWin(repository, guess.prize.storeId, [pick.userId], { phone: false })).size) return error(400, 'invalid_winner', 'They cannot be given this prize. Pick somebody else.');
     const winner = { userId: pick.userId, name: pick.name, amountMinor: pick.amountMinor };
     const saved = await repository.mutatePost(post.channelId, post.id, (current) =>
-      (!current.guess?.prize || current.guess.paidAt || current.guess.prize.judge !== 'store' ? null : { ...current, guess: { ...current.guess, winners: [winner], paidAt: nowIso } }));
+      (!current.guess?.prize || current.guess.paidAt || current.guess.prize.judge !== 'store' ? null : { ...current, guess: { ...current.guess, winners: [winner], paidAt: nowIso }, ...owing(current, 'guess', nowIso) }));
     if (!saved) return noPost();
-    if (saved.guess?.paidAt === nowIso) await payGuess(repository, saved);
+    if (saved.guess?.paidAt === nowIso) await payOut(repository, saved, 'guess');
     return json(200, { card: await cardFor(saved, repository, actor) });
   }
 

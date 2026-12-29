@@ -376,6 +376,13 @@ export function newRound(
   };
 }
 
+/**
+ * The notices a change to a dispute calls for, sent once it is saved. Several
+ * people opening a late dispute at once each work out the same change and one
+ * of them saves it; only that one tells anybody.
+ */
+export type Tell = () => Promise<void>;
+
 /** Hands the current round to another manager: an operator's choice, or the system's after the grace days. */
 export async function reassignRound(
   repository: Repo,
@@ -384,7 +391,7 @@ export async function reassignRound(
   by: 'admin' | 'system',
   /** Why the system moved it: the manager ran out of time, stopped being a manager, or works with one of the sides. */
   why: 'late' | 'gone' | 'tied' = 'late',
-): Promise<Dispute> {
+): Promise<Tell> {
   const settings = await marketSettings(repository);
   const round = currentRound(dispute)!;
   const now = new Date().toISOString();
@@ -408,20 +415,22 @@ export async function reassignRound(
     createdAt: now,
   }];
   dispute.updatedAt = now;
-  await notify(repository, [to.id], {
-    kind: 'dispute_assigned',
-    title: `You have a dispute to decide (round ${round.n})`,
-    body: dispute.reason.slice(0, 140),
-    link: `/dispute/${dispute.id}`,
-  });
-  // The two parties are talking to whoever holds the round: they need to know it changed hands.
-  await notify(repository, [dispute.raisedBy, dispute.againstUserId], {
-    kind: 'dispute_assigned',
-    title: `${round.managerName} is now the community manager on your dispute`,
-    body: dispute.reason.slice(0, 140),
-    link: `/dispute/${dispute.id}`,
-  });
-  return dispute;
+  const { n, managerName: name } = round;
+  return async () => {
+    await notify(repository, [to.id], {
+      kind: 'dispute_assigned',
+      title: `You have a dispute to decide (round ${n})`,
+      body: dispute.reason.slice(0, 140),
+      link: `/dispute/${dispute.id}`,
+    });
+    // The two parties are talking to whoever holds the round: they need to know it changed hands.
+    await notify(repository, [dispute.raisedBy, dispute.againstUserId], {
+      kind: 'dispute_assigned',
+      title: `${name} is now the community manager on your dispute`,
+      body: dispute.reason.slice(0, 140),
+      link: `/dispute/${dispute.id}`,
+    });
+  };
 }
 
 /**
@@ -455,6 +464,7 @@ const graceWords = (days: number) => (days <= 0 ? 'now' : days === 1 ? 'in a day
 export async function bringUpToDate(repository: Repo, dispute: Dispute, now = new Date()): Promise<Dispute> {
   if (isClosed(dispute)) return dispute;
   let changed = false;
+  const news: Tell[] = [];
 
   // Opened before disputes had rounds: give it its first one now, with the
   // system's choice. No fee - it was raised before there was one.
@@ -489,7 +499,7 @@ export async function bringUpToDate(repository: Repo, dispute: Dispute, now = ne
   if (round && (gone || tied || autoReassignDue(round, settings.reassignGraceDays, now))) {
     const next = await pickManagerFor(repository, dispute);
     if (next) {
-      await reassignRound(repository, dispute, next, 'system', gone ? 'gone' : tied ? 'tied' : 'late');
+      news.push(await reassignRound(repository, dispute, next, 'system', gone ? 'gone' : tied ? 'tied' : 'late'));
       changed = true;
     }
   }
@@ -525,18 +535,20 @@ export async function bringUpToDate(repository: Repo, dispute: Dispute, now = ne
   if (late && decisionOverdue(late, now) && !late.adminNotifiedAt) {
     late.adminNotifiedAt = now.toISOString();
     dispute.updatedAt = now.toISOString();
-    await notifyOperators(repository, {
+    news.push(() => notifyOperators(repository, {
       title: `${late.managerName} has not decided a dispute in time`,
       body: `Round ${late.n} was due ${indiaDate(late.decideBy)}. Reassign it, or it moves to another manager ${graceWords(settings.reassignGraceDays)}.`,
       kind: 'dispute',
       link: 'disputes',
-    });
+    }));
     changed = true;
   }
 
   try {
-    if (finalDue(dispute, now)) return await finalizeDecided(repository, dispute);
-    return changed ? await commit(repository, dispute) : dispute;
+    const saved = finalDue(dispute, now) ? await finalizeDecided(repository, dispute)
+      : changed ? await commit(repository, dispute) : dispute;
+    for (const tell of news) await tell();
+    return saved;
   } catch (error) {
     // Someone else brought it up to date first: theirs stands.
     if (error instanceof Busy) return (await repository.getDisputeById(dispute.id)) ?? dispute;
@@ -695,7 +707,7 @@ async function assignRelease(
   to: User,
   by: 'admin' | 'system' | null,
   now = new Date(),
-): Promise<void> {
+): Promise<Tell> {
   const settings = await marketSettings(repository);
   const previous = dispute.releaseDuty ?? null;
   dispute.releaseDuty = {
@@ -720,7 +732,7 @@ async function assignRelease(
     }];
   }
   dispute.updatedAt = now.toISOString();
-  await notify(repository, [to.id], {
+  return () => notify(repository, [to.id], {
     kind: 'dispute_assigned',
     title: 'The result is agreed - release the held payment',
     body: dispute.reason.slice(0, 140),
@@ -730,8 +742,10 @@ async function assignRelease(
 
 /** An operator hands a pending release to another manager. */
 export async function reassignRelease(repository: Repo, dispute: Dispute, to: User): Promise<Dispute> {
-  await assignRelease(repository, dispute, to, 'admin');
-  return commit(repository, dispute);
+  const tell = await assignRelease(repository, dispute, to, 'admin');
+  const saved = await commit(repository, dispute);
+  await tell();
+  return saved;
 }
 
 /**
@@ -749,6 +763,7 @@ export async function bringReleaseUpToDate(repository: Repo, dispute: Dispute, n
   if (!order || order.hold.state !== 'disputed' || order.hold.disputeId !== dispute.id) return dispute;
   const parties = [dispute.raisedBy, dispute.againstUserId];
   let changed = false;
+  const news: Tell[] = [];
 
   const settings = await marketSettings(repository);
   const duty = dispute.releaseDuty ?? null;
@@ -757,7 +772,7 @@ export async function bringReleaseUpToDate(repository: Repo, dispute: Dispute, n
     const holder = responsible ? await repository.getUserById(responsible) : null;
     const manager = isManager(holder) ? holder : await pickManager(repository, parties);
     if (!manager) return dispute;
-    await assignRelease(repository, dispute, manager, null, now);
+    news.push(await assignRelease(repository, dispute, manager, null, now));
     changed = true;
   } else {
     const due = inDays(settings.releaseDays, new Date(duty.assignedAt));
@@ -770,7 +785,7 @@ export async function bringReleaseUpToDate(repository: Repo, dispute: Dispute, n
     if (gone || releaseReassignDue(duty, settings.reassignGraceDays, now)) {
       const next = await pickManager(repository, [...parties, duty.managerId], { parties });
       if (next) {
-        await assignRelease(repository, dispute, next, 'system', now);
+        news.push(await assignRelease(repository, dispute, next, 'system', now));
         changed = true;
       }
     }
@@ -778,19 +793,21 @@ export async function bringReleaseUpToDate(repository: Repo, dispute: Dispute, n
     if (releaseOverdue(current, now) && !current.adminNotifiedAt) {
       current.adminNotifiedAt = now.toISOString();
       dispute.updatedAt = now.toISOString();
-      await notifyOperators(repository, {
+      news.push(() => notifyOperators(repository, {
         title: `${current.managerName} has not released a held payment in time`,
         body: `It was due ${indiaDate(current.dueBy)}. Reassign it, or it moves to another manager ${graceWords(settings.reassignGraceDays)}.`,
         kind: 'dispute',
         link: 'disputes',
-      });
+      }));
       changed = true;
     }
   }
 
   if (!changed) return dispute;
   try {
-    return await commit(repository, dispute);
+    const saved = await commit(repository, dispute);
+    for (const tell of news) await tell();
+    return saved;
   } catch (error) {
     if (error instanceof Busy) return (await repository.getDisputeById(dispute.id)) ?? dispute;
     throw error;
