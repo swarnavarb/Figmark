@@ -12,7 +12,7 @@ import { FREIGHT_MODE_LABELS, STORE_KINDS, isLive, laneLabel, liveOfferings, liv
 import {
   AGREED, ARRIVAL_MOVES, CHANNEL_MAX_CHARS, holdsTheirPiece, paidSoFar, REQUEST_MOVES, answerFor, batteryContentOf, batteryFits, batteryRuleOf,
   billFor, bookingForm, canJoinLot, checkAnswers, coverOntoBill, coverOwedMinor, coverToReturnMinor, estimate, followId, formOf, latestExpiry, planIsFree, quoteIsExpired, quoteIsUsable,
-  billQuote, quoteIsOpen, quoteNumber, quoteTerms, readWarehouses, requestActions, addressLine, deliveryOf, needsDelivery, withDelivery, shipsHome, pieceState, PIECE_HOLD_HOURS, PIECE_STATE_LABELS, requestDueMinor, requestLeftMinor, smallestPartMinor, requestIsOpen, requestNumber, parcelLotNumber, PARCEL_AUTO_DELIVER_DAYS, PARCEL_REMIND_AFTER_DAYS, parcelClosesAt, lotStageLabel, LOT_STAGES, statusLabel, storeKey, warehousesOf,
+  billQuote, quoteIsOpen, quoteNumber, quoteTerms, readWarehouses, requestActions, requestTotals, addressLine, deliveryOf, needsDelivery, withDelivery, shipsHome, pieceState, PIECE_HOLD_HOURS, PIECE_STATE_LABELS, requestDueMinor, requestLeftMinor, smallestPartMinor, requestIsOpen, requestNumber, parcelLotNumber, PARCEL_AUTO_DELIVER_DAYS, PARCEL_REMIND_AFTER_DAYS, parcelClosesAt, lotStageLabel, LOT_STAGES, statusLabel, storeKey, warehousesOf,
   type ChannelMessage, type CustomQuote, type Dimensions, type ItemRow, type LotParcel, type LotStage, type LotTrack, type LotUpdate, type ParcelLot, type ParcelLotView, type RequestAction, type ServiceRequest, type ServiceWorkDoc, type StoreFollow,
 } from '../../../shared/service-work.js';
 import { getAuthService } from '../auth/index.js';
@@ -364,7 +364,7 @@ async function listParcelLots(request: HttpRequest, _context: InvocationContext)
   if (found.kind !== 'forwarder') return error(404, 'not_found', 'Only freight forwarders have parcel lots.');
   const [lots, requests] = await Promise.all([
     found.repository.listServiceWork<ParcelLot>(found.key, 'parcel_lot'),
-    found.repository.listServiceWork<ServiceRequest>(found.key, 'request', 5_000),
+    found.repository.listServiceWork<ServiceRequest>(found.key, 'request'),
   ]);
   return json(200, { lots: lotViews(lots, requests) });
 }
@@ -402,7 +402,7 @@ async function changeParcelLots(request: HttpRequest, _context: InvocationContex
   if (lotId && lot.arrivedAt && (input?.stage !== undefined || remove.length > 0)) return error(409, 'lot_arrived', 'That lot has arrived: its parcels are now received and weighed one by one.');
 
   // The store's whole book, read once: it answers who is in the lot, and what the reply shows.
-  const book = new Map((await repository.listServiceWork<ServiceRequest>(key, 'request', 5_000)).map((row) => [row.id, row]));
+  const book = new Map((await repository.listServiceWork<ServiceRequest>(key, 'request')).map((row) => [row.id, row]));
   const rider = (id: string) => book.get(id) ?? null;
   /* Every change a parcel gets here, made in one write each: a parcel added
      and moved in the same press must not be written twice from two copies. */
@@ -566,6 +566,11 @@ async function requestFor(request: HttpRequest) {
   const openLink = doc.origin === 'link' && !doc.customerId && rights.length === 0;
   const side: 'store' | 'customer' | null = rights.includes('work') ? 'store' : (isCustomer || openLink) ? 'customer' : null;
   if (!side) return { refusal: error(404, 'not_found', 'No such request.') } as const;
+  // Taking an open link makes a new customer, so it is refused wherever a new one would be.
+  if (openLink) {
+    if (!isLive(found.store) || found.owner.suspended) return { refusal: error(404, 'not_found', 'This store is not taking work right now.') } as const;
+    if (await messagesBlocked(found.owner.id, user.id, repository)) return { refusal: blockedHere() } as const;
+  }
   return { refusal: null, user, repository, doc, side, ...found } as const;
 }
 
@@ -1135,11 +1140,28 @@ async function crewStore(request: HttpRequest) {
   return { refusal: null, user, repository, ...found } as const;
 }
 
-/** GET /api/service-stores/{kind}/{ownerId}/requests - every request, for the dashboard. */
+/** Finished requests sent to the dashboard at a time; everything still in hand is always sent. */
+const FINISHED_PAGE = 500;
+/** Newest first, and always in the same order. */
+const placeOf = (row: ServiceRequest) => `${row.createdAt}|${row.id}`;
+
+/**
+ * GET /api/service-stores/{kind}/{ownerId}/requests - for the dashboard:
+ * every request still in hand or owed a refund, and the newest finished ones.
+ * `rest` adds up the finished ones left out; `?before=<rest.next>` reads the
+ * next of those.
+ */
 async function storeRequests(request: HttpRequest, _context: InvocationContext) {
   const found = await crewStore(request);
   if (found.refusal) return found.refusal;
-  const rows = await found.repository.listServiceWork<ServiceRequest>(found.key, 'request');
+  const every = await found.repository.listServiceWork<ServiceRequest>(found.key, 'request');
+  const before = request.query.get('before');
+  const inHand = (row: ServiceRequest) => requestIsOpen(row) || refundToSend(row.refund);
+  const finished = every.filter((row) => !inHand(row) && (!before || placeOf(row) < before))
+    .sort((a, b) => (placeOf(a) < placeOf(b) ? 1 : -1));
+  const page = new Set(finished.slice(0, FINISHED_PAGE));
+  const rows = every.filter((row) => page.has(row) || (!before && inHand(row)));
+  const left = finished.slice(FINISHED_PAGE);
   const owed = [...new Set(rows.filter((row) => refundToSend(row.refund) && row.customerId).map((row) => row.customerId!))];
   const people = new Map((owed.length ? await found.repository.listUsersByIds(owed) : []).map((person) => [person.id, person]));
   return json(200, {
@@ -1147,6 +1169,7 @@ async function storeRequests(request: HttpRequest, _context: InvocationContext) 
       request: row, actions: requestActions(row, 'store'), due: requestDueMinor(row),
       refundTo: refundToSend(row.refund) ? people.get(row.customerId ?? '')?.reversalDetails ?? null : null,
     })),
+    rest: requestTotals(left, left.length > 0 ? placeOf(finished[FINISHED_PAGE - 1]!) : null),
     team: teamOf(found.owner, found.kind),
   });
 }
@@ -1408,7 +1431,7 @@ async function postChannel(request: HttpRequest, _context: InvocationContext) {
   };
   await repository.saveServiceWork(message);
   if (message.announcement) {
-    const followers = await repository.listServiceWork<StoreFollow>(key, 'follow', 500);
+    const followers = await repository.listServiceWork<StoreFollow>(key, 'follow');
     await notify(repository, followers.map((row) => row.userId), {
       kind: 'service_store', title: store.companyName, body: words.slice(0, 140),
       link: `/services/${kind}/${store.directorySlug}?tab=channel`,
@@ -1444,8 +1467,10 @@ async function follow(request: HttpRequest, _context: InvocationContext) {
   const user = await auth.requireAuth(request);
   const repository = await getRepository();
   const found = await storeAt(repository, request.params.kind, request.params.ownerId);
-  if (!found || !isLive(found.store)) return error(404, 'not_found', 'No such store.');
+  if (!found) return error(404, 'not_found', 'No such store.');
   const input = await body<{ follow?: boolean }>(request);
+  // Somebody already following can always stop, even once the store is out of sight.
+  if (input?.follow !== false && (!isLive(found.store) || found.owner.suspended)) return error(404, 'not_found', 'No such store.');
   const id = followId(user.id);
   if (input?.follow === false) {
     await repository.deleteServiceWork(found.key, id);

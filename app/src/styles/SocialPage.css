@@ -1,6 +1,6 @@
 /* Moved from styles.css: rules only this chunk's code can match. */
 .want__main { display: grid; gap: 3px; min-width: 0; }
-.want__title { font-weight: var(--w-semi); font-size: var(--t-sm); }
+.want__title { overflow-wrap: anywhere; font-weight: var(--w-semi); font-size: var(--t-sm); }
 .want__side { display: grid; gap: var(--s1); justify-items: end; flex: none; }
 .want__budget { font-size: var(--t-xs); font-weight: var(--w-semi); white-space: nowrap; }
 .alsome {
@@ -64,7 +64,7 @@
   box-shadow: 0 6px 18px rgba(0, 0, 0, 0.18);
 }
 .wanted__section { display: grid; gap: var(--s2); }
-.wanted__list { display: grid; gap: 10px; }
+.wanted__list { display: grid; grid-template-columns: minmax(0, 1fr); gap: 10px; }
 .wanted__cats::-webkit-scrollbar { display: none; }
 .wanted .wantcard::before {
   content: ''; position: absolute; left: 0; top: 14px; bottom: 14px; width: 3px; border-radius: 0 3px 3px 0;
@@ -91,8 +91,8 @@
 .forumcard--sea { --c1: 6, 182, 212; --c2: 124, 58, 237; }
 .forumcard .forumav { background: linear-gradient(135deg, rgb(var(--c1)), rgb(var(--c2))); }
 .forumcard__stats { color: var(--text-dim); font-size: var(--t-xs); }
-.forumcard__name { font-size: var(--t-md); font-weight: 800; letter-spacing: -0.01em; }
-.forumcard__desc { color: var(--text-dim); font-size: var(--t-sm); }
+.forumcard__name { overflow-wrap: anywhere; font-size: var(--t-md); font-weight: 800; letter-spacing: -0.01em; }
+.forumcard__desc { overflow-wrap: anywhere; color: var(--text-dim); font-size: var(--t-sm); }
 .forumcard__join.is-on { background: var(--surface-2); color: var(--text-dim); box-shadow: inset 0 0 0 1px var(--border-strong); }
 .peopleonly .followbtn { margin-left: auto; }
 .wanthero__kicker { font-size: var(--t-2xs); font-weight: 800; letter-spacing: 0.16em; text-transform: uppercase; }

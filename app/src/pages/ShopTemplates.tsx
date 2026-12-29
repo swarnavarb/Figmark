@@ -1,6 +1,7 @@
 import { confirmSentence } from '../components/Ask';
 import { useCallback, useEffect, useRef, useState, type FormEvent } from 'react';
 import { useNavigate, useSearchParams } from 'react-router-dom';
+import { LISTING_DESCRIPTION_MAX, QUICK_FILL_NAME_MAX } from '@shared/listing-text';
 import {
   CATEGORIES, canonicalCategory, conditionValueForTag, factsOf, pruneAttributes, specFor, type Attributes,
 } from '@shared/catalog';
@@ -271,7 +272,7 @@ function TemplateForm({ store, template, onCancel, onSaved }: {
       <h2 style={{ margin: 0 }}>{template ? 'Edit quick fill' : 'New quick fill'}</h2>
 
       <LBox icon="⚡" title="Name" hint="What you pick it by on a listing or a live drop. Buyers never see it.">
-        <input value={name} onChange={(e) => setName(e.target.value)} aria-label="Quick fill name"
+        <input value={name} onChange={(e) => setName(e.target.value)} aria-label="Quick fill name" maxLength={QUICK_FILL_NAME_MAX}
           placeholder="Marvel Legends, sealed" required />
       </LBox>
 
@@ -295,7 +296,7 @@ function TemplateForm({ store, template, onCancel, onSaved }: {
         <CategoryFields category={category} value={attributes} onChange={setAttributes} />
         <label className="field">
           <span>Description</span>
-          <textarea value={description} onChange={(e) => setDescription(e.target.value)} rows={3}
+          <textarea value={description} maxLength={LISTING_DESCRIPTION_MAX} onChange={(e) => setDescription(e.target.value)} rows={3}
             placeholder={'Original Marvel Legends figure.\nShips in a double box.'} />
         </label>
         <label className="field">

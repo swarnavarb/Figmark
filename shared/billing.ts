@@ -746,12 +746,13 @@ export function reconcileFeeBook(
     if (!seen.has(saleOf(id)) && !entry.reversedIn) takeOff(id);
   }
 
+  const liveById = new Map(live.map((line) => [line.id, line]));
   for (const [id, entry] of Object.entries(next)) {
     if (entry.line.via !== 'direct') continue;
     // Closed months read from the book, the open month from the sale.
     if (entry.month < current || id.includes('#') || entry.reversedIn) lines.push(entry.line);
     else if (!seen.has(id)) continue;
-    else lines.push(live.find((line) => line.id === id)!);
+    else lines.push(liveById.get(id)!);
     if (entry.reversedIn && entry.reversedAt) {
       lines.push({
         ...entry.line,

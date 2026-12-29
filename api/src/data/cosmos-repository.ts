@@ -1498,9 +1498,12 @@ export class CosmosRepository implements Repository {
     return resources;
   }
 
-  async listServiceWork<T extends ServiceWorkDoc>(storeId: string, type: T['type'], limit = 500): Promise<T[]> {
+  async listServiceWork<T extends ServiceWorkDoc>(storeId: string, type: T['type'], limit?: number): Promise<T[]> {
     const { resources } = await this.container('serviceWork')
-      .items.query<T>({
+      .items.query<T>(limit === undefined ? {
+        query: 'SELECT * FROM c WHERE c.type = @type ORDER BY c.createdAt DESC',
+        parameters: [{ name: '@type', value: type }],
+      } : {
         query: 'SELECT TOP @limit * FROM c WHERE c.type = @type ORDER BY c.createdAt DESC',
         parameters: [{ name: '@type', value: type }, { name: '@limit', value: limit }],
       }, { partitionKey: storeId })
@@ -1558,13 +1561,18 @@ export class CosmosRepository implements Repository {
 
   async listServiceRequestsAssignedTo(userId: string): Promise<ServiceRequest[]> {
     // Cross-partition, bounded by what one person is given.
-    const { resources } = await this.container('serviceWork')
-      .items.query<ServiceRequest>({
-        query: "SELECT TOP 100 * FROM c WHERE c.type = 'request' AND c.assigneeId = @id ORDER BY c.updatedAt DESC",
+    const container = this.container('serviceWork');
+    const [open, finished] = await Promise.all([
+      container.items.query<ServiceRequest>({
+        query: "SELECT * FROM c WHERE c.type = 'request' AND c.assigneeId = @id AND NOT ARRAY_CONTAINS(['delivered', 'declined', 'cancelled'], c.status) ORDER BY c.updatedAt DESC",
         parameters: [{ name: '@id', value: userId }],
-      })
-      .fetchAll();
-    return resources;
+      }).fetchAll(),
+      container.items.query<ServiceRequest>({
+        query: "SELECT TOP 100 * FROM c WHERE c.type = 'request' AND c.assigneeId = @id AND ARRAY_CONTAINS(['delivered', 'declined', 'cancelled'], c.status) ORDER BY c.updatedAt DESC",
+        parameters: [{ name: '@id', value: userId }],
+      }).fetchAll(),
+    ]);
+    return [...open.resources, ...finished.resources].sort((a, b) => b.updatedAt.localeCompare(a.updatedAt));
   }
 
   async listServiceQuotesFor(customerId: string): Promise<CustomQuote[]> {

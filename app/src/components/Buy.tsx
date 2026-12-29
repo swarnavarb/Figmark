@@ -1,3 +1,4 @@
+import { LISTING_DESCRIPTION_MAX, LISTING_TITLE_MAX } from '@shared/listing-text';
 import { MAX_SHIPPING_BANDS, shippingModeOf, type ShippingMode } from '@shared/shipping-bands';
 import { confirmSentence } from './Ask';
 import { useState, type FormEvent } from 'react';
@@ -726,12 +727,12 @@ export function EditListingDialog({ listing, onClose, onSaved }: {
         <LBox icon="🏷️" title="The item">
           <label className="field">
             <span>Title</span>
-            <input value={title} onChange={(e) => setTitle(e.target.value)} required />
+            <input value={title} maxLength={LISTING_TITLE_MAX} onChange={(e) => setTitle(e.target.value)} required />
             {bought && <span className="field__hint">Fix a typo or add a detail - it can&apos;t become a different item.</span>}
           </label>
           <label className="field">
             <span>Description</span>
-            <textarea rows={4} value={description} onChange={(e) => setDescription(e.target.value)}
+            <textarea rows={4} value={description} maxLength={LISTING_DESCRIPTION_MAX} onChange={(e) => setDescription(e.target.value)}
               placeholder="What it is, what's in the box, any marks or wear." />
           </label>
           {pieceMode !== 'each' && (

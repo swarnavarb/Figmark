@@ -5,7 +5,8 @@ import { cleanEta } from '../../../shared/delivery-eta.js';
 import { LOT_CLOSED_MESSAGE, inLot, isDirect, lotIsDone } from '../../../shared/fulfilment.js';
 import { canJoinLot, filedStatus, isPlaced } from '../../../shared/orders.js';
 import type { Order, StageEvent } from '../../../shared/models.js';
-import { coarseStage, currentStepOf, itemStepOn, laneFlags, lotRefOf, lotTag, normaliseSteps, routeOf, ticksOf } from '../../../shared/routes.js';
+import { QUICK_FILLS_MAX, QUICK_FILL_NAME_MAX, listingTextProblem } from '../../../shared/listing-text.js';
+import { coarseStage, currentStepOf, itemStepOn, laneFlags, lotRefOf, lotTag, readPreLot, routeOf, ticksOf } from '../../../shared/routes.js';
 import type { PostTemplate, TemplateTerms } from '../../../shared/templates.js';
 import { shippingBandsProblem } from '../../../shared/shipping-bands.js';
 import { cleanOffers } from '../../../shared/offers.js';
@@ -150,6 +151,14 @@ async function saveTemplate(request: HttpRequest, _context: InvocationContext) {
   const shopId = shop.shopId;
   const existing = body.id ? await repository.getTemplate(shopId, body.id) : null;
   if (body.id && !existing) return error(404, 'not_found', 'No such template.');
+  if (name.length > QUICK_FILL_NAME_MAX && name !== existing?.name) {
+    return error(400, 'invalid_template', `Keep the name to ${QUICK_FILL_NAME_MAX} characters or fewer.`);
+  }
+  const tooLong = listingTextProblem({ description: body.description }, existing);
+  if (tooLong) return error(400, 'invalid_template', tooLong);
+  if (!existing && (await repository.listTemplates(shopId)).length >= QUICK_FILLS_MAX) {
+    return error(409, 'too_many', `A shop can keep ${QUICK_FILLS_MAX} quick fills. Delete one you no longer use to add another.`);
+  }
 
   // The after-lot route is a pointer, not a copy: nothing is travelling it yet,
   // and the name is carried so the picker can say which one without a lookup.
@@ -162,7 +171,6 @@ async function saveTemplate(request: HttpRequest, _context: InvocationContext) {
     lotRouteName = route.name;
   }
 
-  const preSteps = normaliseSteps(body.preLotSteps ?? []);
   const now = new Date().toISOString();
   const category = canonicalCategory(body.category?.trim() || existing?.category) ?? '';
   /* The category's own answers, kept only where they are still options -
@@ -186,12 +194,8 @@ async function saveTemplate(request: HttpRequest, _context: InvocationContext) {
     condition,
     sourcing: body.sourcing === 'import' ? 'import' : 'in_hand',
     description: body.description?.trim() ?? existing?.description ?? '',
-    defaultLotId: body.defaultLotId ?? existing?.defaultLotId ?? null,
-    // Two steps or none: one step before the wall says nothing a status word
-    // would not, and the built-in pair is the sensible default.
-    preLotRoute: preSteps.length >= 2
-      ? { routeId: null, name: body.preLotName?.trim() || 'Before the lot', steps: preSteps }
-      : null,
+    defaultLotId: typeof body.defaultLotId === 'string' && body.defaultLotId ? body.defaultLotId.slice(0, 80) : existing?.defaultLotId ?? null,
+    preLotRoute: readPreLot(body.preLotSteps, body.preLotName),
     lotRouteId,
     lotRouteName,
     kind: body.kind === 'power' ? 'power' : existing?.kind ?? 'post',

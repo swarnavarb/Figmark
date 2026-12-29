@@ -1,3 +1,4 @@
+import { LISTING_DESCRIPTION_MAX, LISTING_TITLE_MAX } from '@shared/listing-text';
 import { LOCK_AFTER_SALE_NOTE } from '@shared/listing-lock';
 import { FeeHint } from '../components/Billing';
 import { ServiceNudge } from '../components/ServiceCards';
@@ -1135,7 +1136,7 @@ function SellForm({ serverDraft, draftMissing }: {
               : <span className="lbox__hint">Add photos once you are verified - the rest of the draft is kept.</span>}
             <label className="field">
               <span>Title</span>
-              <input id="sell-title" value={title} onChange={(e) => setTitle(e.target.value)}
+              <input id="sell-title" value={title} maxLength={LISTING_TITLE_MAX} onChange={(e) => setTitle(e.target.value)}
                 placeholder={separately ? 'Marvel Legends lot - pick what you want' : asLot ? 'Marvel Legends lot of 12' : 'e.g. Hot Toys Terminator 1/6, or Funko Pop Groot x3'} aria-invalid={triedPublish && title.trim().length <= 2 ? true : undefined} />
             </label>
             {verified && !deal && !preOrderMode && (
@@ -1217,7 +1218,7 @@ function SellForm({ serverDraft, draftMissing }: {
             </div>
             <label className="field">
               <span>Description</span>
-              <textarea id="sell-desc" value={description} onChange={(e) => setDescription(e.target.value)} rows={3}
+              <textarea id="sell-desc" value={description} maxLength={LISTING_DESCRIPTION_MAX} onChange={(e) => setDescription(e.target.value)} rows={3}
                 placeholder="What's in the box, any marks or wear, how it ships…" />
             </label>
             {/* Chips, not a comma-typed line: each tag is one thing to add or

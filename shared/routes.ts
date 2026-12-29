@@ -1114,6 +1114,34 @@ const LOT_LETTERS = 'ABCDEFGHJKLMNPQRSTUVWXYZ';
 /** The longest a lot's name may be: short enough to sit on a lot card whole. */
 export const LOT_NAME_MAX = 12;
 
+/* Longest words a person can store on a route or a lot's timeline. Every
+   lot carries a copy of its route and its whole history in one document,
+   and each note goes out as a push notice, so none of it is left unbounded. */
+export const ROUTE_NAME_MAX = 80;
+export const ROUTE_STEPS_MAX = 40;
+export const STEP_NAME_MAX = 120;
+export const STEP_TEXT_MAX = 500;
+
+/**
+ * The before-lot ladder a quick fill or a new listing was sent with, its words
+ * cut to length. Two steps or none: one step before the wall says nothing.
+ */
+export function readPreLot(steps: unknown, name: unknown): { routeId: null; name: string; steps: RouteStep[] } | null {
+  const cut = (value: unknown, max: number) => (typeof value === 'string' ? value.trim().slice(0, max) : '');
+  const read = normaliseSteps((Array.isArray(steps) ? steps : []).slice(0, ROUTE_STEPS_MAX)
+    .filter((step): step is Partial<RouteStep> => Boolean(step) && typeof step === 'object')
+    .map((step) => ({
+      ...step,
+      id: cut(step.id, 60),
+      name: cut(step.name, STEP_NAME_MAX),
+      description: cut(step.description, STEP_TEXT_MAX),
+      waitMessage: cut(step.waitMessage, STEP_TEXT_MAX) || undefined,
+      stageId: cut(step.stageId, 60) || undefined,
+      stageName: cut(step.stageName, STEP_NAME_MAX) || undefined,
+    })));
+  return read.length >= 2 ? { routeId: null, name: cut(name, ROUTE_NAME_MAX) || 'Before the lot', steps: read } : null;
+}
+
 export function lotTag(name: string | null | undefined, lotNumber?: string | null): string {
   const said = name?.trim() ?? '';
   if (/^lot\b/i.test(said)) return said;

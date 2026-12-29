@@ -80,7 +80,7 @@
   margin: 0 calc(-1 * var(--page-pad)) var(--s3); padding: var(--s2) var(--page-pad);
   background: var(--bg);
 }
-.chstrip .chtabs { margin: 0; flex: 0 0 auto; }
+.chstrip .chtabs { margin: 0; flex: 0 1 auto; min-width: 0; }
 .chstrip .chpin { position: static; flex: 1; min-width: 0; margin: 0; padding: 6px 10px; }
 .chstrip--pin .chtabs__tab { padding: var(--s2); }
 .chtabs__tab > span { white-space: nowrap; }

@@ -102,7 +102,7 @@ export async function accountHolds(repository: Repo, id: string, now = Date.now(
     repository.listOrdersForSeller(id),
     repository.listServiceRequestsBy(id),
     repository.listOrdersCommissionedFrom(id),
-    ...kinds.map((kind) => repository.listServiceWork<ServiceRequest>(storeKey(kind, id), 'request', 10_000)),
+    ...kinds.map((kind) => repository.listServiceWork<ServiceRequest>(storeKey(kind, id), 'request')),
   ]);
   const requests = books.flat();
   const owes: string[] = [];
