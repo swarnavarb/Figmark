@@ -1,3 +1,4 @@
+import { soldForMinor } from '../../../shared/service-stores.js';
 import { app, type HttpRequest, type InvocationContext } from '@azure/functions';
 import { isPersonFollow, reviewSide } from '../../../shared/storefront.js';
 import type { Dispute, QuestState, User } from '../../../shared/models.js';
@@ -79,7 +80,7 @@ export async function factsFor(repository: Repo, user: User): Promise<QuestFacts
       return {
         createdAt: at,
         status: order.status,
-        totalMinor: order.unitPriceMinor * order.quantity,
+        totalMinor: soldForMinor(order),
         preOrder: preOrder.has(order.listingId),
         sellerId: order.sellerId,
         completedAt: order.completedAt ?? null,

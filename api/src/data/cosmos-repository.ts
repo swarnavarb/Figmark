@@ -2037,7 +2037,9 @@ export class CosmosRepository implements Repository {
         query:
           'SELECT c.id, c.lotId, c.sellerId, c.buyerId, c.listingId, c.status, c.paymentStatus, c.hold, c.completedAt,'
           + ' c.protection, c.credits, c.accepted, c.paymentClaim, c.reversal, c.payments, c.detailsCheck,'
-          + ' c.placedAt, c.receivedAt, c.createdAt, c.updatedAt, c.quantity, c.unitPriceMinor, c.currency, c.checkpoints'
+          + ' c.placedAt, c.receivedAt, c.createdAt, c.updatedAt, c.quantity, c.unitPriceMinor, c.currency,'
+          + ' c.checkpoints, c.closure, c.offerDiscountMinor, c.loyaltyOffMinor, c.shippingMinor, c.shippingLater,'
+          + ' c.shippingDueAt, c.addOns'
           + ' FROM c WHERE c.sellerId = @sellerId',
         parameters: [{ name: '@sellerId', value: sellerId }],
       })
@@ -2046,14 +2048,14 @@ export class CosmosRepository implements Repository {
   }
 
   async listOrderPlaces(sellerId: string | null, sinceIso: string): Promise<OrderPlaceFacts[]> {
-    // Seven small fields per order, not the timelines: cheap even across every shop.
+    // A few small fields per order, not the timelines: cheap even across every shop.
     const spec = sellerId === null
       ? {
-        query: 'SELECT c.id, c.sellerId, c.status, c.quantity, c.unitPriceMinor, c.placedAt, c.shipTo FROM c WHERE c.placedAt >= @since',
+        query: 'SELECT c.id, c.sellerId, c.status, c.quantity, c.unitPriceMinor, c.offerDiscountMinor, c.loyaltyOffMinor, c.placedAt, c.shipTo FROM c WHERE c.placedAt >= @since',
         parameters: [{ name: '@since', value: sinceIso }],
       }
       : {
-        query: 'SELECT c.id, c.sellerId, c.status, c.quantity, c.unitPriceMinor, c.placedAt, c.shipTo FROM c WHERE c.sellerId = @sellerId AND c.placedAt >= @since',
+        query: 'SELECT c.id, c.sellerId, c.status, c.quantity, c.unitPriceMinor, c.offerDiscountMinor, c.loyaltyOffMinor, c.placedAt, c.shipTo FROM c WHERE c.sellerId = @sellerId AND c.placedAt >= @since',
         parameters: [{ name: '@sellerId', value: sellerId }, { name: '@since', value: sinceIso }],
       };
     const { resources } = await this.container('orders').items.query<OrderPlaceFacts>(spec).fetchAll();

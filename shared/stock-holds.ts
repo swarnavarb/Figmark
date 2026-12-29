@@ -94,6 +94,11 @@ export function priceHeld(order: Pick<Order, 'placedAt' | 'priceHeldUntil'>, now
   return order.placedAt === null && Boolean(order.priceHeldUntil && Date.parse(order.priceHeldUntil) > now);
 }
 
+/** Whether this checkout's buyer may still say they paid at the price they were told: the time to pay, and the grace after it. */
+export function priceKept(order: Pick<Order, 'placedAt' | 'priceHeldUntil'>, now = Date.now()): boolean {
+  return order.placedAt === null && Boolean(order.priceHeldUntil && Date.parse(order.priceHeldUntil) + PRICE_GRACE_MINUTES * 60_000 > now);
+}
+
 /** Keeps the price through a claim made just after the time ran out. Does not save. */
 export function keepPriceForClaim(order: Pick<Order, 'placedAt' | 'priceHeldUntil'>, now = Date.now()): void {
   if (order.placedAt !== null || !order.priceHeldUntil || priceHeld(order, now)) return;

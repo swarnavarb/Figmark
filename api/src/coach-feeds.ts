@@ -1,3 +1,4 @@
+import { soldForMinor } from '../../shared/service-stores.js';
 import type { Listing, Order, Post, User } from '../../shared/models.js';
 import type { ListingDraft } from '../../shared/templates.js';
 import type {
@@ -62,7 +63,7 @@ export interface FeedInput {
   /** Full orders, when this person may see the order book; otherwise none. */
   orders: Order[];
   /** Placed, not cancelled, accepted: what counts as a sale. */
-  sold: Pick<Order, 'id' | 'listingId' | 'quantity' | 'unitPriceMinor' | 'createdAt' | 'placedAt'>[];
+  sold: Pick<Order, 'id' | 'listingId' | 'quantity' | 'unitPriceMinor' | 'offerDiscountMinor' | 'loyaltyOffMinor' | 'createdAt' | 'placedAt'>[];
   item: (listing: Listing) => CoachItem;
   slow: CoachItem[];
 }
@@ -412,7 +413,7 @@ export async function coachFeeds(input: FeedInput): Promise<Feeds> {
 
   /* This week against last week. */
   {
-    const value = (order: FeedInput['sold'][number]) => order.quantity * order.unitPriceMinor;
+    const value = (order: FeedInput['sold'][number]) => soldForMinor(order);
     const at = (order: FeedInput['sold'][number]) => order.placedAt ?? order.createdAt;
     const thisWeek = sold.filter((order) => at(order) >= weekAgo);
     const lastWeek = sold.filter((order) => at(order) >= twoWeeksAgo && at(order) < weekAgo);
@@ -529,7 +530,7 @@ async function moreFeeds(input: FeedInput, people: { nameOf: (id: string) => str
       const ship = steps.filter((step) => /ship|courier|deliver|post/i.test(step.label)).reduce((sum, step) => sum + step.amountMinor, 0);
       if (ship > 0) { known = true; cost += ship * order.quantity; }
     }
-    const total = recentOrders.reduce((sum, order) => sum + order.quantity * order.unitPriceMinor, 0);
+    const total = recentOrders.reduce((sum, order) => sum + soldForMinor(order), 0);
     out.shipping = {
       freeOrders30: free.length,
       costMinor30: known ? cost : null,

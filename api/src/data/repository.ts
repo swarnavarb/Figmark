@@ -100,11 +100,14 @@ export const ORDER_FIGURE_FIELDS = [
   'id', 'lotId', 'sellerId', 'buyerId', 'listingId', 'status', 'paymentStatus', 'hold', 'completedAt',
   'protection', 'credits', 'accepted', 'paymentClaim', 'reversal', 'payments', 'detailsCheck',
   'placedAt', 'receivedAt', 'createdAt', 'updatedAt', 'quantity', 'unitPriceMinor', 'currency', 'checkpoints',
-  'closure',
+  'closure', 'offerDiscountMinor', 'loyaltyOffMinor', 'shippingMinor', 'shippingLater', 'shippingDueAt', 'addOns',
 ] as const;
 export type OrderFigures = Pick<Order, (typeof ORDER_FIGURE_FIELDS)[number]>;
 /** What `listOrderPlaces` reads of each order. */
-export type OrderPlaceFacts = Pick<Order, 'id' | 'sellerId' | 'status' | 'quantity' | 'unitPriceMinor' | 'placedAt' | 'shipTo'>;
+export const ORDER_PLACE_FIELDS = [
+  'id', 'sellerId', 'status', 'quantity', 'unitPriceMinor', 'offerDiscountMinor', 'loyaltyOffMinor', 'placedAt', 'shipTo',
+] as const;
+export type OrderPlaceFacts = Pick<Order, (typeof ORDER_PLACE_FIELDS)[number]>;
 
 /**
  * Which slice of a feed to read. Posts sort newest first, ties by id

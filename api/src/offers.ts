@@ -1,5 +1,5 @@
 import { priceHeld } from '../../shared/stock-holds.js';
-import { priceBasket, earlyBirdOpen, offerPerk } from '../../shared/offers.js';
+import { TIMED_OFFER_KINDS, priceBasket, earlyBirdOpen, limitedOffers, offerPerk } from '../../shared/offers.js';
 import type { LinePricing, OfferLine, ListingOffer } from '../../shared/offers.js';
 import type { Listing, Order, PreOrder } from '../../shared/models.js';
 import { deliveredAtOf } from '../../shared/delivery-eta.js';
@@ -9,6 +9,7 @@ import { inRound } from '../../shared/preorder.js';
 import { hasAdvance, orderMoney, rupees } from '../../shared/payments.js';
 import { orderTotalMinor, shippingNotYetDueMinor } from '../../shared/service-stores.js';
 import type { getRepository } from './data/index.js';
+import { cameFirst, heldOnItem, placedOnItem } from './offer-claims.js';
 import { notify, orderNames } from './functions/notify.js';
 import { choiceLink, choiceMessage, isOfferChoice, orderMessage, settlePriceChange } from './offer-refund.js';
 
@@ -41,28 +42,39 @@ export function snapshotFromListing(order: Order, listing: Listing): void {
 }
 
 /**
- * Settles the offers that depend on the moment of ordering, once.
+ * The offers this checkout earns by when it is placed and what came before it,
+ * as of now. Null when the item has none.
  *
- * Early-bird is earned by being early - the first N, or before a date - and
- * kept for the order, so a later cancellation by someone else cannot take it
- * back. Called when the checkout is made.
+ * Early-bird is earned by being early - the first N, or before a date - and a
+ * first order by nothing coming before it. Neither is promised by pressing
+ * Buy: a checkout earns them while it is open, and what it is placed with is
+ * kept, so a later cancellation by somebody else cannot take it back. Until
+ * then they come and go with the spots, the date and the buyer's other orders.
  */
-export async function lockTimedOffers(repository: Repo, order: Order, listing: Listing): Promise<void> {
-  const timed = (listing.offers ?? []).filter((offer) => ['early_bird', 'first_order', 'repeat_buyer'].includes(offer.kind));
-  if (timed.length === 0) return;
-  const before = (await repository.listOrdersForListing(listing.id))
+async function timedOffersNow(
+  repository: Repo, order: Order, listing: Listing, buyersOrders: readonly Order[],
+): Promise<string[] | null> {
+  const timed = (listing.offers ?? []).filter((offer) => TIMED_OFFER_KINDS.has(offer.kind));
+  if (timed.length === 0) return null;
+  let before = 0;
+  if (limitedOffers(timed).length > 0) {
     // A reopened pre-order's early birds are this run's first, not the listing's.
-    .filter((other) => other.id !== order.id && !isStopped(other.status) && other.placedAt !== null
-      && inRound(listing.preOrder, other.placedAt ?? other.createdAt)).length;
-  const theirs = (await repository.listOrdersForBuyer(order.buyerId))
-    .filter((other) => other.sellerId === order.sellerId && other.id !== order.id && !isStopped(other.status));
-  const repeat = theirs.some((other) => other.trustCountedAt);
-  // A first order is one nothing came before: any order already placed with
-  // the shop - a pre-order still waiting included - means this is not it.
-  const ordered = theirs.some((other) => other.placedAt !== null);
-  order.lockedOfferIds = timed
+    const [placed, held] = await Promise.all([placedOnItem(repository, listing, order.id), heldOnItem(repository, listing, order.id)]);
+    before = new Set([...placed.map((other) => other.id), ...held]).size;
+  }
+  const theirs = buyersOrders.filter((other) => other.sellerId === order.sellerId && other.id !== order.id);
+  const repeat = theirs.some((other) => other.trustCountedAt && !isStopped(other.status));
+  // Any order already placed with the shop - a pre-order still waiting included - means this is not the first.
+  const ordered = theirs.some(cameFirst);
+  return timed
     .filter((offer) => offer.kind === 'early_bird' ? earlyBirdOpen(offer, before) : offer.kind === 'repeat_buyer' ? repeat : !ordered)
     .map((offer) => offer.id);
+}
+
+/** Sets the timed offers a new checkout starts with. */
+export async function lockTimedOffers(repository: Repo, order: Order, listing: Listing): Promise<void> {
+  const earned = await timedOffersNow(repository, order, listing, await repository.listOrdersForBuyer(order.buyerId));
+  if (earned) order.lockedOfferIds = earned;
 }
 
 function lineOf(order: Order, listing: Listing | null, groupFilled: boolean, groupBooked = 0): OfferLine {
@@ -111,13 +123,18 @@ function groupFor(preOrder: PreOrder | null | undefined, order: Order): { filled
   return { filled: true, booked: preOrder.pastRuns?.find((run) => at < run.until)?.filledCount ?? preOrder.fillThreshold };
 }
 
-/** What a buyer's basket from one shop would cost, order by order. Does not save. */
+/**
+ * What a buyer's basket from one shop would cost, order by order. Does not save.
+ *
+ * `timed` is the timed offers each checkout earns right now, for the caller to
+ * keep; `gone` are offers one of them has just missed the last of.
+ */
 export async function priceBuyerBasket(
   repository: Repo,
   sellerId: string,
   buyerId: string,
-  options: { without?: string; include?: Order[] } = {},
-): Promise<{ orders: Order[]; pricing: Map<string, LinePricing> }> {
+  options: { without?: string; include?: Order[]; gone?: { orderId: string; offers: ReadonlySet<string> } } = {},
+): Promise<{ orders: Order[]; pricing: Map<string, LinePricing>; timed: Map<string, string[]> }> {
   const mine = (await repository.listOrdersForBuyer(buyerId)).filter((order) => order.sellerId === sellerId);
   const byId = new Map(mine.map((order) => [order.id, order]));
   for (const extra of options.include ?? []) byId.set(extra.id, extra);
@@ -125,19 +142,19 @@ export async function priceBuyerBasket(
 
   const listings = new Map((await repository.listListingsByIds(orders.map((order) => order.listingId))).map((listing) => [listing.id, listing]));
   const repeatBuyer = mine.some((order) => order.trustCountedAt && !isStopped(order.status));
+  const timed = new Map<string, string[]>();
+  for (const order of orders) {
+    const listing = listings.get(order.listingId);
+    // Placed, or told what to send: what it was bought under is kept.
+    if (!listing || order.placedAt !== null || priceHeld(order) || isStopped(order.status)) continue;
+    const earned = await timedOffersNow(repository, order, listing, orders);
+    if (earned) timed.set(order.id, options.gone?.orderId === order.id ? earned.filter((id) => !options.gone!.offers.has(id)) : earned);
+  }
   const lines = orders.map((order) => {
     const listing = listings.get(order.listingId) ?? null;
     const { filled, booked } = groupFor(listing?.preOrder, order);
     const line = lineOf(order, listing, filled, booked);
-    // A checkout's first-order offer was settled when it opened. Another order
-    // placed since then makes it no longer the first, so it loses it; once
-    // placed, what it was bought under is kept.
-    if (order.placedAt === null && line.lockedOfferIds?.length
-      && mine.some((other) => other.id !== order.id && other.placedAt !== null && !isStopped(other.status))) {
-      const firsts = new Set(line.offers.filter((offer) => offer.kind === 'first_order').map((offer) => offer.id));
-      line.lockedOfferIds = line.lockedOfferIds.filter((offerId) => !firsts.has(offerId));
-    }
-    return line;
+    return timed.has(order.id) ? { ...line, lockedOfferIds: timed.get(order.id)! } : line;
   });
   // Only what the buyer has gone ahead with counts towards an offer. An item
   // left in the cart is no purchase: it must not make one that was paid for
@@ -157,7 +174,7 @@ export async function priceBuyerBasket(
       });
     }
   }
-  return { orders, pricing };
+  return { orders, pricing, timed };
 }
 
 /** Whether this order's shipping was charged when it could be sent, and the buyer has paid it or says so. */
@@ -185,9 +202,9 @@ export async function repriceBasket(
   sellerId: string,
   buyerId: string,
   cause: RepriceCause,
-  options: { include?: Order[]; quiet?: boolean; actorId?: string } = {},
+  options: { include?: Order[]; quiet?: boolean; actorId?: string; gone?: { orderId: string; offers: ReadonlySet<string> } } = {},
 ): Promise<Order[]> {
-  const { orders, pricing } = await priceBuyerBasket(repository, sellerId, buyerId, { include: options.include });
+  const { orders, pricing, timed } = await priceBuyerBasket(repository, sellerId, buyerId, { include: options.include, gone: options.gone });
   const changed: Order[] = [];
 
   const live = new Map((await repository.listListingsByIds(
@@ -203,6 +220,8 @@ export async function repriceBasket(
     // Checkouts follow their item's shipping and offers as well as their basket.
     const listing = unplaced ? live.get(order.listingId) ?? null : null;
     if (unplaced && listing && !priceHeld(order)) snapshotFromListing(order, listing);
+    // What it is placed with is what it earns now, and is kept from then on.
+    if (timed.has(order.id)) order.lockedOfferIds = timed.get(order.id)!;
     if (!moved && !unplaced) continue;
     if (!moved && JSON.stringify(order.appliedOffers ?? []) === JSON.stringify(next.applied)) continue;
 

@@ -1,3 +1,4 @@
+import { valueOf } from '../../../shared/customers.js';
 import { indiaMonth } from '../../../shared/india-time.js';
 import { lotNo } from '../../../shared/routes.js';
 import { app, type HttpRequest, type InvocationContext } from '@azure/functions';
@@ -49,7 +50,6 @@ const GONE: ReadonlySet<OrderStatus> = new Set<OrderStatus>([
 const isSale = (order: Order) => !GONE.has(order.status) && countsAsSale(order);
 
 const placedAt = (order: Order) => order.placedAt ?? order.createdAt;
-const valueOf = (order: Order) => order.quantity * order.unitPriceMinor;
 const percent = (part: number, whole: number) => (whole > 0 ? Math.round((part / whole) * 100) : null);
 
 async function open(request: HttpRequest) {

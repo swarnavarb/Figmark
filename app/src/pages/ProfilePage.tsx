@@ -4,6 +4,7 @@ import { useCallback, useEffect, useRef, useState, type FormEvent } from 'react'
 import { Link, Navigate, useLocation, useNavigate, useSearchParams } from 'react-router-dom';
 import { labelFor } from '@shared/fulfilment';
 import { actionsFor } from '@shared/orders';
+import { orderTotalMinor } from '@shared/service-stores';
 import { checkUsername, suggestUsername, USERNAME_PROBLEMS } from '@shared/handles';
 import { RestrictDialog } from '../components/RestrictDialog';
 import { BAN_SCOPE_LABELS, isFullBan } from '@shared/shop-bans';
@@ -443,7 +444,7 @@ export function ProfilePage() {
                       </Link>
                     </td>
                     <td>{order.quantity}</td>
-                    <td>{formatMoney(order.unitPriceMinor * order.quantity, order.currency)}</td>
+                    <td>{formatMoney(orderTotalMinor(order), order.currency)}</td>
                     <td><span className="badge">{labelFor(order.stage)}</span></td>
                     <td>
                       <span className={`badge badge--${order.paymentStatus === 'paid' ? 'ok' : 'warn'}`}>

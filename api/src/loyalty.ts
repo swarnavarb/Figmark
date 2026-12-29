@@ -8,9 +8,12 @@ import type { Order, User } from '../../shared/models.js';
 import { appliedPerks, offerPerk, type Perk } from '../../shared/offers.js';
 import { isStopped } from '../../shared/orders.js';
 import { rupees } from '../../shared/payments.js';
+import { soldForMinor } from '../../shared/service-stores.js';
+import { priceKept } from '../../shared/stock-holds.js';
 import { creditExpiry, type StoreCredit } from '../../shared/play.js';
 import type { getRepository } from './data/index.js';
 import { loadPricing } from './billing.js';
+import { addChunked, changeChunked, readChunked, type ChunkedList } from './chunked.js';
 import { notify } from './functions/notify.js';
 
 /**
@@ -49,23 +52,21 @@ export async function saveCards(repository: Repo, ownerId: string, change: (card
   return next;
 }
 
-export async function loadIssued(repository: Repo, ownerId: string): Promise<IssuedReward[]> {
-  const saved = await repository.getSiteContent(`${ISSUED}${ownerId}`);
-  const rewards = (saved?.data as { rewards?: IssuedReward[] } | undefined)?.rewards;
-  return Array.isArray(rewards) ? rewards : [];
-}
+const sameReward = (a: IssuedReward, b: IssuedReward) => a.buyerId === b.buyerId && a.cardId === b.cardId && a.round === b.round && a.stamp === b.stamp;
 
-export async function changeIssued(
-  repository: Repo, ownerId: string, change: (rewards: IssuedReward[]) => IssuedReward[],
-): Promise<IssuedReward[]> {
-  let next: IssuedReward[] = [];
-  await repository.mutateSiteContent(`${ISSUED}${ownerId}`, (current) => {
-    const at = new Date().toISOString();
-    next = change(((current?.data as { rewards?: IssuedReward[] } | undefined)?.rewards) ?? []);
-    return { id: `${ISSUED}${ownerId}`, data: { rewards: next }, updatedBy: 'system', createdAt: current?.createdAt ?? at, updatedAt: at };
-  });
-  return next;
-}
+/** A busy shop gives thousands: kept over as many documents as they need (see `chunked.ts`). */
+const REWARDS: ChunkedList<IssuedReward> = {
+  read: (data) => (Array.isArray(data?.rewards) ? data.rewards as IssuedReward[] : []),
+  write: (rewards) => ({ rewards }),
+  same: sameReward,
+};
+
+export const loadIssued = (repository: Repo, ownerId: string): Promise<IssuedReward[]> =>
+  readChunked(repository, `${ISSUED}${ownerId}`, REWARDS);
+
+/** Changes rewards already given, and says which this call did. */
+export const changeIssued = (repository: Repo, ownerId: string, change: (reward: IssuedReward) => IssuedReward): Promise<IssuedReward[]> =>
+  changeChunked(repository, `${ISSUED}${ownerId}`, REWARDS, change);
 
 /** Whether this shop's cards stamp right now: loyalty switched on, and the shop has Pro (when loyalty is a Pro tool). */
 export async function cardsLive(repository: Repo, owner: User | null): Promise<boolean> {
@@ -84,12 +85,13 @@ const orderValue = (order: Pick<Order, 'quantity' | 'unitPriceMinor'>) => order.
 
 /**
  * Rewards already taken off a placed order's price at checkout, by id, with
- * the order that took each. A cancelled order gives its reward back.
+ * the order that took each. A cancelled order gives its reward back. With
+ * `paying`, those on a checkout whose buyer has been told what to send too.
  */
-function claimsOf(orders: readonly Order[], except?: string): Map<string, { order: Order; applied: LoyaltyApplied }> {
+function claimsOf(orders: readonly Order[], paying = false): Map<string, { order: Order; applied: LoyaltyApplied }> {
   const out = new Map<string, { order: Order; applied: LoyaltyApplied }>();
   for (const order of orders) {
-    if (order.id === except || order.placedAt === null || isStopped(order.status)) continue;
+    if ((order.placedAt === null && !(paying && priceKept(order))) || isStopped(order.status)) continue;
     for (const applied of order.loyaltyApplied ?? []) out.set(applied.rewardId, { order, applied });
   }
   return out;
@@ -138,7 +140,7 @@ export async function syncLoyalty(
         if (issued.some((entry) => isReward(entry, buyerId, card.id, round, stamp))) continue;
         const credit = REWARD_META[reward.kind].credit;
         const valueMinor = reward.kind === 'cashback_flat' ? reward.amountMinor ?? 0
-          : reward.kind === 'cashback_percent' ? percentReward(reward, orderValue(order)) : 0;
+          : reward.kind === 'cashback_percent' ? percentReward(reward, soldForMinor(order)) : 0;
         fresh.push({
           id: issuedId(id, buyerId), cardId: card.id, cardName: card.name, ownerId, shopName, buyerId, buyerName: buyer.displayName,
           round, stamp, reward, orderId: order.id, itemName: order.itemName, at: new Date().toISOString(),
@@ -158,11 +160,8 @@ export async function syncLoyalty(
   let all = issued;
   if (fresh.length) {
     // Checked again inside the write, so two looks at once pay once.
-    let added: IssuedReward[] = [];
-    all = await changeIssued(repository, ownerId, (current) => {
-      added = fresh.filter((entry) => !current.some((had) => isReward(had, buyerId, entry.cardId, entry.round, entry.stamp)));
-      return [...current, ...added];
-    });
+    const added = await addChunked(repository, `${ISSUED}${ownerId}`, REWARDS, fresh);
+    all = await loadIssued(repository, ownerId);
     const cash = added.filter((entry) => entry.status === 'credited' && entry.valueMinor > 0);
     if (cash.length) {
       await changeUser(repository, buyerId, (person) => {
@@ -256,15 +255,18 @@ export interface CheckoutReward {
 /**
  * What loyalty rewards an order at checkout would bring, worked out as if the
  * buyer's other orders on their way arrive first and this one after them.
- * Null when the shop runs no live card.
+ * `gone` are rewards another order has just taken. Null when the shop runs no
+ * live card.
  */
-export async function checkoutLoyalty(repository: Repo, order: Order): Promise<(CheckoutReward & { id: string })[] | null> {
+export async function checkoutLoyalty(
+  repository: Repo, order: Order, gone?: ReadonlySet<string>,
+): Promise<(CheckoutReward & { id: string })[] | null> {
   const cards = (await loadCards(repository, order.sellerId)).filter((card) => card.active);
   if (cards.length === 0) return null;
   const owner = await repository.getUserById(order.sellerId);
   if (!(await cardsLive(repository, owner))) return null;
   const mine = (await repository.listOrdersForBuyer(order.buyerId)).filter((other) => other.sellerId === order.sellerId && other.id !== order.id);
-  const claimed = new Set(claimsOf(mine).keys());
+  const claimed = new Set([...claimsOf(mine, true).keys(), ...(gone ?? [])]);
   const base = Date.now();
   const coming = mine
     .filter((other) => other.status !== 'delivered' && !isStopped(other.status) && other.placedAt !== null)
@@ -321,6 +323,6 @@ export function applyLoyaltyOff(order: Order, rows: readonly (CheckoutReward & {
 }
 
 /** Works out a checkout's loyalty money off again, as it stands now. */
-export async function refreshLoyaltyOff(repository: Repo, order: Order): Promise<boolean> {
-  return applyLoyaltyOff(order, await checkoutLoyalty(repository, order).catch(() => null));
+export async function refreshLoyaltyOff(repository: Repo, order: Order, gone?: ReadonlySet<string>): Promise<boolean> {
+  return applyLoyaltyOff(order, await checkoutLoyalty(repository, order, gone).catch(() => null));
 }

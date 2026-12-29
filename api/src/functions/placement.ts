@@ -11,6 +11,7 @@ import { etaStartOf, fullRuleOf, isGoingAhead } from '../../../shared/preorder.j
 import { isPieceSold } from '../../../shared/pieces.js';
 import { creditLeft, isExpired, isMultiple, orderMoney, rupees } from '../../../shared/payments.js';
 import { orderTotalMinor } from '../../../shared/service-stores.js';
+import { claimLimited, unclaimLimited } from '../offer-claims.js';
 import { repriceBasket } from '../offers.js';
 import { affiliateCommissionMinor } from '../../../shared/affiliate.js';
 import { affiliateFor, creditAffiliate } from '../affiliate.js';
@@ -280,6 +281,22 @@ export async function syncSoldCount(repository: Repo, order: Order): Promise<voi
   }
 }
 
+/** Takes this checkout's limited offers for it, and prices it again without any that somebody else had just taken. */
+async function takeLimited(repository: Repo, order: Order, listing: Listing, cause: 'placed' | 'ordered'): Promise<void> {
+  const gone = await claimLimited(repository, order, listing, priceHeld(order));
+  if (gone.offers.size === 0 && gone.rewards.size === 0) return;
+  await repriceBasket(repository, order.sellerId, order.buyerId, cause, { include: [order], quiet: true, gone: { orderId: order.id, offers: gone.offers } });
+  await settleLoyaltyOff(repository, order, gone.rewards);
+}
+
+/** Loyalty money off as it stands now, kept when it moved: the price the buyer is sent back to look at is the one they find. */
+async function settleLoyaltyOff(repository: Repo, order: Order, gone?: ReadonlySet<string>): Promise<void> {
+  if (await refreshLoyaltyOff(repository, order, gone)) await repository.updateOrder(order);
+}
+
+const offerGone = (was: number, order: Order) =>
+  `An offer on this was just used up: ${rupees(was)} is now ${rupees(orderTotalMinor(order))}.`;
+
 export async function placeOrder(
   repository: Repo,
   order: Order,
@@ -324,13 +341,22 @@ export async function placeOrder(
   // buyer last looked is as much a change as the seller editing the price.
   await repriceBasket(repository, order.sellerId, order.buyerId, 'placed', { include: [order], quiet: true });
   // And loyalty money off, as the buyer's card stands now.
-  await refreshLoyaltyOff(repository, order);
+  await settleLoyaltyOff(repository, order);
   if (unitMoved || orderTotalMinor(order) !== was) {
     return {
       code: 'price_changed',
       message: `The price changed: ${rupees(was)} is now ${rupees(orderTotalMinor(order))}. `
         + 'Check the new total, then try again.',
     };
+  }
+
+  // An early-bird spot, a first order or a loyalty reward goes to one order
+  // only, however many are placed at this moment: this one takes its own now,
+  // or goes back to look at the price without.
+  await takeLimited(repository, order, listing, 'placed');
+  if (orderTotalMinor(order) !== was) {
+    await unclaimLimited(repository, order, listing);
+    return { code: 'price_changed', message: `${offerGone(was, order)} Check the new total, then try again.` };
   }
 
   // The order is claimed before anything else moves. The write is checked, so
@@ -355,6 +381,7 @@ export async function placeOrder(
   if (!(await repository.takeStock(order))) {
     order.placedAt = null;
     await repository.updateOrder(order);
+    await unclaimLimited(repository, order, listing);
     return {
       code: 'unavailable',
       message: order.pieces?.length ? 'One of those pieces has just sold. Pick again from what is left.'
@@ -809,12 +836,23 @@ export async function holdStock(repository: Repo, order: Order): Promise<HoldRes
   const was = orderTotalMinor(order);
   const unitMoved = await repriceCheckout(repository, order, listing);
   await repriceBasket(repository, order.sellerId, order.buyerId, 'ordered', { include: [order], quiet: true });
+  await settleLoyaltyOff(repository, order);
   if (unitMoved || orderTotalMinor(order) !== was) {
     return {
       code: 'price_changed',
       message: `The price changed: ${rupees(was)} is now ${rupees(orderTotalMinor(order))}. Check the new total before you pay.`,
     };
   }
+  await takeLimited(repository, order, listing, 'ordered');
+  if (orderTotalMinor(order) !== was) {
+    await unclaimLimited(repository, order, listing);
+    return { code: 'price_changed', message: `${offerGone(was, order)} Check the new total before you pay.` };
+  }
+  /** Not set aside after all: what was taken for it goes back. */
+  const refuse = async (refusal: Refusal): Promise<Refusal> => {
+    await unclaimLimited(repository, order, listing);
+    return refusal;
+  };
 
   // Nothing runs out on an item that never sells out, but its price can still change.
   if (isMultiple(listing) && !order.pieces?.length) {
@@ -829,10 +867,10 @@ export async function holdStock(repository: Repo, order: Order): Promise<HoldRes
   const mine = (await repository.listOrdersForBuyer(order.buyerId))
     .filter((other) => other.id !== order.id && other.placedAt === null);
   if (mine.filter((other) => holdsStock(other, now)).length >= MAX_LIVE_HOLDS) {
-    return {
+    return refuse({
       code: 'too_many_holds',
       message: `You already have ${MAX_LIVE_HOLDS} items set aside while you pay. Finish one of those first.`,
-    };
+    });
   }
   const since = now - LAPSE_WINDOW_HOURS * 3_600_000;
   const lapses = [...mine, order]
@@ -841,11 +879,11 @@ export async function holdStock(repository: Repo, order: Order): Promise<HoldRes
     .sort();
   if (lapses.length >= MAX_LAPSES) {
     const reopens = new Date(Date.parse(lapses[lapses.length - MAX_LAPSES]!) + LAPSE_WINDOW_HOURS * 3_600_000);
-    return {
+    return refuse({
       code: 'holds_paused',
       message: `${MAX_LAPSES} items were set aside for you and not paid for in time, so paying the seller directly is paused `
         + `until ${reopens.toUTCString().slice(0, 22)} UTC. You can still book.`,
-    };
+    });
   }
 
   const until = new Date(now + HOLD_MINUTES * 60_000).toISOString();
@@ -867,7 +905,7 @@ export async function holdStock(repository: Repo, order: Order): Promise<HoldRes
   });
   if (!held) {
     const again = await repository.getListing(order.listingId);
-    return { code: 'unavailable', message: unavailableReason(again, order, { accepted }) ?? HELD_REFUSAL };
+    return refuse({ code: 'unavailable', message: unavailableReason(again, order, { accepted }) ?? HELD_REFUSAL });
   }
 
   // A hold that lapsed on this checkout before counts against the buyer.
