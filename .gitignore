@@ -41,3 +41,6 @@ qa-runs/
 # browser tests
 e2e/test-results/
 e2e/playwright-report/
+
+# Python leaves these beside the scripts in design/
+__pycache__/

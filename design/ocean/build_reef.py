@@ -1,4 +1,4 @@
-"""Models Discover's treasure scene (app/src/ocean/) and bakes its shading.
+"""Models Discover's treasure scene (design/ocean/scene/) and bakes its shading.
 
 Everything in it is made here, so there is no artwork to license: the seabed,
 the wreck, the reef, the chest, its keeper, the diver and the fish. Each is
@@ -8,7 +8,7 @@ with it, so the phone does not work them out.
 
     pip install numpy scikit-image embreex trimesh fast-simplification
     python3 design/ocean/build_reef.py /tmp/reef.raw
-    node design/ocean/pack.mjs /tmp/reef.raw app/src/assets
+    node design/ocean/pack.mjs /tmp/reef.raw design/ocean/scene
 
 One unit is 100 CSS pixels at the depth the diver swims at. x is across the
 band from its middle, y up from the middle of the frame, z towards the reader.
@@ -419,7 +419,7 @@ def hoard():
 # ---- its keeper ---------------------------------------------------------------
 
 def octopus():
-    """The head and mantle. Its arms are bent live (app/src/ocean/keeper.ts). Origin where the arms meet; it looks along -x and towards the reader."""
+    """The head and mantle. Its arms are bent live (design/ocean/scene/keeper.ts). Origin where the arms meet; it looks along -x and towards the reader."""
     def d(p):
         sac = ell(p, (0.055, 0.155, 0), (0.088, 0.105, 0.080))
         head = ell(p, (-0.012, 0.055, 0), (0.062, 0.058, 0.062))

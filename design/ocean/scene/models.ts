@@ -1,7 +1,7 @@
 import { BufferAttribute, BufferGeometry, InterleavedBuffer, InterleavedBufferAttribute, Sphere, Vector3 } from 'three';
 import { MeshoptDecoder } from 'three/examples/jsm/libs/meshopt_decoder.module.js';
-import middle from '../assets/reef.bin?url';
-import sides from '../assets/reef-wide.bin?url';
+import middle from './reef.bin?url';
+import sides from './reef-wide.bin?url';
 
 /** What design/ocean/build_reef.py modelled, by name. */
 export type ModelName = 'bed' | 'reef' | 'chest' | 'hoard' | 'lid' | 'diver' | 'keeper' | 'fish' | 'coin' | 'wings';
