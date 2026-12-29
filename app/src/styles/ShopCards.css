@@ -57,16 +57,15 @@
 .shopstrip--band .shoptile, .shopstrip--band .shoptile * {
   -webkit-touch-callout: none; -webkit-user-drag: none; user-select: none; -webkit-user-select: none;
 }
-/* A building casts its shadow on the pavement, not a box around itself: the
-   wall keeps only its own edge, and a soft pool spreads at its foot. */
+/* A building stands on the pavement: darkest right where the step meets the
+   stone, and spreading softly from there. Close under it, or it would float. */
 .shopstrip--band .shoptile { box-shadow: inset 0 0 0 1px rgba(255, 255, 255, 0.05); }
-.shopstrip--band .shoptile:hover { box-shadow: inset 0 0 0 1px rgba(255, 255, 255, 0.08); }
+.shopstrip--band .shoptile:hover { transform: none; box-shadow: inset 0 0 0 1px rgba(255, 255, 255, 0.08); }
+.shopstrip--band .shoptile__step { box-shadow: 0 -2px 0 #4A5062, 0 1px 1px rgba(28, 18, 10, 0.75); }
 .shopstrip--band .shoptile::after {
-  content: ''; position: absolute; z-index: -1; left: -6%; right: -14%; bottom: -16px; height: 20px; pointer-events: none;
-  border-radius: 50%; background: radial-gradient(closest-side, rgba(60, 38, 20, 0.45), rgba(60, 38, 20, 0.18) 60%, transparent);
-  filter: blur(3px); transition: transform var(--dur-2) var(--ease), opacity var(--dur-2) var(--ease);
+  content: ''; position: absolute; z-index: -1; left: -14px; right: -14px; bottom: -11px; height: 22px; pointer-events: none;
+  background: radial-gradient(50% 50% at 50% 50%, rgba(38, 24, 12, 0.62) 55%, rgba(38, 24, 12, 0.24) 80%, transparent);
 }
-.shopstrip--band .shoptile:hover::after { transform: scale(0.94); opacity: 0.8; }
 
 /* ── A shop as a little building: roof, sign, awning, window, door, step ── */
 .shoptile {
@@ -256,14 +255,30 @@
 }
 
 /* ── The street the shops stand on ────────────────────────────────────────
-   A picture of a small town late in the day, with a film along its foot
-   (components/StoryFilm.tsx). The background is its sky, until it is there. */
-.shopstrip--band { position: relative; isolation: isolate; background: linear-gradient(180deg, #9CC3DE 0%, #E6DCC6 45%, #D9C4A3 100%); }
+   A small town, and a film of a whole day in it (components/StoryFilm.tsx),
+   which says when it is night there: then the heading turns light and the lamps
+   between the shops come on. The background is its sky, until it is there. */
+.shopstrip--band { position: relative; isolation: isolate; background: linear-gradient(180deg, #7DB4DC 0%, #E6DCC6 45%, #D9C4A3 100%); }
 .shopstrip--band > .shopstrip__head,
 .shopstrip--band > .shopstrip__row { position: relative; z-index: 1; }
+.shopstrip--band .shopstrip__title, .shopstrip--band .shopstrip__eyebrow { transition: color 1.4s linear; }
+.is-night ~ .shopstrip__head .shopstrip__title { color: #FFF4E0; }
+.is-night ~ .shopstrip__head .shopstrip__eyebrow { color: #F3C9A0; }
 
 /* A lamp post in every other gap between shops and a pot of flowers in the
    rest, made with the street (design/stories/street.py props). */
 .shopstrip__lamp, .shopstrip__gap { flex: 0 0 26px; pointer-events: none; position: relative; z-index: 1; align-self: flex-end; margin-bottom: -6px; }
 .shopstrip__lamp { height: 190px; background: url('../assets/stories/lamp.webp') center bottom / 30px 190px no-repeat; }
 .shopstrip__gap { height: 34px; background: url('../assets/stories/pot.webp') center bottom / 28px 34px no-repeat; }
+.shopstrip__lamp::before, .shopstrip__gap::before {
+  content: ''; position: absolute; z-index: -1; left: 1px; right: 1px; bottom: -3px; height: 7px;
+  background: radial-gradient(50% 50% at 50% 50%, rgba(38, 24, 12, 0.55) 30%, transparent);
+}
+/* Its light: about the glass, and in a pool round its foot. */
+.shopstrip__lamp::after {
+  content: ''; position: absolute; left: 50%; top: -42px; bottom: -26px; width: 150px; margin-left: -75px; opacity: 0; transition: opacity 0.9s var(--ease-out);
+  background:
+    radial-gradient(circle at 50% 62px, rgba(255, 240, 200, 0.95) 0 5px, rgba(255, 214, 140, 0.5) 9px, rgba(255, 200, 110, 0.2) 30px, transparent 62px),
+    radial-gradient(70px 20px at 50% calc(100% - 26px), rgba(255, 206, 120, 0.42), transparent);
+}
+.is-night ~ .shopstrip__row .shopstrip__lamp::after { opacity: 1; }

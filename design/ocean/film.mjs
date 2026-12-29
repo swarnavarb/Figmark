@@ -23,8 +23,8 @@ const { createServer } = await import(need.resolve('vite'));
 const { chromium } = createRequire(process.env.PLAYWRIGHT_FROM ?? import.meta.url)('playwright');
 
 const SIZE = 0.66, WIDE = 688, STRIP = 90, TALL = 450, FPS = 24;
-/** From the first sight of the diver to the two of them waving. */
-const FROM = 7.2, TO = 19.2;
+/** The whole tale, from the first sight of the diver round to it again, and a second over for the ends to be laid across each other (cut.py). The picture is the two of them waving. */
+const FROM = 7.2, TO = FROM + 31, PICTURE = 19.2;
 const [, , what = 'look', ...rest] = process.argv;
 const out = join(process.env.OUT ?? join(tmpdir(), 'stories'), 'ocean');
 mkdirSync(out, { recursive: true });
@@ -59,7 +59,7 @@ const take = async (t, name) => {
   await page.screenshot({ path: join(out, name) });
 };
 if (what === 'look') for (const t of (rest[0] ?? '12').split(',')) await take(Number(t), `look-${t}.png`);
-else if (what === 'still') await take(TO, 'still.png');
+else if (what === 'still') await take(PICTURE, 'still.png');
 else {
   const last = Math.round((TO - FROM) * FPS);
   for (let f = Number(rest[0] ?? 0); f <= Math.min(last, Number(rest[1] ?? last)); f += 1) {
