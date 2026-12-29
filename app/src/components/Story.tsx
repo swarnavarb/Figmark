@@ -5,10 +5,11 @@ import { StoryFilm } from './StoryFilm';
 /**
  * Discover's sections read as chapters of one story. Each is a band running
  * edge to edge between two cut hems, with a short film playing along its foot,
- * behind the cards: a robot and a chick, both toys, at a fair, in a lab, on a
- * stage, over a map, at the pictures and under the stars, and an octopus with
- * something to trade at the bottom of the sea. Like the street behind "Shops
- * for you", but each its own.
+ * behind the cards, and each has its own cast and plot: a ticket that wakes a
+ * fair, a strand of DNA in a lab, a diver's trade at the bottom of the sea, two
+ * spotlights on a stage, an explorer on a map, a box with something in it at the
+ * pictures, and a star that fell. Like the street behind "Shops for you", but
+ * each its own.
  *
  * The styles are the `.story` rules at the end of styles.css, the films and
  * how they are shown are StoryFilm.tsx; this file is what the chapters share.

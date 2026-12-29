@@ -1,10 +1,10 @@
 """
-The workshop the story films are made in: camera, materials, and the two toys
-who are in all of them, a wind-up tin robot and a chick made of fluff.
+The workshop the story films are made in: camera, lights, materials, shapes.
+Who is in them is in folk.py, and each film has a cast and a plot of its own.
 
 A film is a function of time. pose(t) puts everything where it is at t
 seconds; film() writes that down for every frame and Blender (the bpy module)
-path-traces it. One unit is a hundred CSS pixels at the depth the toys stand
+path-traces it. One unit is a hundred CSS pixels at the depth the cast stands
 at, z = 0 is the foot of the band, and x = 0 its middle, so what is modelled
 here lands where the page expects it. y runs away from the reader.
 """
