@@ -24,31 +24,40 @@ import '../styles/StoryFilm.css';
  * street the shops for you stand in (ShopCards.tsx).
  *
  * Everything hard was done beforehand (design/stories): the page shows a
- * picture of the whole band, and over its foot a short silent film of the only
- * part that moves, which a phone's video chip decodes without troubling the
- * rest of it. The picture is the film's own last moment, so the film fades in
- * over it, tells its story, and is gone again when it gets back there.
+ * picture of the whole band, and over it a short silent film, which a phone's
+ * video chip decodes without troubling the rest of it. A film's end runs into
+ * its beginning, so it goes round and round without a stop for as long as any
+ * of it can be seen, and is paused the moment none of it can. Most are only the
+ * foot of the band; the night and the street are all of it, because their skies
+ * take part.
  *
- * The night's film is the whole band, because its sky takes part.
- *
- * It asks for little: it is fetched only as the band comes near, plays only on
- * screen, twice at most each time the band is looked at, and in between
- * nothing runs at all. With reduced motion, data saver, a phone too small for
- * it or one that will not play by itself (iOS in Low Power Mode), the picture
- * is all there is, and it is the happy ending.
+ * What keeps it light is how little there is of it: a film is fetched only as
+ * its band comes near, once however many bands show it, and the player is
+ * taken away again when the band is far off, so a long page never holds more
+ * than the few that are close (a phone has only so many players to give, and
+ * leaves the others standing still). With reduced motion, data saver or a phone
+ * too small for it, the picture is all there is.
  */
-const FILMS: Record<StoryTheme | 'street', { still: string; film: string; tall: number; whole?: number }> = {
-  carnival: { still: carnivalStill, film: carnivalFilm, tall: 72 },
-  lab: { still: labStill, film: labFilm, tall: 68 },
-  ocean: { still: oceanStill, film: oceanFilm, tall: 90 },
-  stage: { still: stageStill, film: stageFilm, tall: 68 },
-  map: { still: mapStill, film: mapFilm, tall: 92 },
-  cinema: { still: cinemaStill, film: cinemaFilm, tall: 116 },
-  night: { still: nightStill, film: nightFilm, tall: 80, whole: 500 },
-  street: { still: streetStill, film: streetFilm, tall: 64 },
+interface Film {
+  still: string;
+  film: string;
+  /** How much of the band's foot it covers, in pixels. */
+  tall: number;
+  /** For a film with a night in it: when that begins and ends, in seconds. */
+  dark?: [number, number];
+}
+const FILMS: Record<StoryTheme | 'street', Film> = {
+  carnival: { still: carnivalStill, film: carnivalFilm, tall: 96 },
+  lab: { still: labStill, film: labFilm, tall: 96 },
+  ocean: { still: oceanStill, film: oceanFilm, tall: 96 },
+  stage: { still: stageStill, film: stageFilm, tall: 96 },
+  map: { still: mapStill, film: mapFilm, tall: 96 },
+  cinema: { still: cinemaStill, film: cinemaFilm, tall: 117 },
+  night: { still: nightStill, film: nightFilm, tall: 480 },
+  street: { still: streetStill, film: streetFilm, tall: 416, dark: [17.5, 33.5] },
 };
-const TIMES = 2;
-const REST_MS = 9000;
+/** How often a film that ought to be moving is looked at, to see that it is. */
+const CHECK_MS = 2500;
 
 function tooMuchToAsk(): boolean {
   const nav = navigator as Navigator & { deviceMemory?: number; connection?: { saveData?: boolean } };
@@ -56,87 +65,112 @@ function tooMuchToAsk(): boolean {
     || typeof IntersectionObserver === 'undefined';
 }
 
+/**
+ * Fetched whole rather than streamed: they are small, and Safari will not
+ * stream from a host that does not answer for parts of a file. Kept for the
+ * visit, so four rows of sea are one download.
+ */
+const reels = new Map<string, Promise<string>>();
+function reelOf(film: string): Promise<string> {
+  let reel = reels.get(film);
+  if (!reel) {
+    reel = fetch(film)
+      .then((answer) => (answer.ok ? answer.blob() : Promise.reject(new Error('no film'))))
+      .then((blob) => URL.createObjectURL(new Blob([blob], { type: 'video/mp4' })));
+    // The picture stays for now, and the next band to come by asks again.
+    reel.catch(() => reels.delete(film));
+    reels.set(film, reel);
+  }
+  return reel;
+}
+
 export function StoryFilm({ theme }: { theme: keyof typeof FILMS }) {
-  const { still, film, tall, whole = tall } = FILMS[theme];
+  const { still, film, tall, dark } = FILMS[theme];
   const box = useRef<HTMLDivElement>(null);
-  const foot = useRef<HTMLSpanElement>(null);
   const screen = useRef<HTMLVideoElement>(null);
   const reduced = useReducedMotion();
   const [reel, setReel] = useState<string | null>(null);
-  const [live, setLive] = useState(false);
   const [playing, setPlaying] = useState(false);
+  const [night, setNight] = useState(false);
 
-  // Fetched whole rather than streamed: it is small, and Safari will not
-  // stream from a host that does not answer for parts of a file.
+  // A player for it while the band is near, and none once it is not.
   useEffect(() => {
     if (reduced || tooMuchToAsk() || !box.current) return undefined;
-    const gone = new AbortController();
-    let made: string | null = null;
-    const near = new IntersectionObserver((entries) => {
-      if (!entries.some((entry) => entry.isIntersecting)) return;
-      near.disconnect();
-      fetch(film, { signal: gone.signal })
-        .then((answer) => (answer.ok ? answer.blob() : Promise.reject(new Error('no film'))))
-        .then((blob) => {
-          if (gone.signal.aborted) return;
-          made = URL.createObjectURL(new Blob([blob], { type: 'video/mp4' }));
-          setReel(made);
-        })
-        .catch(() => undefined); // The picture stays, which is what it is for.
-    }, { rootMargin: '500px 0px' });
-    near.observe(box.current);
+    let near = false, gone = false;
+    const watch = new IntersectionObserver((entries) => {
+      near = entries[entries.length - 1]!.isIntersecting;
+      if (!near) setReel(null);
+      else reelOf(film).then((url) => { if (near && !gone) setReel(url); }).catch(() => undefined);
+    }, { rootMargin: '400px 0px' });
+    watch.observe(box.current);
     return () => {
-      gone.abort();
-      near.disconnect();
+      gone = true;
+      watch.disconnect();
       setReel(null);
-      setPlaying(false);
-      if (made) URL.revokeObjectURL(made);
     };
   }, [film, reduced]);
 
-  // It is the foot of the band that has to be on screen, not the band: a story
-  // should not have started before there is anything of it to see.
-  useEffect(() => {
-    if (!reel || !foot.current) return undefined;
-    const watch = new IntersectionObserver((entries) => setLive(entries[entries.length - 1]!.isIntersecting), { threshold: 0.6 });
-    watch.observe(foot.current);
-    return () => watch.disconnect();
-  }, [reel]);
-
   useEffect(() => {
     const video = screen.current;
-    if (!video || !reel || !live) return undefined;
-    let told = 0, again = 0;
-    const show = () => {
-      // Refused means the phone is saving its battery: leave it be.
-      video.play().then(() => setPlaying(true)).catch(() => setPlaying(false));
+    if (!video || !reel) return undefined;
+    // The clean-up below empties it, and React may run this again on the same player.
+    if (!video.getAttribute('src')) video.src = reel;
+    let live = false, last = -1, stuck = 0, check = 0;
+    const play = () => {
+      if (!live || document.hidden) return;
+      // Refused (an iPhone saving its battery wants to be touched first), it is asked again below.
+      video.play().then(() => setPlaying(true)).catch(() => undefined);
     };
-    const rest = () => {
-      told += 1;
-      setPlaying(false);
-      if (told < TIMES) again = window.setTimeout(() => { video.currentTime = 0; show(); }, REST_MS);
+    // Browsers stop films for reasons of their own - a call, a trip to another
+    // app, a player taken back - and do not always start them again. So: is it
+    // where it was the last time? Ask it to play; and if that does nothing,
+    // hand it the film afresh.
+    const look = () => {
+      if (!live || document.hidden) { last = -1; return; }
+      if (video.currentTime !== last) { last = video.currentTime; stuck = 0; return; }
+      stuck += 1;
+      if (stuck % 3 === 0) video.load();
+      play();
     };
-    // Coming back to the app, an iPhone leaves a film it stopped where it was.
-    const back = () => { if (!document.hidden && video.paused && !video.ended && video.currentTime > 0) show(); };
-    video.addEventListener('ended', rest);
-    document.addEventListener('visibilitychange', back);
-    if (video.ended) video.currentTime = 0;
-    show();
+    const turned = () => { if (document.hidden) video.pause(); else play(); };
+    const touched = () => { if (video.paused) play(); };
+    const turn = () => { if (dark) setNight(video.currentTime >= dark[0] && video.currentTime < dark[1]); };
+    // Any of it at all: a film may be paused only where nobody can see it standing still.
+    const watch = new IntersectionObserver((entries) => {
+      live = entries[entries.length - 1]!.isIntersecting;
+      window.clearInterval(check);
+      if (live) { play(); check = window.setInterval(look, CHECK_MS); }
+      else video.pause();
+    });
+    watch.observe(video);
+    if (dark) video.addEventListener('timeupdate', turn);
+    document.addEventListener('visibilitychange', turned);
+    window.addEventListener('pageshow', play);
+    window.addEventListener('touchend', touched, { passive: true });
+    window.addEventListener('click', touched);
     return () => {
-      video.removeEventListener('ended', rest);
-      document.removeEventListener('visibilitychange', back);
-      window.clearTimeout(again);
+      watch.disconnect();
+      window.clearInterval(check);
+      video.removeEventListener('timeupdate', turn);
+      document.removeEventListener('visibilitychange', turned);
+      window.removeEventListener('pageshow', play);
+      window.removeEventListener('touchend', touched);
+      window.removeEventListener('click', touched);
+      setPlaying(false);
+      setNight(false);
+      // Emptied, or Safari keeps the player for a film nobody is showing.
       video.pause();
+      video.removeAttribute('src');
+      video.load();
     };
-  }, [reel, live]);
+  }, [reel, dark]);
 
   return (
-    <div ref={box} className={`storyfilm storyfilm--${theme}`} aria-hidden="true">
+    <div ref={box} className={`storyfilm storyfilm--${theme}${night ? ' is-night' : ''}`} aria-hidden="true">
       <img className="storyfilm__still" src={still} alt="" loading="lazy" decoding="async" />
-      <span ref={foot} className="storyfilm__foot" style={{ height: tall }} />
       {reel && (
-        <video ref={screen} className={`storyfilm__screen${playing ? ' is-playing' : ''}`} style={{ height: whole }}
-          src={reel} muted playsInline disablePictureInPicture disableRemotePlayback preload="auto" tabIndex={-1} />
+        <video ref={screen} className={`storyfilm__screen${playing ? ' is-playing' : ''}`} style={{ height: tall }}
+          src={reel} loop muted playsInline disablePictureInPicture disableRemotePlayback preload="auto" tabIndex={-1} />
       )}
     </div>
   );

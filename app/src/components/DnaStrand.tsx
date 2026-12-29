@@ -24,7 +24,7 @@ const LOOK_DOWN = 0.2;
 const TURN_MS = 9000;
 const FRAME_MS = 50;
 /** How long it turns each time it is come upon, and how long it takes to run down after that. */
-const TURNS_FOR = 18000;
+const TURNS_FOR = 9000;
 const RUNS_DOWN = 5000;
 
 interface Tone { dark: string; body: string; light: string }

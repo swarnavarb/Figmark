@@ -245,7 +245,7 @@ def hops(t, legs, high=.10):
 
 
 # ---- the camera rolls -------------------------------------------------------
-def film(name, pose, seconds, actors, extra=(), knobs=(), strip=1.0, samples=22, scale=2.0, pad=(.35, .35), reach=None, still=None, before=None, bare=0, stay=()):
+def film(name, pose, seconds, actors, extra=(), knobs=(), strip=1.0, samples=22, scale=2.0, pad=(.35, .35), reach=None, still=None, before=None, bare=0, stay=(), clear=False, only=False):
     """
     What to do is on the command line:
       look 1.5,4       a few moments, the whole frame, small and quick
@@ -253,8 +253,11 @@ def film(name, pose, seconds, actors, extra=(), knobs=(), strip=1.0, samples=22,
       still            the whole band at the last moment: the picture that is there before, after, and instead
       set              the strip with nobody in it, and nothing they move
       whole            the same, the full height of the band, for a film whose sky moves too (stars.py)
+      hours 0,13,...   the same at each of these moments, for a film in which the light changes
       roll [from to]   every frame, but only as wide as the actors need: cut.py lays them over the set
     reach(t) -> (x0, x1) widens what is redrawn, for a light that moves.
+    clear leaves the sky out of the whole pictures, to be painted in later (heavens.py).
+    only: reach says where to look, never mind the actors.
     bare is the moment the empty set is seen at; `stay` moves too, but is left standing in it.
     """
     s = bpy.context.scene; tall = s['tall']
@@ -270,6 +273,7 @@ def film(name, pose, seconds, actors, extra=(), knobs=(), strip=1.0, samples=22,
         part = x1 is not None; s.render.use_border = s.render.use_crop_to_border = part
         if part: s.render.border_min_x, s.render.border_max_x, s.render.border_min_y, s.render.border_max_y = x0 / W, x1 / W, 0, strip / tall
         s.render.filepath = path; t0 = time.time(); bpy.ops.render.render(write_still=True); print(f'TOOK {time.time() - t0:.1f}', flush=True)
+    def see_through(on): s.render.film_transparent = on; s.render.image_settings.color_mode = 'RGBA' if on else 'RGB'
     def at_(t):
         if before: before(t)
         pose(t)
@@ -277,13 +281,15 @@ def film(name, pose, seconds, actors, extra=(), knobs=(), strip=1.0, samples=22,
     if cmd in ('look', 'strip'):
         if cmd == 'look': s.render.resolution_percentage = round(100 / scale)
         for t in sys.argv[2].split(','): at_(float(t)); shoot(f'{out_}/{name}/{cmd}-{t}.png', 0, W if cmd == 'strip' else None)
-    elif cmd == 'still': s.cycles.samples = samples * 5; at_(ends); shoot(f'{out_}/{name}/still.png')
-    elif cmd in ('set', 'whole'):
-        s.cycles.samples = samples * 5; at_(bare)
+    elif cmd == 'still': see_through(clear); s.cycles.samples = samples * 5; at_(ends); shoot(f'{out_}/{name}/still.png')
+    elif cmd in ('set', 'whole', 'hours'):
+        see_through(clear and cmd != 'set'); s.cycles.samples = s.cycles.samples * 2 if cmd == 'hours' else samples * 5; at_(bare)
         # What they carry goes too, or it would hang there without them all film long.
         for r in [a.root for a in actors] + [e for e in extra if e.type != 'LIGHT']:
             for o in [r, *r.children_recursive]: o.hide_render = True
-        shoot(f'{out_}/{name}/{cmd}.png', 0, W if cmd == 'set' else None)
+        if cmd == 'hours':
+            for t in sys.argv[2].split(','): at_(float(t)); shoot(f'{out_}/{name}/hour-{float(t):05.2f}.png')
+        else: shoot(f'{out_}/{name}/{cmd}.png', 0, W if cmd == 'set' else None)
     else:
         bpy.context.preferences.edit.keyframe_new_interpolation_type = 'LINEAR'
         lo, hi = (int(sys.argv[2]), int(sys.argv[3])) if len(sys.argv) > 3 else (0, frames)
@@ -293,7 +299,7 @@ def film(name, pose, seconds, actors, extra=(), knobs=(), strip=1.0, samples=22,
             for o in movers:
                 for q in ('location', 'rotation_quaternion' if o.rotation_mode == 'QUATERNION' else 'rotation_euler', 'scale'): o.keyframe_insert(q, frame=f)
             for k in knobs: k.keyframe_insert('default_value' if hasattr(k, 'default_value') else 'energy', frame=f)
-            xs = [a.root.matrix_world.translation.x for a in actors]
+            xs = [] if only else [a.root.matrix_world.translation.x for a in actors]
             a, b = (min(xs) - pad[0], max(xs) + pad[1]) if xs else (9, -9)
             if reach: c, d = reach(f / FPS); a, b = min(a, c), max(b, d)
             edge = lambda v: int(clamp(v / WIDE + .5) * W) // 16 * 16

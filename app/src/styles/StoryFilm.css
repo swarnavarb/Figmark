@@ -2,7 +2,6 @@
    films are made a hundred pixels to the unit for a band 688 wide, and stand on
    its foot: a phone sees the middle of them, where everything happens. */
 .storyfilm { --shade: 8, 6, 14; --deep: 0.72; position: absolute; inset: 0; z-index: 0; overflow: hidden; pointer-events: none; }
-.storyfilm__foot { position: absolute; left: 0; right: 0; bottom: 0; }
 .storyfilm > .storyfilm__still, .storyfilm > .storyfilm__screen { position: absolute; bottom: 0; left: 50%; width: 688px; max-width: none; margin-left: -344px; }
 /* A band made tall by large text is still filled, from its foot up. */
 .storyfilm > .storyfilm__still { height: auto; min-height: 100%; object-fit: cover; object-position: center bottom; }
@@ -13,6 +12,8 @@
   -webkit-mask: linear-gradient(180deg, transparent, #000 3px); mask: linear-gradient(180deg, transparent, #000 3px);
 }
 .storyfilm > .storyfilm__screen.is-playing { opacity: 1; }
+/* These two are the whole band, with no edge to hide, and a mask is work for every frame. */
+.storyfilm--night > .storyfilm__screen, .storyfilm--street > .storyfilm__screen { -webkit-mask: none; mask: none; }
 /* The heading is read over the top of the picture. */
 .storyfilm::after {
   content: ''; position: absolute; inset: 0 0 auto; height: 160px;
@@ -21,4 +22,7 @@
 .storyfilm--ocean { --shade: 3, 22, 38; }
 .storyfilm--night { --deep: 0.2; }
 .storyfilm--map { --shade: 238, 221, 182; }
-.storyfilm--street { --shade: 255, 246, 230; --deep: 0.36; }
+.storyfilm--street { --shade: 255, 246, 230; --deep: 0.24; }
+/* The heading is dark on the day's sky and light on the night's (ShopCards.css). */
+.storyfilm--street::after { transition: opacity 1.4s linear; }
+.storyfilm--street.is-night::after { opacity: 0; }
