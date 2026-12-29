@@ -55,6 +55,9 @@ leafm = mat('#6E9450', .7, soft=.3, mottle=.6, grain=8)
 for X in (-3.3, -1.2, 1.9, 3.7): rod(.05, .8, mat('#5a4432', .9, bump=.6), at=(X, 3.4, G + .4), r2=.035); fluff(.46, leafm, None, (X, 3.4, G + 1.15), (1, 1, 1.1), 2600, .30, int(X * 9) + 50, thick=.05)
 for X in (-2.5, .5, 3.0): rod(.018, 1.7, iron, at=(X, 2.75, G + .85)); ball(.075, glowing('#FFE3AE', 2.2), at=(X, 2.75, G + 1.74))
 
+# The stall, and everyone at it, are a little smaller than in the other films, to
+# stand clear of the shops in front: only 56 pixels of street show below those.
+SMALL = .82; before = set(bpy.data.objects); play = empty()
 # the stall
 TX, TY, TH = .46, .10, .175; woodm = mat('#ffffff', .55, image=paint.wood(1024, 512, 5, (190, 138, 88), (112, 72, 42), 6), coat=.2, bump=.15); cloth = mat('#ffffff', .85, image=paint.stripes((244, 236, 220), (206, 58, 48)), soft=.15, bump=.2, grain=40)
 box((.44, .22, .018), woodm, at=(TX, TY, G + TH), bevel=.005); sheet(lambda u, v: (TX + (u - .5) * .45, TY - .115 - .008 * math.sin(u * 60) * v, G + TH + .008 - v * .11), 90, 8, cloth)
@@ -73,19 +76,22 @@ CAKE = Vector((TX + .17, TY - .06, G + TH + .009)); sold = cake(None, CAKE, '#F4
 coin = empty(); coin.scale = (1.35,) * 3; rod(.030, .007, mat('#F2C14B', .18, 1), coin, (0, 0, 0), (math.pi / 2, 0, 0), bevel=.002, seg=40); ring(.026, .003, mat('#E0A62E', .2, 1), coin, (0, -.004, 0), (math.pi / 2, 0, 0), b=8)
 
 bot, chick = Robot(.47), Chick(.44); q1, q2 = Chick(.36, '#F6EFDC', 11), Chick(.38, '#C98F54', 12)
+for o in set(bpy.data.objects) - before - {play}:
+    if o.parent is None: o.parent = play
+play.scale = (SMALL,) * 3; play.location = (0, 0, G * (1 - SMALL)); bpy.context.view_layer.update()
 sun = lamp('AREA', (5.5, -5.0, 5.2), (0, 0, .2), 1150, (1, .80, .56), .8); lamp('AREA', (-5, -4, 3.5), (0, 0, .3), 130, (.70, .83, 1), 2.4); lamp('AREA', (4, 1, 9), (0, 7, 1), 1500, (1, .82, .60), 2)
 def pose(t):
     """2.2 the robot comes; 4.6 gone by; 5.5 stops; 7.4 back; 8.2 the coin; 9.3 the cake, and the lights; 10 the queue; 13.5"""
-    out_, home = ease(t, 1.7, 5.3), ease(t, 6.5, 7.7); x = lerp(lerp(-2.55, 1.66, out_), .93, home); think = pulse(t, 5.5, 6.5, .2); pay = pulse(t, 7.9, 8.7, .3); eat = ease(t, 9.2, 9.9); glad = hop(t, 10.5, 10.9) + hop(t, 12.0, 12.4)
+    out_, home = ease(t, 1.7, 5.3), ease(t, 6.5, 7.7); x = lerp(lerp(-2.95, 1.66, out_), .93, home); think = pulse(t, 5.5, 6.5, .2); pay = pulse(t, 7.9, 8.7, .3); eat = ease(t, 9.2, 9.9); glad = hop(t, 10.5, 10.9) + hop(t, 12.0, 12.4)
     y = -.30 + .22 * ease(t, 6.5, 7.6)
     bot.pose(x, y, G, turn=track([(0, 4), (5.7, 4), (6.5, -172), (7.6, -172), (8.0, -166), (9.9, -160), (10.7, -118), (14, -116)], t), walk=(out_ * 13 + home * 3), stride=27 * (pulse(t, 1.7, 5.3, .4) + pulse(t, 6.5, 7.7, .25)), hop=glad * .05,
              lean=4 * pulse(t, 1.7, 5.2) + 9 * pay, nod=track([(0, 0), (5.4, 0), (5.8, -12), (6.4, 4), (7.6, 12), (9.3, 12), (10, -4), (14, -2)], t), look=38 * think, tilt=9 * think - 7 * ease(t, 11, 12),
              armR=(track([(0, 12), (7.8, 14), (8.2, 82), (8.7, 60), (9.1, 62), (9.35, 72), (10.1, 118), (14, 112)], t), 6 + 10 * eat), armL=(14 + 10 * math.sin(t * 5) * glad, 8 + 26 * glad), bendR=14 + 10 * eat, bendL=20, eyes=1 + .4 * eat, lids=1 if (t % 3.2) < .1 else 0, spin=t * 70, wob=6 * math.sin(t * 10) * glad)
     call = sum(hop(t, a, a + .36) for a in (.35, .8, 1.5, 2.6, 3.0)); sad = ease(t, 4.7, 5.5) * (1 - ease(t, 6.6, 7.0)); joy = sum(hop(t, a, a + .33) for a in (8.75, 9.12, 9.9, 10.3, 11.7, 12.4)); CX = .02
     chick.pose(CX, -.04, G, turn=track([(0, -50), (1.8, -50), (2.4, -160), (3.0, -150), (3.7, -90), (4.6, -24), (6.8, -18), (8.6, -14), (10.1, -40), (11.0, -165), (11.9, -150), (12.6, -70), (14, -66)], t), hop=call * .06 + joy * .08, flap=60 * abs(math.sin(t * 15)) * ((call > 0) + (joy > 0)), open=24 * ((call > 0) + (joy > 0) * .7), nod=30 * sad - 8 * ease(t, 7.2, 8), squash=.12 * sad, tilt=7 * math.sin(t * 1.7) * (1 - sad), blink=.45 * sad if (t % 2.7) > .1 else 1)
-    a, h, sq, _ = hops(t, [(0, -2.7, .01, -2.7, 1), (9.8, -2.7, 12.3, -.40, 10)], .09); q1.pose(a, -.06, G, turn=-14 if t < 12.4 else -34, hop=h + .06 * hop(t, 12.7, 13.0), squash=sq, flap=250 * h, tilt=8 * math.sin(t * 2.4))
-    a, h, sq, _ = hops(t, [(0, -3.0, .01, -3.0, 1), (10.4, -3.0, 13.0, -.84, 9)], .09); q2.pose(a, .02, G, turn=-10, hop=h, squash=sq, flap=250 * h, tilt=-8 * math.sin(t * 2))
-    bpy.context.view_layer.update(); hand = bot.handR.matrix_world.translation
+    a, h, sq, _ = hops(t, [(0, -3.0, .01, -3.0, 1), (9.7, -3.0, 12.3, -.40, 10)], .09); q1.pose(a, -.06, G, turn=-14 if t < 12.4 else -34, hop=h + .06 * hop(t, 12.7, 13.0), squash=sq, flap=250 * h, tilt=8 * math.sin(t * 2.4))
+    a, h, sq, _ = hops(t, [(0, -3.4, .01, -3.4, 1), (10.3, -3.4, 13.0, -.84, 9)], .09); q2.pose(a, .02, G, turn=-10, hop=h, squash=sq, flap=250 * h, tilt=-8 * math.sin(t * 2))
+    bpy.context.view_layer.update(); hand = play.matrix_world.inverted() @ bot.handR.matrix_world.translation
     k = ease(t, 8.3, 8.72)
     if t < 7.7: coin.location = (0, 0, -2)
     elif t < 8.3: coin.location = hand + Vector((-.03, -.02, 0))
@@ -94,4 +100,4 @@ def pose(t):
     flat = ease(t, 9.0, 10.0); coin.rotation_euler = (-math.pi / 2 * flat * .97, 0, 14 * out(t, 8.3, 10.0)); coin.location.z -= .022 * flat
     sold.location = CAKE.lerp(hand + Vector((-.01, -.03, .015)), ease(t, 9.0, 9.35))
     on = ease(t, 9.5, 9.7) * (1 - .8 * pulse(t, 9.72, 9.86, .05)); bulbk.default_value = .15 + 16 * on; glowl.data.energy = 2.6 * on
-film('street', pose, 13.5, [bot, chick, q1, q2], [coin, sold], [bulbk, glowl.data], strip=.64, reach=lambda t: (-.5, 1.2))
+film('street', pose, 13.5, [bot, chick, q1, q2], [coin, sold], [bulbk, glowl.data], strip=.64, reach=lambda t: (-.42, 1.0))
