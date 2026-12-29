@@ -1,8 +1,9 @@
 /**
  * Looping animations rest while nobody can see them.
  *
- * A CSS animation that runs for ever (a neon sign humming, a stage's bulbs)
- * keeps the phone drawing frames even scrolled far out of view. Whenever one starts, the section it sits in is
+ * A CSS animation that goes round and round (a jar bubbling, a stage's bulbs),
+ * for ever or a few times, keeps the phone drawing frames even scrolled far out
+ * of view. Whenever one starts, the section it sits in is
  * watched; while that section is off screen it carries `data-offscreen`, which
  * pauses every animation inside it (styles.css), and they carry on from where
  * they were the moment it scrolls back.
@@ -23,7 +24,7 @@ function hostOf(element: Element): Element {
 
 /** `pseudo` is the '::before' or '::after' it plays on, or '' for the element itself. */
 function loops(element: Element, pseudo: string): boolean {
-  return getComputedStyle(element, pseudo || null).animationIterationCount.split(',').some((count) => count.trim() === 'infinite');
+  return getComputedStyle(element, pseudo || null).animationIterationCount.split(',').some((count) => count.trim() === 'infinite' || Number(count) > 1);
 }
 
 export function pauseOffscreenAnimations(): void {

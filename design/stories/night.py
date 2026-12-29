@@ -1,8 +1,9 @@
 """
-Written in the stars. The chick is at the telescope when one of the stars
-comes loose and falls, over the brow of the hill. They find it in the grass,
-gone dim. The robot picks it up; it is small, and warm. They throw it back,
-and there it is, the eye of a chick made of stars.
+Written in the stars. A telescope on a hill follows them as they come out, one
+after another, and joins them up; it gets to where the sixth ought to be, and
+there is nothing there. Then one falls. It comes down over the brow, lost, and
+goes right round the telescope, which cannot keep up, and away again: up, to
+the only place that was empty. What happens overhead is in stars.py.
 """
 from kit import *
 import paint
@@ -33,49 +34,35 @@ TX = -.18; ty = .10; top = Vector((TX, ty, G + .30))
 for a in (.4, 2.4, 4.6): wire([top, (TX + .15 * math.cos(a), ty + .13 * math.sin(a), G - .01)], .010, dark, None, False)
 ball(.026, brass, at=top, seg=16); tube = empty(at=top + Vector((0, 0, .02)))
 for r_, l_, at_ in ((.036, .26, .05), (.046, .05, .19), (.026, .10, -.12), (.032, .02, -.17)): rod(r_, l_, brass if r_ != .036 else mat('#7c2f24', .35, coat=.7), tube, (at_, 0, 0), (0, math.pi / 2, 0))
-crate = box((.20, .18, .12), mat('#7a5636', .7, bump=.5, grain=14), at=(TX - .27, ty, G + .055), rot=(0, 0, .1), bevel=.008)
-for z in (.03, .085): box((.206, .186, .008), dark, at=(TX - .27, ty, G + z), rot=(0, 0, .1), bevel=.001)
 # the star
 starm = mat('#FFE08A', .3, glow='#FFC94F', power=6); shine = knob(starm)
 b = 14; pts = [((.075 if k % 2 == 0 else .036) * math.sin(k * math.pi / 5), 0, (.075 if k % 2 == 0 else .036) * math.cos(k * math.pi / 5)) for k in range(10)]
 star = empty(); so = mesh([(0, -.030, 0), (0, .030, 0), *pts], [(0, 2 + k, 2 + (k + 1) % 10) for k in range(10)] + [(1, 2 + (k + 1) % 10, 2 + k) for k in range(10)], starm, star, smooth=False)
 q = so.modifiers.new('b', 'BEVEL'); q.width = .010; q.segments = 3
 aura = ball(.20, mist('#FFC75A', .22, 1.6, 5.0), star, seg=32); glow = lamp('POINT', (0, 0, 0), (0, 1, 0), 0, (1, .80, .45), .05); glow.parent = star; glow.rotation_euler = (0, 0, 0); glow.location = (0, -.08, .02)
-trail = empty(); tm = mist('#FFD98A', .5, 5, 1.2); tr = rod(.004, 1, tm, trail, (0, 0, .5), r2=.030, seg=16, bevel=.0001); th = tm.node_tree.nodes['p'].inputs[1]
+trail = empty(); tm = mist('#FFD98A', .5, 2.6, 2.2); tr = rod(.034, 1, tm, trail, (0, 0, .5), r2=.002, seg=16, bevel=.0001); th = tm.node_tree.nodes['p'].inputs[1]
 rng = random.Random(2); motes = [(ball(rng.uniform(.004, .008), glowing('#FFDC92', 8), seg=8), rng.uniform(-1, 1), rng.uniform(0, 1), rng.uniform(.4, 1)) for _ in range(26)]
 
-bot = Robot(.47); chick = Chick(.45)
 lamp('AREA', (-4.5, -3.2, 4.2), (0, 0, .3), 150, (.62, .70, 1), 1.4); lamp('AREA', (3.5, 3.2, 3.0), (0, 0, .4), 190, (.95, .55, .85), 1.5); lamp('AREA', (.5, -4.5, 2.0), (0, 0, .4), 34, (1, .82, .62), 1.2)
 wash = lamp('AREA', (.8, .6, 4.4), (.3, 0, .2), 0, (1, .86, .60), .8)
-LAND, REST = 1.35, .86
+# where the star goes while it is down here: over the brow, along the grass, right round the telescope, and off up again
+WAY = [(5.9, 2.9, .9, 1.5), (6.25, 1.75, .3, .60), (6.6, 1.05, -.15, .30), (7.0, .45, -.42, .34), (7.4, -.25, -.50, .24), (7.8, -.95, -.20, .40), (8.15, -.75, .42, .58), (8.5, -.05, .50, .44), (8.85, .62, .20, .62), (9.2, .95, .15, 1.35), (9.6, 1.1, .1, 2.6)]
+def where(t):
+    t = clamp(t, 5.9, 9.6); k = max(i for i, w in enumerate(WAY[:-1]) if w[0] <= t); p = [Vector(WAY[clamp(i, 0, len(WAY) - 1)][1:]) for i in (k - 1, k, k + 1, k + 2)]; u = (t - WAY[k][0]) / (WAY[k + 1][0] - WAY[k][0])
+    return .5 * ((2 * p[1]) + (p[2] - p[0]) * u + (2 * p[0] - 5 * p[1] + 4 * p[2] - p[3]) * u * u + (3 * p[1] - p[0] - 3 * p[2] + p[3]) * u ** 3)
+SKY = [(0, .55, 3.7), (.9, .55, 3.7), (1.6, .85, 3.9), (2.3, 1.1, 3.6), (3.0, 1.4, 3.8), (3.7, 1.65, 3.5), (4.4, 1.95, 3.9), (4.95, 1.95, 3.9), (5.15, -1.6, 4.1), (5.9, 2.9, 2.4)]
 def pose(t):
-    """2.5 falls; 3.1 lands; 4 rests; 6.4 there; 7.2 picked up; 9 thrown; 13"""
-    fall = clamp((t - 2.45) / .62); 
-    x = lerp(-.98, REST - .33, ease(t, 4.2, 6.2)); start_ = math.exp(-max(0, t - 3.07) * 3) * (t > 3.07); stoop = pulse(t, 6.4, 7.5, .45); lift = ease(t, 7.05, 7.8); wind = pulse(t, 8.2, 8.95, .4); up = back(t, 8.85, 9.15, 1) if t > 8.85 else 0; gaze = ease(t, 9.2, 9.7); glad = hop(t, 10.4, 10.8) + hop(t, 10.9, 11.25)
-    down = ease(t, 10.2, 11.6)
-    arm = track([(0, 14), (6.3, 20), (6.85, 52), (7.1, 52), (7.8, 88), (8.2, 88), (8.75, 20), (9.0, 165), (10.0, 160), (11.8, 24), (13.5, 24)], t)
-    bot.pose(x, -.02, G - .01, turn=track([(0, 8), (3.0, 8), (3.3, -8), (9.2, -18), (10, -40), (14, -40)], t), walk=ease(t, 4.2, 6.2) * 7, stride=27 * pulse(t, 4.2, 6.2, .3), hop=glad * .06 + .05 * hop(t, 3.08, 3.34) + .07 * hop(t, 8.9, 9.25),
-             lean=26 * stoop - 10 * wind - 5 * start_ - 5 * gaze, nod=track([(0, -20), (2.5, -20), (3.1, 6), (6.2, 8), (6.8, 22), (7.8, 6), (8.3, -8), (9.2, -30), (14, -26)], t), tilt=8 * pulse(t, 7.5, 8.4) - 8 * down * 1,
-             armR=(arm, 4 + 6 * lift), armL=(14 + 50 * start_ + 40 * stoop * .6 + 26 * pulse(t, 7.4, 8.3), 6 + 24 * down), bendR=18 * (1 - clamp(up)), bendL=20, eyes=1 + .3 * lift, lids=1 if (t % 3.4) < .1 else 0, spin=t * 60, wob=start_ * 26 * math.sin(t * 28) + 8 * math.sin(t * 12) * glad)
-    CX = TX - .27
-    legs = [(0, CX, .01, CX, 1), (4.05, CX, 6.35, REST + .34, 7)]; cx, h, sq, _ = hops(t, legs, .10)
-    off = ease(t, 4.05, 4.35); cg = sum(hop(t, a, a + .34) for a in (7.6, 9.2, 9.6, 10.4, 10.8, 11.45, 11.9)); near = ease(t, 11.4, 12.3)
-    chick.pose(cx - .30 * near, lerp(ty, .0, off) - .16 * pulse(t, 4.2, 6.2, .5), G + .115 * (1 - off) - .008, turn=track([(0, 14), (3.05, 14), (3.3, -20), (6.1, -14), (6.5, -162), (9.2, -160), (9.9, -132), (14, -132)], t), hop=h + cg * .07 + .06 * hop(t, 3.1, 3.36), squash=sq,
-               nod=track([(0, 4), (.8, 4), (1.4, 10), (2.3, 2), (3.0, -14), (3.4, 4), (6.3, 4), (6.7, 14), (7.4, 4), (8.6, -6), (9.2, -34), (14, -30)], t), tilt=6 * math.sin(t * 2) * pulse(t, 0, 2.4) - 10 * ease(t, 12.2, 12.8) + 12 * pulse(t, 6.6, 7.6), flap=60 * abs(math.sin(t * 17)) * (cg > 0) + 60 * start_ + 18 * h / .1, open=22 * (start_ + pulse(t, 9.1, 10.0) + (cg > 0) * .6), blink=.9 if t < 2.3 and .9 < t % 2.3 < 2 else (1 if (t % 2.8) < .1 else 0))
-    tube.rotation_euler = (0, math.radians(-26 + 3 * math.sin(t * 1.1) * (t < 2.4) ), 0)
-    bpy.context.view_layer.update(); hand = bot.handR.matrix_world.translation
-    # where the star is
-    if t < 2.45: P, sz, pw = Vector((3.2, 1.6, 3)), .01, 0
-    elif t < 3.07: P, sz, pw = Vector((lerp(2.7, LAND, fall), lerp(1.1, .22, fall), lerp(1.9, G + .06, fall))), .9, 1.6
-    elif t < 4.3:
-        k = (t - 3.07) / 1.2; P = Vector((lerp(LAND, REST, 1 - (1 - min(k, 1)) ** 1.6), lerp(.22, -.03, min(k, 1)), G + .062 + abs(math.sin(min(k, 1) * math.pi * 3)) * .26 * (1 - min(k, 1)) ** 1.7)); sz = 1; pw = lerp(1.3, .20, ease(t, 3.1, 4.3))
-    elif t < 7.05: P, sz, pw = Vector((REST, -.03, G + .062)), 1, .15 + .09 * math.sin(t * 4)
-    elif t < 9.0: P, sz, pw = Vector((REST, -.03, G + .062)).lerp(hand + Vector((.05, -.03, .03)), ease(t, 7.05, 7.3)), 1, lerp(.2, 1.15, ease(t, 7.1, 8.2)) + .08 * math.sin(t * 6)
-    else: q_ = t - 9.0; P, sz, pw = hand.lerp(Vector((REST + .55, .25, 5)), clamp(q_ * 1.25) ** 1.1), .95, 1.8
-    if t > 10.2: P, pw = Vector((0, 0, -3)), 0
-    star.location = P; star.scale = (max(sz, .01),) * 3; star.rotation_euler = (.1, track([(3.07, -9), (4.3, .28), (7.05, .28), (7.6, 0), (9, 0), (10, 9)], t), .3 * math.sin(t * 2) * lift); shine.default_value = 5.5 * pw + .25; glow.data.energy = 7.5 * pw; aura.scale = (.25 + .75 * min(pw, 1.2),) * 3
-    fly = pulse(t, 2.45, 3.12, .06) + pulse(t, 9.03, 9.75, .08); trail.location = P; dirn = Vector((1.35, .9, 1.7)) if t < 5 else Vector((-.25, 0, -1)); trail.rotation_mode = 'QUATERNION'; trail.rotation_quaternion = dirn.to_track_quat('Z', 'Y'); trail.scale = (1, 1, max(.01, .9 * fly)); th.default_value = .55 * clamp(fly)
-    for o, a, u, s_ in motes:
-        q_ = t - 9.1 - u * .6; o.location = (REST + a * .28 + .03 * math.sin(q_ * 4 + a * 9), -.05 + a * .1, max(G + .03, G + .72 - q_ * .34 * s_)) if q_ > 0 else (0, 0, -2); o.scale = (max(.01, 1 - ease(q_, .9, 2.2)) if q_ > 0 else .01,) * 3
-    wash.data.energy = 120 * ease(t, 9.7, 10.6)
-film('night', pose, 13, [bot, chick], [star, trail, tube, aura, *(m[0] for m in motes)], [shine, glow.data, wash.data, th], strip=.80, reach=lambda t: (-1.4, 2.7) if 2.3 < t < 4.4 or 8.8 < t < 11.2 else (-.7, .3))
+    """to 3.7 it follows the stars as they come out; 4.4 none there; 5 one falls; 6-9.2 down here; 10 it is the sixth; 13"""
+    look_ = Vector((track([(a, b) for a, b, _ in SKY], t), .9, track([(a, c) for a, _, c in SKY], t))) if t < 5.9 else where(t - .10) if t < 9.35 else Vector((lerp(1.1, 1.95, ease(t, 9.35, 10)), .5, lerp(2.4, 3.9, ease(t, 9.35, 10))))
+    d = look_ - tube.location; yaw = math.atan2(d.y, d.x); up = math.atan2(d.z, math.hypot(d.x, d.y)); start_ = math.exp(-max(0, t - 6.0) * 3) * (t > 6.0) * math.sin(t * 34) * .10
+    if yaw > 2.4: yaw -= TAU
+    if t > 8.0 and yaw > 0: yaw -= TAU
+    yaw = clamp(yaw, -TAU - 1, 1.2); nod_ = .05 * math.sin((t - 10.2) * 9) * math.exp(-max(0, t - 10.2) * 1.4) * (t > 10.2)
+    tube.rotation_euler = (0, -clamp(up, -.15, .92) + start_ + nod_ + .02 * math.sin(t * 2.4) * (t < 5) , yaw)
+    on = 5.9 < t < 9.6; P = where(t) + Vector((0, 0, G - .15)); v = where(t + .04) - where(t - .04); pw = 1.5 * on
+    star.location = P if on else (0, 0, -4); star.scale = (.80,) * 3; star.rotation_euler = (.2, t * 7, .3); shine.default_value = 5.5 * pw + .25; glow.data.energy = 6.0 * pw; aura.scale = (.95,) * 3
+    trail.location = P if on else (0, 0, -4); trail.rotation_mode = 'QUATERNION'; trail.rotation_quaternion = (-v if v.length > 1e-5 else Vector((0, 0, 1))).to_track_quat('Z', 'Y'); trail.scale = (1, 1, .55 * clamp(v.length * 6)) if on else (.01,) * 3; th.default_value = .55 * on
+    for n, (o, a, u, s_) in enumerate(motes):                     # what it sheds, hanging where it went, then sinking
+        born = 6.15 + n * .115; q_ = t - born; o.location = where(born) + Vector((a * .04, a * .03, G - .15 - .06 * q_ - .03 * q_ * q_)) if q_ > 0 else (0, 0, -4); o.location.z = max(o.location.z, G + .02); o.scale = (max(.01, 1 - ease(q_, .8, 2.6)) if q_ > 0 else .01,) * 3
+    wash.data.energy = 130 * (ease(t, 10.0, 10.3) * (.55 + .45 * math.exp(-max(0, t - 10.3) * 1.2)))
+film('night', pose, 13, [], [star, trail, *(m[0] for m in motes)], [shine, glow.data, wash.data, th], strip=.80, reach=lambda t: (-9, 9), stay=[tube], bare=13)

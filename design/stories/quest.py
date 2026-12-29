@@ -1,15 +1,15 @@
 """
-The quest. The robot is running down: its key is gone. It slows and stops in
-the middle of the map, eyes going out. The chick knocks; nobody home. So it
-follows the dotted line to the X, digs, and there is the key. Wound up again,
-the robot leaps for joy.
+The quest. An explorer comes over the map, shades their eyes, and sees it: the
+X. Three spadefuls; the third goes clunk. The chest comes up by itself, the
+lid flies open, and so does the explorer's hat, which they are far too happy
+to notice until it comes down again.
 """
-from kit import *
+from folk import *
 import paint
 
 G = .15
 s = start(eye=3.0, world=rgb('#fff0d2'), strength=.16, fstop=.06, tall=5.0, look='AgX - High Contrast', exposure=.05)
-X_AT, STOP = 1.12, -.62
+X_AT, SPOT, DIG = 1.12, -.62, .66
 
 def ink(d, per, w, h):
     X = lambda x: w / 2 + x * per
@@ -67,63 +67,68 @@ for x, y, h in ((-.62, 1.8, .34), (-.32, 2.0, .42), (-1.0, 2.2, .36), (2.2, 1.1,
 # sand where the X is, and what flies out of it
 sandm = mat('#D8B476', .95, bump=.8, grain=60, mottle=.3)
 def heap(u, v):
-    a, r = u * TAU, v; q = .19 * r
-    return (X_AT + q * math.cos(a) * 1.15, -.05 + q * math.sin(a), G + .07 * math.exp(-(r * 1.9) ** 2) * (1 + .3 * math.sin(a * 3) * r) - .004 + (r < .001) * 0)
-mound = sheet(heap, 48, 16, sandm)
+    a, r = u * TAU, v; q = .24 * r
+    return (X_AT + q * math.cos(a) * 1.15, -.05 + q * math.sin(a), G + .07 * math.exp(-(r * 1.9) ** 2) * (1 + .3 * math.sin(a * 3) * r) - .004)
+sheet(heap, 48, 16, sandm)
 rng = random.Random(3); grains = []
-for k in range(64):
-    r = rng.uniform(.005, .012); o = ball(r, sandm, seg=8)
-    grains.append((o, 6.6 + (k // 8) * .22 + rng.uniform(0, .08), rng.uniform(-.75, -.1) if k % 5 else rng.uniform(.1, .4), rng.uniform(.7, 1.35), rng.uniform(-.45, .3)))
+for k in range(72): grains.append((ball(rng.uniform(.006, .014), sandm, seg=8), 5.98 + (k % 3) * .9 + rng.uniform(0, .10), rng.uniform(.0, .75), rng.uniform(.7, 1.35), rng.uniform(-.45, .3)))
+# the chest: planks and iron, with a lid that is hinged at the back
+plank = mat('#ffffff', .6, image=paint.wood(1024, 512, 5, (128, 76, 40), (62, 34, 18), 5), bump=.3, coat=.2); iron = mat('#4A4448', .4, .9, bump=.3, grain=30); gold = mat('#F2B632', .2, 1, glow='#FFB020', power=.25)
+chest = empty(); LW, LD, LH = .40, .25, .16
+box((LW, LD, LH), plank, chest, (0, 0, LH / 2), bevel=.008); lid = empty(chest, (0, LD / 2, LH))
+sheet(lambda u, v: ((v - .5) * LW, -LD / 2 - LD / 2 * math.cos(u * math.pi) , .105 * math.sin(u * math.pi)), 24, 6, plank, lid).modifiers.new('s', 'SOLIDIFY').thickness = .012
+for q in (-1, 1): mesh([(q * LW / 2, -LD / 2, 0)] + [(q * LW / 2, -LD / 2 - LD / 2 * math.cos(k * math.pi / 14), .105 * math.sin(k * math.pi / 14)) for k in range(15)], [(0, k, k + 1) for k in range(1, 15)], plank, lid, smooth=False)
+for x in (-.155, 0, .155):
+    box((.030, LD + .012, LH + .004), iron, chest, (x, 0, LH / 2), bevel=.003)
+    sheet(lambda u, v: (x + (v - .5) * .030, -LD / 2 - (LD / 2 + .006) * math.cos(u * math.pi), .112 * math.sin(u * math.pi)), 24, 2, iron, lid).modifiers.new('s', 'SOLIDIFY').thickness = .006
+box((.055, .02, .06), gold, chest, (0, -LD / 2 - .008, LH - .02), bevel=.006)
+for k in range(70): q = rng.uniform(-.17, .17), rng.uniform(-.10, .10); rod(.024, .006, gold, chest, (*q, LH - .006 + .055 * (1 - (q[0] / .2) ** 2) * (1 - (q[1] / .13) ** 2)), (rng.uniform(-.6, .6), rng.uniform(-.6, .6), 0), seg=18, bevel=.001)
+glowm = lamp('POINT', (0, -.02, LH + .10), (0, 0, 0), 0, (1, .74, .30), .06); glowm.parent = chest; glowm.rotation_euler = (0, 0, 0)
+coins = [(rod(.024, .006, gold, seg=18, bevel=.001), 9.98 + rng.uniform(0, .25), rng.uniform(-.42, .42), rng.uniform(-.55, -.15), rng.uniform(1.0, 1.7), rng.uniform(5, 14)) for _ in range(18)]
+sparkm = glowing('#FFE08A', 7); sparks = [(ball(rng.uniform(.005, .010), sparkm, seg=8), rng.random(), rng.uniform(-.26, .26), rng.uniform(-.1, .1)) for _ in range(22)]
+# the spade, held a third of the way down
+spade = empty(); steelm = mat('#9AA3AB', .3, 1, bump=.15); haft = mat('#8A5A30', .6, bump=.3); rod(.0085, .34, haft, spade, (.07, 0, 0), (0, math.pi / 2, 0)); rod(.0085, .07, haft, spade, (-.10, 0, 0), (math.pi / 2, 0, 0))
+sheet(lambda u, v: (.23 + v * .13, (u - .5) * .10 * (1 - .75 * v ** 4), .012 * (2 * u - 1) ** 2), 14, 12, steelm, spade).modifiers.new('s', 'SOLIDIFY').thickness = .005
 
-bot = Robot(.60, key=False); chick = Chick(.58); gold = Key(mat('#F2B632', .2, 1, glow='#FFB020', power=.12), .86)
+TALL = .55
+who = Person(TALL, skin='#E8B48A', hair='#6A3A1E', shirt='#7E8C46', pants='#B79A68', shoes='#5A3218', hat='#9A6434', pack='#8A4E22', belt='#4A2C18', scarf='#C4452E', big=1.16)
+# footprints, which are part of the map once they are made
+inkm = mat('#7A5230', .95); prints = []
+CYC = 4 * (THIGH + SHIN) * TALL * math.sin(math.radians(27))
+for k in range(18):
+    x = -2.45 + k * CYC / 2
+    if x > DIG - .1: break
+    e = empty(at=(x, -.02 + (.034 if k % 2 else -.034), G + .013)); ball(.030, inkm, e, (.012, 0, 0), (1, .62, .05), 14); ball(.018, inkm, e, (-.030, 0, 0), (1, .8, .08), 12); prints.append((e, x))
 rose = lamp('AREA', (-7.5, -4.0, 4.4), (0, .3, .2), 1500, (1, .80, .54), 1.0)
 lamp('AREA', (4.5, -2, 3.5), (0, .3, .2), 90, (.70, .84, 1), 3)
 lamp('AREA', (0, -1, 7), (0, 4.8, 3), 330, (1, .92, .78), 4)
 
 def pose(t):
-    # running down: long steps, shorter, none
-    k = 1 - (1 - clamp(t / 3.0)) ** 1.7; x = lerp(-2.7, STOP, k)
-    dead = ease(t, 2.3, 3.2); alive = back(t, 12.0, 12.45, 2.4) if t > 12 else 0; down = dead * (1 - clamp(alive))
-    flick = 1 - dead * (.94 + .06 * math.sin(t * 40) * (t < 3.6))
-    eyes = flick if t < 12 else lerp(.06, 1.15, ease(t, 11.9, 12.15)) * (1 - .5 * (12.2 < t < 12.28))
-    knock = math.exp(-(t - 4.35) * 5) * math.sin((t - 4.35) * 26) * 5 if t > 4.35 else 0
-    wind = ease(t, 10.9, 12.2); shake = math.sin(t * 60) * 1.3 * pulse(t, 11.2, 12.1, .15)
-    joy = sum(hop(t, a, a + .5) for a in (12.7, 13.4)) + .5 * hop(t, 14.1, 14.45)
-    air = clamp(joy * 2); up = ease(t, 12.5, 12.8) * (1 - .35 * ease(t, 14.4, 15.0))
-    bot.pose(x, 0, G, turn=-32 - 18 * ease(t, 12.2, 12.6), walk=k * 9, stride=30 * (1 - ease(t, 1.6, 2.9)), hop=joy * .15,
-             nod=26 * down + knock * .5 - 10 * up, lean=9 * down + knock + shake, tilt=7 * down, look=0 if t < 14.4 else 18 * ease(t, 14.4, 14.9),
-             armR=(8 + 10 * (1 - down) + 142 * up + 10 * math.sin(t * 14) * up * (t < 14.4), 6 + 20 * up), armL=(8 + 10 * (1 - down) + 150 * up - 10 * math.sin(t * 14) * up * (t < 14.4), 6 + 20 * up),
-             bendR=20 * (1 - down), bendL=20 * (1 - down), eyes=eyes, lids=.75 * down, squash=.05 * down - .05 * air + .08 * sum(hop(t, a, a + .16) for a in (12.56, 13.2, 13.9)), wob=knock * 2 + shake * 4 + math.sin(t * 17) * 8 * air)
-    # the chick
-    legs = [(0, -1.75, 2.4, .10, 6), (3.55, .10, 4.1, STOP + .36, 1), (5.2, STOP + .36, 6.5, X_AT - .25, 4), (8.75, X_AT - .25, 10.5, STOP - .30, 6)]
-    cx, h, sq, way = hops(t, legs, .11)
-    face = track([(0, -18), (2.5, -18), (2.9, -165), (4.9, -165), (5.2, -14), (8.5, -14), (8.75, -166), (10.45, -166), (10.7, -10), (12.2, -10), (12.7, -40), (16, -40)], t)
-    front = -.34 * ease(t, 9.2, 9.8) * (1 - ease(t, 10.2, 10.7)) - .02
-    dig = pulse(t, 6.6, 8.3, .2); peck = hop(t, 4.2, 4.42) + hop(t, 4.55, 4.75)
-    look = 14 * math.sin(t * 2) * pulse(t, 3.0, 3.6) - 25 * pulse(t, 4.85, 5.2, .1)
-    push = ease(t, 10.65, 10.85); crank = pulse(t, 10.9, 12.15, .15)
-    glad = sum(hop(t, a, a + .36) for a in (12.45, 12.95, 13.45, 13.95))
-    chick.pose(cx + .035 * push - .06 * ease(t, 12.2, 12.6), front, G, turn=face, hop=h + glad * .10, squash=sq + .05 * peck, tilt=(16 * pulse(t, 3.0, 3.5) + 12 * math.sin(t * 13) * crank),
-               lean=22 * dig + 14 * peck, nod=24 * dig + 18 * peck - 22 * pulse(t, 8.3, 8.7, .1) - 14 * ease(t, 12.3, 12.7) + 6 * math.sin(t * 13) * crank, look=look + 22 * ease(t, 14.3, 14.8), scratch=dig * 55 * math.sin(t * 24),
-               flap=(60 * abs(math.sin(t * 16)) if glad or dig else 0) + 25 * h / .11, open=22 * (glad > 0) + 10 * pulse(t, 3.1, 3.5, .1), blink=1 if (t % 2.7) < .10 else 0)
-    # the key: under the sand, up in the air, in the beak, in the back
-    bpy.context.view_layer.update()
-    gold.root.rotation_mode = 'XYZ'
-    if t < 8.62:
-        a = clamp((t - 8.18) / .44); rise = 4 * a * (1 - a) * .30
-        gold.root.location = (lerp(X_AT + .02, X_AT + .015, a), -.10, G - .05 + rise + .17 * a); gold.root.rotation_euler = (a * 7, -1.2 * a, .4 + a * 5.0)
-    elif t < 10.86:
-        m = chick.beak.matrix_world @ Matrix.Translation((.055 + .10, 0, 0)); f = 1 if t > 10 else 1
-        gold.root.location = m.translation; gold.root.rotation_euler = (math.radians(90) * (1 - ease(t, 10.5, 10.8)), 0, math.radians(face) + (0 if t > 10.5 else 0))
-    else:
-        m = bot.body.matrix_world @ Matrix.Translation((-.15, 0, .2)); gold.root.location = m.translation
-        e = m.to_euler(); gold.root.rotation_euler = (e.x + wind * 20 + max(0, t - 12.2) * -2.2 * (1 - .5 * ease(t, 13, 16)), e.y, e.z)
-    for o, a, vx, vz, vy in grains:
-        q = t - a
-        if q < 0 or q > .9 and False: o.location = (X_AT, -.02, G - .06)
-        else:
-            q = max(q, 0); z = G + .06 + vz * q - 2.6 * q * q
-            if z < G + .008: q = (vz + math.sqrt(vz * vz + 4 * 2.6 * .052)) / 5.2; z = G + .008
-            o.location = (X_AT - .04 + vx * q, -.05 + vy * q, z)
-    mound.scale = (1, 1, 1)
-film('quest', pose, 15.5, [bot, chick], [gold.root, *(g[0] for g in grains)], strip=.92, pad=(.3, .75), reach=lambda t: (X_AT - .7, X_AT + .8) if 6.4 < t < 9.6 else (9, -9))
+    """0-2.3 walks; 2.4 looks; 3.7-5 to the X; digs 5.9, 6.8, 7.7 clunk; 8.6 it rises; 10 open; joy; 15"""
+    a, b = clamp(t / 2.35), clamp((t - 3.65) / 1.45); a = a * (1.25 - .25 * a ** 4) if a < 1 else 1; b = ease(b, 0, 1)
+    x = lerp(lerp(-2.75, SPOT, a), DIG, b); stride = 27 * (pulse(t, -.5, 2.45, .35) + pulse(t, 3.6, 5.15, .3))
+    see = pulse(t, 2.55, 3.65, .25); found = hop(t, 3.28, 3.52); on = pulse(t, 5.15, 8.15, .25); s_ = max(clamp(1 - abs(t - q) / .30) for q in (5.85, 6.75, 7.65)); heave = max(pulse(t, q, q + .55, .2) for q in (5.95, 6.85)); clunk = math.exp(-max(0, t - 7.68) * 5) * (t > 7.68)
+    away = .16 * ease(t, 8.45, 8.9); wow = pulse(t, 10.0, 10.8, .12); up = ease(t, 10.6, 10.85); joys = (10.75, 11.35, 11.95, 12.55); joy = sum(hop(t, q, q + .5) for q in joys); end = ease(t, 13.2, 13.8)
+    jar = math.sin(t * 55) * clunk
+    armR = (track([(0, 62), (2.4, 62), (2.8, 62), (3.6, 62), (5.0, 60), (5.3, 58), (8.0, 58), (8.4, 20), (14, 20)], t) - 26 * s_ + 34 * heave, 6)
+    armL = (track([(0, 10), (5.0, 10), (5.3, 50), (8.0, 50), (8.4, 20), (14, 20)], t) - 24 * s_ + 30 * heave + 20 * math.sin(t * 9) * (stride > 3) , 6)
+    if see > .01: armL = (lerp(armL[0], 142, see), lerp(6, -14, see))
+    if t > 8.5: w = 16 * math.sin(t * 15) * (joy > 0); armR = (20 + 40 * pulse(t, 8.7, 10.1) + 135 * up * (1 - .25 * end) + w, 10 + 22 * up); armL = (20 + 30 * pulse(t, 8.7, 10.1) + 138 * up * (1 - .25 * end) - w, 10 + 22 * up)
+    who.pose(x - away - .05 * wow, -.02, G, turn=track([(0, -14), (2.4, -14), (2.7, -30), (3.5, -30), (3.7, -12), (8.4, -12), (8.8, -22), (10.6, -22), (11.0, -52), (15, -46)], t), gone=x + 3, stride=stride, armR=armR, armL=armL, full=27, hop=joy * .11 + .05 * found + .06 * hop(t, 10.02, 10.3), bendR=lerp(18, 60, see * 0) + 12 * on, bendL=lerp(20, 96, see) + 14 * on,
+             lean=on * 20 + 16 * s_ - 14 * heave - 12 * wow + 2 * jar + 12 * pulse(t, 8.9, 9.9) - 4 * up, nod=10 * on + 8 * pulse(t, 8.6, 9.9) - 10 * up + 8 * end - 5 * see, twist=-14 * heave + 3 * jar, crouch=10 * on + 14 * s_ + 24 * max([0] + [clamp(1 - abs(t - q) / .12) for q in joys]) * (joy == 0 or True) * (t > 10.6) + 10 * pulse(t, 8.9, 9.9), tilt=6 * see * math.sin(t * 4) + 8 * end, look=20 * end - 10 * see, blink=1 if (t % 3.1) < .1 else (.5 * see), tuck=26 * clamp(joy))
+    bpy.context.view_layer.update(); hand = who.handR.matrix_world.translation
+    ang = math.radians(track([(0, 132), (5.0, 132), (5.35, -48), (8.0, -48), (8.3, -84), (15, -84)], t) - 16 * s_ + 34 * heave) + .06 * jar
+    stuck = ease(t, 8.05, 8.4); spade.location = hand.lerp(Vector((DIG - .36, .12, G + .22)), stuck) + Vector((0, 0, 0)); spade.rotation_euler = (0, -ang + .05 * math.sin(t * 40) * math.exp(-max(0, t - 8.4) * 6) * (t > 8.4), 0)
+    # the hat: up with the lid, and down again in its own time
+    f = clamp((t - 10.05) / 1.95); who.hat.location = (-.004, 0, .135 + 1.0 * 4 * f * (1 - f) * (1 - .25 * f)); who.hat.rotation_euler = (.5 * math.sin(f * math.pi), .35 * math.sin(f * TAU), f * TAU * 2 if f < 1 else 0)
+    for e, px in prints: e.scale = (1, 1, 1) if x > px + .10 or t > 5.2 else (.001,) * 3
+    rise = back(t, 8.55, 9.45, 1.1) if t > 8.55 else 0; shake = math.sin(t * 46) * (pulse(t, 8.5, 9.2, .1) + pulse(t, 9.55, 10.0, .1))
+    chest.location = (X_AT, .0, G - .34 + .345 * rise); chest.rotation_euler = (.0, .025 * shake, -.22 + .02 * shake)
+    o_ = back(t, 9.98, 10.3, 1.4) if t > 9.98 else .05 * pulse(t, 9.6, 9.98, .1) * (1 + math.sin(t * 40)); lid.rotation_euler = (-1.75 * o_, 0, 0); on_ = ease(t, 9.98, 10.3); glowm.data.energy = 5.5 * on_ * (1 + .12 * math.sin(t * 5) * (t < 14.4)) + 1.2 * pulse(t, 9.6, 10.0, .1)
+    for o, st, vx, vz, vy in grains:
+        q = max(0, t - st); z = G + .06 + vz * q - 2.6 * q * q; T = (vz + math.sqrt(vz * vz + 4 * 2.6 * .052)) / 5.2
+        o.location = (X_AT - .04 + vx * min(q, T), -.05 + vy * min(q, T), max(z, G + .008) if q < T else G + .008) if t > st else (X_AT, 0, G - .1)
+    for o, st, vx, vy, vz, w in coins:
+        q = max(0, t - st); T = (vz + math.sqrt(vz * vz + 4 * 2.4 * .2)) / 4.8; p = min(q, T); o.location = (X_AT + vx * p, -.06 + vy * p, max(G + .006, G + .2 + vz * p - 2.4 * p * p)) if t > st else (X_AT, 0, G - .2); o.rotation_euler = (p * w, p * w * .6, vx * 3) if q < T else (0, 0, vx * 3)
+    for o, u, px, py in sparks: q = ((t - 10.2) * .42 + u) % 1; o.location = (X_AT + px * (1 + q), py - .02, G + .2 + q * .50) if t > 10.2 + u else (0, 0, -1); o.scale = (max(.01, math.sin(q * math.pi)),) * 3
+film('quest', pose, 15, [who], [chest, lid, spade, *(q[0] for q in (*grains, *coins, *sparks))], [glowm.data], strip=.92, pad=(.45, .5), reach=lambda t: (-2.7, .75) if t < 5.2 else (DIG - .55, X_AT + 1.0), bare=15, stay=[e for e, _ in prints])

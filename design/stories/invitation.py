@@ -1,8 +1,8 @@
 """
-The invitation. The fair, at night. The robot has a ticket and the way in is
-just there; but a chick is sitting on the boards outside, with none. The robot
-stops, looks at the ticket, and tears it in two. In they go together, and the
-gate lights up for them.
+The invitation. The fair, at night, and nobody at it. One gold ticket comes
+down out of the dark, lands, and has a look about; it hops to the gate, stands
+up straight, and the gate lights for it, bulb by bulb. That is all the others
+were waiting for: in they come after it, a whole flight of them.
 """
 from kit import *
 import paint
@@ -63,59 +63,60 @@ gatelight = lamp('POINT', (GATE + .03, -.15, G + .75), (0, 0, 0), 0, (1, .74, .4
 papers = [mat(c, .6, soft=.1) for c in ('#D8442F', '#E9B23C', '#2FA39A', '#C45AA0', '#F2E6CB')]
 for _ in range(90): box((.028, .018, .002), papers[_ % 5], at=(rng.uniform(-3.4, 3.4), rng.uniform(-.7, 1.4), G + .003), rot=(rng.uniform(-.2, .2), rng.uniform(-.2, .2), rng.uniform(0, 3)), bevel=0)
 bits = [(box((.032, .020, .002), papers[k % 5], bevel=0), 11.35 + rng.uniform(0, .5), rng.uniform(-.55, .5), rng.uniform(-.45, .1), rng.uniform(.5, 1.0), rng.uniform(1, 6)) for k in range(46)]
-# the ticket: two halves that begin as one
-im = Image = paint.Image.new('RGB', (420, 210), (244, 190, 72)); d = paint.ImageDraw.Draw(im)
-d.rectangle((14, 14, 405, 195), outline=(150, 60, 24), width=6); d.line((210, 14, 210, 195), fill=(150, 60, 24), width=4)
-for q in (105, 315): d.polygon([(q + 58 * math.sin(k * math.pi / 5) * (1 if k % 2 == 0 else .42), 105 - 58 * math.cos(k * math.pi / 5) * (1 if k % 2 == 0 else .42)) for k in range(10)], fill=(176, 58, 30))
-tk = mat('#ffffff', .5, image=paint.save(im, 'ticket'), bump=.2, grain=40, coat=.2, glow='#F4BE48', power=.10)
-def half(k):
-    e = empty(); w = .115
-    mesh([((k - 1 + a) * w, 0, (b - .5) * w) for b in (0, 1) for a in (0, 1)], [(0, 1, 3, 2)], tk, e, uv=[((k + a) / 2, b) for b in (0, 1) for a in (0, 1)], smooth=False)
-    so = e.children[0].modifiers.new('s', 'SOLIDIFY'); so.thickness = .004; return e
-left, right = half(0), half(1)
-
-bot = Robot(.52); chick = Chick(.52)
+# the tickets
+from PIL import Image, ImageDraw
+def print_(paper, ink_):
+    im = Image.new('RGB', (420, 210), paper); d = ImageDraw.Draw(im); d.rectangle((16, 16, 403, 193), outline=ink_, width=7); d.line((300, 16, 300, 193), fill=ink_, width=4)
+    d.polygon([(158 + 66 * math.sin(k * math.pi / 5) * (1 if k % 2 == 0 else .42), 105 - 66 * math.cos(k * math.pi / 5) * (1 if k % 2 == 0 else .42)) for k in range(10)], fill=ink_)
+    for k in range(4): d.line((326, 52 + k * 34, 380, 52 + k * 34), fill=ink_, width=9)
+    return paint.save(im, 'ticket' + paper[1:])
+TW, TH_ = .25, .125
+def ticket(paper, ink_, glow):
+    """Card with bites out of its corners and a bend in it, standing on its short edge's middle."""
+    m = mat('#ffffff', .45, image=print_(paper, ink_), bump=.15, grain=40, coat=.3, glow=glow, power=.14); e = empty(); flat = empty(e)
+    def pt(u, v):
+        x, y = (u - .5), (v - .5); q = clamp((abs(x) * 2 - .86) / .14); lim = 1 - .24 * math.sqrt(max(0, 1 - (1 - q) ** 2)) if q > 0 else 1
+        return (x * TW, .016 * math.sin(u * 5.2) + .006 * y, TH_ / 2 + max(-.5 * lim, min(.5 * lim, y)) * TH_)
+    sheet(pt, 60, 12, m, flat).modifiers.new('s', 'SOLIDIFY').thickness = .003; return e
+hero = ticket('#F6C24A', '#8E3A1C', '#F4BE48'); looks = (('#F2E2C0', '#B5382C', '#F2E2C0'), ('#E9705A', '#5A1420', '#E9705A'), ('#6FC4B8', '#14403E', '#6FC4B8'), ('#F6C24A', '#8E3A1C', '#F4BE48'))
+flock = [(ticket(*looks[k % 4]), rng.uniform(-.16, .20), rng.uniform(-.22, .28), rng.uniform(0, TAU), k) for k in range(11)]
+rng2 = random.Random(3); dust = [(ball(rng2.uniform(.004, .008), glowing('#FFD98A', 6), seg=8), rng2.random(), rng2.uniform(-.13, .13), rng2.uniform(-.06, .06)) for _ in range(20)]
+bulbs = []
+# each bulb of the gate has a switch of its own, from the ground up and over
+for o in [o for o in bpy.data.objects if o.data and getattr(o.data, 'materials', None) and len(o.data.materials) and o.data.materials[0] == lampm]:
+    m = glowing('#FFCE7A', 1); o.data.materials[0] = m; bulbs.append((knob(m), o.location.z + .0 * o.location.x))
+low, high = min(z for _, z in bulbs), max(z for _, z in bulbs)
 lamp('AREA', (-4.5, -4.2, 3.4), (0, 0, .3), 420, (1, .80, .58), 1.2)
 lamp('AREA', (3.8, -2.2, 2.4), (0, 0, .4), 60, (1, .45, .75), 1.4)
 lamp('AREA', (-1, 3.4, 2.6), (0, 0, .4), 260, (.50, .62, 1), 1.6)
-SAT, STOP = .30, -.22
-
+IN = GATE + .03
+PLACE = [(.70, .10), (.52, .42), (.18, .24), (-.12, .47), (-.30, .08), (-.66, .33), (-.98, .50), (-1.12, .13), (-1.50, .36), (1.72, .40), (-1.86, .10)]
 def pose(t):
-    """in 0-3, sees 3-4.4, thinks 4.4-6, tears 6.2, gives 6.6-7.6, in 8.3-11, lights 11"""
-    k1, k2 = ease(t, 0, 2.9), ease(t, 8.5, 11.2)
-    x = lerp(-2.4, STOP, k1 * .92 + .08 * out(t, 2.2, 3.2)); x = lerp(x, GATE - .30, k2)
-    away = ease(t, 8.3, 8.8)
-    look = 30 * pulse(t, 3.1, 4.3) + 26 * pulse(t, 6.4, 8.1)
-    hold = track([(0, 88), (3.3, 88), (4.0, 50), (4.6, 62), (6.0, 62), (6.35, 50), (6.7, 52), (7.6, 56), (8.4, 84), (11.4, 92), (11.8, 158), (14, 150)], t)
-    rip = back(t, 6.05, 6.35, 1.2) if t > 6.05 else 0; tremble = math.sin(t * 55) * 2 * pulse(t, 5.75, 6.15, .08)
-    glad = sum(hop(t, a, a + .42) for a in (11.9, 12.45, 13.0))
-    turn = track([(0, -24), (3.0, -24), (3.5, -20), (4.3, -52), (6.3, -52), (6.7, -16), (8.2, -16), (8.6, -14), (11.2, -18), (11.8, -62), (14, -62)], t)
-    bot.pose(x, .02 + .20 * k2, G, turn=turn, walk=k1 * 8 + k2 * 6, stride=30 * (pulse(t, .0, 3.0, .35) if t < 3.2 else pulse(t, 8.5, 11.2, .35)), hop=glad * .09,
-             look=look * -.2, nod=16 * pulse(t, 3.2, 4.3) + 12 * pulse(t, 4.4, 6.3) + 15 * pulse(t, 6.4, 8.2) - 12 * ease(t, 11.2, 11.8), tilt=11 * pulse(t, 4.6, 5.9),
-             armR=(hold + tremble, 0), armL=(hold * (1 if t < 6.6 else track([(6.6, 1), (7.2, .25), (11.4, .25), (11.8, .95), (14, .95)], t)), 0), bendR=lerp(26, 6, ease(t, 11.4, 11.8)), bendL=22, lids=.4 * pulse(t, 3.4, 4.2) + (1 if 5.1 < t < 5.22 else 0), wob=math.sin(t * 15) * 6 * (pulse(t, 0, 3, .4) + pulse(t, 8.5, 11.2, .4)) + glad * 20, spin=t * -80)
-    # the chick: hunched, looks up, takes its half, comes too
-    legs = [(0, SAT, .01, SAT + 1e-6, 1), (8.35, SAT, 10.9, GATE + .14, 6)]
-    cx, h, sq, _ = hops(t, legs, .085)
-    low = 1 - ease(t, 3.2, 3.7); joy = sum(hop(t, a, a + .34) for a in (7.45, 7.85, 11.75, 12.15, 12.55, 12.95))
-    sniff = math.sin(t * 30) * 1.6 * low * (math.sin(t * 1.7) > .2)
-    turn = track([(0, -40), (3.2, -40), (3.7, -158), (8.1, -158), (8.45, -10), (11.1, -10), (11.6, -76), (14, -76)], t)
-    chick.pose(cx + sniff * .0015, lerp(-.02, .12, ease(t, 8.4, 10.8)), G, turn=turn, hop=h + joy * .085, squash=sq + .16 * low, nod=lerp(-16 * pulse(t, 3.4, 8.2) - 10 * ease(t, 11.4, 11.9), 24, low), tilt=sniff + 13 * pulse(t, 5.0, 6.4),
-               look=-10 * low, flap=48 * abs(math.sin(t * 17)) * (joy > 0) + 20 * h / .1, open=20 * (joy > 0), blink=1 if (t % 2.3) < .1 or .55 < low and (t % 1.9) < .5 else 0)
-    bpy.context.view_layer.update()
-    # both hands hold it, then a half in each, then one in a beak
-    a, b = bot.handR.matrix_world.translation, bot.handL.matrix_world.translation; r = math.radians
-    face = r(-8); mid = (a + b) / 2 + Vector((0, -.05, .045))
-    if t < 6.05: left.location = right.location = mid; left.rotation_euler = right.rotation_euler = (r(-8), 0, face)
-    else:
-        left.location = mid.lerp(a + Vector((.02, -.045, .07)), rip); left.rotation_euler = (r(-8), r(-16 * rip), face)
-        q = ease(t, 6.7, 7.3); beak = chick.beak.matrix_world @ Vector((.05, 0, 0)); held = b + Vector((.0, -.05, .06))
-        right.location = mid.lerp(held, rip).lerp(beak + Vector((.035, -.03, -.045)), q); right.rotation_euler = (r(-8), r(14 * rip - 10 * q), face)
-    lit = ease(t, 10.9, 11.3) * (1 if t > 11.5 else .55 + .45 * (math.sin(t * 70) > -.2)); breath = 1 + .06 * math.sin(t * 5) * (t < 13.6)
-    lampk.default_value = .5 + 15 * lit * breath; gatelight.data.energy = 26 * lit * breath
-    for o, a, vx, vy, vz, w in bits:
-        q = t - a
+    """0-2.6 it falls; 3.2 looks about; 4.2-6 hops; 6.6 stands up; 7-8.2 the lights; 8.4 the rest; 14"""
+    # the first ticket: a falling leaf, then somebody
+    f = clamp(t / 2.7); g_ = 1 - (1 - f) ** 1.25; swing = math.sin(f * 9.2 + .5) * (1 - f * .75); legs = [(0, -.42, .01, -.42, 1), (4.15, -.42, 6.0, IN, 6)]; hx, h, sq, _ = hops(t, legs, .13)
+    x = lerp(-1.25, -.42, g_) + .30 * swing * (1 - f) ** .5 if t < 2.7 else hx; z = lerp(1.02, .0, g_) + .05 * abs(swing) * (1 - f); lie = 1 - back(t, 2.95, 3.35, 1.4) if t > 2.95 else 1
+    peer = 26 * pulse(t, 3.4, 3.8, .15) - 26 * pulse(t, 3.8, 4.15, .14); tall_ = pulse(t, 6.25, 8.6, .3); joy = sum(hop(t, a, a + .4) for a in (8.25, 8.75, 12.4, 12.95)); wave = math.sin(t * 9) * pulse(t, 8.9, 12.4, .4); shiver = .012 * math.sin(t * 60) * pulse(t, 6.7, 7.2, .1)
+    hero.location = (x + shiver, -.12, G + .004 + (z if t < 2.7 else 0) + h + .09 * joy); hero.scale = (1 + sq * .8 - .05 * tall_, 1, 1 - sq * 1.2 + .10 * tall_)
+    a = math.radians
+    if t < 2.7: hero.rotation_euler = (a(-68) + .75 * swing, .55 * swing, .3 + f * 2.4)
+    else: hero.rotation_euler = (a(-86) * clamp(lie) + a(10) * min(0, lie), a(9) * math.sin((t - 4.15) * 2.7 * math.pi) * pulse(t, 4.15, 6.0, .1) + a(10) * wave, lerp(2.7, 0, ease(t, 2.9, 3.4)) + a(peer) * 1.0 + a(-14) * ease(t, 6.0, 6.4) + TAU * ease(t, 8.25, 8.65))
+    lit = 0
+    for k, z_ in bulbs: s_ = 6.95 + 1.15 * (z_ - low) / (high - low); v = ease(t, s_, s_ + .10) * (1 + .5 * math.exp(-max(0, t - s_ - .1) * 6)); k.default_value = .4 + 15 * v * (1 + .06 * math.sin(t * 5) * (t < 13.4)); lit += v / len(bulbs)
+    gatelight.data.energy = 24 * lit
+    # the rest, in a long loose string: across the boards, once round the posts, and up through the gate
+    for o, dy, dz, ph, k in flock:
+        u = clamp((t - 8.35 - k * .235) / 2.35); go = u * 1.0; settle = ease(u, .72, 1); ang = go * TAU * 1.1 + 2.6
+        if u <= 0: o.location = (-4.2, 0, -1); continue
+        path = Vector((lerp(-3.9, IN, 1 - (1 - go) ** 1.35), -.18 + dy + .22 * math.sin(go * 6), .26 + dz * .4 + .15 * math.sin(go * 8.5 + ph * .2)))
+        rx, rz = PLACE[k]; rest = Vector((rx, .16 - .09 * (k % 4), rz + .035 * math.sin(t * 2.2 + ph) * (1 - ease(t, 12.8, 13.9))))
+        p = path.lerp(rest, settle); o.location = (p.x, p.y, G + max(.01, p.z)); still_ = 1 - ease(t, 12.8, 13.9)
+        o.rotation_euler = (lerp(math.sin(go * 11 + ph) * 1.0, .30 * math.sin(ph * 5) + .10 * math.sin(t * 1.8 + ph) * still_, settle), lerp(.5 * math.sin(go * 9 + ph), .42 * math.sin(k * 2.3 + .6) + .10 * math.sin(t * 1.5 + ph) * still_, settle), lerp(go * 7 + ph, .55 * math.sin(ph * 2), settle))
+    for o, u, dx, dy in dust: q = (t * .8 + u) % 1; on = t < 2.8 or 4.15 < t < 6.2 or 8.2 < t < 9.2; o.location = (hero.location.x + dx - .10 * q, -.12 + dy, hero.location.z + .10 - .10 * q) if on else (0, 0, -1); o.scale = (max(.01, math.sin(q * math.pi)),) * 3
+    for o, a_, vx, vy, vz, w in bits:
+        q = t - a_ + 3.0
         if q < 0: o.location = (GATE, 1.2, -.5); continue
         z = G + .85 + vz * min(q, .4) - .42 * max(0, q - .25); land = q > .25 and z < G + .004
         if land: z = G + .004; q = .25 + (G + .85 + vz * .4 - z) / .42
-        o.location = (GATE + .03 + vx * (1 - math.exp(-q * 2)) * 1.3 + .02 * math.sin(q * w), -.12 + vy * (1 - math.exp(-q * 2)), z); o.rotation_euler = (0, 0, w) if land else (q * w, q * w * .7, w)
-film('invitation', pose, 14, [bot, chick], [left, right, *(b[0] for b in bits)], [lampk, gatelight.data], strip=.72, reach=lambda t: (GATE - 1.5, GATE + 1.3) if t > 10.7 else (9, -9))
+        o.location = (IN + vx * (1 - math.exp(-q * 2)) * 1.3 + .02 * math.sin(q * w), -.12 + vy * (1 - math.exp(-q * 2)), z); o.rotation_euler = (0, 0, w) if land else (q * w, q * w * .7, w)
+film('invitation', pose, 14, [], [hero, *(q[0] for q in (*flock, *dust, *bits))], [gatelight.data, *(k for k, _ in bulbs)], strip=.72, reach=lambda t: (-1.9, 1.0) if t < 6.8 else ((-.5, GATE + 1.4) if t < 8.3 else (-9, GATE + 2.1)))

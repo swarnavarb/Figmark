@@ -231,137 +231,6 @@ def fluff(r, m, parent=None, at=(0, 0, 0), squash=(1, 1, 1), n=5000, long=0.22, 
     return o
 
 
-# ---- the robot --------------------------------------------------------------
-class Robot:
-    """A tin toy, one unit tall, looking along +x: turn is where it looks (0 right, 180 left, -90 at the reader)."""
-    def __init__(self, size=0.5, paint='#2FA39A', trim='#D8442F', key=True):
-        tin = '#B9B2A4'
-        P = mat(paint, .32, coat=.7, wear=tin, wearing=.55, grain=9, bump=.05)
-        R = mat(trim, .3, coat=.7, wear=tin, wearing=.5, grain=11)
-        C = mat('#EFE3C8', .4, coat=.4, wear=tin, wearing=.35, grain=12)
-        M = mat('#A9A7A2', .3, 1, bump=.1, grain=40)
-        G = mat('#D9A441', .24, 1, bump=.05, grain=30)
-        K = mat('#1A1B1E', .5)
-        self.size = size
-        self.root = empty(); self.root.scale = (size,) * 3
-        self.hips = empty(self.root, (0, 0, .24))
-        b = self.body = empty(self.hips)
-        box((.30, .40, .34), P, b, (0, 0, .19), bevel=.05, cuts=4)
-        box((.02, .27, .20), C, b, (.148, 0, .21), bevel=.012)
-        self.bulb = glowing('#FF9A3C', 3)
-        rod(.034, .03, G, b, (.165, -.07, .25), (0, math.pi / 2, 0)); ball(.024, self.bulb, b, (.18, -.07, .25))
-        rod(.045, .02, G, b, (.163, .065, .235), (0, math.pi / 2, 0)); rod(.036, .022, mat('#FAF3E0', .4), b, (.165, .065, .235), (0, math.pi / 2, 0))
-        box((.006, .006, .03), R, b, (.178, .065, .245), (.5, 0, 0), bevel=0)
-        for k in range(4): box((.012, .035, .012), (R, G, P, K)[k], b, (.162, -.09 + k * .06, .15), bevel=.004)
-        for y in (-1, 1):
-            for z in (.05, .33):
-                for x in (-.1, .1): ball(.011, M, b, (x, y * .2, z), seg=12)
-        rod(.12, .03, M, b, (0, 0, .375))
-        # head
-        h = self.head = empty(b, (0, 0, .39))
-        box((.25, .31, .22), P, h, (0, 0, .12), bevel=.055, cuts=4)
-        box((.02, .25, .11), K, h, (.120, 0, .135), bevel=.02)
-        self.eyes = glowing('#FFC766', 9)
-        self.lids = []
-        for y in (-.062, .062):
-            ring(.040, .010, G, h, (.133, y, .137), (0, math.pi / 2, 0), 24, 8)
-            rod(.036, .012, self.eyes, h, (.131, y, .137), (0, math.pi / 2, 0), seg=24)
-            lid = box((.014, .088, .046), P, h, (.143, y, .20), bevel=.005); self.lids.append(lid)
-        for y in (-1, 1): rod(.045, .035, R, h, (0, y * .17, .13), (math.pi / 2, 0, 0)); rod(.02, .06, G, h, (0, y * .185, .13), (math.pi / 2, 0, 0))
-        for k in range(4): box((.012, .014, .03), M, h, (.124, -.045 + k * .03, .048), bevel=.003)
-        self.spring = empty(h, (0, 0, .225))
-        wire([(.012 * math.cos(q), .012 * math.sin(q), q / 60) for q in np.linspace(0, 6.6, 24)], .004, M, self.spring)
-        self.tip = glowing('#FF4A32', 2.2); ball(.028, self.tip, self.spring, (0, 0, .13), seg=20)
-        # limbs, each hung from its joint
-        def arm(y):
-            a = empty(b, (0, y * .225, .29)); ball(.052, R, a, seg=20)
-            for k in range(4): ring(.024, .009, M, a, (0, y * .012, -.05 - k * .025), a=20, b=8)
-            fore = empty(a, (0, y * .012, -.14)); rod(.033, .10, P, fore, (0, 0, -.045)); rod(.037, .018, R, fore, (0, 0, -.095))
-            for s in (-1, 1): wire([(0, 0, -.10), (s * .04, 0, -.12), (s * .042, 0, -.155), (s * .012, 0, -.18)], .010, M, fore)
-            a.rotation_mode = fore.rotation_mode = 'YXZ'
-            return a, fore, empty(fore, (0, 0, -.165))
-        self.armR, self.foreR, self.handR = arm(-1)        # nearer the reader when it looks right
-        self.armL, self.foreL, self.handL = arm(1)
-        def leg(y):
-            a = empty(self.hips, (0, y * .10, .02)); rod(.042, .18, M, a, (0, 0, -.10)); 
-            f = empty(a, (0, 0, -.222)); box((.21, .13, .075), R, f, (.03, 0, 0), bevel=.026, cuts=4); return a, f
-        self.legR, self.footR = leg(-1); self.legL, self.footL = leg(1)
-        self.key = None
-        if key: self.key = Key(G); self.key.root.parent = b; self.key.root.location = (-.15, 0, .2)
-        self.gold = G
-
-    def pose(self, x=0, y=0, z=0, turn=0, walk=0, stride=0, lean=0, nod=0, look=0, tilt=0, armR=(0, 0), armL=(0, 0), bendR=0, bendL=0,
-             eyes=1, lids=0, spin=0, sway=0, squash=0, hop=0, wob=0):
-        """Angles in degrees. walk counts steps; arms are (forward, out)."""
-        r = math.radians; ph = walk * math.pi
-        s = math.sin(ph) * stride
-        bob = abs(math.cos(ph)) * .02 * min(1, stride / 20) if stride else 0
-        self.root.location = (x, y, z + hop + bob * self.size)
-        self.root.rotation_euler = (0, 0, r(turn))
-        self.root.scale = (self.size * (1 + squash * .5), self.size * (1 + squash * .5), self.size * (1 - squash))
-        self.hips.rotation_euler = (r(sway + math.cos(ph) * min(stride, 24) * .16), r(lean), 0)
-        self.head.rotation_euler = (r(tilt), r(nod), r(look))
-        self.legR.rotation_euler = (0, r(-s - lean * .9), 0); self.legL.rotation_euler = (0, r(s - lean * .9), 0)
-        self.footR.rotation_euler = (0, r(s), 0); self.footL.rotation_euler = (0, r(-s), 0)
-        self.armR.rotation_euler = (r(-armR[1]), r(-armR[0] + s * .8), 0); self.armL.rotation_euler = (r(armL[1]), r(-armL[0] - s * .8), 0)
-        self.foreR.rotation_euler = (0, r(-bendR), 0); self.foreL.rotation_euler = (0, r(-bendL), 0)
-        self.spring.rotation_euler = (r(wob * .6), r(wob + s * .5), 0)
-        for lid in self.lids: lid.location.z = .20 - .046 * lids
-        self.glow = [(knob(self.eyes), 9 * eyes), (knob(self.bulb), 3 * eyes), (knob(self.tip), 2.2 * eyes)]
-        for k, v in self.glow: k.default_value = v
-        if self.key: self.key.root.rotation_euler = (r(spin), 0, 0)
-    def parts(self): return [self.root, self.hips, self.head, self.legR, self.legL, self.footR, self.footL, self.armR, self.armL, self.foreR, self.foreL, self.spring, *self.lids, *([self.key.root] if self.key else [])]
-    def knobs(self): return [knob(self.eyes), knob(self.bulb), knob(self.tip)]
-
-
-class Key:
-    """The key that winds it: the shaft along +x from the bow, which is a figure of eight."""
-    def __init__(self, m=None, size=1.0):
-        m = m or mat('#D9A441', .22, 1, bump=.05, grain=30)
-        self.root = empty(); self.root.scale = (size,) * 3
-        rod(.017, .13, m, self.root, (-.045, 0, 0), (0, math.pi / 2, 0)); rod(.026, .02, m, self.root, (-.10, 0, 0), (0, math.pi / 2, 0))
-        for s in (-1, 1): ring(.05, .015, m, self.root, (-.125, s * .058, 0), (0, math.pi / 2, 0), 28, 10)
-
-
-# ---- the chick --------------------------------------------------------------
-class Chick:
-    """Looks along +x, half as tall as the robot at the same size. Hops rather than walks."""
-    def __init__(self, size=0.5, color='#FFDC3E', seed=3, n=6000):
-        D = mat(color, .85, sheen=.4, soft=.15, mottle=.18, grain=7)
-        O = mat('#F08A24', .45, soft=.2); K = mat('#0C0B0A', .06, coat=1)
-        self.size = size
-        self.root = empty(); self.root.scale = (size,) * 3
-        self.body = empty(self.root, (0, 0, .05))
-        fluff(.17, D, self.body, (0, 0, .15), (1.08, 1, .95), n, .26, seed)
-        self.head = empty(self.body, (.075, 0, .315)); fluff(.115, D, self.head, (0, 0, .05), n=int(n * .7), long=.26, seed=seed + 1, thick=.014)
-        for a in (-.5, 0, .5): wire([(-.01, a * .02, .15), (-.02, a * .05, .19), (-.045, a * .09, .22)], .006, D, self.head)
-        self.beak = empty(self.head, (.112, 0, .042))
-        rod(.030, .062, O, self.beak, (.022, 0, .006), (0, math.pi / 2, 0), r2=.003, seg=20)
-        self.jaw = empty(self.beak); rod(.022, .042, O, self.jaw, (.014, 0, -.010), (0, math.pi / 2 + .15, 0), r2=.003, seg=20)
-        self.eyes = [ball(.0215, K, self.head, (.088, s * .062, .078), seg=20) for s in (-1, 1)]
-        self.wings = []
-        for s in (-1, 1):
-            w = empty(self.body, (.0, s * .155, .20)); fluff(.075, D, w, (-.03, s * .02, -.05), (1.25, .38, .9), int(n * .3), .3, seed + 5 + s, thick=.018); self.wings.append(w)
-        fluff(.05, D, self.body, (-.18, 0, .2), (1.2, .8, .7), int(n * .2), .4, seed + 9, thick=.02)
-        self.feet = []
-        for s in (-1, 1):
-            f = empty(self.root, (.01, s * .065, .0)); rod(.010, .08, O, f, (0, 0, .045), seg=12)
-            for a in (-.5, 0, .5): wire([(0, 0, .010), (.045 * math.cos(a), .045 * math.sin(a), .013), (.085 * math.cos(a), .085 * math.sin(a), .006)], .009, O, f)
-            self.feet.append(f)
-
-    def pose(self, x=0, y=0, z=0, turn=0, hop=0, squash=0, lean=0, nod=0, look=0, tilt=0, flap=0, open=0, blink=0, scratch=0):
-        r = math.radians
-        self.root.location = (x, y, z + hop); self.root.rotation_euler = (0, 0, r(turn))
-        self.body.scale = (1 + squash * .5, 1 + squash * .5, 1 - squash); self.body.rotation_euler = (0, r(lean), 0)
-        self.head.rotation_euler = (r(tilt), r(nod), r(look))
-        for s, w in zip((-1, 1), self.wings): w.rotation_euler = (r(-s * -flap), 0, 0)
-        self.jaw.rotation_euler = (0, r(open), 0)
-        for e in self.eyes: e.scale = (1, 1, max(.08, 1 - blink))
-        tuck = min(1, hop / (.12 * self.size + 1e-6)) * 35
-        for s, f in zip((-1, 1), self.feet): f.rotation_euler = (0, r(tuck + (scratch if s < 0 else 0)), 0)
-    def parts(self): return [self.root, self.body, self.head, self.jaw, *self.wings, *self.eyes, *self.feet]
-    def knobs(self): return []
-
 def hops(t, legs, high=.10):
     """Goes along [(t0, x0, t1, x1, how many hops)]: gives x, height, squash, which way."""
     x, h, s, way = legs[0][1], 0, 0, None
@@ -376,16 +245,17 @@ def hops(t, legs, high=.10):
 
 
 # ---- the camera rolls -------------------------------------------------------
-def film(name, pose, seconds, actors, extra=(), knobs=(), strip=1.0, samples=22, scale=2.0, pad=(.35, .35), reach=None, still=None, before=None, bare=0):
+def film(name, pose, seconds, actors, extra=(), knobs=(), strip=1.0, samples=22, scale=2.0, pad=(.35, .35), reach=None, still=None, before=None, bare=0, stay=()):
     """
     What to do is on the command line:
       look 1.5,4       a few moments, the whole frame, small and quick
       strip 1.5,4      the same, only the part of the band that moves
       still            the whole band at the last moment: the picture that is there before, after, and instead
       set              the strip with nobody in it, and nothing they move
+      whole            the same, the full height of the band, for a film whose sky moves too (stars.py)
       roll [from to]   every frame, but only as wide as the actors need: cut.py lays them over the set
     reach(t) -> (x0, x1) widens what is redrawn, for a light that moves.
-    bare is the moment whose light the empty set is seen in.
+    bare is the moment the empty set is seen at; `stay` moves too, but is left standing in it.
     """
     s = bpy.context.scene; tall = s['tall']
     out_ = os.environ.get('OUT', os.path.join(tempfile.gettempdir(), 'stories')); os.makedirs(f'{out_}/{name}', exist_ok=True)
@@ -394,7 +264,7 @@ def film(name, pose, seconds, actors, extra=(), knobs=(), strip=1.0, samples=22,
     s.cycles.samples = int(os.environ.get('SPP', samples))
     s.render.resolution_x, s.render.resolution_y, s.render.resolution_percentage = W, H, 100
     s.render.image_settings.file_format = 'PNG'; s.render.image_settings.color_mode = 'RGB'
-    movers = [p for a in actors for p in a.parts()] + list(extra)
+    movers = [p for a in actors for p in a.parts()] + list(extra) + list(stay)
     knobs = [k for a in actors for k in a.knobs()] + list(knobs)
     def shoot(path, x0=0, x1=None):
         part = x1 is not None; s.render.use_border = s.render.use_crop_to_border = part
@@ -408,12 +278,12 @@ def film(name, pose, seconds, actors, extra=(), knobs=(), strip=1.0, samples=22,
         if cmd == 'look': s.render.resolution_percentage = round(100 / scale)
         for t in sys.argv[2].split(','): at_(float(t)); shoot(f'{out_}/{name}/{cmd}-{t}.png', 0, W if cmd == 'strip' else None)
     elif cmd == 'still': s.cycles.samples = samples * 5; at_(ends); shoot(f'{out_}/{name}/still.png')
-    elif cmd == 'set':
+    elif cmd in ('set', 'whole'):
         s.cycles.samples = samples * 5; at_(bare)
         # What they carry goes too, or it would hang there without them all film long.
         for r in [a.root for a in actors] + [e for e in extra if e.type != 'LIGHT']:
             for o in [r, *r.children_recursive]: o.hide_render = True
-        shoot(f'{out_}/{name}/set.png', 0, W)
+        shoot(f'{out_}/{name}/{cmd}.png', 0, W if cmd == 'set' else None)
     else:
         bpy.context.preferences.edit.keyframe_new_interpolation_type = 'LINEAR'
         lo, hi = (int(sys.argv[2]), int(sys.argv[3])) if len(sys.argv) > 3 else (0, frames)
@@ -424,7 +294,7 @@ def film(name, pose, seconds, actors, extra=(), knobs=(), strip=1.0, samples=22,
                 for q in ('location', 'rotation_quaternion' if o.rotation_mode == 'QUATERNION' else 'rotation_euler', 'scale'): o.keyframe_insert(q, frame=f)
             for k in knobs: k.keyframe_insert('default_value' if hasattr(k, 'default_value') else 'energy', frame=f)
             xs = [a.root.matrix_world.translation.x for a in actors]
-            a, b = min(xs) - pad[0], max(xs) + pad[1]
+            a, b = (min(xs) - pad[0], max(xs) + pad[1]) if xs else (9, -9)
             if reach: c, d = reach(f / FPS); a, b = min(a, c), max(b, d)
             edge = lambda v: int(clamp(v / WIDE + .5) * W) // 16 * 16
             spans[f] = (edge(a), max(edge(a) + 64, min(W, edge(b) + 16)))

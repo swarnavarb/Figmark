@@ -1,8 +1,8 @@
 """
-The lab. The robot drips something into the flask. It coughs up a puff of
-grey, and the chick sneezes. One more drop, of the other bottle: a light
-comes up, and out of the neck, turning, grows a strand of DNA, new, and they
-lean in to look at what they have made.
+The lab. Nobody about; a flask simmers. The scanner comes down the bench,
+reading each tube as it passes, and goes by the flask; stops; comes back. It
+looks harder. The flask coughs, clears, and lights up, and out of its neck,
+turning, grows a strand of DNA that was not there before.
 """
 from kit import *
 import paint
@@ -32,9 +32,11 @@ for z in (1.05, 1.95, 2.85, 3.75):
         else: box((.3, .3, rng.uniform(.25, .45)), mat(rng.choice(['#C7B79A', '#7E9AA0', '#B4573C']), .7), at=(x, 2.7, z + .18), bevel=.02)
 for x, h, c in ((-3.1, .8, '#23C6D8'), (-2.45, .55, '#F0A33C'), (2.5, .75, '#E0588C'), (3.05, .5, '#74D06A'), (-1.95, .42, '#8E6FE8'), (1.95, .44, '#23C6D8')): vessel('flask' if h > .6 else 'round', x, 1.1, G, h, c, .5)
 # a rack of tubes standing on the bench, low
+tubes = []
 for x0 in (-1.35, 1.45):
     box((.62, .14, .02), steel, at=(x0, .75, G + .20), bevel=.004); box((.62, .14, .02), steel, at=(x0, .75, G + .01), bevel=.004)
-    for k in range(5): vessel('tube', x0 - .24 + k * .12, .75, G + .02, .32, ('#23C6D8', '#74D06A', '#F0A33C', '#E0588C', '#8E6FE8')[k], .5)
+    for k in range(5):
+        c = ('#23C6D8', '#74D06A', '#F0A33C', '#E0588C', '#8E6FE8')[k]; m = mat(c, .1, glow=c, power=.55); vessel('tube', x0 - .24 + k * .12, .75, G + .02, .32, m, .5); tubes.append((knob(m), x0 - .24 + k * .12))
 # the flask it happens in
 AT = .20
 brew = mat('#3a5a60', .1, glow='#23C6D8', power=0); tint = brew.node_tree.nodes[brew['p']].inputs['Emission Color']; bright = knob(brew)
@@ -47,36 +49,31 @@ for j, off in enumerate((0, TAU * .42)): wire([(R * math.cos(a * TURNS * TAU + o
 for k in range(11):
     a = (k + .5) / 11; p, q = [Vector((R * math.cos(a * TURNS * TAU + o), R * math.sin(a * TURNS * TAU + o), a * TALL)) for o in (0, TAU * .42)]; m = (p + q) / 2
     c = pairs[(k * 7 // 3) % 4], pairs[((k * 7 // 3) % 4) ^ 1]; wire([p, m], .0065, c[0], helix, False); wire([m, q], .0065, c[1], helix, False)
-# smoke, sparks, drops, and the dropper
+# smoke, sparks, and what goes round in the flask
 soot = mist('#c9d2d6', .34, falloff=2.6); puffs = [(ball(.062, soot, seg=24), rng.uniform(-1, 1), rng.uniform(.3, 1.0), k) for k in range(16)]
 sparkm = glowing('#9FF0FF', 5); sparks = [(ball(rng.uniform(.004, .009), sparkm, seg=8), rng.uniform(0, 1), rng.uniform(0, TAU), rng.uniform(.06, .22)) for _ in range(26)]
-drops = [(ball(.014, mat(c, .05, glow=c, power=2), seg=14), a) for c, a in (('#F0A33C', 2.15), ('#5CF0FF', 7.55))]
-dropper = empty(); dropper.rotation_mode = 'QUATERNION'; rod(.013, .15, clear, dropper, (0, 0, .02), r2=.013); rod(.012, .06, mat('#F0A33C', .1, glow='#F0A33C', power=.8), dropper, (0, 0, -.01)); rod(.004, .05, clear, dropper, (0, 0, -.075), r2=.010); ball(.024, mat('#C8372D', .5), dropper, (0, 0, .115), (1, 1, 1.4), 16)
-
-bot = Robot(.44, paint='#E8E0CF', trim='#D8442F'); chick = Chick(.42)
+fizz = [(ball(rng.uniform(.004, .009), mat('#ffffff', .05, glow='#CFFBFF', power=.6), seg=8), rng.random(), rng.uniform(0, TAU), rng.uniform(.01, .055), rng.uniform(.5, 1.1)) for _ in range(20)]
+# the scanner: a carriage on a rail behind the glass, and a blade of light that it draws along the bench
+box((12, .035, .022), steel, at=(0, .42, G + .012), bevel=.004); scan = empty(); shellm, darkm = mat('#E9ECEA', .3, coat=.8), mat('#20282C', .4, coat=.4)
+box((.13, .10, .055), shellm, scan, (0, .42, G + .05), bevel=.014); box((.030, .034, .46), shellm, scan, (0, .44, G + .28), bevel=.010); box((.10, .07, .05), shellm, scan, (0, .41, G + .50), bevel=.016); box((.012, .010, .40), darkm, scan, (0, .422, G + .27), bevel=.002)
+barm = mat('#0c2a30', .3, glow='#5FF2FF', power=1); bark = knob(barm); box((.007, .006, .38), barm, scan, (0, .416, G + .27), bevel=.001); eyem = mat('#2a0d08', .2, coat=1, glow='#FF7A3C', power=3); eyek = knob(eyem); ball(.013, eyem, scan, (.028, .372, G + .505), seg=14)
+sweep = lamp('AREA', (0, .40, G + .30), (0, -1, G + .1), 0, (.40, .95, 1), .3); sweep.data.shape = 'RECTANGLE'; sweep.data.size = .02; sweep.data.size_y = .42; sweep.data.spread = math.radians(70); sweep.parent = scan
+line = box((.012, 1.3, .002), glowing('#7FF6FF', 2.2), scan, (0, -.22, G + .003), bevel=0)
 lamp('AREA', (-3.4, -4.2, 3.6), (0, 0, .3), 330, (1, .90, .78), 1.1); lamp('AREA', (3.6, 1.7, 2.8), (0, 0, .3), 230, (.35, .85, 1), 1.4); lamp('AREA', (0, .6, 6), (0, 3, 2.8), 260, (.6, .92, 1), 3)
 def pose(t):
-    """drops at 2.1 and 7.5; cough 2.6; sneeze 3.7; light 8"""
-    x = lerp(-2.4, AT - .37, ease(t, 0, 1.55)); over = pulse(t, 1.45, 2.9, .4) + pulse(t, 6.7, 8.1, .4); jolt = math.exp(-max(0, t - 2.55) * 3) * (t > 2.55); awe = ease(t, 8.2, 9.2)
-    back_ = .10 * pulse(t, 2.55, 5.4, .3) + .05 * pulse(t, 8.0, 8.9, .3); glad = hop(t, 10.6, 11.0) + hop(t, 11.1, 11.45)
-    bot.pose(x - back_, .0, G, turn=-26 + 10 * awe, walk=ease(t, 0, 1.55) * 6, stride=28 * pulse(t, 0, 1.6, .3), hop=glad * .06, lean=5 * over - 12 * jolt + 5 * awe, nod=8 * over - 14 * jolt + 10 * pulse(t, 4.6, 6.2) - 16 * awe * pulse(t, 8.2, 10.2) + 4 * awe, tilt=12 * pulse(t, 4.7, 6.1) + 6 * math.sin(t * 2.2) * awe,
-             look=-24 * pulse(t, 3.6, 4.6), armR=(22 + 62 * over + 50 * awe * pulse(t, 8.5, 12.5), 4 + 14 * awe), armL=(14 + 16 * awe, 4 + 10 * awe), bendR=12 * over + 24, bendL=30, lids=1 * (jolt > .25) + .35 * pulse(t, 4.5, 6.2), eyes=1 + .3 * awe, spin=t * 70, wob=jolt * 40 * math.sin(t * 30) + 6 * math.sin(t * 9) * glad)
-    ach = ease(t, 3.05, 3.55) * (t < 3.62); choo = math.exp(-max(0, t - 3.62) * 5) * (t >= 3.62); cg = sum(hop(t, a, a + .34) for a in (9.2, 9.6, 10.7, 11.1))
-    flinch = math.exp(-max(0, t - 2.6) * 3) * (t > 2.6)
-    cx = AT + .36 + .10 * ease(t, 3.62, 3.8) - .06 * ease(t, 8.4, 9.0) - .02 * ease(t, 4.8, 5.4)
-    chick.pose(cx, -.02, G, turn=180 + 24 - 6 * awe, hop=cg * .07 + .05 * hop(t, 3.62, 3.86), squash=.14 * flinch + .12 * choo - .08 * ach, nod=-34 * ach + 34 * choo - 18 * pulse(t, 8.5, 12.4) + 12 * pulse(t, 1.7, 2.5) + 12 * pulse(t, 6.9, 8.1), lean=-10 * ach + 16 * choo, tilt=14 * math.sin(t * 1.6) * pulse(t, 4.6, 6.4) - 8 * awe * math.sin(t * 2.2 + 1), open=26 * ach + 30 * choo + 16 * pulse(t, 8.6, 9.6), blink=1 if ach > .5 or choo > .3 or (t % 2.6) < .1 else 0, flap=50 * choo + 55 * abs(math.sin(t * 16)) * (cg > 0))
-    bpy.context.view_layer.update()
-    over2 = clamp(over); h = bot.handR.matrix_world.translation; way = Vector((AT, 0, G + .235)) - h; rest = Vector((.5, 0, -1)); way = rest.normalized().lerp(way.normalized(), over2)
-    dropper.rotation_quaternion = way.to_track_quat('-Z', 'Y'); dropper.scale = (.92,) * 3; dropper.location = h + way.normalized() * .02
-    for o, a in drops:
-        q = t - a; o.location = (AT, 0, G + .23 - 2.2 * q * q) if 0 <= q < .24 else (AT, 0, -1); o.scale = (.8, .8, 1.25)
+    """.6 it sets off; 3.6 goes by; 4.3 back; 5 looks harder; 5.9 cough; 7.2 light; 7.6-9.4 the strand; 10.4 off to the far end; 12.5"""
+    x = track([(0, -2.9), (.5, -2.9), (3.55, AT + .42), (3.95, AT + .42), (4.75, AT), (9.9, AT), (11.9, 2.02), (13, 2.02)], t); look_ = pulse(t, 4.8, 7.0, .3); x += .035 * math.sin(t * 9) * pulse(t, 5.0, 6.0, .3)
+    scan.location = (x, 0, 0); sweep.data.energy = 5 + 14 * look_; bark.default_value = 5 + 9 * look_ + 2 * math.sin(t * 30) * look_; eyek.default_value = 3 + 5 * (math.sin(t * 14) > 0) * look_ + 4 * ease(t, 7.4, 7.8)
+    for k, tx in tubes: near = math.exp(-((x - tx) / .085) ** 2); after = ease(t, 8.2 + abs(tx) * .45, 8.5 + abs(tx) * .45); k.default_value = .45 + 2.6 * near + .75 * after
+    dud = pulse(t, 5.75, 6.5, .2); live = ease(t, 7.0, 7.7); w = 1 + .10 * math.sin(t * 5) * (1 - ease(t, 11.6, 12.5))
+    bright.default_value = .30 + .12 * math.sin(t * 3.1) * (t < 5) * .5 + .5 * dud + .35 * live * w; tint.default_value = (*(rgb('#F0A33C') if t < 6.2 else rgb('#23D6E8')), 1); shine.data.energy = 1.0 * dud + 7.5 * live * w
+    for o, u, a, r, s_ in fizz:
+        q = (t * s_ * (.55 + .8 * look_ + .5 * live) + u) % 1; o.location = (AT + r * math.cos(a), r * math.sin(a) - .02, G + .035 + q * .075); o.scale = (.4 + .8 * q,) * 3
     for o, vx, vz, k in puffs:
-        q = t - 2.5 - (k // 3) * .07; o.scale = (max(.01, (.6 + .1 * (k % 5)) * out(q, 0, .5) * (1 + .4 * q) * (1 - ease(q, .7, 2.0))),) * 3 if q > 0 else (.01,) * 3
+        q = t - 5.8 - (k // 3) * .07; o.scale = (max(.01, (.6 + .1 * (k % 5)) * out(q, 0, .5) * (1 + .4 * q) * (1 - ease(q, .6, 1.7))),) * 3 if q > 0 else (.01,) * 3
         o.location = (AT + vx * .20 * (1 - math.exp(-max(0, q) * 2.6)), .02 * vx, G + .23 + vz * .17 * (1 - math.exp(-max(0, q) * 2.2)) + .035 * max(0, q)) if q > 0 else (0, 0, -1); o.rotation_euler = (q, q * vx, k)
-    grow = back(t, 8.1, 9.7, .9) if t > 8.1 else 0
+    grow = back(t, 7.4, 9.3, .8) if t > 7.4 else 0
     helix.scale = (max(.001, grow ** .6 if grow > 0 else 0),) * 2 + (max(.001, grow),); helix.rotation_euler = (0, 0, t * 1.15); helix.location = (AT, 0, G + .205)
-    dud = pulse(t, 2.35, 3.0, .2); live = ease(t, 7.85, 8.6); w = 1 + .10 * math.sin(t * 5) * (1 - ease(t, 11.6, 12.5))
-    bright.default_value = .5 * dud + .55 * live * w + .06; tint.default_value = (*(rgb('#F0A33C') if t < 5 else rgb('#23D6E8')), 1); shine.data.energy = 7.5 * live * w; shine.data.shadow_soft_size = .05
     for o, u, a, r in sparks:
-        q = ((t - 8.2) * .35 + u) % 1; on = t > 8.2 + u; o.location = (AT + r * math.cos(a + t), r * math.sin(a + t) * .5, G + .2 + q * .42) if on else (0, 0, -1); o.scale = (math.sin(q * math.pi) * .9 + .05,) * 3
-film('lab', pose, 12.5, [bot, chick], [helix, dropper, *(o for o, _ in drops), *(p[0] for p in puffs), *(p[0] for p in sparks)], [bright, shine.data, tint], strip=.68, pad=(.35, .45), reach=lambda t: (AT - .8, AT + .8) if t < 7.8 else (-1.7, 1.9))
+        q = ((t - 7.5) * .35 + u) % 1; o.location = (AT + r * math.cos(a + t), r * math.sin(a + t) * .5, G + .2 + q * .42) if t > 7.5 + u else (0, 0, -1); o.scale = (math.sin(q * math.pi) * .9 + .05,) * 3
+film('lab', pose, 12.5, [], [scan, helix, *(q[0] for q in (*fizz, *puffs, *sparks))], [bright, shine.data, tint, bark, eyek, sweep.data, *(k for k, _ in tubes)], strip=.68, reach=lambda t: (-9, 9))

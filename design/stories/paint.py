@@ -50,7 +50,7 @@ def words(text, size=150, ink=(255, 255, 255), paper=(0, 0, 0), font='DejaVuSeri
     ImageDraw.Draw(im).text((pad - a, pad - b), text, font=f, fill=ink); return im
 
 def sky(w=3440, h=2300, seed=5):
-    """Dusk to deep night, the milky way leaning across it, and a chick in the stars for whoever finds it."""
+    """Dusk to deep night, the milky way leaning across it. The stars that take part are drawn by stars.py."""
     g = np.random.default_rng(seed); v = np.linspace(0, 1, h)[:, None] * np.ones((1, w)); x = np.linspace(0, 1, w)[None] * np.ones((h, 1))
     c = mixed((9, 12, 38), (38, 26, 84), np.clip(v * 1.25, 0, 1)); c = mixed(c, (112, 60, 116), np.clip((v - .60) * 2.4, 0, 1) ** 1.6)
     d = (x - .56) * .83 + (v - .28) * .55; band = np.exp(-(d / .13) ** 2); n = cloud(w, h, 520, 11, 6); lane = np.clip((cloud(w, h, 300, 12, 6) - .5) * 5, 0, 1)
@@ -62,16 +62,7 @@ def sky(w=3440, h=2300, seed=5):
         q = g.pareto(2.3) * 46 + 26; X, Y = int(a * (w - 8)) + 3, int(b * (h - 8)) + 3; t = g.choice([0, 1, 2]); col = np.array([(1, .95, .86), (.86, .92, 1), (1, 1, 1)][t]) * min(q, 330)
         lay[Y, X] += col; lay[Y, X + 1] += col * .5; lay[Y + 1, X] += col * .5; lay[Y, X - 1] += col * .3; lay[Y - 1, X] += col * .3
     im = np.clip(im + lay * np.clip(1.5 - v, .5, 1)[..., None], 0, 255); out = Image.fromarray(im.astype('u1')); dr = ImageDraw.Draw(out, 'RGBA')
-    # the chick: round body, head, beak, tail; its eye is the star of this story
-    P = [(0, 0), (.06, -.02), (.085, .02), (.055, .05), (.075, .11), (.03, .165), (-.05, .165), (-.105, .10), (-.15, .06), (-.085, .06), (-.02, .045), (0, 0)]
-    at = lambda q: (w * .690 + q[0] * w * .70, h * .135 + q[1] * w * .52)
-    for a, b in zip(P, P[1:]): dr.line([at(a), at(b)], fill=(214, 206, 255, 96), width=3)
-    halo = Image.new('RGB', (w, h)); hd = ImageDraw.Draw(halo)
-    for k, q in enumerate(P[:-1] + [(.040, .018)]):
-        X, Y = at(q); r = 5 if k < 11 else 10; hd.ellipse([X - r * 3, Y - r * 3, X + r * 3, Y + r * 3], fill=(120, 116, 170) if k < 11 else (255, 214, 130)); dr.ellipse([X - r, Y - r, X + r, Y + r], fill=(255, 252, 240, 255))
-        if k == 11:
-            for e in (64, 40): dr.line([X - e, Y, X + e, Y], fill=(255, 236, 190, 150), width=3); dr.line([X, Y - e, X, Y + e], fill=(255, 236, 190, 150), width=3)
-    halo = np.asarray(halo.filter(ImageFilter.GaussianBlur(16)), float); return save(Image.fromarray(np.clip(np.asarray(out, float) + halo, 0, 255).astype('u1')), 'sky')
+    return save(out, 'sky')
 
 def day(w=3000, h=2100, seed=21):
     """A late afternoon: blue above, honey at the horizon, heaped clouds lit from the right."""

@@ -1,52 +1,58 @@
 """
-The scene. Two seats, one box of popcorn, and on the screen an old silent
-picture: a rocket comes down on the moon, the robot in it plants its flag, and
-somebody is there already. In the stalls the popcorn flies at the landing, the
-chick sees who it is up there, and by The End it has gone to sleep on a friend.
+The scene. An empty house, one box of popcorn, and on the screen an old silent
+picture: somebody brings home a box, and sets it down. It rattles. They bend to
+look - and out springs a bear. Hearts, dancing, The End. The popcorn jumped too.
 
 The picture on the screen is a film of its own: `python scene.py reel` first.
 """
 import sys
 REEL = sys.argv[1] == 'reel'
 if REEL: sys.argv[1:] = ['roll'] + sys.argv[2:]
-from kit import *
+from folk import *
 import paint, glob
 LONG = 13.5
 OUT = os.environ.get('OUT', os.path.join(tempfile.gettempdir(), 'stories'))
 
 if REEL or sys.argv[1] == 'reellook':
     if sys.argv[1] == 'reellook': sys.argv[1] = 'look'
-    G = .20
-    start(eye=.62, world=(.0, .0, .0), strength=0, fstop=.03, tall=1.5, exposure=.25)
-    dust = mat('#b9b6ae', .95, bump=.9, grain=5, mottle=.35); r = random.Random(9); pits = [(r.uniform(-4.5, 4.5), r.uniform(.3, 6), r.uniform(.12, .5)) for _ in range(34)]
-    def moon(u, v):
-        x, y = (u - .5) * 14, -5 + v * 15; z = G + .06 * math.sin(x * 1.3 + 2) * min(1, abs(y)) - .010 * max(0, y - 1) ** 2
-        for a, b, q in pits:
-            d = math.hypot(x - a, (y - b)) / q
-            if d < 1.6: z += q * (.22 * math.exp(-((d - 1) / .22) ** 2) - .20 * (d < 1) * (1 - d * d))
-        return (x, y, z)
-    sheet(moon, 260, 200, dust); g = np.random.default_rng(2); st = glowing('#ffffff', 5)
-    for _ in range(150): ball(g.uniform(.006, .016), st, at=(g.uniform(-9, 9), 14, g.uniform(.3, 3.2)), seg=6)
-    ball(.9, mat('#8fa9c4', .6, mottle=.8, grain=2.2), at=(3.4, 12, 1.9))
-    lamp('AREA', (-5, -3, 3.4), (0, 0, .4), 420, (1, 1, 1), .5); lamp('AREA', (4, -2, 1.5), (0, 0, .4), 60, (1, 1, 1), 1)
-    ship = empty(); ship.scale = (1.3,) * 3; hull, fin = mat('#e8e6e0', .3, coat=.6, bump=.05), mat('#555555', .4, coat=.5)
-    prof = [(.0, 1.0), (.09, .88), (.17, .66), (.19, .44), (.15, .18), (.11, .10)]; sheet(lambda u, v: (lerp(prof[min(4, int(v * 5))][0], prof[min(5, int(v * 5) + 1)][0], v * 5 % 1 if v < 1 else 0) * math.cos(u * TAU), lerp(prof[min(4, int(v * 5))][0], prof[min(5, int(v * 5) + 1)][0], v * 5 % 1 if v < 1 else 0) * math.sin(u * TAU), lerp(prof[min(4, int(v * 5))][1], prof[min(5, int(v * 5) + 1)][1], v * 5 % 1 if v < 1 else 0)), 40, 41, hull, ship)
-    ring(.075, .018, fin, ship, (0, -.185, .56), (math.pi / 2, 0, 0)); ball(.066, mat('#111111', .05, coat=1), ship, (0, -.165, .56), (1, .4, 1))
-    for k in range(3): a = k * TAU / 3 + .5; mesh([(.13 * math.cos(a), .13 * math.sin(a), .38), (.32 * math.cos(a), .32 * math.sin(a), .0), (.12 * math.cos(a), .12 * math.sin(a), .14)], [(0, 1, 2)], fin, ship, smooth=False).modifiers.new('s', 'SOLIDIFY').thickness = .03
-    fire = empty(ship, (0, 0, .1)); rod(.02, .5, glowing('#ffffff', 10), fire, (0, 0, -.25), r2=.09, bevel=.001)
-    smoke = mist('#ffffff', .6); clouds = [(ball(.16, smoke, seg=20), r.uniform(-1, 1), r.uniform(-1, .2), k) for k in range(20)]
-    pole = empty(); rod(.010, .62, hull, pole, (0, 0, .31)); flag = sheet(lambda u, v: (u * .30, .02 * math.sin(u * 7), .40 + v * .20), 14, 6, mat('#ffffff', .7), pole); ball(.045, fin, pole, (.15, -.02, .50), (1, .3, 1))
-    bot, chick = Robot(.62), Chick(.62)
+    G = .16
+    start(eye=.62, world=(.0, .0, .0), strength=0, fstop=.03, tall=1.5, exposure=.30)
+    floor_ = mat('#ffffff', .4, image=paint.wood(1024, 1024, 9, (170, 170, 170), (90, 90, 90), 7), bump=.15, coat=.3); sheet(lambda u, v: ((u - .5) * 12, -3 + v * 5.2, G), 2, 2, floor_)
+    paper = mat('#8d8d8d', .9, mottle=.25, grain=3); box((14, .1, 5), paper, at=(0, 2.2, 2), bevel=0); dark = mat('#4a4a4a', .5, coat=.3); pale = mat('#dedede', .6)
+    for x in np.arange(-5, 5, .26): box((.05, .02, 4), mat('#a4a4a4', .9), at=(x, 2.14, 2), bevel=.002)
+    box((14, .06, .16), pale, at=(0, 2.12, G + .08), bevel=.01)
+    # a window with the moon in it, a lamp, two pictures and a rug
+    box((1.0, .05, 1.0), pale, at=(-1.75, 2.12, 1.02), bevel=.01); box((.86, .05, .86), glowing('#8a8a8a', .5), at=(-1.75, 2.10, 1.02), bevel=.002); ball(.13, glowing('#ffffff', 2.4), at=(-1.55, 2.06, 1.16), squash=(1, .1, 1)); [box(q, pale, at=(-1.75, 2.06, 1.02), bevel=.004) for q in ((.04, .04, .9), (.9, .04, .04))]
+    for x, z, q in ((1.55, 1.05, .42), (2.25, 1.0, .34)): box((q, .04, q * 1.2), dark, at=(x, 2.12, z), bevel=.012); box((q * .74, .04, q * .92), pale, at=(x, 2.105, z), bevel=.002); ball(q * .2, dark, at=(x, 2.08, z), squash=(1, .1, 1.3))
+    sheet(lambda u, v: (.12 + 1.35 * v * math.cos(u * TAU), .1 + .62 * v * math.sin(u * TAU), G + .012), 48, 3, mat('#6c6c6c', 1, bump=.6, grain=40, mottle=.5))
+    rod(.02, 1.0, dark, at=(2.75, 1.2, G + .5)); rod(.24, .26, glowing('#ffffff', 1.4), at=(2.75, 1.2, G + 1.08), r2=.14)
+    lamp('AREA', (-3.5, -4.2, 3.6), (0, 0, .6), 330, (1, 1, 1), .7); lamp('AREA', (4, -3, 1.8), (0, 0, .5), 70, (1, 1, 1), 1)
+    who = Person(.92, skin='#e8e8e8', hair='#1c1c1c', shirt='#f2f2f2', pants='#3a3a3a', shoes='#141414', belt='#151515', scarf='#2a2a2a', big=1.12)
+    # the box, its lid, and who is in it, on a spring
+    card = mat('#b4b4b4', .7, bump=.15, grain=20); band = mat('#2c2c2c', .5); BW = .36; crate = empty()
+    for q in (-1, 1): box((BW, .012, .28), card, crate, (0, q * BW * .42, .14), bevel=.004); box((.012, BW * .84, .28), card, crate, (q * BW / 2, 0, .14), bevel=.004)
+    box((BW, BW * .84, .01), card, crate, (0, 0, .006), bevel=.002); box((.06, BW * .84 + .02, .281), band, crate, (0, 0, .1405), bevel=.003); lid = empty(crate, (0, 0, .28)); box((BW + .04, BW * .84 + .04, .045), pale, lid, (0, 0, .02), bevel=.008); box((.062, BW * .84 + .044, .047), band, lid, (0, 0, .02), bevel=.004)
+    for q in (-1, 1): ring(.045, .014, band, lid, (q * .045, 0, .062), (math.pi / 2, .5 * q, 0), a=24)
+    fur, muz = mat('#a8a8a8', .9, sheen=.4, mottle=.2), mat('#ececec', .9); bk = mat('#0a0a0a', .1, coat=1); bear = empty(crate); bear.scale = (1.15,) * 3; fluff(.105, fur, bear, (0, 0, .0), (1, .9, 1.1), 3000, .2, 3, thick=.02); fluff(.062, muz, bear, (0, -.060, -.01), (1, .6, 1.1), 900, .2, 4, thick=.03)
+    face = empty(bear, (0, 0, .165)); fluff(.092, fur, face, (0, 0, 0), (1.05, .95, .95), 3000, .2, 5, thick=.02); fluff(.042, muz, face, (0, -.082, -.022), (1.15, .8, .85), 700, .2, 6, thick=.035); ball(.016, bk, face, (0, -.122, -.008), (1.3, .8, .9), 12)
+    for q in (-1, 1): ball(.013, bk, face, (q * .036, -.084, .026), seg=12); fluff(.036, fur, face, (q * .075, 0, .075), (1, .6, 1), 700, .25, 8 + q, thick=.03)
+    paws = []
+    for q in (-1, 1): e = empty(bear, (q * .085, -.01, .06)); fluff(.040, fur, e, (0, 0, -.07), (.9, .9, 1.9), 900, .22, 11 + q, thick=.03); paws.append(e)
+    coil = wire([(.055 * math.cos(k * .8), .055 * math.sin(k * .8), k / 60) for k in range(61)], .008, mat('#dddddd', .2, 1), crate)
+    hp = [(16 * math.sin(a) ** 3 / 17, (13 * math.cos(a) - 5 * math.cos(2 * a) - 2 * math.cos(3 * a) - math.cos(4 * a)) / 17) for a in np.linspace(0, TAU, 40, False)]; hm = glowing('#ffffff', 1.6); hearts = []
+    for k in range(9): e = empty(); mesh([(0, 0, 0)] + [(a, 0, b) for a, b in hp], [(0, i + 1, (i + 1) % 40 + 1) for i in range(40)], hm, e, smooth=False).modifiers.new('s', 'SOLIDIFY').thickness = .2; hearts.append((e, 7.55 + k * .30, (-1) ** k * (.10 + .05 * (k % 4)), .055 + .018 * (k % 3)))
+    AT = .42
     def pose(t):
-        """t is the time in the stalls: 2.1 picture begins; 4.6 lands; 6 out; 7.3 the flag; 7.9 somebody; 9 together; 10.9 The End"""
-        land = 1 - (1 - clamp((t - 2.0) / 2.6)) ** 2; ship.location = (-1.55, .7, G + 1.7 * (1 - land)); ship.rotation_euler = (0, .06 * math.sin(t * 6) * (1 - land), 0); fire.scale = (1, 1, max(.001, (1 - ease(t, 4.3, 4.65)) * (.8 + .3 * math.sin(t * 47))))
-        for o, a, b, k in clouds: q = t - 3.8 - k * .045; o.location = (-1.55 + a * (.2 + 1.1 * (1 - math.exp(-max(q, 0) * 1.6))), .6 + b * .8, G + .1 + .10 * (k % 3)) if q > 0 else (0, 0, -3); o.scale = (max(.01, (1 + max(q, 0) * .5) * ease(q, 0, .4) * (1 - ease(q, 1.3, 2.8))),) * 3
-        out_ = ease(t, 5.3, 6.9); x = lerp(-1.5, -.30, out_); moonhop = abs(math.sin(out_ * math.pi * 3)) * .20 * (0 < out_ < 1); see = ease(t, 7.75, 8.0); joy = pulse(t, 8.9, 13.4, .3)
-        bot.pose(x, -.05 + .5 * (1 - ease(t, 5.3, 5.8)), G if t > 5.25 else -3, turn=-24, walk=out_ * 5, stride=24 * (0 < out_ < 1), hop=moonhop + joy * .24 * abs(math.sin((t - 8.9) * 2.6)), armR=(20 + 60 * pulse(t, 6.9, 7.6, .2) + 100 * joy + 50 * pulse(t, 7.85, 8.8, .1), 20 * joy), armL=(20 + 100 * joy, 20 * joy), lean=-10 * pulse(t, 7.8, 8.4, .1), nod=-6 * joy, spin=t * 90)
-        pole.location = (.12, -.05, G + .5 * (1 - ease(t, 7.0, 7.35)) - .03) if t > 6.95 else (.12, 0, -3); pole.rotation_euler = (0, .1 * math.exp(-max(0, t - 7.35) * 4) * math.sin(t * 40), 0)
-        pop = back(t, 7.7, 8.0) if t > 7.7 else 0
-        chick.pose(.82 - .22 * ease(t, 8.7, 9.2), -.05, G - .42 * (1 - pop), turn=200, hop=joy * .26 * abs(math.sin((t - 8.9) * 2.6 + .8)), flap=70 * abs(math.sin(t * 15)) * clamp(pulse(t, 8.0, 8.6, .1) + joy), open=20 * joy, tilt=8 * math.sin(t * 3))
-    film('reel', pose, LONG, [bot, chick], [ship, fire, pole, *(c[0] for c in clouds)], strip=1.5, samples=14, scale=1.1, pad=(9, 9))
+        """t is the time in the stalls: 2.1 picture begins; 4.7 set down; 5.7 it rattles; 7 the bear; 8.3 joy; 10.6 The End"""
+        k = ease(t, 2.0, 4.3); x = lerp(-2.7, AT - .47, k) - .22 * back(t, 7.0, 7.3) * (t > 7) + .16 * ease(t, 8.0, 8.5); down = pulse(t, 4.35, 5.25, .4); peer = pulse(t, 5.9, 7.02, .3); shock = pulse(t, 7.0, 8.0, .12); joy = ease(t, 8.3, 8.6); b = math.sin((t - 8.4) * TAU * .95)
+        who.pose(x, 0, G, turn=-14 - 26 * joy, gone=x + 3, stride=27 * pulse(t, 1.8, 4.35, .3), full=27, crouch=34 * down + 12 * peer + 14 * joy * max(0, -b) + 6 * shock, hop=.12 * joy * max(0, b) + .06 * hop(t, 7.0, 7.28), lean=26 * down + 26 * peer - 15 * shock, nod=6 * down + 10 * peer - 8 * joy, sway=7 * joy * b, tilt=8 * joy * b + 9 * pulse(t, 5.3, 5.9),
+                 armR=(lerp(lerp(track([(0, 62), (4.3, 62), (4.8, 48), (5.2, 10)], t), 118, shock), 176, joy) + 14 * joy * b, 6 + 14 * shock + 24 * joy), armL=(lerp(lerp(track([(0, 62), (4.3, 62), (4.8, 48), (5.2, 10)], t), 118, shock), 176, joy) - 14 * joy * b, 6 + 14 * shock + 24 * joy), bendR=lerp(26, 80, shock) - 26 * joy, bendL=lerp(26, 80, shock) - 26 * joy, blink=1 if (t % 2.7) < .1 else 0)
+        bpy.context.view_layer.update(); held = (who.handR.matrix_world.translation + who.handL.matrix_world.translation) / 2 + Vector((.13, 0, -.12)); put = ease(t, 4.5, 4.85); rat = sum(pulse(t, a, a + .34, .08) for a in (5.45, 6.05, 6.55)); crate.location = held.lerp(Vector((AT, 0, G)), put); crate.location.z = max(crate.location.z, G) + .02 * rat * abs(math.sin(t * 31)); crate.rotation_euler = (0, .09 * rat * math.sin(t * 43), -.18)
+        up = clamp((t - 7.0) / .16); jig = math.exp(-max(0, t - 7.1) * 1.5) * math.sin((t - 7.1) * 17) * (t > 7.1); H = lerp(.10, .42 + .13 * jig + .02 * joy * b, up); bear.location = (.03 * jig, 0, H); bear.rotation_euler = (0, .20 * jig + .16 * joy * b, 0); coil.scale = (1, 1, max(.02, H - .1)); face.rotation_euler = (.0, .18 * joy * b, .0)
+        for q, e in zip((-1, 1), paws): e.rotation_euler = (0, -q * math.radians(lerp(10, 118 + 22 * math.sin(t * 11) * joy, up)), 0)
+        f = clamp((t - 7.0) / .85); lid.location = (.62 * f, .12 * f, .28 + 1.15 * f - 1.42 * f * f); lid.rotation_euler = (0, f * TAU * 1.0, .4 * f)
+        for e, st, dx, sz in hearts: q = t - st; e.location = (AT + dx + .04 * math.sin(q * 4), -.12, G + .62 + .30 * q) if q > 0 else (0, 0, -3); e.rotation_euler = (0, .25 * math.sin(q * 3), 0); e.scale = (sz * clamp(q * 4) * (1 - ease(q, 1.6, 2.3)) + .001,) * 3
+    film('reel', pose, LONG, [who], [crate, lid, bear, face, *paws, coil, *(h[0] for h in hearts)], strip=1.5, samples=14, scale=1.1, pad=(9, 9))
     sys.exit()
 
 G = .15
@@ -104,22 +110,14 @@ def kernel(m, sz):
 for _ in range(46): a, q = r.uniform(0, TAU), math.sqrt(r.random()) * .10; k = kernel(corn[_ % 3], .021); k.location = (PX + q * math.cos(a), PY + q * math.sin(a), G + .215 + .03 * (1 - q * 9) + r.uniform(0, .015))
 fly = [(kernel(corn[k % 3], .021), r.uniform(-.8, .8), r.uniform(-.5, .2), r.uniform(.9, 1.75), r.uniform(0, .10)) for k in range(26)]
 
-bot, chick = Robot(.50), Chick(.48)
 lamp('AREA', (-3.5, -3.8, 2.8), (-1, 0, .3), 170, (1, .74, .50), 1.2); lamp('AREA', (3.5, -2.5, 1.6), (-1, 0, .3), 60, (.7, .78, 1), 1.2)
-BX, CX = -1.42, -.93
 def pose(t):
-    """4.6 lands and the popcorn flies; 7.9 'that is me!'; 11 sleepy; 13.5"""
-    bang = math.exp(-max(0, t - 4.55) * 2.6) * (t > 4.55); meet = pulse(t, 8.0, 9.4, .25); nap = ease(t, 10.7, 12.3); laugh = pulse(t, 9.0, 10.4, .3)
-    bot.pose(BX + .10 * nap, 0, G, turn=track([(0, 28), (4.5, 28), (4.7, 20), (8.2, 28), (8.5, -8), (9.3, -8), (9.8, 28), (11.0, 20), (14, 14)], t), lean=-9 * bang + 2 * math.sin(t * 8) * laugh, nod=-10 - 6 * bang + 24 * meet * .5 + 18 * nap * pulse(t, 11.2, 14.5), look=-6 * meet + 0 * nap, tilt=8 * meet - 6 * nap, hop=.05 * hop(t, 4.57, 4.85),
-             armR=(14 + 80 * bang + 12 * laugh + 10 * nap, 4), armL=(16 + 80 * bang + 34 * nap, 6), bendR=24, bendL=26 + 20 * nap, eyes=1 + .3 * bang, lids=(1 if (t % 3.1) < .1 else .1) if t < 12.4 else .45, spin=t * 50, wob=bang * 40 * math.sin(t * 30) + 6 * math.sin(t * 9) * laugh)
-    peck = sum(hop(t, a, a + .26) for a in (.7, 1.05, 1.5, 5.9, 6.25)); cg = sum(hop(t, a, a + .32) for a in (8.05, 8.4, 8.75)); clap = laugh
-    chick.pose(CX + .09 * ease(t, .2, .5) * (1 - ease(t, 1.9, 2.2)) + .09 * pulse(t, 5.7, 6.7, .2) - .20 * nap - .05 * bang, -.03, G, turn=track([(0, -4), (1.8, -4), (2.2, 34), (4.5, 34), (4.7, 20), (5.7, -4), (6.6, -4), (7.0, 32), (8.3, 32), (8.6, 168), (9.3, 168), (9.7, 32), (10.8, 26), (14, -20)], t), hop=.13 * hop(t, 4.56, 4.95) + cg * .07 + .04 * abs(math.sin(t * 9)) * clap,
-               nod=34 * peck - 12 * (1 - nap) * (peck == 0) + 16 * nap, lean=16 * peck, tilt=-15 * nap + 8 * math.sin(t * 2) * pulse(t, 6.8, 8), flap=75 * bang + 60 * abs(math.sin(t * 16)) * (clap + (cg > 0)) * .8, open=30 * bang + 20 * meet, blink=1 if nap > .75 or (t % 2.5) < .1 else (.6 * nap), squash=.06 * nap + (.03 * math.sin(t * 2.6) * nap if t < 13.2 else 0))
+    """7.0: out it springs, and up goes the popcorn"""
     for o, vx, vy, vz, dl in fly:
-        q = t - 4.62 - dl
+        q = t - 7.04 - dl
         if q < 0: o.location = (PX, PY, G + .19); continue
         T = (vz + math.sqrt(vz * vz + 4 * 2.5 * .19)) / 5.0; q2 = min(q, T); z = G + .21 + vz * q2 - 2.5 * q2 * q2
         o.location = (PX + vx * q2, PY + vy * q2, max(z, G + .015)); o.rotation_euler = (q2 * 7 * vx, q2 * 9, vy * 5)
 def before(t):
     was = n_.image; n_.image = frame(t); bpy.data.images.remove(was)   # Cycles keeps an image it has seen, so each frame is a new one
-film('scene', pose, LONG, [bot, chick], [f[0] for f in fly], strip=1.16, reach=lambda t: (-1.9, 1.95), before=before)
+film('scene', pose, LONG, [], [f[0] for f in fly], strip=1.16, reach=lambda t: (-1.45, 1.95), before=before)
