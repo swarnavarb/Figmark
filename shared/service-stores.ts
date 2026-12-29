@@ -213,6 +213,17 @@ export function goodsMinor(order: Pick<Order, 'unitPriceMinor' | 'quantity'>): n
   return order.unitPriceMinor * order.quantity;
 }
 
+/**
+ * What the goods on this order were sold for: the price less what offers and
+ * loyalty rewards took off. Shipping and cover are not sales. Every figure of
+ * what a shop sold, or a buyer spent, adds up this.
+ */
+export function soldForMinor(
+  order: Pick<Order, 'unitPriceMinor' | 'quantity'> & Partial<Pick<Order, 'offerDiscountMinor' | 'loyaltyOffMinor'>>,
+): number {
+  return Math.max(0, goodsMinor(order) - (order.offerDiscountMinor ?? 0) - (order.loyaltyOffMinor ?? 0));
+}
+
 /** Shipping this order will be charged once the shop can send it, and is not charged yet. */
 export function shippingNotYetDueMinor(order: Partial<Pick<Order, 'shippingMinor' | 'shippingLater' | 'shippingDueAt'>>): number {
   return order.shippingLater && !order.shippingDueAt ? order.shippingMinor ?? 0 : 0;

@@ -10,6 +10,7 @@
 import type { OrderStatus } from './enums.js';
 import type { Order } from './models.js';
 import { orderMoney } from './payments.js';
+import { soldForMinor } from './service-stores.js';
 
 const DAY = 86_400_000;
 
@@ -19,7 +20,8 @@ export const GONE_STATUSES: ReadonlySet<OrderStatus> = new Set<OrderStatus>([
 ]);
 
 export const placedOf = (order: Pick<Order, 'placedAt' | 'createdAt'>) => order.placedAt ?? order.createdAt;
-export const valueOf = (order: Pick<Order, 'quantity' | 'unitPriceMinor'>) => order.quantity * order.unitPriceMinor;
+/** What one order was worth to the shop: the goods, less what offers and rewards took off. */
+export const valueOf = soldForMinor;
 
 /* ── Value groups ───────────────────────────────────────────────────────── */
 

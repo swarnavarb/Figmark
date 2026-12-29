@@ -231,7 +231,7 @@ await check('a reward given before this is not given again', 1, async () => {
   await good(to(Y.myLoyaltyRoute, buyer, {}));
   // As rewards were kept before: the id did not say whose.
   const { changeIssued } = await import(new URL('api/src/loyalty.js', dist));
-  await changeIssued(repository, seller.id, (rows) => rows.map((row) => ({ ...row, id: row.id.replace(`:${buyer.id}`, '') })));
+  await changeIssued(repository, seller.id, (row) => ({ ...row, id: row.id.replace(`:${buyer.id}`, '') }));
   await good(to(Y.myLoyaltyRoute, buyer, {}));
   assert.equal(await cashback(buyer, 5200), 1);
 });

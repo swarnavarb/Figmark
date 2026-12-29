@@ -14,7 +14,7 @@ import { getPhotoStore, ownPhotoName } from '../storage/index.js';
 import { resolveInvite } from '../share.js';
 import { moderation } from '../moderation.js';
 import { config } from '../config.js';
-import { error, handler } from './http.js';
+import { error, handler, decoded } from './http.js';
 import { cardSvg, renderCard } from '../og-card.js';
 import { THEMES, WIDE_CARD, type CardSpec } from '../../../shared/shareCard.js';
 
@@ -207,7 +207,7 @@ function carried(url: URL): string {
 }
 
 async function metaFor(repository: Repo, origin: string, url: URL): Promise<Meta> {
-  const segments = url.pathname.split('/').filter(Boolean).map((part) => decodeURIComponent(part));
+  const segments = url.pathname.split('/').filter(Boolean).map(decoded);
   const sharerOf = async () => {
     const code = url.searchParams.get('i');
     return code ? resolveInvite(repository, code) : null;

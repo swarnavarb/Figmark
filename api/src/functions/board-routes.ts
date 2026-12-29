@@ -11,7 +11,7 @@ import { getAuthService } from '../auth/index.js';
 import { listingsAt } from '../data/batch.js';
 import { inBatches } from '../data/concurrency.js';
 import { getRepository } from '../data/index.js';
-import { error, handler, json } from './http.js';
+import { error, handler, json, decoded } from './http.js';
 import { notify } from './notify.js';
 
 /**
@@ -375,7 +375,7 @@ async function leaveBoard(request: HttpRequest, _context: InvocationContext) {
  * row, how far you are from the next place, and the seasons before.
  */
 async function readOneBoard(request: HttpRequest, _context: InvocationContext) {
-  const id = decodeURIComponent(request.params.id ?? '');
+  const id = decoded(request.params.id);
   const info = boardInfo(id);
   if (!info) return error(404, 'not_found', 'No such board.');
   const repository = await getRepository();

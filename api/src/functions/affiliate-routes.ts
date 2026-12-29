@@ -1,3 +1,4 @@
+import { soldForMinor } from '../../../shared/service-stores.js';
 import { app, type HttpRequest, type InvocationContext } from '@azure/functions';
 import { affiliateCommissionMinor, affiliateStatus, affiliateUnitMinor } from '../../../shared/affiliate.js';
 import type { Order } from '../../../shared/models.js';
@@ -35,7 +36,7 @@ async function myAffiliate(request: HttpRequest, _context: InvocationContext) {
       sellerName: shopName.get(order.sellerId) ?? 'A shop',
       unitMinor: affiliateUnitMinor(order.affiliate, order.unitPriceMinor),
       quantity: order.quantity * (order.affiliate?.units ?? 1),
-      saleMinor: order.unitPriceMinor * order.quantity,
+      saleMinor: soldForMinor(order),
       commissionMinor: affiliateCommissionMinor(order),
       currency: order.currency,
       status: affiliateStatus(order),

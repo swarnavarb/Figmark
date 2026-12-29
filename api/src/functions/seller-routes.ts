@@ -8,7 +8,7 @@ import { cardButtons, holdsLotBack, ladderBeforeLot, pressTagsOf, serialButtons,
 import { accessFor, can, managerEntry, type StoreAccess } from '../../../shared/stores.js';
 import { actionsFor, buyerSettled, countsAsSale, disputeSubjects, isCancelledLike, isPlaced, isStopped, shippingOwedMinor, shippingToComeMinor, unitsAwaitingCheck } from '../../../shared/orders.js';
 import { creditIsLive, creditLeft, expiresSoon, isExpired, isLowStock, keptCreditMinor, orderMoney, upiProblem } from '../../../shared/payments.js';
-import { orderTotalMinor } from '../../../shared/service-stores.js';
+import { orderTotalMinor, soldForMinor } from '../../../shared/service-stores.js';
 import { payoutsOf } from '../../../shared/payouts.js';
 import { dayKey as indiaDay, lastDays, viewsBetween } from '../../../shared/seller-data.js';
 import { orderLines } from '../../../shared/pieces.js';
@@ -738,7 +738,7 @@ async function sellDashboard(request: HttpRequest, _context: InvocationContext) 
   const reserved = unitsAwaitingCheck(placed);
   // An "I paid" the shop has not confirmed is not takings yet.
   const sold = placed.filter((order) => countsAsSale(order) && order.status !== 'cancelled_reversed');
-  const value = (order: (typeof figures)[number]) => order.quantity * order.unitPriceMinor;
+  const value = (order: (typeof figures)[number]) => soldForMinor(order);
   const recent = sold.filter((order) => order.createdAt >= monthAgo);
   const before = sold.filter((order) => order.createdAt >= twoMonthsAgo && order.createdAt < monthAgo);
   const active = placed.filter((order) => !isFinished(order));

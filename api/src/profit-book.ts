@@ -1,3 +1,4 @@
+import { soldForMinor } from '../../shared/service-stores.js';
 import type { Listing, Order } from '../../shared/models.js';
 import type { CostStep } from '../../shared/profit.js';
 
@@ -23,15 +24,16 @@ const lineKey = (orderId: string, pieceId: string | null) => (pieceId ? `${order
 
 export function bookLines(order: Order): BookLine[] {
   const pieces = order.pieces ?? [];
+  // What it was really sold for: an offer or a reward taken off the price is money the shop never had.
+  const whole = soldForMinor(order);
   if (pieces.length < 2) {
     // One piece bought alone keeps the order's own key, and is still a piece: the photo's costs are not its costs.
     return [{
       key: order.id, pieceId: pieces[0]?.id ?? null, itemName: order.itemName,
-      unitPriceMinor: order.unitPriceMinor, quantity: order.quantity, share: 1,
+      unitPriceMinor: Math.round(whole / Math.max(1, order.quantity)), quantity: order.quantity, share: 1,
     }];
   }
   const listed = pieces.reduce((sum, piece) => sum + piece.priceMinor, 0);
-  const whole = order.unitPriceMinor * order.quantity;
   let left = whole;
   return pieces.map((piece, at) => {
     const share = listed > 0 ? piece.priceMinor / listed : 1 / pieces.length;
