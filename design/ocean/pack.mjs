@@ -1,10 +1,10 @@
 /**
- * Packs what build_reef.py wrote into the file the app downloads: points
- * reordered to compress and draw well, then meshopt-encoded. The app unpacks
- * it with the decoder that comes with three.js (app/src/ocean/models.ts).
+ * Packs what build_reef.py wrote into the file the scene reads: points
+ * reordered to compress and draw well, then meshopt-encoded. The scene unpacks
+ * it with the decoder that comes with three.js (design/ocean/scene/models.ts).
  *
  *   npm install --no-save meshoptimizer
- *   node design/ocean/pack.mjs /tmp/reef.raw app/src/assets
+ *   node design/ocean/pack.mjs /tmp/reef.raw design/ocean/scene
  *
  * reef.bin is what every screen needs; reef-wide.bin the sides only a wide one shows.
  */

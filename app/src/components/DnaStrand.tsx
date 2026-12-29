@@ -10,8 +10,10 @@ import '../styles/DnaStrand.css';
  * crosses the axis, and the far side, the base pairs and the near side go down
  * in that order, dimmer the further off they are.
  *
- * Every strand on the page shares one clock, at thirty frames a second, and
- * only turns while it is on screen. Reduced motion draws it once and leaves it.
+ * Every strand on the page shares one clock, at twenty frames a second, and
+ * only turns while it is on screen - and then only for a while: it slows to a
+ * stop, so a page left open is not still drawing. Coming back to it sets it off
+ * again. Reduced motion draws it once and leaves it.
  */
 
 const TURN = Math.PI * 2;
@@ -20,7 +22,10 @@ const GROOVE = TURN * 0.4;
 /** How far the eye is above the strand: what opens its turns into loops. */
 const LOOK_DOWN = 0.2;
 const TURN_MS = 9000;
-const FRAME_MS = 32;
+const FRAME_MS = 50;
+/** How long it turns each time it is come upon, and how long it takes to run down after that. */
+const TURNS_FOR = 18000;
+const RUNS_DOWN = 5000;
 
 interface Tone { dark: string; body: string; light: string }
 const AQUA: Tone = { dark: '#07505F', body: '#1FB4C8', light: '#A5F3FC' };
@@ -131,16 +136,18 @@ function draw(ctx: Ctx, shape: StrandShape, angle: number) {
 
 /* ---- one clock for every strand on screen ---------------------------------- */
 
-const turning = new Set<(now: number) => void>();
+/** Draws the strand where it is by now, and says whether it is still going. */
+type Paint = (now: number) => boolean;
+const turning = new Set<Paint>();
 let frame = 0;
 let drawnAt = 0;
 function tick(now: number) {
   frame = turning.size ? requestAnimationFrame(tick) : 0;
   if (now - drawnAt < FRAME_MS - 2) return;
   drawnAt = now;
-  for (const paint of turning) paint(now);
+  for (const paint of turning) if (!paint(now)) turning.delete(paint);
 }
-function turn(paint: (now: number) => void) {
+function turn(paint: Paint) {
   turning.add(paint);
   if (!frame) frame = requestAnimationFrame(tick);
 }
@@ -165,16 +172,31 @@ export function DnaStrand({ shape, phase = 0, still = false, sharpness = 2, clas
     const scale = Math.min(window.devicePixelRatio || 1, sharpness);
     sheet.width = Math.round(shape.width * scale);
     sheet.height = Math.round(shape.height * scale);
-    const paint = (now: number) => {
+    // How far it had come, in milliseconds of turning, when it was last set off; and how far since.
+    let before = 0, since = 0, setOff = 0;
+    const show = () => {
       ctx.setTransform(scale, 0, 0, scale, 0, 0);
       ctx.clearRect(0, 0, shape.width, shape.height);
-      draw(ctx, shape, (now / TURN_MS + phase) * TURN);
+      draw(ctx, shape, ((before + since) / TURN_MS + phase) * TURN);
     };
-    paint(0);
+    const paint = (now: number) => {
+      setOff ||= now;
+      const on = now - setOff, down = Math.min(1, Math.max(0, on - TURNS_FOR) / RUNS_DOWN);
+      since = Math.min(on, TURNS_FOR) + RUNS_DOWN * (down - (down * down) / 2);
+      show();
+      return down < 1;
+    };
+    show();
     if (still || reduced || typeof IntersectionObserver === 'undefined') return undefined;
     const watch = new IntersectionObserver((entries) => {
-      if (entries[entries.length - 1]!.isIntersecting) turn(paint);
-      else turning.delete(paint);
+      if (!entries[entries.length - 1]!.isIntersecting) {
+        turning.delete(paint);
+        return;
+      }
+      before += since;
+      since = 0;
+      setOff = 0;
+      turn(paint);
     });
     watch.observe(sheet);
     return () => {

@@ -99,6 +99,7 @@
     ".json": "application/json",
     ".webmanifest": "application/manifest+json",
     ".wasm": "application/wasm",
+    ".mp4": "video/mp4",
     ".tflite": "application/octet-stream"
   }
 }

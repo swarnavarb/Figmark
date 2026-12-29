@@ -17,6 +17,9 @@
   position: relative; display: grid; place-items: center; height: 96px;
   background: radial-gradient(120% 120% at 100% 0%, var(--warn-soft), transparent 70%), var(--surface);
 }
+/* As a chapter (Story.tsx) the cards give a little height to the film under them. */
+.spreadrow.story__row { margin-bottom: 26px; }
+.spreadrow.story__row .spreadcard__top { height: 82px; }
 .spreadcard__top img { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: cover; }
 .spreadcard__top .spread__clock { position: absolute; top: 8px; right: 8px; z-index: 1; }
 .spreadcard__art {
