@@ -1415,6 +1415,10 @@ export class MemoryRepository implements Repository {
     return [...this.orders.values()].filter((order) => order.status === 'payment_reversal_pending');
   }
 
+  async listOrdersOwingReleaseFee(): Promise<Order[]> {
+    return [...this.orders.values()].filter((order) => order.releaseFee);
+  }
+
   async listOrdersWithStudioWork(): Promise<Order[]> {
     return [...this.orders.values()].filter((order) => order.artistJob?.status === 'working');
   }
@@ -1451,7 +1455,9 @@ export class MemoryRepository implements Repository {
       || (post.referral && !post.referral.settledAt)
       || (post.poll?.closesAt && (post.poll.closesAt >= nowIso
         || (post.debate && !post.resultsSentAt)
-        || (post.poll.reward && !post.poll.reward.paidAt))),
+        || (post.poll.reward && !post.poll.reward.paidAt)))
+      // Settled, and not everybody has been paid yet.
+      || post.payoutsDue,
     ).slice(0, limit).map((post) => structuredClone(post));
   }
 

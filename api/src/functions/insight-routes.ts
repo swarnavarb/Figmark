@@ -107,7 +107,8 @@ async function insights(request: HttpRequest, _context: InvocationContext) {
      AxisTwelve infers this from "in India and not ticked ready", because it
      has no idea what anything costs. Here it is the actual money. */
   const landedUnpaid = real.filter(
-    (order) => order.checkpoints?.india_received && order.paymentStatus !== 'paid',
+    // Something still to pay: an order written off or closed unpaid waits on nobody.
+    (order) => order.checkpoints?.india_received && order.paymentStatus !== 'paid' && owedOn([order]) > 0,
   );
   const pendingNames = await names(repository, landedUnpaid.map((order) => order.buyerId));
   const pending = [...groupByBuyer(landedUnpaid)]
@@ -262,7 +263,7 @@ async function insights(request: HttpRequest, _context: InvocationContext) {
       customers: groupByBuyer(real).size,
       openLots: lots.filter((lot) => lot.status === 'open').length,
       /** The longest anything has sat in India unpaid, in days. */
-      oldestWaitingDays: pending[0]?.waitingDays ?? 0,
+      oldestWaitingDays: pending.reduce((most, row) => Math.max(most, row.waitingDays), 0),
     },
     boxes: packingEstimate(lots, byLot),
     /** Across every order the shop has, not one lot. */

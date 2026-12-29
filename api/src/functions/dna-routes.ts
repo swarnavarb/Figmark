@@ -9,6 +9,7 @@ import {
 } from '../../../shared/dna.js';
 import { REVIEW_PHOTO_MAX, type Listing, type Order, type Post, type StoreReview, type User, type Want } from '../../../shared/models.js';
 import { reviewRevealed } from '../../../shared/orders.js';
+import { accessFor } from '../../../shared/stores.js';
 import { getAuthService } from '../auth/index.js';
 import { ratingRefusal } from '../rating-guard.js';
 import { listingsAt } from '../data/batch.js';
@@ -31,6 +32,7 @@ import { alertFollowers, followsOf, marketOf, setFollow } from '../dna-follow.js
 import { timedDays } from '../../../shared/timed.js';
 import { createWant } from './want-routes.js';
 import { settleDnaReport, weighShopsNo } from './dna-check-routes.js';
+import { BOUGHT, keepScore, productReviews, rescoreDna, sellsIt } from './dna-reviews.js';
 import { wholeMoney as money } from '../../../shared/money.js';
 
 /**
@@ -44,8 +46,6 @@ import { wholeMoney as money } from '../../../shared/money.js';
 
 type Repo = Awaited<ReturnType<typeof getRepository>>;
 
-/** Orders that mean somebody bought it: placed and not called off. */
-const BOUGHT = new Set<Order['status']>(['confirmed', 'in_fulfilment', 'shipped', 'delivered']);
 /** How much of a DNA a page reads, at most: enough to be the whole picture for nearly every product. */
 const LISTINGS_READ = 40;
 const POSTS_READ = 24;
@@ -71,22 +71,6 @@ function weekOf(iso: string): string {
   const back = (day.getUTCDay() + 6) % 7;
   day.setUTCDate(day.getUTCDate() - back);
   return day.toISOString().slice(0, 10);
-}
-
-/** All the reviews left on a DNA and on any DNA folded into it, one per person, newest kept. */
-async function reviewsOf(repository: Repo, dna: ProductDna): Promise<StoreReview[]> {
-  const index = await dnaIndex(repository);
-  const ids = [dna.id, ...[...index.byId.values()].filter((other) => other.mergedInto === dna.id).map((other) => other.id)];
-  const [moderated, ...lists] = await Promise.all([
-    moderation(repository), ...ids.map((id) => repository.listStoreReviews(dnaDocId(id))),
-  ]);
-  const byAuthor = new Map<string, StoreReview>();
-  for (const review of lists.flat()) {
-    if (moderated.isRemoved('store_review', review.id)) continue;
-    const kept = byAuthor.get(review.authorId);
-    if (!kept || kept.updatedAt < review.updatedAt) byAuthor.set(review.authorId, review);
-  }
-  return [...byAuthor.values()].sort((a, b) => b.createdAt.localeCompare(a.createdAt));
 }
 
 /**
@@ -120,13 +104,16 @@ async function buildView(repository: Repo, dna: ProductDna, viewerId: string | n
 
   const postLinks = dna.links.filter((entry) => entry.kind === 'post').slice(-POSTS_READ);
   const wantLinks = dna.links.filter((entry) => entry.kind === 'want').slice(-HUNTS_READ);
-  const [orderLists, postsRead, wantsRead, reviews, moderated] = await Promise.all([
+  const [orderLists, postsRead, wantsRead, said, moderated] = await Promise.all([
     Promise.all(listings.map((listing) => repository.listOrdersForListing(listing.id).catch(() => [] as Order[]))),
     Promise.all(postLinks.map((entry) => repository.getPost(entry.partition, entry.id).catch(() => null))),
     Promise.all(wantLinks.map((entry) => repository.getWant(entry.id, entry.partition).catch(() => null))),
-    reviewsOf(repository, dna),
+    productReviews(repository, dna),
     moderation(repository),
   ]);
+  const reviews = said.all;
+  // Cards made before a review went, or a listing came, catch up as the page is read.
+  await keepScore(repository, dna, said.score).catch(() => undefined);
   const now = new Date().toISOString();
   // What sold of each thing: a piece bought out of a lot at the piece's price; a set at this thing's share of it.
   const ordersBy = new Map(listings.map((listing, at) => [listing.id, orderLists[at] ?? []]));
@@ -303,10 +290,10 @@ async function buildView(repository: Repo, dna: ProductDna, viewerId: string | n
     authorHandle: review.authorHandle,
     createdAt: review.createdAt,
     owner: ownerOf(review.authorId),
+    sells: said.sellers.has(review.authorId),
     mine: review.authorId === viewerId,
   }));
-  const average = reviews.length
-    ? Math.round((reviews.reduce((sum, review) => sum + review.rating, 0) / reviews.length) * 10) / 10 : null;
+  const average = said.score.count ? Math.round((said.score.total / said.score.count) * 10) / 10 : null;
   const yours = viewerId ? reviews.find((review) => review.authorId === viewerId) : undefined;
 
   // ---- community ---------------------------------------------------------
@@ -440,10 +427,11 @@ async function buildView(repository: Repo, dna: ProductDna, viewerId: string | n
     sellingNow,
     soldBefore,
     couldGet,
-    rating: { average, count: reviews.length, owners: reviewCards.filter((review) => review.owner).length },
+    rating: { average, count: said.score.count, owners: reviewCards.filter((review) => review.owner).length },
     reviews: reviewCards,
     yours: yours ? { rating: yours.rating, body: yours.body, photoUrls: yours.photoUrls ?? [] } : null,
     youOwn: ownedFrom ? { shop: ownedFrom.shop } : null,
+    youSell: Boolean(viewerId && !ownedFrom && users.some((shop) => shop.id === viewerId || accessFor(shop, viewerId) !== null)),
     posts: postCards,
     hunts,
     gallery,
@@ -656,7 +644,7 @@ async function search(request: HttpRequest, _context: InvocationContext) {
 /**
  * POST /api/dna/view/{id}/reviews - review the product, or replace your own.
  *
- * Anybody with a confirmed email may; one each. Whoever bought it here is shown as an owner,
+ * Anybody with a confirmed email may, once, except whoever sells it. Whoever bought it here is shown as an owner,
  * with the shop they bought it from - worked out when it is read, from their
  * orders, never stored on the review.
  */
@@ -668,6 +656,7 @@ async function writeReview(request: HttpRequest, _context: InvocationContext) {
   if (!dna) return error(404, 'not_found', 'No such product.');
   const refused = await ratingRefusal(user);
   if (refused) return refused;
+  if (await sellsIt(repository, dna, user.id)) return error(403, 'own_product', 'You sell this, so you cannot review it.');
 
   let body: { rating?: number; body?: string; photoUrls?: unknown };
   try {
@@ -709,9 +698,7 @@ async function writeReview(request: HttpRequest, _context: InvocationContext) {
   await repository.saveStoreReview(review);
 
   // The stars a card shows, kept on the DNA.
-  const all = await reviewsOf(repository, dna);
-  await saveDna(repository, dna.id, (current) => (current
-    ? { ...current, score: { total: all.reduce((sum, entry) => sum + entry.rating, 0), count: all.length } } : null));
+  await rescoreDna(repository, dna.id);
   return json(200, { ok: true });
 }
 

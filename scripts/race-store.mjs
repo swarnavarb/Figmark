@@ -6,7 +6,8 @@
  * requests can never overtake each other and a lost update never shows. Here a
  * read is a copy that takes a moment to arrive, and a write is refused when the
  * document changed since it was read, or folded into it when the two touched
- * different fields - the API's own code for that (`data/concurrency.ts`).
+ * different fields - the API's own code for that (`data/concurrency.ts`). An
+ * id Cosmos takes no document by is refused as it would be there.
  */
 export async function behaveLikeCosmos(repository, dist) {
   const { ReadSnapshots, StaleWriteError, adopt, mergeChanges } = await import(new URL('api/src/data/concurrency.js', dist));
@@ -18,6 +19,9 @@ export async function behaveLikeCosmos(repository, dist) {
   // 1 to 6 ms, in an order that is the same on every run.
   let step = 0;
   const travel = () => { step += 1; return new Promise((resolve) => { setTimeout(resolve, 1 + ((step * 7) % 6)); }); };
+
+  /** An id the database would refuse to make a document of. */
+  const legal = (id) => { if (typeof id === 'string' && /[/\\#?]/.test(id)) throw new Error(`Id contains illegal chars: ${id}`); };
 
   // What the store calls on itself stays immediate.
   const inner = new Proxy(repository, {
@@ -62,8 +66,9 @@ export async function behaveLikeCosmos(repository, dist) {
     };
   }
   for (const name of ['createDispute', 'updateDispute', 'saveDisputeIfVersion', 'createReview', 'saveStoreReview', 'createPost', 'createOrder', 'takeStock', 'saveSiteContent']) {
-    repository[name] = async (...args) => { await travel(); return structuredClone(await proto[name].apply(inner, structuredClone(args))); };
+    repository[name] = async (...args) => { await travel(); legal(args[0]?.id); return structuredClone(await proto[name].apply(inner, structuredClone(args))); };
   }
+  repository.mutateSiteContent = async (id, ...rest) => { legal(id); return proto.mutateSiteContent.call(inner, id, ...rest); };
 }
 
 const ORDER_LISTS = [

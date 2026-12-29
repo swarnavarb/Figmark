@@ -651,6 +651,8 @@ export interface Repository {
   listOrdersAwaitingDelivery(): Promise<Order[]>;
   /** Called-off orders whose money has not gone back. */
   listOrdersOwingRefund(): Promise<Order[]>;
+  /** Released orders whose platform fee is not in the ledger yet. */
+  listOrdersOwingReleaseFee(): Promise<Order[]>;
   /** Orders with a commission the studio is working on. */
   listOrdersWithStudioWork(): Promise<Order[]>;
   /**
@@ -706,8 +708,8 @@ export interface Repository {
   mutatePost(channelId: string, id: string, change: (post: Post) => Post | null): Promise<Post | null>;
   /**
    * Games not finished yet, anywhere: competitions not settled, guesses not
-   * revealed, polls still open, and closed debates or paid polls whose results
-   * or rewards have not gone out.
+   * revealed, polls still open, closed debates or paid polls whose results
+   * or rewards have not gone out, and settled ones that still owe somebody.
    *
    * What the games clock settles (see settleDueGames). It is a superset of what
    * is due - an open poll is listed so its "ending soon" reminder can go out -

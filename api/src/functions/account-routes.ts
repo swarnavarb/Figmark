@@ -25,7 +25,7 @@ import { error, handler, json } from './http.js';
  */
 const boughtCopy = (stored: Order) => {
   const {
-    lotView: _view, lotSeenSeq: _seen, positionSeq: _at, feeTerms: _fees, feeUnits: _units, buyClicks: _clicks,
+    lotView: _view, lotSeenSeq: _seen, positionSeq: _at, feeTerms: _fees, releaseFee: _taken, feeUnits: _units, buyClicks: _clicks,
     trustCountedAt: _trust, soldCounted: _sold, payKey: _key, ...order
   } = asBuyerSees(stored);
   return { ...order, stageHistory: settledHistory(order.stageHistory).map(({ undoBefore: _undo, undoUntil: _until, ...event }) => event) };

@@ -1454,6 +1454,8 @@ export class CosmosRepository implements Repository {
         + ' OR (IS_STRING(c.poll.closesAt) AND (c.poll.closesAt >= @now'
         + ' OR (IS_OBJECT(c.debate) AND NOT IS_STRING(c.resultsSentAt))'
         + ' OR (IS_OBJECT(c.poll.reward) AND NOT IS_STRING(c.poll.reward.paidAt))))'
+        // Settled, and not everybody has been paid yet.
+        + ' OR IS_OBJECT(c.payoutsDue)'
         + ' OFFSET 0 LIMIT @limit',
       parameters: [{ name: '@now', value: nowIso }, { name: '@limit', value: limit }],
     }).fetchAll();
@@ -2129,6 +2131,15 @@ export class CosmosRepository implements Repository {
     const { resources } = await this.container('orders')
       .items.query<Order>({
         query: "SELECT * FROM c WHERE c.status = 'payment_reversal_pending'",
+      })
+      .fetchAll();
+    return resources;
+  }
+
+  async listOrdersOwingReleaseFee(): Promise<Order[]> {
+    const { resources } = await this.container('orders')
+      .items.query<Order>({
+        query: 'SELECT * FROM c WHERE IS_OBJECT(c.releaseFee)',
       })
       .fetchAll();
     return resources;

@@ -15,6 +15,7 @@ import { isCardPost } from './photo-dna-gate.js';
 import { listingHashes, pictureLooks, type PictureLook } from './photo-search.js';
 import { getPhotoStore, ownPhotoName } from './storage/index.js';
 import { askOutside } from './outside.js';
+import { logWarn } from './log.js';
 
 /**
  * Product DNA on the server: where each DNA is kept, how things are linked to
@@ -702,7 +703,7 @@ export async function deleteDna(repository: Repo, dna: ProductDna, by: string): 
 const thingKey = (entry: DnaLink) => `${linkKey(entry.kind, entry.id)}#${entry.piece ?? ''}`;
 
 /**
- * Fold `from` into `into`: every link moves, stars add up, `from` sends its
+ * Fold `from` into `into`: every link moves, their reviews count together, `from` sends its
  * readers on. `by` says who did it; staff and the matcher both fold.
  */
 export async function foldDna(
@@ -714,15 +715,15 @@ export async function foldDna(
     // What staff move is theirs; what the matcher moves stays the matcher's, or whoever linked it.
     const moved = from.links.filter((entry) => !have.has(thingKey(entry)))
       .map((entry) => (by === 'staff' ? { ...entry, by: 'staff' as const } : entry));
-    const total = (current.score?.total ?? 0) + (from.score?.total ?? 0);
-    const count = (current.score?.count ?? 0) + (from.score?.count ?? 0);
     const blocked = current.blocked.filter((key) => !from.links.some((entry) => key === linkKey(entry.kind, entry.id)));
-    return {
-      ...current, blocked, links: [...current.links, ...moved], cover: current.cover ?? from.cover,
-      ...(count > 0 ? { score: { total, count } } : {}),
-    };
+    return { ...current, blocked, links: [...current.links, ...moved], cover: current.cover ?? from.cover };
   });
   await saveDna(repository, from.id, (current) => (current ? { ...current, mergedInto: into.id } : null));
+  // One review a person across both, so the stars are counted afresh rather than added up.
+  if (from.score?.count) {
+    await import('./functions/dna-reviews.js').then(({ rescoreDna }) => rescoreDna(repository, into.id))
+      .catch((err: unknown) => logWarn('A product\'s stars were not counted again', err, { dna: into.id }));
+  }
   return saved;
 }
 

@@ -13,7 +13,7 @@ import { mapLimit } from './data/lot-view.js';
 import { loadFeeIndex, loadPricing } from './billing.js';
 import { notify } from './functions/notify.js';
 import { bumpOpsStat, noteWarningSent, resolveOpsAlerts } from './ops-inbox.js';
-import { logError } from './log.js';
+import { alone, logError } from './log.js';
 
 /**
  * Warning signs, checked when something that counts happens: a payment claim
@@ -485,13 +485,13 @@ export async function sweepOverdueRefunds(repository: Repo, now = Date.now()): P
   // Artists may never have been billed a fee, so those who owe a refund are added by name.
   const studios = [...(await repository.listRequestsOwingRefund()).map((row) => row.ownerId),
     ...(await repository.listCommissionsOwingRefund()).map((order) => order.artistJob!.artistId)];
-  const warned = await mapLimit([...new Set([...Object.keys(index), ...studios])], 6, async (sellerId) => {
+  const warned = await mapLimit([...new Set([...Object.keys(index), ...studios])], 6, (sellerId) => alone('A seller\'s refunds were not looked at', { seller: sellerId }, async () => {
     const before = (await repository.getUserById(sellerId))?.behaviour?.warnings.some((w) => w.kind === 'unreturned_refunds') ?? false;
     const owing = (await repository.listOrdersForSeller(sellerId)).some((order) => order.status === 'payment_reversal_pending');
     if (!before && !owing && !studios.includes(sellerId)) return 0;
     const watch = await checkBehaviour(repository, sellerId, now, 'unreturned_refunds');
     return watch?.warnings.some((w) => w.kind === 'unreturned_refunds') && !before ? 1 : 0;
-  });
+  }, 0));
   return warned.reduce<number>((total, n) => total + n, 0);
 }
 

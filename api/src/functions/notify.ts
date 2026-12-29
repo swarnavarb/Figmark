@@ -57,6 +57,9 @@ const GROUP_ACTORS_MAX = 50;
  * thing that happened has happened, and the worst case here is somebody has to
  * look for themselves.
  */
+/** How far back a notice sent once is looked for: far more than anybody gets in the days a second go can take. */
+const ONCE_LOOK = 200;
+
 export async function notify(
   repository: Repo,
   audience: readonly (string | null | undefined)[],
@@ -68,6 +71,8 @@ export async function notify(
      * work written ahead that a later pass, or a racing one, may write again.
      */
     key?: string;
+    /** With `key`: whoever has it already is left alone, for a second go at work that was cut short. */
+    once?: boolean;
     /** Each person's own link, where it differs by who they are - see shopLink. */
     linkFor?: (userId: string) => string;
   } = {},
@@ -92,6 +97,8 @@ export async function notify(
     8,
     async (userId) => {
       try {
+        if (options.key && options.once
+          && (await repository.listNotifications(userId, ONCE_LOOK)).some((row) => row.id === `ntf_${options.key}_${userId}`)) return;
         const fold = draft.group && !held ? await foldInto(repository, userId, draft, now) : null;
         const folded = fold && later ? { ...withoutPushed(fold), notBefore: now } : fold;
         const notice: Notification = folded ?? {
