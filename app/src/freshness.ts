@@ -50,6 +50,9 @@ async function check(): Promise<boolean> {
 /** Asks the live site now: true when this page is older than it, so files it still wants may be gone. */
 export const newerIsLive = check;
 
+/** Whether the site can be reached at all, whatever the phone says about its signal. */
+export const siteAnswers = async (): Promise<boolean> => (await liveScript()) !== null;
+
 /** Pick up a new service worker too: it is what follows notification taps. */
 function updateWorker(): void {
   void navigator.serviceWorker?.getRegistration('/sw.js')

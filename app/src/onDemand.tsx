@@ -1,7 +1,7 @@
 import { lazy, useEffect, useReducer, useState, type ComponentProps, type ComponentType, type FunctionComponent } from 'react';
 import { Modal } from './components/ui';
 import { isMissingCode, reportError } from './errors';
-import { newerIsLive } from './freshness';
+import { newerIsLive, siteAnswers } from './freshness';
 
 /**
  * A piece of the app whose code is fetched the first time it is wanted.
@@ -12,6 +12,11 @@ import { newerIsLive } from './freshness';
  * the piece would have been, and fetches it again - by itself once the phone
  * is back online, or when asked.
  *
+ * Many browsers never fetch a file again once it has failed: from then on
+ * asking fails on the spot, and only loading the page afresh helps. A screen
+ * does that by itself, having nothing typed on it to lose. A box or a part has
+ * a page around it that may, so with no signal its code is not even asked for.
+ *
  * What stands in for it depends on what it is: a whole `screen`, a `part` of
  * one, a `box` over it (which has to be closable), or something nobody asked
  * for by name, which stays away `quiet`ly.
@@ -21,8 +26,11 @@ type Kind = 'screen' | 'part' | 'box' | 'quiet';
 export function onDemand<C extends ComponentType<any>>(load: () => PromiseLike<C>, as: Kind): FunctionComponent<ComponentProps<C>> {
   const shown = new Set<() => void>();
   let failures = 0;
+  let missing = false;
 
   const fetched = () => lazy(() => {
+    missing = as !== 'screen' && !navigator.onLine;
+    if (missing) return Promise.resolve({ default: Missing as ComponentType<any> });
     const code = load();
     // Handed on as it comes: a screen already here answers on the spot (screenCode).
     return {
@@ -30,6 +38,7 @@ export function onDemand<C extends ComponentType<any>>(load: () => PromiseLike<C
         (found) => { failures = 0; done({ default: found }); },
         (error: unknown) => {
           failures += 1;
+          missing = true;
           if (!isMissingCode(error)) reportError('load', error);
           done({ default: Missing });
         },
@@ -47,8 +56,8 @@ export function onDemand<C extends ComponentType<any>>(load: () => PromiseLike<C
   function Missing({ onClose }: { onClose?: () => void }) {
     const [closed, close] = useReducer(() => true, false);
     const online = useOnline();
-    // Some browsers keep the first failure for good, and a new version takes
-    // the old one's files away: both need the page loaded afresh.
+    // Failed twice: remembered by the browser, or taken away by a new version.
+    // Both need the page loaded afresh.
     const stuck = online && failures > 1;
 
     useEffect(() => {
@@ -56,18 +65,29 @@ export function onDemand<C extends ComponentType<any>>(load: () => PromiseLike<C
       return () => window.removeEventListener('online', again);
     }, []);
 
-    // A screen that never opened has nothing typed on it to lose.
+    // React keeps this one up through a try that fails too, so each failure is looked at anew.
+    const tries = failures;
     useEffect(() => {
-      if (as !== 'screen' || !navigator.onLine) return undefined;
+      if (as !== 'screen' || !online) return undefined;
+      let timer = 0;
       let here = true;
-      void (failures > 1 ? Promise.resolve(true) : newerIsLive()).then((reload) => { if (here && reload) reloadOnce(); });
-      return () => { here = false; };
-    }, []);
+      // "Online" is only that there is a network: the site itself has to answer first.
+      const look = async () => {
+        const answers = await siteAnswers();
+        const reload = answers && (tries > 1 || await newerIsLive());
+        if (!here) return;
+        if (reload) reloadOnce();
+        else if (answers) again();
+        else timer = window.setTimeout(() => void look(), LOOK_AGAIN_MS);
+      };
+      void look();
+      return () => { here = false; window.clearTimeout(timer); };
+    }, [online, tries]);
 
     if (as === 'quiet' || closed) return null;
-    const said = online
-      ? 'It could not be fetched. Check your signal, then try again.'
-      : 'It opens by itself as soon as your signal is back.';
+    const said = !online ? 'It opens by itself as soon as your signal is back.'
+      : stuck ? 'It could not be fetched. Reload the page to get it.'
+        : 'It could not be fetched. Check your signal, then try again.';
     const retry = (
       <button type="button" className="btn" style={{ justifySelf: 'start' }} onClick={() => (stuck ? location.reload() : again())}>
         {stuck ? 'Reload' : 'Try again'}
@@ -107,7 +127,7 @@ export function onDemand<C extends ComponentType<any>>(load: () => PromiseLike<C
       return () => {
         shown.delete(redraw);
         // Left while it was missing: the next visit asks afresh.
-        if (failures > 0 && shown.size === 0) {
+        if (missing && shown.size === 0) {
           restyle();
           Now = fetched();
         }
@@ -142,6 +162,9 @@ function restyle(): void {
     link.replaceWith(fresh);
   }
 }
+
+/** How often a screen that is missing asks whether the site answers yet. */
+const LOOK_AGAIN_MS = 5_000;
 
 const RELOADED = 'figmark.reloaded';
 const RELOAD_GAP_MS = 60_000;

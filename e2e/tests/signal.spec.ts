@@ -9,7 +9,7 @@ test('a tab opened with no signal says so, keeps the tabs, and opens once it is 
   await expect(page.getByRole('heading', { name: 'You are offline' })).toBeVisible();
   await expect(tabs.getByRole('link', { name: 'Discover' })).toBeVisible();
   await context.setOffline(false);
-  await expect(page.getByRole('heading', { level: 1 })).toContainText('Why sell on Figmark?', { timeout: 30_000 });
+  await expect(page.getByRole('heading', { name: 'Why sell on Figmark?' })).toBeVisible({ timeout: 30_000 });
 });
 
 test('a box opened with no signal leaves the page under it alone', async ({ browser, faults }) => {
@@ -26,4 +26,16 @@ test('a box opened with no signal leaves the page under it alone', async ({ brow
   await context.setOffline(false);
   await expect(page.getByRole('dialog', { name: /^Report/ })).toBeVisible({ timeout: 30_000 });
   await context.close();
+});
+
+test('a tab opened on a signal that carries nothing opens once it does', async ({ page }) => {
+  await page.goto('/help');
+  await expect(page.locator('#boot')).toHaveCount(0);
+  // The phone says it is online all along.
+  const nothing = /\/assets\/SellBenefits-|\/index\.html/;
+  await page.route(nothing, (route) => route.abort());
+  await page.getByRole('navigation', { name: 'Sections' }).getByRole('link', { name: 'Sell' }).click();
+  await expect(page.getByRole('heading', { name: 'This screen did not load' })).toBeVisible();
+  await page.unroute(nothing);
+  await expect(page.getByRole('heading', { name: 'Why sell on Figmark?' })).toBeVisible({ timeout: 30_000 });
 });
