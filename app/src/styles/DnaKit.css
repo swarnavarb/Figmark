@@ -294,7 +294,7 @@
   text-decoration: none;
   background: linear-gradient(160deg, #0C1828, #140D26);
   border: 1px solid rgba(6, 214, 231, 0.2);
-  animation: dnak-rise 520ms var(--ease-out) both;
+  animation: dnak-rise 520ms var(--ease-out) backwards;
   animation-delay: calc(min(var(--i, 0), 10) * 55ms);
   transition: transform 200ms var(--ease-out), border-color 200ms var(--ease-out);
 }
@@ -616,33 +616,29 @@
     radial-gradient(34% 40% at 30% 40%, rgba(255, 255, 255, 0.5), transparent),
     linear-gradient(180deg, color-mix(in srgb, var(--th1) 40%, rgba(10, 34, 44, 0.8)), color-mix(in srgb, var(--th1) 60%, rgba(255, 255, 255, 0.35)));
   box-shadow: inset 0 -1.2px 0.5px rgba(255, 255, 255, 0.6), inset 0 0.8px 0.5px rgba(255, 255, 255, 0.28), 0 2px 3px rgba(2, 10, 15, 0.3);
-  animation: dnak-slosh 4.2s ease-in-out 2 alternate both; animation-delay: calc(var(--i, 0) * -1.3s);
 }
-@keyframes dnak-slosh { from { transform: rotate(-0.7deg) scaleY(0.94); } to { transform: rotate(0.7deg) scaleY(1.05); } }
+/* They rise twenty steps a second, every jar's on the same beat (so each length
+   and start below is a whole number of twentieths): left to run freely, a few
+   small bubbles would have the phone draw the whole screen sixty times a second. */
 .dnak__jarbubbles { position: absolute; inset: var(--level) 0 0; z-index: 1; overflow: hidden; pointer-events: none; }
 .dnak__jarbubbles i {
-  position: absolute; bottom: 12px; left: 9%; width: 5px; height: 5px; border-radius: 50%; opacity: 0;
+  position: absolute; bottom: -7px; left: 9%; width: 5px; height: 5px; border-radius: 50%; opacity: 0;
   background: radial-gradient(circle at 34% 30%, #fff 0 14%, rgba(255, 255, 255, 0.12) 34%, rgba(255, 255, 255, 0.08) 62%, rgba(255, 255, 255, 0.6) 96%);
-  animation: dnak-bubble 6s linear 2;
+  animation: dnak-bubble 6s steps(120) 2;
 }
-.dnak__jarbubbles i:nth-child(2) { left: 13%; width: 3px; height: 3px; animation-delay: -1.7s; animation-duration: 7.4s; }
-.dnak__jarbubbles i:nth-child(3) { left: 88%; animation-delay: -3.1s; animation-duration: 6.6s; }
-.dnak__jarbubbles i:nth-child(4) { left: 84%; width: 3px; height: 3px; animation-delay: -4.8s; animation-duration: 8s; }
-.dnak__jarbubbles i:nth-child(5) { left: 52%; width: 4px; height: 4px; animation-delay: -2.4s; animation-duration: 7s; }
+.dnak__jarbubbles i:nth-child(2) { left: 13%; width: 3px; height: 3px; animation-delay: -1.7s; animation-duration: 7.4s; animation-timing-function: steps(148); }
+.dnak__jarbubbles i:nth-child(3) { left: 88%; animation-delay: -3.1s; animation-duration: 6.6s; animation-timing-function: steps(132); }
+.dnak__jarbubbles i:nth-child(4) { left: 84%; width: 3px; height: 3px; animation-delay: -4.8s; animation-duration: 8s; animation-timing-function: steps(160); }
+.dnak__jarbubbles i:nth-child(5) { left: 52%; width: 4px; height: 4px; animation-delay: -2.4s; animation-duration: 7s; animation-timing-function: steps(140); }
+/* None in a jar nobody can see (pauseOffscreen.ts): even stopped, each is a layer for the phone to keep. */
+[data-offscreen] .dnak__jarbubbles { display: none; }
+/* In from under the foot of the glass, and gone at the surface. */
 @keyframes dnak-bubble {
-  0% { opacity: 0; transform: translate(0, 0) scale(0.7); }
-  8% { opacity: 0.9; }
-  35% { transform: translate(3px, -90px) scale(0.82); }
-  65% { transform: translate(-2px, -175px) scale(0.92); }
-  95% { opacity: 0.9; }
-  100% { opacity: 0; transform: translate(2px, -226px) scale(1.05); }
+  from { opacity: 0.9; transform: translate(0, 0) scale(0.7); }
+  to { opacity: 0.9; transform: translate(2px, -245px) scale(1.05); }
 }
 .dnak__jarspecimen .dstrand { position: relative; }
-.dnak__jarspecimen {
-  position: relative; z-index: 1; align-self: end; justify-self: center; margin: 0 22px 2px 0;
-  animation: dnak-float 5.4s ease-in-out 2 alternate both; animation-delay: calc(var(--i, 0) * -0.9s);
-}
-@keyframes dnak-float { from { transform: translateY(-2px) rotate(-1.4deg); } to { transform: translateY(2px) rotate(1.4deg); } }
+.dnak__jarspecimen { position: relative; z-index: 1; align-self: end; justify-self: center; margin: 0 22px 2px 0; }
 /* A print in a clear sleeve, hung just behind the strand, which turns over its left edge. */
 .dnak__jarphoto {
   position: absolute; left: 34px; top: 8px; width: 66px; height: 66px; padding: 3px; border-radius: 4px;
@@ -693,7 +689,7 @@
 .dnak__jar .dnak__tilemeta { color: rgba(28, 36, 48, 0.75); font-size: calc(11px * var(--text-scale)); }
 /* Ink on paper, not light on a screen. */
 .dnak__jar .dnak__heattrack { background: rgba(28, 36, 48, 0.14); }
-.dnak__jar .dnak__heatfill { background: color-mix(in srgb, var(--th1) 62%, #2A2A30); animation: dnak-fill 900ms var(--ease-out) both; }
+.dnak__jar .dnak__heatfill { background: color-mix(in srgb, var(--th1) 62%, #2A2A30); animation: dnak-fill 900ms var(--ease-out) backwards; }
 .dnak__jar .dnak__heat .dnak__heatlabel { color: rgba(28, 36, 48, 0.78); animation: none; }
 .dnak__jar .dnak__heat[data-level='3'] .dnak__heatlabel, .dnak__jar .dnak__heat[data-level='4'] .dnak__heatlabel { color: #A3341C; }
 /* What the glass itself adds: bright walls with a dark line inside them, the
@@ -713,7 +709,7 @@
     inset 4px 0 3px -1px rgba(3, 14, 20, 0.45), inset -4px 0 3px -1px rgba(3, 14, 20, 0.45);
 }
 @media (prefers-reduced-motion: reduce) {
-  .dnak__jarliquid i, .dnak__jarspecimen, .dnak__jarbubbles i { animation: none; }
+  .dnak__jarbubbles i { animation: none; }
   .dnak__jarbubbles i:nth-child(odd) { opacity: 0.8; transform: translateY(-120px); }
 }
 

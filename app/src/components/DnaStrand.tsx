@@ -10,7 +10,7 @@ import '../styles/DnaStrand.css';
  * crosses the axis, and the far side, the base pairs and the near side go down
  * in that order, dimmer the further off they are.
  *
- * Every strand on the page shares one clock, at twenty frames a second, and
+ * Every strand on the page shares one clock, at fifteen frames a second, and
  * only turns while it is on screen - and then only for a while: it slows to a
  * stop, so a page left open is not still drawing. Coming back to it sets it off
  * again. Reduced motion draws it once and leaves it.
@@ -22,7 +22,8 @@ const GROOVE = TURN * 0.4;
 /** How far the eye is above the strand: what opens its turns into loops. */
 const LOOK_DOWN = 0.2;
 const TURN_MS = 9000;
-const FRAME_MS = 50;
+/** Fifteen a second: it moves less than a pixel between two, so more would show nothing. */
+const FRAME_MS = 66;
 /** How long it turns each time it is come upon, and how long it takes to run down after that. */
 const TURNS_FOR = 9000;
 const RUNS_DOWN = 5000;
@@ -139,17 +140,18 @@ function draw(ctx: Ctx, shape: StrandShape, angle: number) {
 /** Draws the strand where it is by now, and says whether it is still going. */
 type Paint = (now: number) => boolean;
 const turning = new Set<Paint>();
-let frame = 0;
-let drawnAt = 0;
+let waiting = false;
 function tick(now: number) {
-  frame = turning.size ? requestAnimationFrame(tick) : 0;
-  if (now - drawnAt < FRAME_MS - 2) return;
-  drawnAt = now;
   for (const paint of turning) if (!paint(now)) turning.delete(paint);
+  // Asleep between frames, rather than asked sixty times a second whether it is time.
+  waiting = turning.size > 0;
+  if (waiting) window.setTimeout(() => requestAnimationFrame(tick), FRAME_MS - 16);
 }
 function turn(paint: Paint) {
   turning.add(paint);
-  if (!frame) frame = requestAnimationFrame(tick);
+  if (waiting) return;
+  waiting = true;
+  requestAnimationFrame(tick);
 }
 
 export function DnaStrand({ shape, phase = 0, still = false, sharpness = 2, className = '' }: {

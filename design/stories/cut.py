@@ -17,6 +17,8 @@ from PIL import Image, ImageFilter
 import heavens, stars
 CALLED = dict(invitation='carnival', lab='lab', ocean='ocean', cast='stage', quest='map', scene='cinema', night='night', street='street')
 FPS, SOFT, W = 24, 20, 1032
+# The middle of each, for a screen no wider than 448 (NARROW in StoryFilm.tsx).
+PHONE = 672
 # How many rows of the picture each covers: `tall` in StoryFilm.tsx, half as many again.
 TALL = dict(scene=176, night=720, street=624)
 # All of the sea moves, so it takes the most; its water hides being drawn coarser.
@@ -49,18 +51,22 @@ def cut(where, name):
         nonlocal back, base
         if name == 'street': back = town(hours, n / FPS); base = back.crop((0, back.height - 96, *back.size))
         part = load(frames[n]); x = int(os.path.basename(frames[n])[5:9])
+        # The sea is filmed by itself, larger.
+        if name == 'ocean': part = part.resize((W, round(part.height * W / part.width)), Image.LANCZOS)
+        assert x + part.width <= W, f'{name}: {frames[n]} is wider than the film'
         if base is not None and part.width < W:
             left, right = SOFT if x else -2 * SOFT, part.width - SOFT if x + part.width < W else part.width + 2 * SOFT
             soft = Image.new('L', (part.width + 4 * SOFT, part.height), 0); soft.paste(255, (2 * SOFT + left, 0, 2 * SOFT + right, part.height))
             foot = base.copy(); foot.paste(part, (x, 0), soft.filter(ImageFilter.BoxBlur((SOFT // 2, 0))).crop((2 * SOFT, 0, 2 * SOFT + part.width, part.height)))
         else: foot = part
-        full = back.copy(); full.paste(foot, (0, full.height - foot.height), fade(*foot.size) if foot.height < h else None)
+        full = back.copy(); full.paste(foot, (0, full.height - foot.height), fade(*foot.size))
         if name == 'night': full = stars.draw(full, n / FPS)
         return full.crop((0, full.height - h, W, full.height))
     hold, lap = round(HOLD.get(name, .8) * FPS), round(LAP.get(name, .8) * FPS); last = len(frames) - 1; round_ = len(frames) - (1 if name == 'street' else 0) + hold
     pipe = subprocess.Popen(['ffmpeg', '-y', '-loglevel', 'error', '-f', 'rawvideo', '-pix_fmt', 'rgb24', '-s', f'{W}x{h}', '-r', str(FPS), '-i', '-',
-        '-vf', 'scale=out_color_matrix=bt709:out_range=tv,format=yuv420p', '-c:v', 'libx264', '-profile:v', 'high', '-preset', 'veryslow', '-refs', '2', '-bf', '2', '-g', str(8 * FPS), '-crf', str(CRF.get(name, 22)),
-        '-colorspace', 'bt709', '-color_primaries', 'bt709', '-color_trc', 'bt709', '-movflags', '+faststart', '-an', f'{to}.mp4'], stdin=subprocess.PIPE)
+        *(a for to_, crop in ((f'{to}.mp4', ''), (f'{to}-phone.mp4', f'crop={PHONE}:{h},')) for a in (
+        '-vf', f'{crop}scale=out_color_matrix=bt709:out_range=tv,format=yuv420p', '-c:v', 'libx264', '-profile:v', 'high', '-preset', 'veryslow', '-refs', '2', '-bf', '2', '-g', str(8 * FPS), '-crf', str(CRF.get(name, 22)),
+        '-colorspace', 'bt709', '-color_primaries', 'bt709', '-color_trc', 'bt709', '-movflags', '+faststart', '-an', to_))], stdin=subprocess.PIPE)
     end = None
     for n in range(lap, round_):
         k = (n - (round_ - lap) + 1) / (lap + 1) if lap else 0
@@ -70,6 +76,6 @@ def cut(where, name):
         pipe.stdin.write(im.tobytes())
     pipe.stdin.close(); assert pipe.wait() == 0
     still.save(f'{to}.webp', quality=80, method=6)
-    print(name, f'{W}x{h}', f'{(round_ - lap) / FPS:.1f}s', *(f'{os.path.getsize(to + e) // 1024} KB' for e in ('.mp4', '.webp')))
+    print(name, f'{W}x{h}', f'{(round_ - lap) / FPS:.1f}s', *(f'{os.path.getsize(to + e) // 1024} KB' for e in ('.mp4', '-phone.mp4', '.webp')))
 if __name__ == '__main__':
     for name in sys.argv[2:] or CALLED: cut(sys.argv[1], name)
