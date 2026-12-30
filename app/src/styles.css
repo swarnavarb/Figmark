@@ -3507,7 +3507,9 @@ a.ocard__buyer:hover { color: var(--accent-text); }
   border: 1px solid var(--border);
   border-radius: var(--r-lg);
   box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.035);
-  animation: spost-in var(--dur-2) var(--ease) both;
+  /* Backwards only, here and wherever things arrive on a long page: held at its end (both),
+     an animation keeps what it moved a layer of its own, a picture in memory, for good. */
+  animation: spost-in var(--dur-2) var(--ease) backwards;
 }
 @keyframes spost-in {
   from { opacity: 0; transform: translateY(6px); }
@@ -9423,6 +9425,8 @@ button.wincard { width: 100%; font: inherit; text-align: left; cursor: pointer; 
    carries on from there when its section scrolls back into view. */
 [data-offscreen], [data-offscreen]::before, [data-offscreen]::after,
 [data-offscreen] *, [data-offscreen] *::before, [data-offscreen] *::after { animation-play-state: paused !important; }
+/* But a card on its way in gets there: stopped halfway, it would keep the page awake until it was seen again. */
+.story .story__row > [data-offscreen] { animation-play-state: running !important; }
 
 /* The person tag: a handle typed, with the accounts it matches listed under it.
    Used by the lot form and the route maker, so it is here rather than in either chunk. */
@@ -9662,8 +9666,9 @@ button.wincard { width: 100%; font: inherit; text-align: left; cursor: pointer; 
    running edge to edge between two hand-cut hems, with its own short film
    playing behind the cards - like the street behind "Shops for you", each
    its own. The hems are irregular SVG tiles (scripted once, seeded, so they
-   look cut rather than ruled): a mask cuts the band's edge, and a thin line of
-   light, or of ink on the map, follows it just inside.
+   look cut rather than ruled): what lies outside them is covered in the page's
+   colour (styles/StoryFilm.css), and a thin line of light, or of ink on the
+   map, follows them just inside.
 
    Cards stay visible unless the observer is known to work (.is-armed) and
    play in once (.is-shown); films play only on screen (.is-live). Reduced
@@ -9675,12 +9680,6 @@ button.wincard { width: 100%; font: inherit; text-align: left; cursor: pointer; 
   margin: 8px calc(var(--page-pad) * -1);
   padding: calc(var(--hem) + 18px) var(--page-pad) calc(var(--hem) + 18px);
   background: var(--story-bg, var(--surface));
-  -webkit-mask: var(--hem-top) top left / 160px var(--hem) repeat-x,
-    linear-gradient(#000 0 0) center / 100% calc(100% - 2 * var(--hem) + 2px) no-repeat,
-    var(--hem-bottom) bottom left / 160px var(--hem) repeat-x;
-          mask: var(--hem-top) top left / 160px var(--hem) repeat-x,
-    linear-gradient(#000 0 0) center / 100% calc(100% - 2 * var(--hem) + 2px) no-repeat,
-    var(--hem-bottom) bottom left / 160px var(--hem) repeat-x;
 }
 .story::before, .story::after {
   content: ''; position: absolute; z-index: 1; left: 0; right: 0; height: var(--hem); pointer-events: none;
@@ -9699,9 +9698,9 @@ button.wincard { width: 100%; font: inherit; text-align: left; cursor: pointer; 
 .story__tag::before { content: ''; width: 18px; height: 2px; border-radius: 2px; background: currentColor; }
 
 .story.is-armed .story__tag, .story.is-armed .story__row > * { opacity: 0; }
-.story.is-shown .story__tag { animation: story-tag 520ms var(--ease-out) both; }
+.story.is-shown .story__tag { animation: story-tag 520ms var(--ease-out) backwards; }
 @keyframes story-tag { from { opacity: 0; clip-path: inset(0 100% 0 0); } to { opacity: 1; clip-path: inset(0 0 0 0); } }
-.story.is-shown .story__row > * { animation: var(--story-in, story-rise) 600ms var(--ease-out) both; }
+.story.is-shown .story__row > * { animation: var(--story-in, story-rise) 600ms var(--ease-out) backwards; }
 .story.is-shown .story__row > :nth-child(2) { animation-delay: 80ms; }
 .story.is-shown .story__row > :nth-child(3) { animation-delay: 160ms; }
 .story.is-shown .story__row > :nth-child(4) { animation-delay: 240ms; }

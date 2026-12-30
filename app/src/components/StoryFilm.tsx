@@ -3,20 +3,28 @@ import { useReducedMotion } from '../motion';
 import type { StoryTheme } from './Story';
 import carnivalStill from '../assets/stories/carnival.webp';
 import carnivalFilm from '../assets/stories/carnival.mp4';
+import carnivalPhone from '../assets/stories/carnival-phone.mp4';
 import labStill from '../assets/stories/lab.webp';
 import labFilm from '../assets/stories/lab.mp4';
+import labPhone from '../assets/stories/lab-phone.mp4';
 import oceanStill from '../assets/stories/ocean.webp';
 import oceanFilm from '../assets/stories/ocean.mp4';
+import oceanPhone from '../assets/stories/ocean-phone.mp4';
 import stageStill from '../assets/stories/stage.webp';
 import stageFilm from '../assets/stories/stage.mp4';
+import stagePhone from '../assets/stories/stage-phone.mp4';
 import mapStill from '../assets/stories/map.webp';
 import mapFilm from '../assets/stories/map.mp4';
+import mapPhone from '../assets/stories/map-phone.mp4';
 import cinemaStill from '../assets/stories/cinema.webp';
 import cinemaFilm from '../assets/stories/cinema.mp4';
+import cinemaPhone from '../assets/stories/cinema-phone.mp4';
 import nightStill from '../assets/stories/night.webp';
 import nightFilm from '../assets/stories/night.mp4';
+import nightPhone from '../assets/stories/night-phone.mp4';
 import streetStill from '../assets/stories/street.webp';
 import streetFilm from '../assets/stories/street.mp4';
+import streetPhone from '../assets/stories/street-phone.mp4';
 import '../styles/StoryFilm.css';
 
 /**
@@ -41,21 +49,25 @@ import '../styles/StoryFilm.css';
 interface Film {
   still: string;
   film: string;
+  /** The middle of it, which is all a phone has room for: a third less to fetch and to draw. */
+  phone: string;
   /** How much of the band's foot it covers, in pixels. */
   tall: number;
   /** For a film with a night in it: when that begins and ends, in seconds. */
   dark?: [number, number];
 }
 const FILMS: Record<StoryTheme | 'street', Film> = {
-  carnival: { still: carnivalStill, film: carnivalFilm, tall: 96 },
-  lab: { still: labStill, film: labFilm, tall: 96 },
-  ocean: { still: oceanStill, film: oceanFilm, tall: 96 },
-  stage: { still: stageStill, film: stageFilm, tall: 96 },
-  map: { still: mapStill, film: mapFilm, tall: 96 },
-  cinema: { still: cinemaStill, film: cinemaFilm, tall: 117 },
-  night: { still: nightStill, film: nightFilm, tall: 480 },
-  street: { still: streetStill, film: streetFilm, tall: 416, dark: [17.5, 33.5] },
+  carnival: { still: carnivalStill, film: carnivalFilm, phone: carnivalPhone, tall: 96 },
+  lab: { still: labStill, film: labFilm, phone: labPhone, tall: 96 },
+  ocean: { still: oceanStill, film: oceanFilm, phone: oceanPhone, tall: 96 },
+  stage: { still: stageStill, film: stageFilm, phone: stagePhone, tall: 96 },
+  map: { still: mapStill, film: mapFilm, phone: mapPhone, tall: 96 },
+  cinema: { still: cinemaStill, film: cinemaFilm, phone: cinemaPhone, tall: 117 },
+  night: { still: nightStill, film: nightFilm, phone: nightPhone, tall: 480 },
+  street: { still: streetStill, film: streetFilm, phone: streetPhone, tall: 416, dark: [17.5, 33.5] },
 };
+/** The widest screen the phone's cut fills, in pixels: `PHONE` in design/stories/cut.py. */
+const NARROW = '(max-width: 448px)';
 /** How often a film that ought to be moving is looked at, to see that it is. */
 const CHECK_MS = 2500;
 
@@ -85,13 +97,24 @@ function reelOf(film: string): Promise<string> {
 }
 
 export function StoryFilm({ theme }: { theme: keyof typeof FILMS }) {
-  const { still, film, tall, dark } = FILMS[theme];
+  const { still, tall, dark, ...cuts } = FILMS[theme];
+  const [narrow, setNarrow] = useState(() => window.matchMedia(NARROW).matches);
+  const film = narrow ? cuts.phone : cuts.film;
   const box = useRef<HTMLDivElement>(null);
   const screen = useRef<HTMLVideoElement>(null);
   const reduced = useReducedMotion();
   const [reel, setReel] = useState<string | null>(null);
   const [playing, setPlaying] = useState(false);
   const [night, setNight] = useState(false);
+
+  // A phone turned on its side wants the whole of it.
+  useEffect(() => {
+    const size = window.matchMedia(NARROW);
+    const turned = () => setNarrow(size.matches);
+    turned();
+    size.addEventListener('change', turned);
+    return () => size.removeEventListener('change', turned);
+  }, []);
 
   // A player for it while the band is near, and none once it is not.
   useEffect(() => {
@@ -169,9 +192,11 @@ export function StoryFilm({ theme }: { theme: keyof typeof FILMS }) {
     <div ref={box} className={`storyfilm storyfilm--${theme}${night ? ' is-night' : ''}`} aria-hidden="true">
       <img className="storyfilm__still" src={still} alt="" loading="lazy" decoding="async" />
       {reel && (
-        <video ref={screen} className={`storyfilm__screen${playing ? ' is-playing' : ''}`} style={{ height: tall }}
+        <video ref={screen} className={`storyfilm__screen${narrow ? ' storyfilm__screen--phone' : ''}${playing ? ' is-playing' : ''}`} style={{ height: tall }}
           src={reel} loop muted playsInline disablePictureInPicture disableRemotePlayback preload="auto" tabIndex={-1} />
       )}
+      <i className="storyfilm__hem storyfilm__hem--top" />
+      <i className="storyfilm__hem storyfilm__hem--foot" />
     </div>
   );
 }
