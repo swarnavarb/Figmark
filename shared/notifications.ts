@@ -1,3 +1,4 @@
+import { clip } from './clip.js';
 import type { NotificationKind } from './models.js';
 
 /**
@@ -180,7 +181,7 @@ export function actorName(name: string, handle?: string | null): string {
   const trimmed = name.replace(/\s+/g, ' ').trim() || (handle ? `@${handle}` : 'Somebody');
   if (trimmed.length <= NAME_MAX) return trimmed;
   if (handle && handle.length < NAME_MAX) return `@${handle}`;
-  return `${trimmed.slice(0, NAME_MAX - 1).trimEnd()}…`;
+  return `${clip(trimmed, NAME_MAX - 1).trimEnd()}…`;
 }
 
 /**
@@ -230,7 +231,7 @@ export const plural = (count: number, one: string, many = `${one}s`) => `${count
 export function gistOf(text: string | null | undefined, fallback = '', max = 90): string {
   const line = (text ?? '').replace(/\s+/g, ' ').trim();
   if (!line) return fallback;
-  return line.length > max ? `${line.slice(0, max - 1).trimEnd()}…` : line;
+  return line.length > max ? `${clip(line, max - 1).trimEnd()}…` : line;
 }
 
 /* ── Quiet hours ─────────────────────────────────────────────────────────── */

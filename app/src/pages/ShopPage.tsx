@@ -1,7 +1,7 @@
 import { MayWriteToBuyers } from '../mayWrite';
 import { CancelFlagBanner, FeeLockBanner, ProGate, ProOwnerProvider, usePrime, useProLocked } from '../components/Billing';
 import { ProBadge } from '../components/ProBadge';
-import { Suspense, lazy, useCallback, useEffect, useLayoutEffect, useRef, useState, type ReactNode } from 'react';
+import { Suspense, useCallback, useEffect, useLayoutEffect, useRef, useState, type ReactNode } from 'react';
 import { Link, Navigate, useLocation, useNavigate, useNavigationType, useParams, useSearchParams } from 'react-router-dom';
 import { INSIGHT_HOME, isInsightCategory } from '../insightHome';
 import { BackBar, scrollToTopOf } from '../components/ScrollManager';
@@ -28,18 +28,19 @@ import '../styles/ShopPage.css';
 import { ShopBase, Later } from './ShopParts';
 import { MyItems } from './ShopItems';
 import { People } from './ShopPeople';
+import { onDemand } from '../onDemand';
 
 /* Each section is its own file, fetched when its tab is opened. */
-const StorefrontEditor = lazy(() => import('./ShopStorefront').then((module) => ({ default: module.StorefrontEditor })));
-const Orders = lazy(() => import('./ShopOrders').then((module) => ({ default: module.Orders })));
-const Refunds = lazy(() => import('./ShopRefunds').then((module) => ({ default: module.Refunds })));
-const Lots = lazy(() => import('./ShopLots').then((module) => ({ default: module.Lots })));
-const TemplatesPanel = lazy(() => import('./ShopTemplates').then((module) => ({ default: module.TemplatesPanel })));
-const MoneySection = lazy(() => import('./ShopMoney').then((module) => ({ default: module.MoneySection })));
+const StorefrontEditor = onDemand(() => import('./ShopStorefront').then((module) => module.StorefrontEditor), 'part');
+const Orders = onDemand(() => import('./ShopOrders').then((module) => module.Orders), 'part');
+const Refunds = onDemand(() => import('./ShopRefunds').then((module) => module.Refunds), 'part');
+const Lots = onDemand(() => import('./ShopLots').then((module) => module.Lots), 'part');
+const TemplatesPanel = onDemand(() => import('./ShopTemplates').then((module) => module.TemplatesPanel), 'part');
+const MoneySection = onDemand(() => import('./ShopMoney').then((module) => module.MoneySection), 'part');
 
 
 /* The Engage screen carries the whole post card; it arrives when it is opened. */
-const EngagePanel = lazy(() => import('../components/EngagePanel').then((module) => ({ default: module.EngagePanel })));
+const EngagePanel = onDemand(() => import('../components/EngagePanel').then((module) => module.EngagePanel), 'part');
 /*
  * The parts that bring a lot of code and styles of their own - the lots
  * console, the route list, power sales - are fetched when one is opened, not
@@ -47,16 +48,16 @@ const EngagePanel = lazy(() => import('../components/EngagePanel').then((module)
  * stylesheets: 44 scripts and 21 sheets. Insights, sales and the calculator
  * share the Sell page's own stylesheet, so they still come with it.
  */
-const RoutesList = lazy(() => import('./RoutesPage').then((module) => ({ default: module.RoutesList })));
-const ShopOffers = lazy(() => import('../components/ShopOffers').then((module) => ({ default: module.ShopOffers })));
-const LoyaltyManager = lazy(() => import('../components/LoyaltyManager').then((module) => ({ default: module.LoyaltyManager })));
-const CustomersSection = lazy(() => import('./ShopData').then((module) => ({ default: module.CustomersSection })));
-const DataOverviewSection = lazy(() => import('./ShopData').then((module) => ({ default: module.DataOverviewSection })));
-const ItemsDataSection = lazy(() => import('./ShopData').then((module) => ({ default: module.ItemsDataSection })));
-const OperationsSection = lazy(() => import('./ShopData').then((module) => ({ default: module.OperationsSection })));
-const RealProfitSection = lazy(() => import('./ShopData').then((module) => ({ default: module.RealProfitSection })));
-const ShopCoach = lazy(() => import('../components/ShopCoach').then((module) => ({ default: module.ShopCoach })));
-const ProfitCalculator = lazy(() => import('./ShopData').then((module) => ({ default: module.ProfitCalculator })));
+const RoutesList = onDemand(() => import('./RoutesPage').then((module) => module.RoutesList), 'part');
+const ShopOffers = onDemand(() => import('../components/ShopOffers').then((module) => module.ShopOffers), 'part');
+const LoyaltyManager = onDemand(() => import('../components/LoyaltyManager').then((module) => module.LoyaltyManager), 'part');
+const CustomersSection = onDemand(() => import('./ShopData').then((module) => module.CustomersSection), 'part');
+const DataOverviewSection = onDemand(() => import('./ShopData').then((module) => module.DataOverviewSection), 'part');
+const ItemsDataSection = onDemand(() => import('./ShopData').then((module) => module.ItemsDataSection), 'part');
+const OperationsSection = onDemand(() => import('./ShopData').then((module) => module.OperationsSection), 'part');
+const RealProfitSection = onDemand(() => import('./ShopData').then((module) => module.RealProfitSection), 'part');
+const ShopCoach = onDemand(() => import('../components/ShopCoach').then((module) => module.ShopCoach), 'part');
+const ProfitCalculator = onDemand(() => import('./ShopData').then((module) => module.ProfitCalculator), 'part');
 
 type Section = 'items' | 'payments' | 'calculator' | 'profit' | 'refunds' | 'lots' | 'routes' | 'analytics' | 'storefront' | 'people' | 'engage'
   | 'overview' | 'customers' | 'itemdata' | 'operations' | 'offers' | 'loyalty' | 'templates';

@@ -1,4 +1,4 @@
-import { Suspense, lazy, useEffect, useRef, useState, type PointerEvent as ReactPointerEvent } from 'react';
+import { Suspense, useEffect, useRef, useState, type PointerEvent as ReactPointerEvent } from 'react';
 import { SkelRows } from './PageSkeletons';
 import { createPortal } from 'react-dom';
 import { useNavigate } from 'react-router-dom';
@@ -11,6 +11,7 @@ import { VoiceScope, remembered } from './SocialVoice';
 import type { StudioMode } from './PostStudio';
 import { reducedMotion } from '../motion';
 import { Velocity } from '../spring';
+import { onDemand } from '../onDemand';
 
 
 /*
@@ -18,9 +19,9 @@ import { Velocity } from '../spring';
  * does (see main.tsx): most people who open this sheet are listing something,
  * and should not wait on a photo tagger to do it.
  */
-const PostStudio = lazy(() => import('./PostStudio').then((module) => ({ default: module.PostStudio })));
+const PostStudio = onDemand(() => import('./PostStudio').then((module) => module.PostStudio), 'box');
 /** The quick post - "What's new?" - the same box as on top of the Social feed. */
-const Composer = lazy(() => import('./SocialComposer').then((module) => ({ default: module.Composer })));
+const Composer = onDemand(() => import('./SocialComposer').then((module) => module.Composer), 'part');
 
 interface Action {
   id: string;

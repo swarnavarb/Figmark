@@ -1,10 +1,11 @@
+import { clip } from '@shared/clip';
 import { HAS_KEYBOARD } from '../keyboard';
 import { askText } from './Ask';
 import { SkelRows } from './PageSkeletons';
 import { ReportButton } from './ReportButton';
 import { useNow } from '../clock';
 import { useSession } from '../session';
-import { Suspense, lazy, memo, useCallback, useMemo, useEffect, useRef, useState, type KeyboardEvent, type PointerEvent, type ReactNode } from 'react';
+import { Suspense, memo, useCallback, useMemo, useEffect, useRef, useState, type KeyboardEvent, type PointerEvent, type ReactNode } from 'react';
 import { Link, useLocation } from 'react-router-dom';
 import { ApiRequestError, FOLLOW_EVENT, announceFollow, api, messageOf, type FollowEventDetail, type PostBoost, type PostCard } from '../api';
 import { noteAway, noteCard } from '../cardMemory';
@@ -39,9 +40,10 @@ import { tagKey, tagSlug } from '@shared/shop-tags';
 import { reducedMotion } from '../motion';
 import { FlexShelf } from './FlexShelf';
 import '../styles/SocialPost.css';
+import { onDemand } from '../onDemand';
 
-const ReportModal = lazy(() => import('./DisputeFlows').then((module) => ({ default: module.ReportModal })));
-const RaiseDisputeModal = lazy(() => import('./DisputeFlows').then((module) => ({ default: module.RaiseDisputeModal })));
+const ReportModal = onDemand(() => import('./DisputeFlows').then((module) => module.ReportModal), 'box');
+const RaiseDisputeModal = onDemand(() => import('./DisputeFlows').then((module) => module.RaiseDisputeModal), 'box');
 
 /**
  * One post, and everything people do with it.
@@ -1695,7 +1697,7 @@ function PostShareSheet({ card, onClose, onShared }: {
     try {
       const url = await driveUrl();
       if (native) {
-        await navigator.share({ title: `${target.authorName} on Figmark`, text: target.body.slice(0, 120), url });
+        await navigator.share({ title: `${target.authorName} on Figmark`, text: clip(target.body, 120), url });
       } else if (drive) {
         await navigator.clipboard.writeText(url)
           .catch(() => askText({ title: 'Copy your link', label: 'Link', initial: url, action: 'Done' }));

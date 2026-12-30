@@ -1,3 +1,4 @@
+import { clip } from '../../../shared/clip.js';
 import { soldForMinor } from '../../../shared/service-stores.js';
 import { tellStudiosDetailsReady } from '../studio-refunds.js';
 import { ratingIsNews, ratingRefusal } from '../rating-guard.js';
@@ -280,7 +281,7 @@ async function writePageReview(request: HttpRequest, _context: InvocationContext
     authorName: author?.displayName ?? user.displayName,
     authorHandle: author?.username ?? null,
     rating,
-    body: text.slice(0, 600),
+    body: clip(text, 600),
     side,
     ...(photoUrls.length ? { photoUrls } : {}),
     createdAt: existing?.createdAt ?? now,
@@ -417,7 +418,7 @@ async function saveProfile(request: HttpRequest, _context: InvocationContext) {
     return error(400, 'invalid_body', 'Request body must be JSON.');
   }
 
-  if (body.bio !== undefined) record.bio = (body.bio ?? '').trim().slice(0, 600);
+  if (body.bio !== undefined) record.bio = clip((body.bio ?? '').trim(), 600);
   if (body.coverUrl !== undefined) {
     const cover = (body.coverUrl ?? '').trim();
     // Only a picture uploaded here: one from another server would show that
@@ -436,7 +437,7 @@ async function saveProfile(request: HttpRequest, _context: InvocationContext) {
   }
   if (body.tags) {
     record.tags = [...new Set(body.tags.map((tag) => tag.trim()).filter(Boolean))]
-      .map((tag) => tag.slice(0, 24))
+      .map((tag) => clip(tag, 24))
       .slice(0, 6);
   }
 
@@ -493,7 +494,7 @@ async function saveAbout(request: HttpRequest, _context: InvocationContext) {
   if (typed && verifiedChecks(record).aadhaar) {
     return error(409, 'from_aadhaar', 'Your name, date of birth and gender come from your Aadhaar and cannot be changed.');
   }
-  const name = typeof body.name === 'string' ? body.name.trim().slice(0, 80) : '';
+  const name = typeof body.name === 'string' ? clip(body.name.trim(), 80) : '';
   if (body.name !== undefined && name.length < 2) return error(400, 'invalid_name', 'Enter your name.');
   const dob = typeof body.dob === 'string' ? body.dob.trim() : '';
   if (dob && !isBirthDate(dob)) return error(400, 'invalid_dob', 'Enter a real date of birth.');
@@ -505,7 +506,7 @@ async function saveAbout(request: HttpRequest, _context: InvocationContext) {
   const now = new Date().toISOString();
   record.about = {
     hereTo: body.hereTo === undefined && was ? was.hereTo : HERE_TO.filter((role) => words(body.hereTo).includes(role)),
-    interests: body.interests === undefined && was ? was.interests : [...new Set(words(body.interests).map((item) => item.trim().slice(0, 40)).filter(Boolean))].slice(0, 12),
+    interests: body.interests === undefined && was ? was.interests : [...new Set(words(body.interests).map((item) => clip(item.trim(), 40)).filter(Boolean))].slice(0, 12),
     pincode: body.pincode === undefined ? was?.pincode ?? null : pincode || null,
     dob: body.dob === undefined ? was?.dob ?? null : dob || null,
     gender: body.gender === undefined ? was?.gender ?? null : gender,
@@ -559,10 +560,10 @@ async function saveReversalDetails(request: HttpRequest, _context: InvocationCon
 
   const now = new Date().toISOString();
   record.reversalDetails = {
-    method: method.slice(0, 60),
-    identifier: identifier.slice(0, 120),
-    accountName: accountName.slice(0, 120),
-    notes: body.notes?.trim().slice(0, 300) || null,
+    method: clip(method, 60),
+    identifier: clip(identifier, 120),
+    accountName: clip(accountName, 120),
+    notes: clip(body.notes?.trim(), 300) || null,
     qrCodeUrl: qr || null,
     updatedAt: now,
   };

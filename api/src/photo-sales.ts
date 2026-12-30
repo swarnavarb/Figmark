@@ -1,3 +1,4 @@
+import { clip } from '../../shared/clip.js';
 import { canonicalCategory } from '../../shared/catalog.js';
 import type { Listing } from '../../shared/models.js';
 import { wordKeys } from '../../shared/shop-tags.js';
@@ -525,7 +526,7 @@ function probableMatches(
   items: PhotoDescription[], about: string, by: string | null, sure: Set<string>,
 ): ProbableListing[] {
   const said = new Set([
-    ...keyWords(about.slice(0, 500)),
+    ...keyWords(clip(about, 500)),
     ...items.flatMap((item) => keyWords([...item.keywords, item.query].join(' '))),
   ]);
   const kinds = new Set([
@@ -604,7 +605,7 @@ function titleIndex(pool: Listing[]) {
 function captionMatches(
   index: ReturnType<typeof titleIndex>, pool: Listing[], about: string,
 ): { listing: Listing; label: string; score: number }[] {
-  const said = keyWords(about.slice(0, 500));
+  const said = keyWords(clip(about, 500));
   if (said.length === 0) return [];
   const wanted = new Set(said);
   const df = (word: string) => index.seen.get(word) ?? 1;
@@ -680,7 +681,7 @@ function likelySellers(
     if (shops > 0 && !keywords.includes(word) && shops <= telling) keywords.push(word);
   };
   items.forEach((item) => item.keywords.flatMap(keyWords).forEach((word) => addKeyword(word)));
-  keyWords(about.slice(0, 500)).forEach((word) => addKeyword(word));
+  keyWords(clip(about, 500)).forEach((word) => addKeyword(word));
   matched.slice(0, 6).flatMap((listing) => listing.tags.flatMap(keyWords)).forEach((word) => addKeyword(word, true));
   const guesses = probable.slice(0, 3).map((entry) => entry.listing);
   for (const category of [

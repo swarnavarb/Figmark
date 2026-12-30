@@ -1,3 +1,4 @@
+import { clip } from '../../shared/clip.js';
 import type { Notification, NotificationPrefs } from '../../shared/models.js';
 import { config } from './config.js';
 import type { getRepository } from './data/index.js';
@@ -67,7 +68,7 @@ export function whatsappUpdateBody(to: string, notice: Pick<Notification, 'title
       components: [{
         type: 'body',
         parameters: [
-          { type: 'text', text: notice.title.slice(0, 200) },
+          { type: 'text', text: clip(notice.title, 200) },
           { type: 'text', text: `${origin}${notice.link}` },
         ],
       }],

@@ -1,3 +1,4 @@
+import { clip } from '../../../shared/clip.js';
 import { app, type HttpRequest, type InvocationContext } from '@azure/functions';
 import { APPEAL_MAX, APPEAL_MIN } from '../../../shared/behaviour.js';
 import { appealAttachments, appealBehaviour, appealQuote } from '../behaviour-watch.js';
@@ -33,7 +34,7 @@ async function appeal(request: HttpRequest, _context: InvocationContext) {
   const slow = await tooFast(user.id, 'billing');
   if (slow) return slow;
   const input = await readBody<{ text?: unknown }>(request);
-  const text = typeof input?.text === 'string' ? input.text.trim().slice(0, 1_000) : '';
+  const text = typeof input?.text === 'string' ? clip(input.text.trim(), 1_000) : '';
   if (text.length < 10) return error(400, 'too_short', 'Say what happened, in a sentence or two.');
   const account = await repository.getUserById(user.id);
   const flag = account?.cancelFlag;
@@ -60,7 +61,7 @@ async function behaviourAppeal(request: HttpRequest, _context: InvocationContext
   const slow = await tooFast(user.id, 'billing');
   if (slow) return slow;
   const input = await readBody<{ text?: unknown; attachments?: unknown }>(request);
-  const text = typeof input?.text === 'string' ? input.text.trim().slice(0, APPEAL_MAX) : '';
+  const text = typeof input?.text === 'string' ? clip(input.text.trim(), APPEAL_MAX) : '';
   if (text.length < APPEAL_MIN) return error(400, 'too_short', 'Say what happened, with anything that shows it - a UTR, a date, a screenshot.');
   const attachments = appealAttachments(input?.attachments);
   if (!attachments) return error(400, 'invalid_attachments', 'Attachments must be screenshots uploaded here, or http(s) links.');
@@ -88,7 +89,7 @@ async function opsDecide(request: HttpRequest, _context: InvocationContext) {
   const input = await readBody<{ decision?: unknown; note?: unknown }>(request);
   const decision = input?.decision;
   if (decision !== 'clear' && decision !== 'keep' && decision !== 'pause') return error(400, 'invalid_request', 'Clear, keep or pause.');
-  const note = typeof input?.note === 'string' && input.note.trim() ? input.note.trim().slice(0, 300) : null;
+  const note = typeof input?.note === 'string' && input.note.trim() ? clip(input.note.trim(), 300) : null;
   const flag = await decideFlag(repository, seller, decision, user.displayName ?? user.email, note);
   return json(200, { flag });
 }

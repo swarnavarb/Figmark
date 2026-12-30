@@ -1,5 +1,5 @@
 import { HAS_KEYBOARD } from '../keyboard';
-import { lazy, Suspense, useCallback, useEffect, useLayoutEffect, useRef, useState, type FormEvent, type ReactNode } from 'react';
+import { Suspense, useCallback, useEffect, useLayoutEffect, useRef, useState, type FormEvent, type ReactNode } from 'react';
 import { PageSkeleton } from '../components/PageSkeletons';
 import { Link, useLocation, useNavigate, useParams, useSearchParams } from 'react-router-dom';
 import type { Listing, Message, MessageAddressChange, MessageDeal, MessageParty } from '@shared/models';
@@ -25,9 +25,10 @@ import { RestrictDialog } from '../components/RestrictDialog';
 import { useSession } from '../session';
 import { CommissionTips, PayLinkCard, PayLinkSheet, QuoteCard, QuoteSheet, useMyStores } from '../components/CommissionChat';
 import '../styles/MessagesPage.css';
+import { onDemand } from '../onDemand';
 
 // The full item form: only a shop editing a private deal from the chat needs it.
-const EditListingDialog = lazy(() => import('../components/Buy').then((module) => ({ default: module.EditListingDialog })));
+const EditListingDialog = onDemand(() => import('../components/Buy').then((module) => module.EditListingDialog), 'box');
 
 /**
  * The inbox.
@@ -122,9 +123,9 @@ export function MessagesView() {
     <div className="chlist inbox">
       {/* The inboxes, and writing to somebody new as a pen at the end of the
           row - a handle is all it needs, so it opens as one field. */}
-      <div className="inbox__boxes" role="tablist" aria-label="Inbox">
+      <div className="inbox__boxes">
         {data.handles.length > 1 && (
-          <>
+          <div className="inbox__tabs" role="tablist" aria-label="Inbox">
             <button type="button" role="tab" aria-selected={box === ''} className={`chip${box === '' ? ' is-on' : ''}`}
               onClick={() => setBox('')}>
               All{totalUnread > 0 && <span className="chip__count">{totalUnread}</span>}
@@ -139,7 +140,7 @@ export function MessagesView() {
                 </button>
               );
             })}
-          </>
+          </div>
         )}
         <button type="button" className={`inbox__compose${composing ? ' is-on' : ''}`} aria-label="New message"
           aria-expanded={composing} title="New message" disabled={data.handles.length === 0}

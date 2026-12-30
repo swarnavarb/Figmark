@@ -5,6 +5,7 @@ import { accountHolds, jobIsOpen, requestIsOpen } from './account-holds.js';
 import { getRepository } from './data/index.js';
 import { giveUpWhatIsOwed, leaveWaitlists } from './given-up.js';
 import { eraseHabits } from './habits.js';
+import { forgetName } from './public-name.js';
 import { eraseWarningsSent } from './ops-inbox.js';
 import { StaleWriteError, inBatches } from './data/concurrency.js';
 import { notify } from './functions/notify.js';
@@ -123,7 +124,8 @@ async function closeOpenWork(id: string, repository: Repo): Promise<void> {
 /**
  * Deletes the account and what it made. Orders deliberately stay: they are
  * the counterparty's record too, and erasing one side of a completed
- * transaction takes the other side's history with it. Call only once
+ * transaction takes the other side's history with it. Its comments and reviews
+ * on other people's pages stay without its name. Call only once
  * `deletionBlockers` finds none.
  */
 export async function eraseAccount(id: string, repository: Repo): Promise<{ user: string; listings: number; lots: number; posts: number }> {
@@ -142,6 +144,8 @@ export async function eraseAccount(id: string, repository: Repo): Promise<{ user
   await inBatches(posts, 10, (post) => repository.deletePost(post.channelId, post.id));
   await releasePostPhotos(posts, repository);
   await releaseListingPhotos(listings, repository);
+  // Before the account goes, so a deletion cut short here still finds it when it is tried again.
+  await forgetName(repository, id, new Set(posts.map((post) => post.id)));
   await eraseHabits(repository, id).catch(() => undefined);
   await eraseWarningsSent(repository, id).catch(() => undefined);
   await repository.deleteUser(id);

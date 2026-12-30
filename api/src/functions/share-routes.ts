@@ -1,3 +1,4 @@
+import { clip } from '../../../shared/clip.js';
 import { app, type HttpRequest, type InvocationContext } from '@azure/functions';
 import type { ShareEvent, User } from '../../../shared/models.js';
 import { accessFor } from '../../../shared/stores.js';
@@ -51,7 +52,7 @@ async function logShare(request: HttpRequest, _context: InvocationContext) {
     at: new Date().toISOString(),
     kind: body.kind,
     via: body.via,
-    target: typeof body.target === 'string' ? body.target.slice(0, 80) : null,
+    target: typeof body.target === 'string' ? clip(body.target, 80) : null,
   };
   await logSend(repository, user, event);
 

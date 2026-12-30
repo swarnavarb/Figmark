@@ -1,9 +1,10 @@
+import { clip } from '../../../shared/clip.js';
 import type { HttpRequest } from '@azure/functions';
 
 /* What a request sent, read safely: one place, so every route trims, caps and rounds the same way. */
 
 /** Words, trimmed and no longer than `max`; anything else is an empty string. */
-export const text = (value: unknown, max: number): string => (typeof value === 'string' ? value.trim().slice(0, max) : '');
+export const text = (value: unknown, max: number): string => (typeof value === 'string' ? clip(value.trim(), max) : '');
 
 /** An amount in paise: a whole number from nothing up to `max`. */
 export const money = (value: unknown, max = 1_000_000_000): number => {

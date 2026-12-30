@@ -1,0 +1,158 @@
+import { lazy, useEffect, useReducer, useState, type ComponentProps, type ComponentType, type FunctionComponent } from 'react';
+import { Modal } from './components/ui';
+import { isMissingCode, reportError } from './errors';
+import { newerIsLive } from './freshness';
+
+/**
+ * A piece of the app whose code is fetched the first time it is wanted.
+ *
+ * React.lazy alone throws when that fetch fails, and remembers the failure for
+ * as long as the page is open: one tap with no signal took the whole app down,
+ * and it stayed down after the signal came back. This says what happened where
+ * the piece would have been, and fetches it again - by itself once the phone
+ * is back online, or when asked.
+ *
+ * What stands in for it depends on what it is: a whole `screen`, a `part` of
+ * one, a `box` over it (which has to be closable), or something nobody asked
+ * for by name, which stays away `quiet`ly.
+ */
+type Kind = 'screen' | 'part' | 'box' | 'quiet';
+
+export function onDemand<C extends ComponentType<any>>(load: () => PromiseLike<C>, as: Kind): FunctionComponent<ComponentProps<C>> {
+  const shown = new Set<() => void>();
+  let failures = 0;
+
+  const fetched = () => lazy(() => {
+    const code = load();
+    // Handed on as it comes: a screen already here answers on the spot (screenCode).
+    return {
+      then: (done: (module: { default: ComponentType<any> }) => unknown) => code.then(
+        (found) => { failures = 0; done({ default: found }); },
+        (error: unknown) => {
+          failures += 1;
+          if (!isMissingCode(error)) reportError('load', error);
+          done({ default: Missing });
+        },
+      ),
+    } as unknown as Promise<{ default: ComponentType<any> }>;
+  });
+
+  let Now = fetched();
+  const again = () => {
+    restyle();
+    Now = fetched();
+    for (const redraw of shown) redraw();
+  };
+
+  function Missing({ onClose }: { onClose?: () => void }) {
+    const [closed, close] = useReducer(() => true, false);
+    const online = useOnline();
+    // Some browsers keep the first failure for good, and a new version takes
+    // the old one's files away: both need the page loaded afresh.
+    const stuck = online && failures > 1;
+
+    useEffect(() => {
+      window.addEventListener('online', again);
+      return () => window.removeEventListener('online', again);
+    }, []);
+
+    // A screen that never opened has nothing typed on it to lose.
+    useEffect(() => {
+      if (as !== 'screen' || !navigator.onLine) return undefined;
+      let here = true;
+      void (failures > 1 ? Promise.resolve(true) : newerIsLive()).then((reload) => { if (here && reload) reloadOnce(); });
+      return () => { here = false; };
+    }, []);
+
+    if (as === 'quiet' || closed) return null;
+    const said = online
+      ? 'It could not be fetched. Check your signal, then try again.'
+      : 'It opens by itself as soon as your signal is back.';
+    const retry = (
+      <button type="button" className="btn" style={{ justifySelf: 'start' }} onClick={() => (stuck ? location.reload() : again())}>
+        {stuck ? 'Reload' : 'Try again'}
+      </button>
+    );
+    if (as === 'box') {
+      return (
+        <Modal title={online ? 'This did not open' : 'You are offline'} onClose={onClose ?? close}>
+          <div className="stack" role="alert">
+            <p className="muted" style={{ margin: 0 }}>{said}</p>
+            {retry}
+          </div>
+        </Modal>
+      );
+    }
+    if (as === 'part') {
+      return (
+        <div className="notice stack" role="alert">
+          <p style={{ margin: 0 }}><b>{online ? 'This part did not load.' : 'You are offline.'}</b> {said}</p>
+          {retry}
+        </div>
+      );
+    }
+    return (
+      <main className="page stack" role="alert">
+        <h1>{online ? 'This screen did not load' : 'You are offline'}</h1>
+        <p className="muted">{said}</p>
+        {retry}
+      </main>
+    );
+  }
+
+  return function OnDemand(props) {
+    const [, redraw] = useReducer((n: number) => n + 1, 0);
+    useEffect(() => {
+      shown.add(redraw);
+      return () => {
+        shown.delete(redraw);
+        // Left while it was missing: the next visit asks afresh.
+        if (failures > 0 && shown.size === 0) {
+          restyle();
+          Now = fetched();
+        }
+      };
+    }, []);
+    return <Now {...(props as any)} />;
+  };
+}
+
+function useOnline(): boolean {
+  const [online, setOnline] = useState(() => navigator.onLine);
+  useEffect(() => {
+    const look = () => setOnline(navigator.onLine);
+    window.addEventListener('online', look);
+    window.addEventListener('offline', look);
+    return () => {
+      window.removeEventListener('online', look);
+      window.removeEventListener('offline', look);
+    };
+  }, []);
+  return online;
+}
+
+/**
+ * A stylesheet that failed is not asked for a second time with its code, which
+ * would then draw unstyled. Each one that never arrived is asked for again.
+ */
+function restyle(): void {
+  for (const link of document.querySelectorAll<HTMLLinkElement>('head link[rel="stylesheet"][href*="/assets/"]')) {
+    if (link.sheet) continue;
+    const fresh = link.cloneNode() as HTMLLinkElement;
+    link.replaceWith(fresh);
+  }
+}
+
+const RELOADED = 'figmark.reloaded';
+const RELOAD_GAP_MS = 60_000;
+
+/** Load the page afresh, unless that was just done and did not help. */
+function reloadOnce(): void {
+  try {
+    if (Date.now() - Number(sessionStorage.getItem(RELOADED) ?? 0) < RELOAD_GAP_MS) return;
+    sessionStorage.setItem(RELOADED, String(Date.now()));
+  } catch {
+    return; // Nowhere to remember it, so nothing would stop it going round.
+  }
+  location.reload();
+}

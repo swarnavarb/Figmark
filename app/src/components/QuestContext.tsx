@@ -1,10 +1,11 @@
-import { Suspense, createContext, lazy, useCallback, useContext, useEffect, useMemo, useState, type ReactNode } from 'react';
+import { Suspense, createContext, useCallback, useContext, useEffect, useMemo, useState, type ReactNode } from 'react';
 import type { QuestView } from '@shared/quest';
 import { ApiRequestError, api, type QuestResult } from '../api';
 import { useSession } from '../session';
 import { useToast } from './Feedback';
+import { onDemand } from '../onDemand';
 
-const CelebrationModal = lazy(() => import('./Quest').then((module) => ({ default: module.CelebrationModal })));
+const CelebrationModal = onDemand(() => import('./Quest').then((module) => module.CelebrationModal), 'quiet');
 
 /* ── Your own quest state ──────────────────────────────────────────────── */
 

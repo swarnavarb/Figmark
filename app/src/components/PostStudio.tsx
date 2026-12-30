@@ -1,3 +1,4 @@
+import { clip } from '@shared/clip';
 import { HAS_KEYBOARD } from '../keyboard';
 import { useEffect, useRef, useState, type PointerEvent, type ReactNode } from 'react';
 import type { Post } from '@shared/models';
@@ -665,7 +666,7 @@ export function PostStudio({
     urls.forEach((url) => fromShelf.current.add(url));
     draft.setPhotos(urls);
     setSpots(picked.map((item, index) => ({
-      photo: index, x: 0.5, y: 0.5, label: item.name.slice(0, HOTSPOT_LABEL_MAX_CHARS), status: 'owned', listingId: item.listingId,
+      photo: index, x: 0.5, y: 0.5, label: clip(item.name, HOTSPOT_LABEL_MAX_CHARS), status: 'owned', listingId: item.listingId,
     })));
     setAt(0);
     setPending(null);

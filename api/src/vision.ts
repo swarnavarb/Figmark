@@ -1,3 +1,4 @@
+import { clip } from '../../shared/clip.js';
 import Anthropic from '@anthropic-ai/sdk';
 import { CATEGORIES } from '../../shared/catalog.js';
 import type { RegionBox } from '../../shared/models.js';
@@ -208,7 +209,7 @@ const SAME_SYSTEM = [
  */
 export async function sameProductInPhotos(a: Picture, b: Picture, titles: [string, string]): Promise<boolean | null> {
   const raw = await askAbout([a, b], SAME_SYSTEM, SAME_SCHEMA,
-    `First photo: "${titles[0].slice(0, 120)}". Second photo: "${titles[1].slice(0, 120)}". Is it the same product?`);
+    `First photo: "${clip(titles[0], 120)}". Second photo: "${clip(titles[1], 120)}". Is it the same product?`);
   const same = (raw as { same?: unknown } | null)?.same;
   return typeof same === 'boolean' ? same : null;
 }
@@ -225,10 +226,10 @@ function boxOf(value: unknown): RegionBox | null {
 
 /** Trim what came back to what search can use. */
 function clean(raw: Partial<PhotoDescription>): PhotoDescription | null {
-  const query = typeof raw.query === 'string' ? raw.query.trim().slice(0, 120) : '';
+  const query = typeof raw.query === 'string' ? clip(raw.query.trim(), 120) : '';
   const keywords = (Array.isArray(raw.keywords) ? raw.keywords : [])
     .filter((word): word is string => typeof word === 'string')
-    .map((word) => word.trim().toLowerCase().slice(0, 40))
+    .map((word) => clip(word.trim().toLowerCase(), 40))
     .filter(Boolean);
   const category = typeof raw.category === 'string' && (CATEGORIES as readonly string[]).includes(raw.category)
     ? raw.category

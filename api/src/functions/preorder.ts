@@ -1,3 +1,4 @@
+import { clip } from '../../../shared/clip.js';
 import { randomUUID } from 'node:crypto';
 import { AWAITING_LOT_ID, DIRECT_LOT_ID } from '../../../shared/fulfilment.js';
 import { repriceBasket } from '../offers.js';
@@ -1084,7 +1085,7 @@ export async function sellerDecides(
       break;
     }
     case 'cancel': {
-      await closeCampaign(work, 'called_off', typeof decision.reason === 'string' ? decision.reason.trim().slice(0, 300) : '');
+      await closeCampaign(work, 'called_off', typeof decision.reason === 'string' ? clip(decision.reason.trim(), 300) : '');
       break;
     }
     case 'extend': {

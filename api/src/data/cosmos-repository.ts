@@ -23,7 +23,7 @@ import { BUMP_TOP_MS, newestOrder, popularity, searchWords } from '../../../shar
 import { settleDeal } from '../../../shared/deals.js';
 import type { CosmosConfig } from '../config.js';
 import type { BackendStatus, CatalogQuery, OrderFigures, OrderPlaceFacts, PostPageOptions, Repository, SellerCardSource } from './repository.js';
-import { BUMP_COOLDOWN_MS, feedOrder, inPage, sessionDigest } from './repository.js';
+import { BUMP_COOLDOWN_MS, IdentifierTakenError, feedOrder, inPage, sessionDigest } from './repository.js';
 import { mapLimit } from './lot-view.js';
 import { googleIdentifier, identifiersOf, normaliseIdentifier } from './memory-repository.js';
 import { photoNamesIn } from '../storage/unused.js';
@@ -582,25 +582,69 @@ export class CosmosRepository implements Repository {
   }
 
   async createUser(user: User): Promise<User> {
-    // Reserve every identifier first: a create conflict (409) is the
-    // uniqueness constraint, so a taken identifier fails before the user row
-    // exists rather than leaving a half-registered account.
-    const reserved: string[] = [];
+    // Reserve every identifier first: the reservation is the uniqueness
+    // constraint, so a taken identifier fails before the user row exists
+    // rather than leaving a half-registered account.
+    const wanted = identifiersOf(user);
     try {
-      for (const identifier of identifiersOf(user)) {
-        await this.container('identifiers').items.create({ id: identifier, userId: user.id });
-        reserved.push(identifier);
+      for (const identifier of wanted) {
+        if (!await this.reserve({ id: identifier, userId: user.id })) throw new IdentifierTakenError();
       }
+      const { resource } = await this.container('users').items.create(withSearchKey(user));
+      return resource ?? user;
     } catch (error) {
-      // Roll back the reservations this call made, then report the clash.
-      for (const identifier of reserved) {
-        await this.container('identifiers').item(identifier, identifier).delete().catch(() => {});
+      if (!(error instanceof IdentifierTakenError)) {
+        // An answer lost on the way back is not a refusal: the account may be there.
+        const made = await this.getUserById(user.id).catch(() => undefined);
+        if (made) return made;
+        // Not even that can be told now, so the account may still need them. If it
+        // turns out there is none, they are free again to whoever asks (`reserve`).
+        if (made === undefined) throw error;
       }
-      if (isConflict(error)) throw new Error('That email or phone number is already registered.');
+      for (const identifier of wanted) await this.letGo(identifier, user.id).catch(() => undefined);
       throw error;
     }
-    const { resource } = await this.container('users').items.create(withSearchKey(user));
-    return resource ?? user;
+  }
+
+  /**
+   * Holds an email, a phone number or a handle for an account: false when it is
+   * another's.
+   *
+   * One left behind by something cut short - a sign-up whose account was never
+   * made, a change of email that did not finish - belongs to nobody, and would
+   * keep its owner out for good. So a row whose account does not have it goes to
+   * whoever asks, once it is old enough not to be something still under way.
+   */
+  private async reserve(row: IdentifierReservation): Promise<boolean> {
+    try {
+      await this.container('identifiers').items.create(row);
+      return true;
+    } catch (error) {
+      if (!isConflict(error)) throw error;
+    }
+    const item = this.container('identifiers').item(row.id, row.id);
+    const { resource: there } = await item.read<IdentifierReservation & { _etag?: string; _ts?: number }>()
+      .catch((error: unknown) => { if (isNotFound(error)) return { resource: undefined }; throw error; });
+    if (!there) return false; // Let go this instant: the next try gets it.
+    // Its own, asked for twice: a first try whose answer was lost.
+    if (there.userId === row.userId) return Boolean(there.isStore) === Boolean(row.isStore) && there.service === row.service;
+    if (!there._etag || !there._ts || Date.now() - there._ts * 1000 < UNDER_WAY_MS) return false;
+    const holder = await this.getUserById(there.userId);
+    if (holder && [...identifiersOf(holder), ...namesHeld(holder).map(handleKey)].includes(row.id)) return false;
+    try {
+      await item.replace(row, { accessCondition: { type: 'IfMatch', condition: there._etag } });
+      return true;
+    } catch (error) {
+      // Somebody else asked at the same moment.
+      if (isNotFound(error) || (error as { code?: number }).code === 412) return false;
+      throw error;
+    }
+  }
+
+  /** Frees a reservation, when it is this account's. */
+  private async letGo(id: string, userId: string): Promise<void> {
+    const there = await this.readReservation(id);
+    if (there?.userId === userId) await this.container('identifiers').item(id, id).delete().catch(ignoreMissing);
   }
 
   async listSellerCardsByIds(ids: readonly string[]): Promise<SellerCardSource[]> {
@@ -884,15 +928,9 @@ export class CosmosRepository implements Repository {
     const key = handleKey(username);
     const existing = await this.readReservation(key);
     // Re-claiming your own is not a clash; somebody else's is.
-    if (existing) return existing.userId === userId && Boolean(existing.isStore) === isStore && existing.service === service;
-    try {
-      await this.container('identifiers').items.create({ id: key, userId, isStore, ...(service ? { service } : {}) });
-      return true;
-    } catch (error) {
-      // Two claims racing: whoever lost simply did not get it.
-      if (isConflict(error)) return false;
-      throw error;
-    }
+    if (existing?.userId === userId) return Boolean(existing.isStore) === isStore && existing.service === service;
+    // Two claims racing: whoever lost simply did not get it.
+    return this.reserve({ id: key, userId, isStore, ...(service ? { service } : {}) });
   }
 
   async releaseHandle(username: string): Promise<void> {
@@ -927,18 +965,7 @@ export class CosmosRepository implements Repository {
   private async moveIdentifier(user: User, from: string | null, to: string, apply: () => void): Promise<boolean> {
     const next = normaliseIdentifier(to);
     const previous = from ? normaliseIdentifier(from) : null;
-    if (next !== previous) {
-      const existing = await this.readReservation(next);
-      if (existing && existing.userId !== user.id) return false;
-      if (!existing) {
-        try {
-          await this.container('identifiers').items.create({ id: next, userId: user.id });
-        } catch (error) {
-          if (isConflict(error)) return false;
-          throw error;
-        }
-      }
-    }
+    if (next !== previous && !await this.reserve({ id: next, userId: user.id })) return false;
     apply();
     await this.updateUser(user);
     if (previous && previous !== next) {
@@ -2851,6 +2878,13 @@ export class CosmosRepository implements Repository {
     return resources;
   }
 
+  async listCommentsBy(authorId: string): Promise<ListingComment[]> {
+    const { resources } = await this.container('comments')
+      .items.query<ListingComment>({ query: 'SELECT * FROM c WHERE c.authorId = @authorId', parameters: [{ name: '@authorId', value: authorId }] })
+      .fetchAll();
+    return resources;
+  }
+
   async addComment(comment: ListingComment): Promise<ListingComment> {
     const { resource } = await this.container('comments').items.create(comment);
     return resource ?? comment;
@@ -3121,6 +3155,9 @@ function catalogOrder(sort: string | undefined): string {
   // prototype and wrote its source text into the statement.
   return (sort && Object.hasOwn(CATALOG_ORDER, sort) && CATALOG_ORDER[sort]) || CATALOG_ORDER.newest!;
 }
+
+/** How long an account may take to be written after its email and handle were reserved. */
+const UNDER_WAY_MS = 60_000;
 
 /** An `identifiers` document: the id is the normalised email or phone. */
 interface IdentifierReservation {

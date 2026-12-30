@@ -1,3 +1,5 @@
+import { clip } from './clip.js';
+
 /**
  * Spread the word: a shop pays store credit to whoever brings it new buyers
  * from outside Figmark, for a set time.
@@ -105,7 +107,7 @@ export function milestonesFrom(raw: unknown, maxCreditMinor: number): ReferralMi
   for (const entry of raw as Record<string, unknown>[]) {
     const at = Number(entry?.at);
     const creditMinor = entry?.creditMinor === undefined || entry?.creditMinor === null || entry?.creditMinor === '' ? 0 : Number(entry.creditMinor);
-    const perk = typeof entry?.perk === 'string' ? entry.perk.trim().slice(0, REFERRAL_PERK_MAX) : '';
+    const perk = typeof entry?.perk === 'string' ? clip(entry.perk.trim(), REFERRAL_PERK_MAX) : '';
     if (!Number.isInteger(at) || at < 1 || at > REFERRAL_MILESTONE_MAX_AT) return null;
     if (!Number.isInteger(creditMinor) || creditMinor < 0 || creditMinor > maxCreditMinor) return null;
     if (creditMinor === 0 && !perk) return null;

@@ -1,3 +1,4 @@
+import { clip } from '../../../shared/clip.js';
 import { shopStatusOf } from '../../../shared/shop-status.js';
 import { isProActive } from '../../../shared/billing.js';
 import { createHash, randomUUID } from 'node:crypto';
@@ -901,7 +902,7 @@ async function send(request: HttpRequest, _context: InvocationContext) {
     text ||= `Private deal for you: ${listing.title}`;
   } else if (body.deal?.kind === 'request') {
     if (!them.isStore) return error(400, 'invalid_deal', 'Ask a shop for a private deal.');
-    const title = body.deal.title?.toString().trim().slice(0, 120);
+    const title = clip(body.deal.title?.toString().trim(), 120);
     if (!title) return error(400, 'invalid_deal', 'Say what you are looking for.');
     deal = {
       kind: 'request', listingId: null, title,
@@ -961,7 +962,7 @@ async function send(request: HttpRequest, _context: InvocationContext) {
     replyTo = {
       id: original.id,
       name: original.from.displayName,
-      body: line.length > 80 ? `${line.slice(0, 77)}…` : line,
+      body: line.length > 80 ? `${clip(line, 77)}…` : line,
     };
   }
 

@@ -7,11 +7,17 @@
 let sent = 0;
 const MAX_PER_PAGE_LOAD = 10;
 
+/** Whether this is a piece of the app that could not be fetched, in each browser's words, rather than a fault in it. */
+export function isMissingCode(error: unknown): boolean {
+  return /Failed to fetch dynamically imported module|error loading dynamically imported module|Importing a module script failed|Unable to preload CSS/i
+    .test(error instanceof Error ? error.message : String(error));
+}
+
 export function reportError(kind: string, error: unknown): void {
   if (sent >= MAX_PER_PAGE_LOAD) return;
   const err = error instanceof Error ? error : new Error(String(error));
-  // A chunk that went missing in a deploy is handled by reloading (freshness.ts): not news.
-  if (/Failed to fetch dynamically imported module|Importing a module script failed/.test(err.message)) return;
+  // No signal, or a file a deploy replaced: said and tried again where it was wanted (onDemand.tsx).
+  if (isMissingCode(err)) return;
   // A box that changed another's size: the browser tells it a frame later, and nothing went wrong.
   if (/^ResizeObserver loop/.test(err.message)) return;
   sent += 1;

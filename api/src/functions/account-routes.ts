@@ -1,3 +1,4 @@
+import { clip } from '../../../shared/clip.js';
 import { app, type HttpRequest, type InvocationContext } from '@azure/functions';
 import { asBuyerSees, settledHistory } from '../../../shared/fulfilment.js';
 import type { Order } from '../../../shared/models.js';
@@ -100,13 +101,13 @@ async function clientError(request: HttpRequest, context: InvocationContext) {
   } catch {
     return error(400, 'invalid_body', 'Request body must be JSON.');
   }
-  const text = (value: unknown, max: number) => (typeof value === 'string' ? value.slice(0, max) : '');
+  const text = (value: unknown, max: number) => (typeof value === 'string' ? clip(value, max) : '');
   const report = {
     kind: text(body.kind, 40) || 'error',
     message: text(body.message, 500),
     stack: text(body.stack, 2000),
     url: text(body.url, 300).replace(/[?#].*$/, ''),
-    agent: (request.headers.get('user-agent') ?? '').slice(0, 200),
+    agent: clip(request.headers.get('user-agent') ?? '', 200),
   };
   if (!report.message) return error(400, 'invalid_report', 'Say what went wrong.');
   context.warn(`Client error: ${JSON.stringify(report)}`);

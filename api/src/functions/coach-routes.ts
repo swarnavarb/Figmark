@@ -1,3 +1,4 @@
+import { clip } from '../../../shared/clip.js';
 import { soldForMinor } from '../../../shared/service-stores.js';
 import { app, type HttpRequest, type HttpResponseInit, type InvocationContext } from '@azure/functions';
 import { primeRefusal, proRefusal } from '../billing.js';
@@ -444,7 +445,7 @@ async function rateAnswer(request: HttpRequest, _context: InvocationContext) {
   let answers = log.answers ?? emptyAnswerLog();
 
   if (typeof body.missed === 'string') {
-    const words = missWords(body.missed.slice(0, 500));
+    const words = missWords(clip(body.missed, 500));
     if (words.length === 0) return json(200, { ok: true, recorded: 0 });
     await repository.mutateSiteContent(ANSWER_STATS_ID, (current) => {
       const added = addMiss((current?.data as AnswerStats | undefined) ?? null, answers, words, now);
@@ -513,7 +514,7 @@ async function chat(request: HttpRequest, context: InvocationContext) {
     const role = (entry as { role?: unknown })?.role;
     const content = (entry as { content?: unknown })?.content;
     if ((role !== 'user' && role !== 'assistant') || typeof content !== 'string' || !content.trim()) continue;
-    turns.push({ role, content: content.slice(0, CHAT_TURN_CHARS) });
+    turns.push({ role, content: clip(content, CHAT_TURN_CHARS) });
   }
   while (turns.length > 0 && turns[0]!.role !== 'user') turns.shift();
   const last = turns.at(-1);

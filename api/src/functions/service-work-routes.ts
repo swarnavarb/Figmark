@@ -1,3 +1,5 @@
+import { GONE } from '../../../shared/parties.js';
+import { clip } from '../../../shared/clip.js';
 import { newStudioRefund, refundToSend } from '../../../shared/studio-refund.js';
 import { askForDetails, sendRefund, tellNeedsDetails } from '../studio-refunds.js';
 import { overEstimatePct } from '../../../shared/habits.js';
@@ -1438,7 +1440,7 @@ async function readChannel(request: HttpRequest, _context: InvocationContext) {
   const people = new Map((await repository.listUsersByIds([...new Set(messages.map((message) => message.authorId))])).map((person) => [person.id, person]));
   return json(200, {
     messages: messages.reverse().map((message) => (message.voice === 'visitor'
-      ? { ...message, authorName: people.get(message.authorId)?.displayName ?? message.authorName } : message)),
+      ? { ...message, authorName: people.get(message.authorId)?.displayName ?? GONE, ...(people.has(message.authorId) ? {} : { authorHandle: null }) } : message)),
     me: viewer ? {
       canSpeakAsCompany: rights.includes('voice'),
       isMember: rights.length > 0,
@@ -1504,13 +1506,13 @@ async function postChannel(request: HttpRequest, _context: InvocationContext) {
   if (message.announcement) {
     const followers = await repository.listServiceWork<StoreFollow>(key, 'follow');
     await notify(repository, followers.map((row) => row.userId), {
-      kind: 'service_store', title: store.companyName, body: words.slice(0, 140),
+      kind: 'service_store', title: store.companyName, body: clip(words, 140),
       link: `/services/${kind}/${store.directorySlug}?tab=channel`,
     }, { except: user.id, pushLater: true });
   } else if (message.voice === 'visitor') {
     // A customer asking in the channel is a question for the team.
     await notify(repository, crewIds(owner, kind), {
-      kind: 'service_store', title: `${message.authorName} in ${store.companyName}’s channel`, body: words.slice(0, 140),
+      kind: 'service_store', title: `${message.authorName} in ${store.companyName}’s channel`, body: clip(words, 140),
       link: `/services/store/${kind}/${owner.id}?tab=channel`,
     }, { except: user.id, pushLater: true });
   }

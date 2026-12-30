@@ -22,6 +22,7 @@
  * (`LoyaltySettings`, in the pricing document).
  */
 
+import { clip } from './clip.js';
 import { CREDIT_LIFE_MAX_DAYS, creditLifeFrom } from './play.js';
 import { appliedPerks, type OfferKind, type Perk } from './offers.js';
 
@@ -219,7 +220,7 @@ export function cleanCard(
 ): { card: Pick<LoyaltyCard, 'name' | 'theme' | 'listingIds' | 'minOrderMinor' | 'rewards' | 'active' | 'cashbackDays'> } | { error: string } {
   if (!raw || typeof raw !== 'object') return { error: 'Send the card.' };
   const input = raw as Record<string, unknown>;
-  const name = typeof input.name === 'string' ? input.name.trim().slice(0, 40) : '';
+  const name = typeof input.name === 'string' ? clip(input.name.trim(), 40) : '';
   if (name.length < 2) return { error: 'Give the card a name.' };
   const theme = CARD_THEMES.includes(input.theme as CardTheme) ? input.theme as CardTheme : 'gold';
   const listingIds = Array.isArray(input.listingIds)
@@ -253,7 +254,7 @@ export function cleanCard(
         reward.capMinor = most;
       }
     } else if (kind === 'free_item' || kind === 'custom') {
-      const text = typeof slot.text === 'string' ? slot.text.trim().slice(0, 60) : '';
+      const text = typeof slot.text === 'string' ? clip(slot.text.trim(), 60) : '';
       if (text.length < 2) return { error: `${at}: say what it is.` };
       reward.text = text;
     }

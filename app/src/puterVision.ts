@@ -1,3 +1,4 @@
+import { clip } from '@shared/clip';
 import { ApiRequestError, api, type PhotoBox } from './api';
 import { readableUrl } from './photoDetect';
 import type { FoundThing } from './photoThings';
@@ -212,7 +213,7 @@ export function parseItems(text: string): FoundThing[] {
     if (w < 0.01 || h < 0.01 || w * h > 0.9) continue;
     const label = (entry as { label?: unknown }).label;
     const rounded = [x0, y0, w, h].map((value) => Math.round(value * 1000) / 1000) as PhotoBox;
-    out.push({ label: typeof label === 'string' && label.trim() ? label.trim().slice(0, 80) : null, boxes: [rounded] });
+    out.push({ label: typeof label === 'string' && label.trim() ? clip(label.trim(), 80) : null, boxes: [rounded] });
   }
   return out;
 }

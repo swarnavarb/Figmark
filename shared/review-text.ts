@@ -1,3 +1,5 @@
+import { clip } from './clip.js';
+
 /**
  * What a review has to say, in words.
  *
@@ -57,5 +59,5 @@ export function reviewTextProblem(raw: string | null | undefined): string | null
 
 /** Tidy a review comment for keeping: one space between words, trimmed, capped. */
 export function cleanReviewText(raw: string | null | undefined, max = REVIEW_MAX_CHARS): string {
-  return (raw ?? '').replace(/[ \t]+/g, ' ').replace(/\n{3,}/g, '\n\n').trim().slice(0, max);
+  return clip((raw ?? '').replace(/[ \t]+/g, ' ').replace(/\n{3,}/g, '\n\n').trim(), max);
 }

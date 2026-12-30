@@ -1,5 +1,5 @@
 import type React from 'react';
-import { Suspense, lazy, useEffect, useState } from 'react';
+import { Suspense, useEffect, useState } from 'react';
 import { NavLink, useLocation } from 'react-router-dom';
 import { useSession } from '../session';
 import { loaders, warmTab } from '../pageLoaders';
@@ -7,9 +7,10 @@ import { haptic } from '../haptics';
 import { reducedMotion } from '../motion';
 import { refreshPage } from '../refreshPage';
 import { workHome } from './WorkSwitcher';
+import { onDemand } from '../onDemand';
 
 const createSheet = () => import('./CreateSheet');
-const CreateSheet = lazy(() => createSheet().then((module) => ({ default: module.CreateSheet })));
+const CreateSheet = onDemand(() => createSheet().then((module) => module.CreateSheet), 'box');
 
 /**
  * Six places and one action.

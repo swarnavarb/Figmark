@@ -47,6 +47,9 @@ async function check(): Promise<boolean> {
   return stale;
 }
 
+/** Asks the live site now: true when this page is older than it, so files it still wants may be gone. */
+export const newerIsLive = check;
+
 /** Pick up a new service worker too: it is what follows notification taps. */
 function updateWorker(): void {
   void navigator.serviceWorker?.getRegistration('/sw.js')

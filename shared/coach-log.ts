@@ -1,3 +1,4 @@
+import { clip } from './clip.js';
 import type { AnswerLog } from './coach-learn.js';
 
 /**
@@ -94,7 +95,7 @@ export function noteSeen(log: CoachLog, tips: readonly { id: string; title: stri
     const { rule, itemId } = splitTipId(tip.id);
     const open = openEpisode({ ...log, episodes }, rule, itemId);
     if (!open) {
-      episodes.push({ rule, itemId, title: tip.title.slice(0, 140), firstSeen: at, lastSeen: at, pressedAt: null, outcome: null });
+      episodes.push({ rule, itemId, title: clip(tip.title, 140), firstSeen: at, lastSeen: at, pressedAt: null, outcome: null });
       changed = true;
     } else if (day(open.lastSeen) !== day(at)) {
       episodes[episodes.indexOf(open)] = { ...open, lastSeen: at };

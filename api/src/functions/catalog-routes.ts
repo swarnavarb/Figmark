@@ -1,3 +1,4 @@
+import { clip } from '../../../shared/clip.js';
 import { shippingBandsProblem } from '../../../shared/shipping-bands.js';
 import { sellerTierOf } from '../../../shared/verification.js';
 import { lockedChange } from '../../../shared/listing-lock.js';
@@ -39,7 +40,7 @@ import type {
   ForwarderProfile,
   FirstDibs, Listing, ListingComment, Order, PreOrderFullRule, PreOrderShortRule, RegionBox, StageEvent,
 } from '../../../shared/models.js';
-import { personRef } from '../../../shared/parties.js';
+import { GONE, personRef } from '../../../shared/parties.js';
 import { REACTIONS, REACTION_META, isReaction, type ReactionKind } from '../../../shared/social.js';
 import { actorName, andOthers, gistOf, toWhom, whose } from '../../../shared/notifications.js';
 import { notify, storeCrew } from './notify.js';
@@ -395,7 +396,7 @@ function cardListing(listing: Listing): Listing {
   return {
     ...listing,
     photos: lead ? [lead] : [],
-    description: description.length > CARD_DESCRIPTION ? `${description.slice(0, CARD_DESCRIPTION).trimEnd()}…` : description,
+    description: description.length > CARD_DESCRIPTION ? `${clip(description, CARD_DESCRIPTION).trimEnd()}…` : description,
   };
 }
 
@@ -445,7 +446,8 @@ async function listingDetail(request: HttpRequest, _context: InvocationContext) 
       .filter((comment) => !moderated.isRemoved('comment', comment.id))
       .map((comment) => ({
         ...publicComment(comment, viewer?.id ?? null),
-        author: personRef(commenterOf.get(comment.authorId), comment.authorName),
+        ...(commenterOf.has(comment.authorId) ? {} : { authorName: GONE }),
+        author: personRef(commenterOf.get(comment.authorId), GONE),
         moderation: moderated.mark('comment', comment.id, viewer?.id),
       }));
   })();
@@ -873,7 +875,7 @@ async function photoAsk(entry: unknown): Promise<PhotoAsk | string> {
     name: await ownPhotoName(url),
     url,
     // The words shown with the photo - a caption, a title - searched alongside it.
-    about: typeof body.about === 'string' ? body.about.slice(0, 500) : '',
+    about: typeof body.about === 'string' ? clip(body.about, 500) : '',
     // Who posted it: people post what they sell, so their own listings are likelier.
     by: typeof body.by === 'string' && body.by.length <= 100 ? body.by : null,
   };
@@ -924,7 +926,7 @@ async function photoSales(request: HttpRequest, _context: InvocationContext) {
     // Anybody can send these words about anybody's photo: only the post itself says it is a card.
     if (!(await postedAsCard(repository, ask.name, ask.by).catch(() => false))) return;
     gates[at] = await savePhotoDna(repository, {
-      blobName: ask.name, url: ask.url, state: 'card', why: 'Share card', about: ask.about.slice(0, 300), by: ask.by, decidedBy: null,
+      blobName: ask.name, url: ask.url, state: 'card', why: 'Share card', about: clip(ask.about, 300), by: ask.by, decidedBy: null,
     }).catch(() => null);
   }));
   const isCard = asks.map((_, at) => gates[at]?.state === 'card');
@@ -2913,8 +2915,8 @@ async function detectPieces(request: HttpRequest, _context: InvocationContext) {
   // checked now, while they fill the form in, so publishing need not wait.
   if (body.check === true) {
     const hint = {
-      ...(typeof body.title === 'string' && body.title.trim() ? { title: body.title.trim().slice(0, LISTING_TITLE_MAX) } : {}),
-      ...(typeof body.category === 'string' && body.category.trim() ? { category: body.category.trim().slice(0, 60) } : {}),
+      ...(typeof body.title === 'string' && body.title.trim() ? { title: clip(body.title.trim(), LISTING_TITLE_MAX) } : {}),
+      ...(typeof body.category === 'string' && body.category.trim() ? { category: clip(body.category.trim(), 60) } : {}),
     };
     await photoOpinion(name, hint).catch(() => null);
     return json(200, { ok: true });
@@ -2992,7 +2994,7 @@ async function raiseOneItemCheck(
     targetId: listing.id,
     parentId: listing.sellerId,
     authorId: listing.sellerId,
-    excerpt: listing.title.slice(0, 600),
+    excerpt: clip(listing.title, 600),
     reporterId: 'figmark',
     reporterName: 'Photo scan',
     reason: `Figmark's scan read ${claim.scanFound} items; the seller says it is one item (packaging or accessories). Charged as one until decided.`,

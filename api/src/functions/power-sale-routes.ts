@@ -1,3 +1,4 @@
+import { clip } from '../../../shared/clip.js';
 import { shippingBandsProblem } from '../../../shared/shipping-bands.js';
 import { proRefusal } from '../billing.js';
 import { randomUUID } from 'node:crypto';
@@ -144,7 +145,7 @@ async function list(request: HttpRequest, _context: InvocationContext) {
 }
 
 function trimmed(value: unknown, max: number): string {
-  return typeof value === 'string' ? value.trim().slice(0, max) : '';
+  return typeof value === 'string' ? clip(value.trim(), max) : '';
 }
 
 function positive(value: unknown, fallback: number): number {
@@ -178,7 +179,7 @@ function readItem(raw: unknown): { item: PowerSaleItem } | { why: string } {
   const rawAttributes = entry.attributes && typeof entry.attributes === 'object' && !Array.isArray(entry.attributes)
     ? Object.fromEntries(Object.entries(entry.attributes as Record<string, unknown>)
       .filter((pair): pair is [string, string] => typeof pair[1] === 'string' && pair[1].trim() !== '')
-      .map(([key, value]) => [key.slice(0, 40), value.trim().slice(0, 80)]))
+      .map(([key, value]) => [key.slice(0, 40), clip(value.trim(), 80)]))
     : {};
   const attributes = pruneAttributes(category, rawAttributes);
 
@@ -231,7 +232,7 @@ function readItem(raw: unknown): { item: PowerSaleItem } | { why: string } {
 function listingOptions(entry: Record<string, unknown>): Partial<PowerSaleItem> {
   const tags = (Array.isArray(entry.tags) ? entry.tags : [])
     .filter((tag): tag is string => typeof tag === 'string')
-    .map((tag) => tag.trim().slice(0, 30))
+    .map((tag) => clip(tag.trim(), 30))
     .filter(Boolean)
     .slice(0, 12);
 

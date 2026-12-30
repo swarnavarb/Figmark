@@ -1,3 +1,4 @@
+import { clip } from '../../../shared/clip.js';
 import { setName } from '../../../shared/names.js';
 import { createHash, createHmac, randomInt, timingSafeEqual } from 'node:crypto';
 import type { BusinessIdKind, BusinessRegistration, Gender, ReviewRequest, ReviewStep, User, VerificationState } from '../../../shared/models.js';
@@ -130,7 +131,7 @@ export async function requestReview(repository: Repository, user: User, stuckOn:
   if (text.length < REVIEW_NOTE_MIN) {
     throw new VerificationError(400, 'note_required', 'Say in a line what is stopping you, so an operator knows what to check.');
   }
-  user.reviewRequest = { stuckOn: stuckOn as ReviewStep, note: text.slice(0, REVIEW_NOTE_MAX), at: now() };
+  user.reviewRequest = { stuckOn: stuckOn as ReviewStep, note: clip(text, REVIEW_NOTE_MAX), at: now() };
   user.updatedAt = now();
   await repository.updateUser(user);
 }
@@ -146,7 +147,7 @@ export async function requestBusiness(repository: Repository, user: User, body: 
   if (!fullyVerified(user)) {
     throw new VerificationError(409, 'verify_first', 'Verify your email, WhatsApp number and Aadhaar first.');
   }
-  const words = (value: unknown, max: number) => (typeof value === 'string' ? value.trim().replace(/\s+/g, ' ').slice(0, max) : '');
+  const words = (value: unknown, max: number) => (typeof value === 'string' ? clip(value.trim().replace(/\s+/g, ' '), max) : '');
   const legalName = words(body.legalName, 120);
   const address = words(body.address, 300);
   if (legalName.length < 3) throw new VerificationError(400, 'name_required', 'Enter the business name as it is registered.');
@@ -545,7 +546,7 @@ const AADHAAR_GENDERS: Record<string, Gender> = { M: 'male', F: 'female', T: 'tr
 
 /** The name, date of birth and gender on the account become the Aadhaar's, over anything typed before. */
 function fillFromAadhaar(user: User, qr: { name: string; dob: string; gender: string }): void {
-  const name = qr.name.trim().slice(0, 80);
+  const name = clip(qr.name.trim(), 80);
   if (name) setName(user, name);
   // Older cards carry only a year, which is no date to keep.
   const day = /^(\d{2})[-/](\d{2})[-/](\d{4})$/.exec(qr.dob.trim());
@@ -609,7 +610,7 @@ export async function verifyAadhaar(repository: Repository, user: User, qrText: 
       proofs: {
         ...user.verification.proofs,
         aadhaar: {
-          name: qr.name.slice(0, 120), dob: qr.dob.slice(0, 20), gender: qr.gender.slice(0, 10), last4: qr.last4,
+          name: clip(qr.name, 120), dob: qr.dob.slice(0, 20), gender: qr.gender.slice(0, 10), last4: qr.last4,
           mobile, mobileMatch: qr.versioned ? 'last4' : 'hash', qrVersion: qr.version, via: 'secure_qr', at: now(),
         },
       },

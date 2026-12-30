@@ -1,3 +1,5 @@
+import { clip } from './clip.js';
+
 /**
  * A shop's identity, as tags.
  *
@@ -82,7 +84,7 @@ function singular(word: string): string {
 export function tagKey(raw: string): string {
   const words = raw.toLowerCase().normalize('NFKD').replace(/[^\p{L}\p{N}]+/gu, ' ').trim()
     .split(' ').filter(Boolean).map(singular);
-  const key = words.join(' ').slice(0, 24).trim();
+  const key = clip(words.join(' '), 24).trim();
   return SAME[key] ?? key;
 }
 
@@ -225,7 +227,7 @@ export function buildIdentity(
   const rows = new Map<string, { n: number; own: boolean; side: boolean; labels: Map<string, number> }>();
   const add = (label: string, weight: number, isOwn: boolean, isSide = false) => {
     // A shop's own spelling stands; a listing's "garage-kit" reads "Garage kit".
-    const trimmed = label.trim().slice(0, 24);
+    const trimmed = clip(label.trim(), 24);
     const clean = isOwn ? trimmed : tidyLabel(trimmed);
     const k = tagKey(clean);
     if (k.length < 2) return;
@@ -358,6 +360,6 @@ export const ITEM_TAG_CHARS = 40;
 export function cleanTags(value: unknown): string[] | undefined {
   if (!Array.isArray(value)) return undefined;
   const words = value.filter((tag): tag is string => typeof tag === 'string')
-    .map((tag) => tag.trim().replace(/^#/, '').slice(0, ITEM_TAG_CHARS).trim()).filter(Boolean);
+    .map((tag) => clip(tag.trim().replace(/^#/, ''), ITEM_TAG_CHARS).trim()).filter(Boolean);
   return [...new Set(words)].slice(0, ITEM_TAGS_MAX);
 }

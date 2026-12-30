@@ -1,3 +1,4 @@
+import { indiaMonth } from './india-time.js';
 import type { PreOrder, PreOrderFullRule, PreOrderShortRule } from './models.js';
 
 /**
@@ -257,6 +258,9 @@ const MONTHS = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', '
 /** A month as a number that counts up: year * 12 + month. */
 const monthIndex = (at: Date): number => at.getUTCFullYear() * 12 + at.getUTCMonth();
 
+/** The month it is in India, counted the same way. */
+const thisMonth = (now: number): number => monthIndex(new Date(monthIso(indiaMonth(now))));
+
 /** "2026-11" (as the month picker holds it) as the stored time: the first of that month, UTC. */
 export function monthIso(month: string): string {
   const match = /^(\d{4})-(\d{2})/.exec(month);
@@ -278,7 +282,7 @@ export function monthLabel(month: string): string {
 
 /** The months a seller can pick, as "2026-11", from this month on. */
 export function releaseMonths(now = Date.now()): string[] {
-  const start = monthIndex(new Date(now));
+  const start = thisMonth(now);
   const count = Math.floor(MAX_RELEASE_DAYS / 30.5);
   return Array.from({ length: count }, (_, i) => {
     const index = start + i;
@@ -307,7 +311,7 @@ export function releaseProblem(releaseAt: unknown, now = Date.now()): string | n
   if (releaseAt === undefined || releaseAt === null || releaseAt === '') return null;
   const at = typeof releaseAt === 'string' ? new Date(releaseAt) : null;
   if (!at || !Number.isFinite(at.getTime())) return 'Pick the month it is expected to release.';
-  if (monthIndex(at) < monthIndex(new Date(now))) return 'The expected release month has to be this month or later.';
+  if (monthIndex(at) < thisMonth(now)) return 'The expected release month has to be this month or later.';
   if (at.getTime() > now + MAX_RELEASE_DAYS * 86_400_000) return `The expected release can be at most ${MAX_RELEASE_DAYS / 365} years away.`;
   return null;
 }

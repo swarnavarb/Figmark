@@ -1,3 +1,4 @@
+import { clip } from '../../shared/clip.js';
 import type { HttpRequest, HttpResponseInit, InvocationContext } from '@azure/functions';
 import { getAuthService } from './auth/index.js';
 import { getRepository } from './data/index.js';
@@ -43,7 +44,7 @@ const dayId = (at: Date) => `${AUDIT_PREFIX}${at.toISOString().slice(0, 10)}`;
 /** Secrets out, long text trimmed, at any depth. */
 function redact(value: unknown, depth = 0): unknown {
   if (depth > 4) return '[…]';
-  if (typeof value === 'string') return value.length > 300 ? `${value.slice(0, 300)}…` : value;
+  if (typeof value === 'string') return value.length > 300 ? `${clip(value, 300)}…` : value;
   if (Array.isArray(value)) return value.slice(0, 50).map((entry) => redact(entry, depth + 1));
   if (value && typeof value === 'object') {
     return Object.fromEntries(Object.entries(value).map(([key, entry]) =>
@@ -55,7 +56,7 @@ function redact(value: unknown, depth = 0): unknown {
 function bounded(detail: unknown): unknown {
   const clean = redact(detail);
   const text = JSON.stringify(clean) ?? 'null';
-  return text.length > DETAIL_MAX_CHARS ? `${text.slice(0, DETAIL_MAX_CHARS)}…` : clean;
+  return text.length > DETAIL_MAX_CHARS ? `${clip(text, DETAIL_MAX_CHARS)}…` : clean;
 }
 
 export async function recordAudit(entry: Omit<AuditEntry, 'id' | 'at'>, at = new Date(), always = false): Promise<void> {

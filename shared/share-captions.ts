@@ -1,3 +1,5 @@
+import { clip } from './clip.js';
+
 /**
  * The words Figmark itself writes under a share card: a medal, a level, an
  * invite, a shop. A post that starts with one of them
@@ -24,7 +26,7 @@ const SHARE_CAPTIONS: readonly RegExp[] = [
 
 /** Whether a post's words are a caption Figmark wrote for one of its own share cards. */
 export function isShareCaption(text: string | null | undefined): boolean {
-  const start = (text ?? '').trimStart().slice(0, 400);
+  const start = clip((text ?? '').trimStart(), 400);
   return start.length > 0 && SHARE_CAPTIONS.some((pattern) => pattern.test(start));
 }
 

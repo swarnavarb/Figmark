@@ -1,3 +1,5 @@
+import { GONE } from '../../../shared/parties.js';
+import { clip } from '../../../shared/clip.js';
 import { newStudioRefund, refundPending, refundToSend, refundUnsent } from '../../../shared/studio-refund.js';
 import { askForDetails, sendRefund, studioCrew, studioJobsLink, tellNeedsDetails } from '../studio-refunds.js';
 import { jobProof } from '../storage/proofs.js';
@@ -8,7 +10,7 @@ import { noteHabit, tipReviewer, watchPageRatings } from '../habits.js';
 import { isProActive } from '../../../shared/billing.js';
 import { reviewTextProblem, cleanReviewText } from '../../../shared/review-text.js';
 import { randomUUID } from 'node:crypto';
-import { checkUsername, USERNAME_PROBLEMS } from '../../../shared/handles.js';
+import { checkUsername, plainLetters, USERNAME_PROBLEMS } from '../../../shared/handles.js';
 import { keepAddress, savingRename } from '../voices.js';
 import { app, type HttpRequest, type InvocationContext } from '@azure/functions';
 import type {
@@ -414,7 +416,7 @@ async function claimStoreHandle(repository: Repo, account: User, kind: StoreKind
   if (!wanted) {
     if (!required || store.handle) return null;
     // The form always offers one; a caller that sent none gets one from the name, free or numbered.
-    const base = store.companyName.toLowerCase().replace(/[^a-z0-9]+/g, '').slice(0, 24) || kind;
+    const base = plainLetters(store.companyName).replace(/[^a-z0-9]+/g, '').slice(0, 24) || kind;
     for (let n = 0; n < 20; n += 1) {
       const pick = n === 0 ? base : `${base}${n + 1}`;
       if (pick.length >= 3 && checkUsername(pick) === null && await repository.reserveHandle(pick, account.id, true, kind)) {
@@ -1077,9 +1079,11 @@ async function statsFor(repository: Repo, owner: User, kind: StoreKind): Promise
       by: row.customerName.split(' ')[0] || 'A customer', verified: true, tag: orderedTag(kind, row), authorId: row.customerId,
       ...(row.review!.photoUrls?.length ? { photoUrls: row.review!.photoUrls } : {}),
     }));
+    const reviewers = new Set((await repository.listUsersByIds([...new Set(verified.map((row) => row.authorId).filter((id): id is string => Boolean(id)))])).map((person) => person.id));
+    for (const row of verified) if (row.authorId && !reviewers.has(row.authorId)) row.by = GONE;
     const direct: StoreReviewRow[] = onPage.map((entry) => ({
       id: entry.id, stars: entry.rating, text: entry.body, at: entry.updatedAt,
-      by: entry.authorName.split(' ')[0] || 'Someone', verified: false, tag: null, authorId: entry.authorId,
+      by: entry.authorName === GONE ? GONE : entry.authorName.split(' ')[0] || 'Someone', verified: false, tag: null, authorId: entry.authorId,
       ...(entry.photoUrls?.length ? { photoUrls: entry.photoUrls } : {}),
     }));
     const all = [...verified, ...direct].sort((a, b) => b.at.localeCompare(a.at));
@@ -1210,7 +1214,7 @@ async function rateStore(request: HttpRequest, _context: InvocationContext) {
   if (await ratingIsNews(reviewId, Boolean(existing))) await notify(repository, crewOf(owner, kind), {
     kind: 'review_received',
     title: `${author?.displayName ?? 'Someone'} ${existing ? 'updated their rating of' : 'rated'} ${store.companyName} ${'★'.repeat(stars)}`,
-    body: text.slice(0, 140),
+    body: clip(text, 140),
     link: `/services/${kind}/${store.directorySlug}?tab=reviews`,
   });
   await tipReviewer(repository, user.id, stars);
@@ -1794,7 +1798,7 @@ async function storeInsights(request: HttpRequest, _context: InvocationContext) 
       reactions: posts.reduce((sum, post) => sum + (post.likeCount ?? 0), 0),
       comments: posts.reduce((sum, post) => sum + (post.replyCount ?? 0), 0),
       best: [...posts].sort((a, b) => (b.likeCount + b.replyCount) - (a.likeCount + a.replyCount)).slice(0, 3)
-        .map((post) => ({ id: post.id, channelId: post.channelId, body: post.body.slice(0, 120), reactions: post.likeCount, comments: post.replyCount, at: post.createdAt })),
+        .map((post) => ({ id: post.id, channelId: post.channelId, body: clip(post.body, 120), reactions: post.likeCount, comments: post.replyCount, at: post.createdAt })),
     },
   });
 }

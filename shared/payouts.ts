@@ -1,6 +1,7 @@
 import type { Order } from './models.js';
 import { isStopped } from './orders.js';
 import { orderMoney } from './payments.js';
+import { indiaDay } from './india-time.js';
 
 /**
  * Where a shop's money is: held, released, or paid to it directly.
@@ -33,14 +34,13 @@ export interface PayoutSummary {
   releasedMinor: number;
   /** Paid straight to the shop, never held. */
   directMinor: number;
-  /** Held money, by the day it releases on its own; undated last. */
+  /** Held money, by the day in India it releases on its own; undated last. */
   upcoming: { date: string | null; amountMinor: number; orders: number }[];
   held: PayoutRow[];
   disputed: PayoutRow[];
   released: PayoutRow[];
 }
 
-const dayOf = (iso: string) => iso.slice(0, 10);
 
 export function payoutsOf(orders: readonly Order[], sinceIso: string): PayoutSummary {
   const row = (order: Order): PayoutRow => ({
@@ -66,7 +66,7 @@ export function payoutsOf(orders: readonly Order[], sinceIso: string): PayoutSum
 
   const byDay = new Map<string | null, { amountMinor: number; orders: number }>();
   for (const entry of held) {
-    const key = entry.releasesAt ? dayOf(entry.releasesAt) : null;
+    const key = entry.releasesAt ? indiaDay(entry.releasesAt) : null;
     const was = byDay.get(key) ?? { amountMinor: 0, orders: 0 };
     byDay.set(key, { amountMinor: was.amountMinor + entry.amountMinor, orders: was.orders + 1 });
   }
