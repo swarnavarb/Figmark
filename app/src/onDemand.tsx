@@ -89,7 +89,7 @@ export function onDemand<C extends ComponentType<any>>(load: () => PromiseLike<C
       : stuck ? 'It could not be fetched. Reload the page to get it.'
         : 'It could not be fetched. Check your signal, then try again.';
     const retry = (
-      <button type="button" className="btn" style={{ justifySelf: 'start' }} onClick={() => (stuck ? location.reload() : again())}>
+      <button type="button" className="btn" style={{ justifySelf: 'start' }} onClick={() => (stuck ? void reloadFresh() : again())}>
         {stuck ? 'Reload' : 'Try again'}
       </button>
     );
@@ -177,5 +177,23 @@ function reloadOnce(): void {
   } catch {
     return; // Nowhere to remember it, so nothing would stop it going round.
   }
+  void reloadFresh();
+}
+
+/** Scripts that were asked for ahead and never came. */
+const failed = new Set<string>();
+// The build draws the first screens itself, with no page to listen on.
+if (typeof document !== 'undefined') document.addEventListener('error', ({ target }) => {
+  if (target instanceof HTMLLinkElement && target.rel === 'modulepreload') failed.add(target.href);
+}, true);
+
+/**
+ * Reloads with the missing scripts fetched first. Safari keeps a failed one
+ * through a reload, however often it is reloaded; fetched outright, it is let go.
+ */
+async function reloadFresh(): Promise<void> {
+  const all = () => [...document.querySelectorAll<HTMLLinkElement>('link[rel="modulepreload"]')].map((link) => link.href);
+  const missed = failed.size > 0 ? [...failed] : all();
+  await Promise.all(missed.map((address) => fetch(address, { cache: 'reload' }).catch(() => undefined)));
   location.reload();
 }
