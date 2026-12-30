@@ -1,3 +1,4 @@
+import { clip } from '@shared/clip';
 import { useEffect, useMemo, useState } from 'react';
 import { useNavigate } from 'react-router-dom';
 import type { DnaManage, DnaSummary, DnaThing, DnaTwinWhy, DnaView } from '@shared/dna';
@@ -174,7 +175,7 @@ export function MergeSheet({ view, onClose }: { view: DnaView; onClose: () => vo
       suggested={suggested} suggestedLabel="Likely the same product"
       onClose={onClose}
       preview={(into) => (from ? <MergePreview from={from} into={into} /> : <p className="dnau__hint">Reading this product…</p>)}
-      confirmLabel={(into) => `Merge into “${into.name.length > 28 ? `${into.name.slice(0, 27)}…` : into.name}”`}
+      confirmLabel={(into) => `Merge into “${into.name.length > 28 ? `${clip(into.name, 27)}…` : into.name}”`}
       onPick={async (into) => {
         await api.mergeDna(view.dna.id, into.id);
         onClose();

@@ -7,7 +7,7 @@ import {
   FREIGHT_MODES, FREIGHT_MODE_LABELS, STORE_ACCENTS, insuranceQuote, partId, type StoreKind,
 } from '@shared/service-stores';
 import type { StoreDraft } from '../api';
-import { checkUsername, USERNAME_PROBLEMS } from '@shared/handles';
+import { checkUsername, plainLetters, USERNAME_PROBLEMS } from '@shared/handles';
 import { isPaymentWayEmpty, paymentFromWays, paymentWays, upiProblem } from '@shared/payments';
 import { formatMoney } from '../format';
 import { DecimalInput } from './DecimalInput';
@@ -48,7 +48,7 @@ export interface SectionProps {
 
 /** A username worth offering for a store name: lowercase, no spaces, or nothing when the name gives none. */
 export function storeUsernameFrom(name: string | undefined): string {
-  const base = (name ?? '').toLowerCase().replace(/[^a-z0-9]+/g, '').slice(0, 24);
+  const base = plainLetters(name ?? '').replace(/[^a-z0-9]+/g, '').slice(0, 24);
   return base.length >= 3 && checkUsername(base) === null ? base : '';
 }
 

@@ -150,6 +150,8 @@
 .dmscreen .dmroom .chthread { flex: 1 0 auto; min-height: auto; }
 /* The inbox row, with the pen at its end. */
 .inbox__boxes { display: flex; align-items: center; gap: 6px; flex-wrap: wrap; }
+/* The boxes to choose from, apart from the pen for a screen reader; one row all the same. */
+.inbox__tabs { display: contents; }
 .inbox__compose {
   margin-left: auto;
   display: grid; place-items: center; width: 36px; height: 36px; flex: 0 0 auto;

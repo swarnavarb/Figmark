@@ -1,3 +1,4 @@
+import { clip } from '../../../shared/clip.js';
 import { app, type HttpRequest, type InvocationContext } from '@azure/functions';
 import { sellerTierOf } from '../../../shared/verification.js';
 import { STORE_PERMISSIONS, type StorePermission } from '../../../shared/enums.js';
@@ -12,7 +13,7 @@ import { orderTotalMinor, soldForMinor } from '../../../shared/service-stores.js
 import { payoutsOf } from '../../../shared/payouts.js';
 import { dayKey as indiaDay, lastDays, viewsBetween } from '../../../shared/seller-data.js';
 import { orderLines } from '../../../shared/pieces.js';
-import { USERNAME_PROBLEMS, checkUsername, suggestUsername } from '../../../shared/handles.js';
+import { USERNAME_PROBLEMS, checkUsername, plainLetters, suggestUsername } from '../../../shared/handles.js';
 import { keepAddress, savingRename } from '../voices.js';
 import { personRef } from '../../../shared/parties.js';
 import { hasArrived, readyGated, supplierIdOf } from '../../../shared/services.js';
@@ -49,8 +50,7 @@ import { SHOP_ORDER_STATES, nextShopStatus, shopStatusOf, type ShopOrderState } 
 /** A slug that survives being in a URL, derived from the storefront name. */
 function slugify(value: string): string {
   return (
-    value
-      .toLowerCase()
+    plainLetters(value)
       .replace(/[^a-z0-9]+/g, '-')
       .replace(/^-+|-+$/g, '')
       .slice(0, 48) || 'storefront'
@@ -236,8 +236,8 @@ async function updateStorefront(request: HttpRequest, _context: InvocationContex
     // for now is always - a stable public URL is a separate promise to make.
     existing.storefrontSlug = slugify(name);
   }
-  if (body.bio !== undefined) existing.bio = (body.bio ?? '').trim().slice(0, 600);
-  if (body.dispatchRegion !== undefined) existing.dispatchRegion = String(body.dispatchRegion ?? '').trim().slice(0, 80);
+  if (body.bio !== undefined) existing.bio = clip((body.bio ?? '').trim(), 600);
+  if (body.dispatchRegion !== undefined) existing.dispatchRegion = clip(String(body.dispatchRegion ?? '').trim(), 80);
   if (body.photoUrl !== undefined) {
     const photo = await storefrontPhoto(body.photoUrl, existing.photoUrl ?? null, record.id);
     if (photo === undefined) return error(400, 'invalid_storefront', 'Upload the shop photo here; links to photos are not accepted.');
@@ -257,7 +257,7 @@ async function updateStorefront(request: HttpRequest, _context: InvocationContex
     // Six, short, deduplicated. A row of chips is scanned; twenty of them is a
     // wall, and a wall is skipped.
     existing.tags = [...new Set(body.tags.map((tag) => tag.trim()).filter(Boolean))]
-      .map((tag) => tag.slice(0, 24))
+      .map((tag) => clip(tag, 24))
       .slice(0, 6);
   }
   // Side lines come from a fixed list, never free text; one a tag already says is dropped.
@@ -269,7 +269,7 @@ async function updateStorefront(request: HttpRequest, _context: InvocationContex
     // The platform does not move this money and cannot verify an account
     // exists, but a UPI ID that cannot be real (no @, or a handle no UPI app
     // issues) would send every buyer's money nowhere, so that much is checked.
-    const trim = (value: string | undefined) => (value ?? '').trim().slice(0, 120) || null;
+    const trim = (value: string | undefined) => clip((value ?? '').trim(), 120) || null;
     const badUpi = upiProblem(body.payment?.upiId);
     if (badUpi) return error(400, 'invalid_upi', badUpi);
     // The QR is a picture like the shop's own: uploaded here, never a link.
@@ -284,7 +284,7 @@ async function updateStorefront(request: HttpRequest, _context: InvocationContex
           accountName: trim(body.payment.accountName),
           accountNumber: trim(body.payment.accountNumber),
           ifsc: trim(body.payment.ifsc),
-          instructions: (body.payment.instructions ?? '').trim().slice(0, 400) || null,
+          instructions: clip((body.payment.instructions ?? '').trim(), 400) || null,
         }
       : null;
     existing.payment = payment && Object.values(payment).some(Boolean) ? payment : null;

@@ -1,3 +1,4 @@
+import { clip } from '../../../shared/clip.js';
 import { soldForMinor } from '../../../shared/service-stores.js';
 import { randomUUID } from 'node:crypto';
 import { orderCostMinor } from '../profit-book.js';
@@ -425,7 +426,7 @@ export async function buildLot(
       body.routeSteps!.map((step) => ({ ...step, stageIcon: step.stageIcon as StageIcon | undefined })),
     );
     if (steps.length < 2) return refuse(400, 'invalid_route', 'A route needs at least two steps.');
-    route = { routeId: null, name: body.routeName?.trim().slice(0, 80) || 'Route', steps: withButtons(steps) };
+    route = { routeId: null, name: clip(body.routeName?.trim(), 80) || 'Route', steps: withButtons(steps) };
   }
 
   const now = new Date().toISOString();
@@ -1420,7 +1421,7 @@ async function setCheckpoint(request: HttpRequest, _context: InvocationContext) 
   /* The step as the buyer reads it, for a photo's caption and the notice. */
   const stepLabel = () => {
     // The name the tick is filed under on the timeline, so the photo's caption matches it.
-    const said = typeof body.label === 'string' ? body.label.trim().slice(0, RECEIVED_AS_MAX) : '';
+    const said = typeof body.label === 'string' ? clip(body.label.trim(), RECEIVED_AS_MAX) : '';
     if (checkpoint === 'china_received' && (said || order.receivedAs)) return said || order.receivedAs!;
     const filed = customId ? null : stepForCheckpoint(lot ? routeOf(lot).steps : preLotRouteOf(order).steps, checkpoint, order);
     // In words a person reads: the lot's country, or "international" before there is a lot.
@@ -1525,8 +1526,8 @@ async function setCheckpoint(request: HttpRequest, _context: InvocationContext) 
      shipment record below. */
   const handOver = on && !undoing && Boolean(button?.forward) && checkpoint !== 'dispatched'
     ? {
-        shipper: typeof body.courier === 'string' ? body.courier.trim().slice(0, 80) || undefined : undefined,
-        trackingId: typeof body.awb === 'string' ? body.awb.trim().slice(0, 80) || undefined : undefined,
+        shipper: typeof body.courier === 'string' ? clip(body.courier.trim(), 80) || undefined : undefined,
+        trackingId: typeof body.awb === 'string' ? clip(body.awb.trim(), 80) || undefined : undefined,
       }
     : {};
 
@@ -1569,8 +1570,8 @@ async function setCheckpoint(request: HttpRequest, _context: InvocationContext) 
    * written on the timeline too, so the buyer reads them where they read
    * everything else.
    */
-  const courier = typeof body.courier === 'string' ? body.courier.trim().slice(0, 80) : '';
-  const awb = typeof body.awb === 'string' ? body.awb.trim().slice(0, 80) : '';
+  const courier = typeof body.courier === 'string' ? clip(body.courier.trim(), 80) : '';
+  const awb = typeof body.awb === 'string' ? clip(body.awb.trim(), 80) : '';
   const withShipment = checkpoint === 'dispatched' && on && Boolean(courier || awb);
   // A payment the buyer says they sent is answered before anything ships:
   // dispatching over an unanswered claim let the buyer confirm receipt of an
@@ -1666,7 +1667,7 @@ async function setCheckpoint(request: HttpRequest, _context: InvocationContext) 
      yet: the same tick, only labelled. Undoing the tick drops the label. */
   let receivedNote: string | null = null;
   if (checkpoint === 'china_received') {
-    const label = typeof body.label === 'string' ? body.label.trim().slice(0, RECEIVED_AS_MAX) : '';
+    const label = typeof body.label === 'string' ? clip(body.label.trim(), RECEIVED_AS_MAX) : '';
     if (!on) order.receivedAs = null;
     else if (label) order.receivedAs = label;
     if (order.receivedAs) receivedNote = `${order.receivedAs}.`;
@@ -1791,8 +1792,8 @@ async function setCheckpoints(request: HttpRequest, context: InvocationContext) 
   if (ids.length === 0) return error(400, 'invalid_request', 'Pick at least one order.');
   if (ids.length > 100) return error(400, 'too_many', 'At most a hundred at a time.');
   const on = body.on !== false;
-  const courier = typeof body.courier === 'string' ? body.courier.trim().slice(0, 80) : '';
-  const awb = typeof body.awb === 'string' ? body.awb.trim().slice(0, 80) : '';
+  const courier = typeof body.courier === 'string' ? clip(body.courier.trim(), 80) : '';
+  const awb = typeof body.awb === 'string' ? clip(body.awb.trim(), 80) : '';
   if (body.together === true) return setBox(request, context, ids, { ...body, on, courier, awb });
 
   const one = { checkpoint: body.checkpoint, on: body.on, label: body.label, ...(courier ? { courier } : {}), ...(awb ? { awb } : {}) };

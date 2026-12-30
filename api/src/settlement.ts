@@ -1,3 +1,4 @@
+import { clip } from '../../shared/clip.js';
 import { StaleWriteError } from './data/concurrency.js';
 import { randomUUID } from 'node:crypto';
 import { creditStoreId } from '../../shared/billing.js';
@@ -142,7 +143,7 @@ async function settleOnce(repository: Repo, dispute: Dispute, offer: DisputeOffe
   const line = settlementLine(offer, held, shop);
   order.stageHistory = [...order.stageHistory, {
     stage: order.stage, enteredAt: now, recordedBy: 'system',
-    note: `🤝 Dispute settled. ${line || (offer.terms ?? '')}`.trim().slice(0, 400),
+    note: clip(`🤝 Dispute settled. ${line || (offer.terms ?? '')}`.trim(), 400),
   }];
   order.updatedAt = now;
   await repository.updateOrder(order);

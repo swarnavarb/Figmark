@@ -1,3 +1,4 @@
+import { clip } from '../../shared/clip.js';
 import { indiaDate } from '../../shared/india-time.js';
 import type { HabitKind } from '../../shared/habits.js';
 import { disputeDueSoon } from '../../shared/deadlines.js';
@@ -453,14 +454,14 @@ export async function reassignRound(
     await notify(repository, [to.id], {
       kind: 'dispute_assigned',
       title: `You have a dispute to decide (round ${n})`,
-      body: dispute.reason.slice(0, 140),
+      body: clip(dispute.reason, 140),
       link: `/dispute/${dispute.id}`,
     });
     // The two parties are talking to whoever holds the round: they need to know it changed hands.
     await notify(repository, [dispute.raisedBy, dispute.againstUserId], {
       kind: 'dispute_assigned',
       title: `${name} is now the community manager on your dispute`,
-      body: dispute.reason.slice(0, 140),
+      body: clip(dispute.reason, 140),
       link: `/dispute/${dispute.id}`,
     });
   };
@@ -714,7 +715,7 @@ export async function finalizeDecided(repository: Repo, dispute: Dispute): Promi
   await notify(repository, [dispute.raisedBy, dispute.againstUserId], {
     kind: 'dispute_settled',
     title: 'A dispute you are in is final',
-    body: `Decided in favour of ${await favouredName(repository, dispute, standing.favour)}. ${standing.decision.reasoning}`.slice(0, 200),
+    body: clip(`Decided in favour of ${await favouredName(repository, dispute, standing.favour)}. ${standing.decision.reasoning}`, 200),
     link: `/dispute/${dispute.id}`,
   });
   return sorted ?? saved;
@@ -769,7 +770,7 @@ async function assignRelease(
   return () => notify(repository, [to.id], {
     kind: 'dispute_assigned',
     title: 'The result is agreed - release the held payment',
-    body: dispute.reason.slice(0, 140),
+    body: clip(dispute.reason, 140),
     link: `/dispute/${dispute.id}`,
   });
 }
@@ -1187,7 +1188,7 @@ export async function applySanction(
   await notify(repository, [target.id], {
     kind: 'dispute_action',
     title: 'A community manager\'s decision was applied to your account',
-    body: sanction.message.slice(0, 160),
+    body: clip(sanction.message, 160),
     link: `/dispute/${dispute.id}`,
   });
 }

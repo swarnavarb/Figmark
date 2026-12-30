@@ -1,3 +1,4 @@
+import { clip } from '../../shared/clip.js';
 import { config, type FreeAiProvider } from './config.js';
 import { getRepository } from './data/index.js';
 import { quoted } from '../../shared/coach.js';
@@ -238,7 +239,7 @@ async function noteFailure(id: string, message: string): Promise<void> {
     await (await getRepository()).mutateSiteContent(FAILURES_ID, (current) => {
       const at = new Date().toISOString();
       const data = { ...((current?.data as Record<string, { at: string; message: string }> | undefined) ?? {}) };
-      data[id] = { at, message: message.replace(/\s+/g, ' ').slice(0, 240) };
+      data[id] = { at, message: clip(message.replace(/\s+/g, ' '), 240) };
       return { id: FAILURES_ID, data, updatedBy: null, createdAt: current?.createdAt ?? at, updatedAt: at, ttl: 7 * 86_400 };
     });
   } catch {

@@ -1,3 +1,4 @@
+import { clip } from '../../../shared/clip.js';
 import { randomUUID } from 'node:crypto';
 import { reviewTextProblem, cleanReviewText } from '../../../shared/review-text.js';
 import { app, type HttpRequest, type InvocationContext } from '@azure/functions';
@@ -300,7 +301,7 @@ async function buildView(repository: Repo, dna: ProductDna, viewerId: string | n
   const postCards: DnaPostCard[] = posts.sort((a, b) => b.createdAt.localeCompare(a.createdAt)).map((post) => ({
     channelId: post.channelId,
     id: post.id,
-    body: post.body.length > 220 ? `${post.body.slice(0, 217).trimEnd()}…` : post.body,
+    body: post.body.length > 220 ? `${clip(post.body, 217).trimEnd()}…` : post.body,
     photoUrl: post.photoUrl ?? post.photoUrls?.[0] ?? null,
     authorName: post.authorName,
     createdAt: post.createdAt,
@@ -405,7 +406,7 @@ async function buildView(repository: Repo, dna: ProductDna, viewerId: string | n
         yourLinks.push({ kind: 'listing', id: item.listing.id, partition: item.listing.sellerId, title: item.title, piece: item.piece });
       }
     }
-    for (const post of posts) if (post.authorId === viewerId) yourLinks.push({ kind: 'post', id: post.id, partition: post.channelId, title: post.body.slice(0, 60) || 'Your post' });
+    for (const post of posts) if (post.authorId === viewerId) yourLinks.push({ kind: 'post', id: post.id, partition: post.channelId, title: clip(post.body, 60) || 'Your post' });
     for (const want of wants) if (want.buyerId === viewerId) yourLinks.push({ kind: 'want', id: want.id, partition: want.buyerId, title: want.title });
   }
 
@@ -531,7 +532,7 @@ async function wantIt(request: HttpRequest, _context: InvocationContext) {
   const made = await createWant(repository, user, {
     // One hunt after the ones before it: both halves of a double tap name the same one.
     id: stableId('wnt', dna.id, user.id, String(before.length), last),
-    title: dna.name.slice(0, 90),
+    title: clip(dna.name, 90),
     details: '',
     category: dna.category,
     budgetMinor: body.budgetMinor ?? null,
@@ -683,7 +684,7 @@ async function writeReview(request: HttpRequest, _context: InvocationContext) {
     authorName: author?.displayName ?? user.displayName,
     authorHandle: author?.username ?? null,
     rating,
-    body: text.slice(0, 800),
+    body: clip(text, 800),
     ...(photoUrls.length ? { photoUrls } : {}),
     ...(existing?.postId ? { postId: existing.postId } : {}),
     createdAt: existing?.createdAt ?? now,
@@ -933,7 +934,7 @@ async function thingsOf(repository: Repo, dna: ProductDna, byId: Map<string, Lis
       const post = posts.get(entry);
       if (!post) continue;
       things.push({
-        ...base, title: post.body.slice(0, 80) || 'A post', photoUrl: post.photoUrl ?? post.photoUrls?.[0] ?? null,
+        ...base, title: clip(post.body, 80) || 'A post', photoUrl: post.photoUrl ?? post.photoUrls?.[0] ?? null,
         photoBox: null, who: post.authorName ?? null, priceMinor: null, currency: 'INR', onSale: false,
       });
     } else {
@@ -999,7 +1000,7 @@ async function split(request: HttpRequest, _context: InvocationContext) {
     return error(400, 'other_line', 'One is listed as originals and the other as copies: they stay apart.');
   }
   const catalogue = await everyListing(repository);
-  const name = typeof body.name === 'string' ? body.name.slice(0, 90) : null;
+  const name = typeof body.name === 'string' ? clip(body.name, 90) : null;
   const done = await splitDna(repository, from, refs, into, name, catalogue);
   if (typeof done === 'string') return error(400, 'invalid_split', done);
   for (const ref of refs) if (ref.kind === 'listing') await settleDnaReport(repository, ref.id, ref.piece ?? null, 'staff', 'staff');

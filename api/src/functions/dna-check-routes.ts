@@ -1,3 +1,4 @@
+import { clip } from '../../../shared/clip.js';
 import { app, type HttpRequest, type HttpResponseInit, type InvocationContext } from '@azure/functions';
 import {
   DNA_REPORT_PREFIX, DNA_YES_SETTLES, dnaReportDocId, dnaReportOf, productWords, wordLikeness,
@@ -135,7 +136,7 @@ async function weigh(
     'looks-same': 'the photos look like the same product', 'same-name': 'it has the very same name' }[why];
   await notifyOperators(repository, {
     title: 'Product DNA: a shop said "not this product" - worth a look',
-    body: `“${listing.title.slice(0, 60)}” left “${from.name.slice(0, 60)}”${to ? ` for “${to.name.slice(0, 60)}”` : ' for a product of its own'}, but ${said}.`,
+    body: `“${clip(listing.title, 60)}” left “${clip(from.name, 60)}”${to ? ` for “${clip(to.name, 60)}”` : ' for a product of its own'}, but ${said}.`,
     kind: 'dna',
     link: 'dna',
   }).catch(() => undefined);
@@ -286,13 +287,13 @@ async function vote(request: HttpRequest, _context: InvocationContext) {
   if (opened && report) {
     await notify(repository, [listing.sellerId], {
       kind: 'dna_report',
-      title: `Buyers noticed “${listing.title.slice(0, 50)}” may not match its Product DNA`,
-      body: `It is on “${dna.name.slice(0, 50)}”. Please check it, and correct it if it is not matching - it takes one tap.`,
+      title: `Buyers noticed “${clip(listing.title, 50)}” may not match its Product DNA`,
+      body: `It is on “${clip(dna.name, 50)}”. Please check it, and correct it if it is not matching - it takes one tap.`,
       link: `/listing/${encodeURIComponent(listing.id)}?dna=check`,
     }).catch(() => undefined);
     await notifyOperators(repository, {
       title: 'Product DNA: a listing may be on the wrong product',
-      body: `“${listing.title.slice(0, 60)}” on “${dna.name.slice(0, 60)}”. Fix it from the product page, or in the console's Product DNA queue.`,
+      body: `“${clip(listing.title, 60)}” on “${clip(dna.name, 60)}”. Fix it from the product page, or in the console's Product DNA queue.`,
       kind: 'dna',
       link: 'dna',
     }).catch(() => undefined);
@@ -432,7 +433,7 @@ async function photoDnaDecide(request: HttpRequest, _context: InvocationContext)
   const blobName = url && url.length <= 500 ? await ownPhotoName(url) : null;
   if (!blobName) return error(400, 'invalid_photo', 'Send the address of a photo stored on Figmark.');
   const current = await photoDnaRecord(repository, blobName);
-  const why = typeof body.why === 'string' && body.why.trim() ? body.why.trim().slice(0, 200)
+  const why = typeof body.why === 'string' && body.why.trim() ? clip(body.why.trim(), 200)
     : body.state === 'removed' ? 'Deleted by staff' : 'Staff said it shows products';
   const saved = await savePhotoDna(repository, {
     blobName, url, state: body.state, why,

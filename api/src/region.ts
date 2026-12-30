@@ -1,3 +1,4 @@
+import { clip } from '../../shared/clip.js';
 import { config } from './config.js';
 import { askOutside } from './outside.js';
 
@@ -36,7 +37,7 @@ export function regionFrom(answer: {
   const tail = answer.country_code === 'IN'
     ? answer.region_code?.trim() || answer.region?.trim()
     : answer.country_name?.trim();
-  return (tail ? `${city}, ${tail}` : city).slice(0, 60);
+  return clip(tail ? `${city}, ${tail}` : city, 60);
 }
 
 /**

@@ -1,3 +1,4 @@
+import { clip } from '../../shared/clip.js';
 import { randomUUID } from 'node:crypto';
 import type { HabitKind } from '../../shared/habits.js';
 import type { getRepository } from './data/index.js';
@@ -63,8 +64,8 @@ export async function addOpsAlert(
   try {
     const at = now.toISOString();
     const alert: OpsAlert = {
-      id: `opsa_${randomUUID()}`, kind: draft.kind ?? 'other', title: draft.title.slice(0, 200),
-      body: draft.body.slice(0, 600), link: draft.link, ...(draft.habit ? { habit: true } : {}), ...(draft.habitKind ? { habitKind: draft.habitKind } : {}), at, readBy: [],
+      id: `opsa_${randomUUID()}`, kind: draft.kind ?? 'other', title: clip(draft.title, 200),
+      body: clip(draft.body, 600), link: draft.link, ...(draft.habit ? { habit: true } : {}), ...(draft.habitKind ? { habitKind: draft.habitKind } : {}), at, readBy: [],
     };
     await repository.mutateSiteContent(INBOX_ID, (current) => {
       const items = (current?.data as { items?: OpsAlert[] } | undefined)?.items ?? [];
@@ -122,7 +123,7 @@ async function changeSent(repository: Repo, change: (items: WarningSent[]) => Wa
 /** Keep a warning just sent, and count it for the day. Never throws. */
 export async function noteWarningSent(repository: Repo, userId: string, notice: { title: string; body: string }, now = new Date()): Promise<void> {
   try {
-    const row: WarningSent = { id: `warn_${randomUUID()}`, userId, title: notice.title, body: notice.body.slice(0, 600), at: now.toISOString() };
+    const row: WarningSent = { id: `warn_${randomUUID()}`, userId, title: notice.title, body: clip(notice.body, 600), at: now.toISOString() };
     await changeSent(repository, (items) => [row, ...items].slice(0, KEEP));
   } catch {
     // The person has it either way; only the console's list is short of one.

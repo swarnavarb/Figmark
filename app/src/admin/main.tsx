@@ -1,5 +1,5 @@
 import { HAS_KEYBOARD } from '../keyboard';
-import { StrictMode, Suspense, lazy, useCallback, useEffect, useRef, useState, type FormEvent } from 'react';
+import { StrictMode, Suspense, useCallback, useEffect, useRef, useState, type FormEvent } from 'react';
 import { createRoot } from 'react-dom/client';
 import type { AuthUser, HealthResponse } from '@shared/contracts';
 import type { OpsOverview, OverviewQueues } from '@shared/overview';
@@ -14,31 +14,32 @@ import { SkelRows } from '../components/PageSkeletons';
 import '../styles.css';
 import '../styles/admin.css';
 import { watchMotion } from '../motion';
+import { onDemand } from '../onDemand';
 
 /** Each section is its own download, fetched when it is opened. */
-const UsersView = lazy(() => import('./UsersView').then((module) => ({ default: module.UsersView })));
-const DisputesView = lazy(() => import('./DisputesView').then((module) => ({ default: module.DisputesView })));
-const ApprovalsView = lazy(() => import('./ApprovalsView').then((module) => ({ default: module.ApprovalsView })));
-const PaymentsView = lazy(() => import('./PaymentsView').then((module) => ({ default: module.PaymentsView })));
-const AuditView = lazy(() => import('./AuditView').then((module) => ({ default: module.AuditView })));
-const LearnView = lazy(() => import('./LearnView').then((module) => ({ default: module.LearnView })));
-const CoachView = lazy(() => import('./CoachView').then((module) => ({ default: module.CoachView })));
-const ReportsView = lazy(() => import('./ReportsView').then((module) => ({ default: module.ReportsView })));
-const DnaReportsView = lazy(() => import('./DnaReportsView').then((module) => ({ default: module.DnaReportsView })));
-const PhotoDnaView = lazy(() => import('./PhotoDnaView').then((module) => ({ default: module.PhotoDnaView })));
-const PhotoLearningView = lazy(() => import('./PhotoLearningView').then((module) => ({ default: module.PhotoLearningView })));
-const SettingsView = lazy(() => import('./SettingsView').then((module) => ({ default: module.SettingsView })));
-const WarningsView = lazy(() => import('./WarningsView').then((module) => ({ default: module.WarningsView })));
-const PricingView = lazy(() => import('./PricingView').then((module) => ({ default: module.PricingView })));
-const CancelsAdminView = lazy(() => import('./ProAdminView').then((module) => ({ default: module.CancelsAdminView })));
-const FeesAdminView = lazy(() => import('./ProAdminView').then((module) => ({ default: module.FeesAdminView })));
-const ProAdminView = lazy(() => import('./ProAdminView').then((module) => ({ default: module.ProAdminView })));
-const StoresView = lazy(() => import('./StoresView').then((module) => ({ default: module.StoresView })));
-const PlacesView = lazy(() => import('./PlacesView').then((module) => ({ default: module.PlacesView })));
-const DevicesView = lazy(() => import('./DevicesView').then((module) => ({ default: module.DevicesView })));
-const PhotosView = lazy(() => import('./PhotosView').then((module) => ({ default: module.PhotosView })));
-const RoutesView = lazy(() => import('./RoutesView').then((module) => ({ default: module.RoutesView })));
-const ChallengeView = lazy(() => import('./ChallengeView').then((module) => ({ default: module.ChallengeView })));
+const UsersView = onDemand(() => import('./UsersView').then((module) => module.UsersView), 'part');
+const DisputesView = onDemand(() => import('./DisputesView').then((module) => module.DisputesView), 'part');
+const ApprovalsView = onDemand(() => import('./ApprovalsView').then((module) => module.ApprovalsView), 'part');
+const PaymentsView = onDemand(() => import('./PaymentsView').then((module) => module.PaymentsView), 'part');
+const AuditView = onDemand(() => import('./AuditView').then((module) => module.AuditView), 'part');
+const LearnView = onDemand(() => import('./LearnView').then((module) => module.LearnView), 'part');
+const CoachView = onDemand(() => import('./CoachView').then((module) => module.CoachView), 'part');
+const ReportsView = onDemand(() => import('./ReportsView').then((module) => module.ReportsView), 'part');
+const DnaReportsView = onDemand(() => import('./DnaReportsView').then((module) => module.DnaReportsView), 'part');
+const PhotoDnaView = onDemand(() => import('./PhotoDnaView').then((module) => module.PhotoDnaView), 'part');
+const PhotoLearningView = onDemand(() => import('./PhotoLearningView').then((module) => module.PhotoLearningView), 'part');
+const SettingsView = onDemand(() => import('./SettingsView').then((module) => module.SettingsView), 'part');
+const WarningsView = onDemand(() => import('./WarningsView').then((module) => module.WarningsView), 'part');
+const PricingView = onDemand(() => import('./PricingView').then((module) => module.PricingView), 'part');
+const CancelsAdminView = onDemand(() => import('./ProAdminView').then((module) => module.CancelsAdminView), 'part');
+const FeesAdminView = onDemand(() => import('./ProAdminView').then((module) => module.FeesAdminView), 'part');
+const ProAdminView = onDemand(() => import('./ProAdminView').then((module) => module.ProAdminView), 'part');
+const StoresView = onDemand(() => import('./StoresView').then((module) => module.StoresView), 'part');
+const PlacesView = onDemand(() => import('./PlacesView').then((module) => module.PlacesView), 'part');
+const DevicesView = onDemand(() => import('./DevicesView').then((module) => module.DevicesView), 'part');
+const PhotosView = onDemand(() => import('./PhotosView').then((module) => module.PhotosView), 'part');
+const RoutesView = onDemand(() => import('./RoutesView').then((module) => module.RoutesView), 'part');
+const ChallengeView = onDemand(() => import('./ChallengeView').then((module) => module.ChallengeView), 'part');
 
 /**
  * The operations console.

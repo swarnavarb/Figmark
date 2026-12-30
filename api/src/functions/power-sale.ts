@@ -1,3 +1,4 @@
+import { clip } from '../../../shared/clip.js';
 import { randomUUID } from 'node:crypto';
 import type { Listing, Post, PowerSale, PowerSaleItem, User } from '../../../shared/models.js';
 import { listingsAt } from '../data/batch.js';
@@ -357,7 +358,7 @@ export async function advancePowerSale(
     await notify(repository, followers, {
       kind: 'sale_opened',
       title: `${shop.sellerProfile.storefrontName} has started a sale`,
-      body: sale.openingBody.slice(0, 140),
+      body: clip(sale.openingBody, 140),
       link: `/social/c/${encodeURIComponent(sale.sellerId)}`,
     }, { ...heldUntil(showAt, now), key: ids.opened(sale) });
   }

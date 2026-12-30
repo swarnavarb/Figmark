@@ -1,4 +1,4 @@
-import { Suspense, lazy, useCallback, useEffect, useState } from 'react';
+import { Suspense, useCallback, useEffect, useState } from 'react';
 import { countryFlag } from '@shared/countries';
 import { lotIsDone } from '@shared/fulfilment';
 import type { Lot } from '@shared/models';
@@ -9,8 +9,9 @@ import { LotName, lotLabel } from './LotName';
 import { NewLotButton } from './NewLotButton';
 import { SkelRows } from './PageSkeletons';
 import { ErrorNotice, LoadFailed, Modal } from './ui';
+import { onDemand } from '../onDemand';
 
-const NewLotForm = lazy(() => import('../pages/LotsPage').then((module) => ({ default: module.NewLotForm })));
+const NewLotForm = onDemand(() => import('../pages/LotsPage').then((module) => module.NewLotForm), 'part');
 
 /** What filing needs of an order: which one, what it is called, and the listing it sold from. */
 export interface FileRow { id: string; itemName: string; listingId: string }

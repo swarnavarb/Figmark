@@ -1,3 +1,4 @@
+import { clip } from '../../shared/clip.js';
 import { soldForMinor } from '../../shared/service-stores.js';
 import type { Listing, Order, Post, User } from '../../shared/models.js';
 import type { ListingDraft } from '../../shared/templates.js';
@@ -564,7 +565,7 @@ async function moreFeeds(input: FeedInput, people: { nameOf: (id: string) => str
         const answer = comments.find((comment) => comment.replyToId === question.id && team.has(comment.authorId));
         if (answer) waits.push((Date.parse(answer.createdAt) - Date.parse(question.createdAt)) / 3_600_000);
         else if (question.createdAt >= monthAgo) {
-          open.push({ listingId: listing.id, title: listing.title, author: question.authorName, body: question.body.slice(0, 140), at: question.createdAt });
+          open.push({ listingId: listing.id, title: listing.title, author: question.authorName, body: clip(question.body, 140), at: question.createdAt });
         }
       }
     }
@@ -698,7 +699,7 @@ async function waitingChats(input: FeedInput): Promise<CoachSignals['messages']>
     const run = list.slice(start);
     const text = last.body.trim() || (last.photos?.length ? 'Sent a photo' : last.deal ? 'Sent a deal' : last.item ? `About ${last.item.title}` : '');
     waiting.push({
-      handle: them.handle, name: them.displayName, last: text.slice(0, 140),
+      handle: them.handle, name: them.displayName, last: clip(text, 140),
       since: run[0]!.createdAt, count: run.length, unread: run.some((message) => !message.readAt),
     });
   }

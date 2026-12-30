@@ -1,3 +1,4 @@
+import { clip } from '../../../shared/clip.js';
 import { createPublicKey, verify, type JsonWebKey, type KeyObject } from 'node:crypto';
 import { config } from '../config.js';
 import { AuthError } from './errors.js';
@@ -98,7 +99,7 @@ export async function verifyGoogleToken(credential: unknown): Promise<GoogleIden
   return {
     sub: claims.sub,
     email,
-    name: String(claims.name ?? '').trim().slice(0, 80),
+    name: clip(String(claims.name ?? '').trim(), 80),
     issuedAt: typeof claims.iat === 'number' ? claims.iat * 1000 : 0,
     ownsMailbox: email.endsWith('@gmail.com') || (typeof claims.hd === 'string' && claims.hd !== ''),
   };

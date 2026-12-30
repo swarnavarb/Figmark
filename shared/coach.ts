@@ -1,3 +1,4 @@
+import { clip } from './clip.js';
 import { applyLearning } from './coach-learn.js';
 import { wholeRupees as rupees } from './money.js';
 
@@ -1915,13 +1916,12 @@ const TOPICS = /\b(what can you (do|help)|what do you know|topics|help with|list
  * none of it may be able to speak to the model (prompt injection).
  */
 export function quoted(text: string | null | undefined, max = 80): string {
-  return String(text ?? '')
+  return clip(String(text ?? '')
     .normalize('NFKC')
     .replace(/[\u0000-\u001f\u007f-\u009f\u200b-\u200f\u2028-\u202e\u2060-\u206f\ufeff]/g, ' ')
     .replace(/["'`\u2018\u2019\u201c\u201d\[\]{}<>#*|\\]/g, '')
     .replace(/\s+/g, ' ')
-    .trim()
-    .slice(0, max);
+    .trim(), max);
 }
 
 export function coachBrief(signals: CoachSignals, plan: CoachPlan): string {

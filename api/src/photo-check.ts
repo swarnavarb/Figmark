@@ -1,3 +1,4 @@
+import { clip } from '../../shared/clip.js';
 import { AiUnavailable, countItems, freeAiStatus } from './free-ai.js';
 import { fingerprintPixels, likeness } from './image-hash.js';
 import { appendToLog, readLog, withinBudget } from './site-log.js';
@@ -260,7 +261,7 @@ async function hashOf(repository: Repo, blob: string, raw: Raw | null): Promise<
 export async function logCase(repository: Repo, lesson: Omit<PhotoCase, 'id' | 'at' | 'hash'>, raw: Raw | null): Promise<void> {
   const at = new Date();
   const hash = await hashOf(repository, lesson.blob, raw);
-  const entry: PhotoCase = { id: lesson.listingId, at: at.toISOString(), ...lesson, title: lesson.title.slice(0, 160), hash };
+  const entry: PhotoCase = { id: lesson.listingId, at: at.toISOString(), ...lesson, title: clip(lesson.title, 160), hash };
   await appendToLog(repository, CASES_PREFIX + day(at), 'cases', [entry], 'photo-check', CASES_TTL);
   if (lesson.outcome === 'review') return;
   // Already known from memory: nothing new.

@@ -1,3 +1,4 @@
+import { clip } from './clip.js';
 import { soldForMinor } from './service-stores.js';
 
 /**
@@ -63,7 +64,7 @@ export const INDIAN_STATES = [
 export type AddressInput = Partial<Pick<ShippingAddress,
   'label' | 'name' | 'phone' | 'altPhone' | 'line1' | 'line2' | 'locality' | 'city' | 'state' | 'pincode' | 'isDefault'>>;
 
-const text = (value: unknown, max: number) => (typeof value === 'string' ? value.replace(/\s+/g, ' ').trim().slice(0, max) : '');
+const text = (value: unknown, max: number) => (typeof value === 'string' ? clip(value.replace(/\s+/g, ' ').trim(), max) : '');
 
 /** Digits only, keeping a leading +, at most 15 digits. */
 export function cleanPhone(value: unknown): string {

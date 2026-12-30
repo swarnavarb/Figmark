@@ -1,3 +1,4 @@
+import { clip } from '../../../shared/clip.js';
 import { randomUUID } from 'node:crypto';
 import { app, type HttpRequest, type InvocationContext } from '@azure/functions';
 import {
@@ -130,10 +131,10 @@ async function create(request: HttpRequest, _context: InvocationContext) {
     targetId: input.targetId,
     parentId: input.parentId,
     authorId: target.authorId,
-    excerpt: target.body.slice(0, 600),
+    excerpt: clip(target.body, 600),
     reporterId: user.id,
     reporterName: user.displayName ?? 'Member',
-    reason: reason.slice(0, REASON_MAX),
+    reason: clip(reason, REASON_MAX),
     status: 'open',
     createdAt: new Date().toISOString(),
     resolvedAt: null,
@@ -207,7 +208,7 @@ async function correctCase(request: HttpRequest, _context: InvocationContext) {
   const input = await body<{ items?: unknown; note?: unknown }>(request);
   const items = Math.round(Number(input?.items));
   if (!Number.isFinite(items) || items < 1 || items > 500) return error(400, 'invalid_items', 'Say how many items the photo shows.');
-  const note = typeof input?.note === 'string' && input.note.trim() ? input.note.trim().slice(0, 500) : null;
+  const note = typeof input?.note === 'string' && input.note.trim() ? clip(input.note.trim(), 500) : null;
   return settle(request.params.listingId ?? '', items, 'corrected', user, note);
 }
 
@@ -265,7 +266,7 @@ async function settle(listingId: string, items: number, verdict: 'fine' | 'corre
         // Accepted on its own, so never a Photo check: one is written, decided, so the seller's record counts it.
         : [...current, {
           id: filedId, kind: 'dispute' as const, targetType: 'listing' as const, targetId: listing.id,
-          parentId: listing.sellerId, authorId: listing.sellerId, excerpt: listing.title.slice(0, 600),
+          parentId: listing.sellerId, authorId: listing.sellerId, excerpt: clip(listing.title, 600),
           reporterId: 'figmark', reporterName: 'Photo scan', createdAt: now,
           reason: `Corrected by an operator: the photo shows ${items} items, not 1.`, ...resolved,
         }]));
@@ -314,7 +315,7 @@ async function requestFix(request: HttpRequest, _context: InvocationContext) {
   }
 
   const kind = input.kind === 'details' ? 'details' : 'items';
-  const note = typeof input.note === 'string' ? input.note.trim().slice(0, 600) : '';
+  const note = typeof input.note === 'string' ? clip(input.note.trim(), 600) : '';
   if (note.length < 5) return error(400, 'invalid_note', 'Tell the seller what to fix, in a sentence.');
   if (fixOpen(listing)) return error(409, 'already_open', 'This listing is already waiting on a fix.');
   const pause = input.pause === true && (listing.status === 'active' || listing.status === 'sold_out');
@@ -383,7 +384,7 @@ async function resolve(request: HttpRequest, _context: InvocationContext) {
   }
 
   const now = new Date().toISOString();
-  const note = input.note?.trim().slice(0, 500) || null;
+  const note = clip(input.note?.trim(), 500) || null;
   const settle = (current: ContentReport[]) => current.map((entry) => {
     const same = entry.status === 'open' && entry.targetType === report.targetType && entry.targetId === report.targetId;
     // A removal answers every open report on the item; any other decision

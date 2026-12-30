@@ -1,3 +1,5 @@
+import { GONE } from '../../../shared/parties.js';
+import { clip } from '../../../shared/clip.js';
 import { indiaDate } from '../../../shared/india-time.js';
 import { app, type HttpRequest, type InvocationContext } from '@azure/functions';
 import type { Message, User } from '../../../shared/models.js';
@@ -108,7 +110,7 @@ async function warningItems(
           id: `behaviour:${user.id}`,
           urgency: 'today',
           title: appeal.managerId ? `${user.displayName}'s appeal is overdue with ${appeal.managerName ?? 'its manager'}` : `${user.displayName} raised an appeal`,
-          what: `They appealed: “${appeal.text.slice(0, 200)}”${worst ? ` They have ${label}: ${worst.count} (limit ${worst.limit}).` : ''}`
+          what: `They appealed: “${clip(appeal.text, 200)}”${worst ? ` They have ${label}: ${worst.count} (limit ${worst.limit}).` : ''}`
             + (appeal.managerId ? ' They paid for it and the community manager has not decided in time.' : ''),
           todo: 'Open their account, check both sides of what happened, then decide - handing back their buying and selling if they were right.',
           link: `users/${user.id}`,
@@ -445,7 +447,7 @@ async function warnings(request: HttpRequest, context: InvocationContext) {
     repository.listUsersByIds([...new Set(latest.map((row) => row.userId))]),
   ]);
   const names = new Map(people.map((person) => [person.id, person.displayName]));
-  return json(200, { waiting, sent: latest.map((row) => ({ ...row, name: names.get(row.userId) ?? 'Deleted account' })) });
+  return json(200, { waiting, sent: latest.map((row) => ({ ...row, name: names.get(row.userId) ?? GONE })) });
 }
 
 /** POST /api/ops/inbox/done - { id }: a habit alert looked into, with nothing to decide. A crossed limit still needs its decision. */
@@ -520,11 +522,11 @@ async function history(request: HttpRequest, _context: InvocationContext) {
   }
   for (const listing of listings) events.push({ at: listing.createdAt, kind: 'listed', text: `Listed “${listing.title}” (${statusWords(listing.status)})` });
   for (const review of reviews) {
-    events.push({ at: review.createdAt, kind: 'review', text: `Got a ${review.rating}-star review${review.body ? `: “${review.body.slice(0, 120)}”` : ''}`, tone: review.rating <= 2 ? 'bad' : review.rating >= 4 ? 'good' : undefined });
+    events.push({ at: review.createdAt, kind: 'review', text: `Got a ${review.rating}-star review${review.body ? `: “${clip(review.body, 120)}”` : ''}`, tone: review.rating <= 2 ? 'bad' : review.rating >= 4 ? 'good' : undefined });
   }
   for (const dispute of disputes) {
     const raised = dispute.raisedBy === id;
-    events.push({ at: dispute.createdAt, kind: 'dispute', text: `${raised ? 'Opened a dispute' : 'Had a dispute opened against them'}: ${dispute.reason.slice(0, 120)} (${statusWords(dispute.status)})`, tone: raised ? undefined : 'bad' });
+    events.push({ at: dispute.createdAt, kind: 'dispute', text: `${raised ? 'Opened a dispute' : 'Had a dispute opened against them'}: ${clip(dispute.reason, 120)} (${statusWords(dispute.status)})`, tone: raised ? undefined : 'bad' });
   }
   // One taken back or made less is not another warning.
   const isLifted = (notice: { title: string }) => /^warning (cleared|reduced)/i.test(notice.title);
@@ -588,7 +590,7 @@ async function chats(request: HttpRequest, _context: InvocationContext) {
   return json(200, { threads: [...threads.values()] });
 }
 
-const preview = (message: Message) => message.body?.trim() ? message.body.slice(0, 140)
+const preview = (message: Message) => message.body?.trim() ? clip(message.body, 140)
   : message.photos?.length ? '📷 Photo' : message.deal ? 'A deal card' : '…';
 
 /** GET /api/ops/users/{id}/chats/{thread} - one conversation, oldest first. Recorded in the audit trail. */

@@ -114,6 +114,13 @@ export const USERNAME_PROBLEMS: Record<UsernameProblem, string> = {
   reserved: 'That username is reserved, or could be mistaken for Figmark or its staff.',
 };
 
+/** Letters that are not a plain one with a mark on it, as people write them without. */
+const SPELT: Record<string, string> = { ß: 'ss', æ: 'ae', œ: 'oe', ø: 'o', đ: 'd', ð: 'd', ł: 'l', þ: 'th', ı: 'i' };
+
+/** Lowercase, with accents taken off rather than the letters under them: "José Ñandú" is "jose nandu". */
+export const plainLetters = (text: string): string => text.toLowerCase().normalize('NFKD').replace(/\p{M}+/gu, '')
+  .replace(/[ßæœøđðłþı]/g, (letter) => SPELT[letter]!);
+
 /**
  * Turn a display name into a username worth suggesting.
  *
@@ -121,8 +128,7 @@ export const USERNAME_PROBLEMS: Record<UsernameProblem, string> = {
  * a handle someone did not choose is one they will want to change immediately.
  */
 export function suggestUsername(from: string): string {
-  const base = from
-    .toLowerCase()
+  const base = plainLetters(from)
     .replace(/[^a-z0-9]+/g, '_')
     .replace(/^_+|_+$/g, '')
     .slice(0, 24);

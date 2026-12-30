@@ -1,3 +1,4 @@
+import { clip } from '../../shared/clip.js';
 import type { Post } from '../../shared/models.js';
 import { isShareCaption } from '../../shared/share-captions.js';
 import type { getRepository } from './data/index.js';
@@ -108,7 +109,7 @@ export async function noteScan(
   if (current && current.state !== 'doubt') return current;
   const state: PhotoDnaState = verdict === 'no' ? 'none' : 'doubt';
   if (current?.state === state) return current;
-  return savePhotoDna(repository, { blobName, url, state, why, about: about.slice(0, 300), by, decidedBy: null });
+  return savePhotoDna(repository, { blobName, url, state, why, about: clip(about, 300), by, decidedBy: null });
 }
 
 export async function listPhotoDna(repository: Repository): Promise<PhotoDnaRecord[]> {

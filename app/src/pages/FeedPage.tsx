@@ -6,7 +6,7 @@ import { ShippingChip, WholesaleChip } from '../components/OfferChips';
 import { wholesaleHint } from '@shared/offers';
 import { useNow } from '../clock';
 import {
-  Fragment, Suspense, lazy, memo, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState,
+  Fragment, Suspense, memo, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState,
   type CSSProperties, type MouseEvent, type PointerEvent, type ReactNode,
 } from 'react';
 import zoneSprite from '../assets/zones.webp';
@@ -55,13 +55,14 @@ import { MAX_THINGS, mergeThings, overlayScan, type FoundThing } from '../photoT
 import { readingOrder } from '@shared/photo-things';
 import '../styles/FeedPage.css';
 import { Select } from '../components/Select';
+import { onDemand } from '../onDemand';
 
 /* Not on the first screen, or only for a search by photo: fetched when shown. */
-const ShopStrip = lazy(() => import('../components/ShopCards').then((module) => ({ default: module.ShopStrip })));
-const ShopsForYou = lazy(() => import('../components/ShopCards').then((module) => ({ default: module.ShopsForYou })));
-const PhotoFocus = lazy(() => import('../components/PhotoFocus').then((module) => ({ default: module.PhotoFocus })));
-const PhotoSuggestions = lazy(() => import('../components/PhotoFocus').then((module) => ({ default: module.PhotoSuggestions })));
-const AiScan = lazy(() => import('../components/AiScan').then((module) => ({ default: module.AiScan })));
+const ShopStrip = onDemand(() => import('../components/ShopCards').then((module) => module.ShopStrip), 'quiet');
+const ShopsForYou = onDemand(() => import('../components/ShopCards').then((module) => module.ShopsForYou), 'quiet');
+const PhotoFocus = onDemand(() => import('../components/PhotoFocus').then((module) => module.PhotoFocus), 'part');
+const PhotoSuggestions = onDemand(() => import('../components/PhotoFocus').then((module) => module.PhotoSuggestions), 'quiet');
+const AiScan = onDemand(() => import('../components/AiScan').then((module) => module.AiScan), 'part');
 
 /**
  * The catalogue as the URL describes it, and the ways to change it.

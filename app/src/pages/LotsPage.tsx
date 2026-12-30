@@ -1,3 +1,4 @@
+import { clip } from '@shared/clip';
 import { csvCell } from '../csv';
 import { LotCostCard } from '../components/LotCosts';
 import { haptic } from '../haptics';
@@ -2359,6 +2360,6 @@ function shortStatus(text: string): string {
   if (said.length <= 18) return said;
   const flag = /[\u{1F1E6}-\u{1F1FF}]{2}/u.exec(said)?.[0];
   const head = said.split(/:\s|\s(?:from|at|to|in|into|for|with|by|via|on)\s/i)[0]!.trim();
-  const cut = head.length > 18 ? `${head.slice(0, 17).trimEnd()}…` : head;
+  const cut = head.length > 18 ? `${clip(head, 17).trimEnd()}…` : head;
   return flag && !cut.includes(flag) ? `${cut} ${flag}` : cut;
 }

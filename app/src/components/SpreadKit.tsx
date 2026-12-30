@@ -1,4 +1,5 @@
-import { Suspense, lazy, useEffect, useState } from 'react';
+import { clip } from '@shared/clip';
+import { Suspense, useEffect, useState } from 'react';
 import { Link } from 'react-router-dom';
 import { driveTag, TIMING_LABELS, type ReferralTiming, type ReferralView } from '@shared/referral';
 import { ApiRequestError, api, type NewPost, type PostCard, type ShopDrive } from '../api';
@@ -8,6 +9,7 @@ import { useSession } from '../session';
 import { Icon } from './Icon';
 import { useShareSheet, type ShareSpec } from './ShareKit';
 import '../styles/SpreadKit.css';
+import { onDemand } from '../onDemand';
 
 /*
  * Spread the word, wherever it shows: the post itself, a banner on the shop's
@@ -18,7 +20,7 @@ import '../styles/SpreadKit.css';
  * a new account made through it counts for them (see shared/referral.ts).
  */
 
-const PostStudio = lazy(() => import('./PostStudio').then((module) => ({ default: module.PostStudio })));
+const PostStudio = onDemand(() => import('./PostStudio').then((module) => module.PostStudio), 'box');
 
 /** "2d 4h", "3h 12m", "8m": what is left until a moment, ticking each minute. */
 function useCountdown(iso: string): string {
@@ -71,7 +73,7 @@ export function driveShareSpec(referral: ReferralView, channelId: string, postId
       headline: referral.target.kind === 'drop' ? 'Live drop - join me'
         : referral.target.kind === 'listing' ? 'You need to see this' : 'You need to see this shop',
       title: referral.target.kind === 'listing' ? referral.target.title : referral.storeName,
-      detail: referral.target.kind === 'drop' ? `${referral.target.name} · ${referral.storeName}` : body.slice(0, 80) || null,
+      detail: referral.target.kind === 'drop' ? `${referral.target.name} · ${referral.storeName}` : clip(body, 80) || null,
     },
     link,
     caption: `Check out ${referral.storeName} on Figmark${what} 🔥`,

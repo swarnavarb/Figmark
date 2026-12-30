@@ -4,7 +4,7 @@ import { CreditChip } from '../components/Billing';
 import { ProBadge } from '../components/ProBadge';
 import { OffersBlock } from '../components/OffersBlock';
 import { viewSourceFor } from '../cameFrom';
-import { Suspense, lazy, useCallback, useEffect, useRef, useState } from 'react';
+import { Suspense, useCallback, useEffect, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
 import { Link, useLocation, useNavigate, useParams, useSearchParams } from 'react-router-dom';
 import { onDealChanged } from '../live';
@@ -60,12 +60,13 @@ import { CalcIcon } from '../components/CalcIcon';
 import { openFloatingCalc, useFloatingCalc } from '../components/FloatingCalcFab';
 import { sheetTotal } from '@shared/profit';
 import '../styles/ListingPage.css';
+import { onDemand } from '../onDemand';
 
 /** The shop's own editor: only fetched when the shop opens it. */
 /* The seller's own tools: nobody else's phone fetches them. */
-const DnaCheckFlow = lazy(() => import('../components/DnaCheck').then((module) => ({ default: module.DnaCheckFlow })));
-const ItemCostDialog = lazy(() => import('../components/ItemCostDialog').then((module) => ({ default: module.ItemCostDialog })));
-const EditListingDialog = lazy(() => import('../components/Buy').then((module) => ({ default: module.EditListingDialog })));
+const DnaCheckFlow = onDemand(() => import('../components/DnaCheck').then((module) => module.DnaCheckFlow), 'quiet');
+const ItemCostDialog = onDemand(() => import('../components/ItemCostDialog').then((module) => module.ItemCostDialog), 'box');
+const EditListingDialog = onDemand(() => import('../components/Buy').then((module) => module.EditListingDialog), 'box');
 
 /** What each verification tier means, in a line. */
 const TIER_NOTES: Record<string, string> = {

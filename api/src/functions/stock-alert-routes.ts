@@ -1,3 +1,4 @@
+import { clip } from '../../../shared/clip.js';
 import { app, type HttpRequest, type InvocationContext } from '@azure/functions';
 import type { FirstDibs, FirstDibsView, Listing, Order } from '../../../shared/models.js';
 import { actorName } from '../../../shared/notifications.js';
@@ -389,7 +390,7 @@ export async function startFirstDibs(
       voterIds: [...new Set(voters)],
       channelId,
       postId,
-      label: option?.label ?? post.body.slice(0, 80),
+      label: option?.label ?? clip(post.body, 80),
     },
   };
 }

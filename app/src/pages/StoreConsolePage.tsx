@@ -8,7 +8,7 @@ import { ServiceRecordCard } from '../components/ServiceRecord';
 import { FeeHint, FeeLockBanner, JobFee } from '../components/Billing';
 import { ProBadge } from '../components/ProBadge';
 import { isProActive } from '@shared/billing';
-import { Suspense, lazy, useCallback, useEffect, useRef, useState, type FormEvent, type ReactNode, type CSSProperties } from 'react';
+import { Suspense, useCallback, useEffect, useRef, useState, type FormEvent, type ReactNode, type CSSProperties } from 'react';
 import { Link, useNavigate, useParams, useSearchParams } from 'react-router-dom';
 import type { StoreMember, StoreRight } from '@shared/models';
 import {
@@ -47,9 +47,10 @@ import { PageLoading } from '../components/Feedback';
 import { useDraftUploads } from '../draft-uploads';
 import { SkelCards } from '../components/PageSkeletons';
 import '../styles/StoreConsolePage.css';
+import { onDemand } from '../onDemand';
 
 /** The coach, shop-coach style: lazy, in the shop coach's chunk with its styles. */
-const ServiceCoachCard = lazy(() => import('../components/ShopCoach').then((module) => ({ default: module.ServiceCoachCard })));
+const ServiceCoachCard = onDemand(() => import('../components/ShopCoach').then((module) => module.ServiceCoachCard), 'quiet');
 
 /**
  * A service store, from the inside.

@@ -288,7 +288,7 @@ function GalleryCard({ pick }: { pick: ArtistPick }) {
   const [lead] = pick.portfolio;
   const line = pick.services.slice(0, 2).map((service) => service.name).join(' · ') || pick.specialties.slice(0, 2).join(' · ');
   return (
-    <Link to={`/services/artist/${store.slug}`} className="svcard svart" aria-label={`${store.name}, artist`}>
+    <Link to={`/services/artist/${store.slug}`} className="svcard svart">
       <span className="svart__wall">
         <span className="svart__lamp" aria-hidden="true" />
         <span className="svart__frame">

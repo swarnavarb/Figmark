@@ -1,3 +1,4 @@
+import { clip } from '../../../shared/clip.js';
 import { randomUUID } from 'node:crypto';
 import { app, type HttpRequest, type InvocationContext, type Timer } from '@azure/functions';
 import { DISPUTE_REASONS, type DisputeReason } from '../../../shared/enums.js';
@@ -140,7 +141,7 @@ function evidenceFrom(raw: unknown, uploadedBy: string): DisputeEvidence[] | nul
     items.push({
       url,
       blobName: null,
-      caption: String((entry as { caption?: unknown }).caption ?? '').trim().slice(0, 200),
+      caption: clip(String((entry as { caption?: unknown }).caption ?? '').trim(), 200),
       uploadedBy,
       uploadedAt: now,
     });
@@ -414,14 +415,14 @@ export async function openDisputeRecord(
   await notify(repository, [round.managerId], {
     kind: 'dispute_assigned',
     title: 'You have a dispute to decide',
-    body: `${order.itemName}: ${input.reason}`.slice(0, 160),
+    body: clip(`${order.itemName}: ${input.reason}`, 160),
     link: `/dispute/${id}`,
   });
   // And the one who raised it: a receipt, with who is hearing it and where to follow it.
   await notify(repository, [input.raisedBy], {
     kind: 'dispute_assigned',
     title: `Your dispute is open · ${round.managerName} is the community manager`,
-    body: `${order.itemName}: ${input.reason}`.slice(0, 160),
+    body: clip(`${order.itemName}: ${input.reason}`, 160),
     link: `/dispute/${id}`,
   });
 
@@ -596,7 +597,7 @@ async function raise(request: HttpRequest, _context: InvocationContext) {
     const target = await findTarget(repository, type as ReportTarget, targetId, parentId);
     if (!target || !target.visible) return error(404, 'not_found', 'That is not there any more.');
     ownerId = target.authorId;
-    excerpt = target.body.slice(0, 600);
+    excerpt = clip(target.body, 600);
   }
   if (ownerId === user.id) {
     return error(400, 'own_content', type === 'user' ? 'You cannot raise a dispute against yourself.' : 'That is yours. Ask for it to be validated instead.');
@@ -678,19 +679,19 @@ async function raise(request: HttpRequest, _context: InvocationContext) {
   await notify(repository, [ownerId], {
     kind: 'dispute_opened',
     title: `${user.displayName ?? 'Someone'} raised a dispute about ${type === 'user' ? 'your account' : type === 'parcel' ? excerpt.split(' · ')[0]!.toLowerCase() : `your ${what}`}`,
-    body: reason.slice(0, 160),
+    body: clip(reason, 160),
     link: `/dispute/${id}`,
   });
   await notify(repository, [manager.id], {
     kind: 'dispute_assigned',
     title: `You have a dispute to decide: ${what}`,
-    body: reason.slice(0, 160),
+    body: clip(reason, 160),
     link: `/dispute/${id}`,
   });
   await notify(repository, [user.id], {
     kind: 'dispute_assigned',
     title: `Your dispute is open · ${managerName(manager)} is the community manager`,
-    body: reason.slice(0, 160),
+    body: clip(reason, 160),
     link: `/dispute/${id}`,
   });
 
@@ -826,7 +827,7 @@ async function reply(request: HttpRequest, _context: InvocationContext) {
   await notify(repository, audience, {
     kind: 'dispute_replied',
     title: `${isParty(dispute, user.id) ? sideName(dispute, await repository.getUserById(user.id)) : 'The community manager'} wrote on a dispute`,
-    body: `${order?.itemName ?? dispute.subjectRef?.excerpt ?? ''}: ${text || 'Added evidence'}`.slice(0, 160),
+    body: clip(`${order?.itemName ?? dispute.subjectRef?.excerpt ?? ''}: ${text || 'Added evidence'}`, 160),
     link: `/dispute/${dispute.id}`,
   }, { except: user.id });
 
@@ -885,7 +886,7 @@ async function offer(request: HttpRequest, _context: InvocationContext) {
       return error(400, 'invalid_offer', 'Offer between nothing and the full amount held.');
     }
   }
-  const terms = String(body.terms ?? body.note ?? '').trim().slice(0, 500);
+  const terms = clip(String(body.terms ?? body.note ?? '').trim(), 500);
   // An amount says it all; anything else has to be put into words.
   if ((kind ? !amountMinor && !(money && kind === 'other') : !money) && terms.length < 4) {
     return error(400, 'invalid_offer', 'Write the terms you are proposing.');
@@ -921,7 +922,7 @@ async function offer(request: HttpRequest, _context: InvocationContext) {
   await notify(repository, [dispute.raisedBy, dispute.againstUserId, currentRound(dispute)?.managerId], {
     kind: 'dispute_replied',
     title: `${who} proposed a settlement`,
-    body: `${order?.itemName ?? dispute.subjectRef?.excerpt ?? 'Dispute'}: ${line ? `${line}. ` : ''}${terms}`.slice(0, 160),
+    body: clip(`${order?.itemName ?? dispute.subjectRef?.excerpt ?? 'Dispute'}: ${line ? `${line}. ` : ''}${terms}`, 160),
     link: `/dispute/${dispute.id}`,
   }, { except: user.id });
 
@@ -988,7 +989,7 @@ async function accept(request: HttpRequest, _context: InvocationContext) {
       await notify(repository, [waitingOn, proposed.fromUserId], {
         kind: 'dispute_replied',
         title: `${named} accepted the proposed settlement`,
-        body: `${order?.itemName ?? dispute.subjectRef?.excerpt ?? 'Dispute'}: ${terms || 'the terms proposed'}`.slice(0, 160),
+        body: clip(`${order?.itemName ?? dispute.subjectRef?.excerpt ?? 'Dispute'}: ${terms || 'the terms proposed'}`, 160),
         link: `/dispute/${dispute.id}`,
       }, { except: user.id });
       return json(200, { dispute: saved, order: seenBy(order, user.id) });
@@ -1026,7 +1027,7 @@ async function accept(request: HttpRequest, _context: InvocationContext) {
   await notify(repository, [currentRound(dispute)?.managerId, ...(order ? [] : [dispute.raisedBy, dispute.againstUserId])], {
     kind: 'dispute_settled',
     title: 'A dispute was settled between the parties',
-    body: terms.slice(0, 160) || 'Nobody won or lost.',
+    body: clip(terms, 160) || 'Nobody won or lost.',
     link: `/dispute/${dispute.id}`,
   }, { except: user.id });
 
@@ -1073,7 +1074,7 @@ async function withdraw(request: HttpRequest, _context: InvocationContext) {
   }
   if (order) await tellSettled(repository, order, dispute.id, 'withdrawn', user.id);
   await notify(repository, [currentRound(dispute)?.managerId, ...(order ? [] : [dispute.againstUserId])], {
-    kind: 'dispute_settled', title: 'A dispute was withdrawn', body: dispute.reason.slice(0, 160), link: `/dispute/${dispute.id}`,
+    kind: 'dispute_settled', title: 'A dispute was withdrawn', body: clip(dispute.reason, 160), link: `/dispute/${dispute.id}`,
   }, { except: user.id });
 
   return json(200, { dispute: saved, order: seenBy(order, user.id) });
@@ -1107,7 +1108,7 @@ async function sanctionsFrom(
     seen.add(kind);
     const targetUserId = String(fields.targetUserId ?? loserId);
     if (targetUserId !== loserId) return 'Actions can only be taken against the side the decision goes against.';
-    const messageText = String(fields.message ?? '').trim().slice(0, 300);
+    const messageText = clip(String(fields.message ?? '').trim(), 300);
     const sanction: DisputeSanction = { kind, targetUserId, message: messageText };
 
     if (kind === 'remove_content') {
@@ -1204,7 +1205,7 @@ async function decide(request: HttpRequest, _context: InvocationContext) {
 
   const settings = await marketSettings(repository);
   const now = new Date().toISOString();
-  round.decision = { favour: body.favour, reasoning: reasoning.slice(0, 2000), refundMinor, sanctions, decidedAt: now };
+  round.decision = { favour: body.favour, reasoning: clip(reasoning, 2000), refundMinor, sanctions, decidedAt: now };
   // A new decision is a new question for both parties.
   dispute.agreements = [];
   dispute.status = 'decided';
@@ -1225,7 +1226,7 @@ async function decide(request: HttpRequest, _context: InvocationContext) {
     await notify(repository, [dispute.raisedBy, dispute.againstUserId], {
       kind: 'dispute_decided',
       title: `Round ${round.n} decided in favour of ${favoured}`,
-      body: reasoning.slice(0, 160),
+      body: clip(reasoning, 160),
       link: `/dispute/${dispute.id}`,
     });
   }
@@ -1291,7 +1292,7 @@ async function escalate(request: HttpRequest, _context: InvocationContext) {
 
   await notify(repository, [manager.id], {
     kind: 'dispute_assigned', title: `You have an escalated dispute to decide (round ${n})`,
-    body: dispute.reason.slice(0, 160), link: `/dispute/${dispute.id}`,
+    body: clip(dispute.reason, 160), link: `/dispute/${dispute.id}`,
   });
   await notify(repository, [dispute.raisedBy, dispute.againstUserId], {
     kind: 'dispute_escalated', title: `A dispute you are in was escalated to round ${n}`,
@@ -1474,7 +1475,7 @@ async function agree(request: HttpRequest, _context: InvocationContext) {
     await notify(repository, [other, round.managerId], {
       kind: 'dispute_replied',
       title: 'The other side agreed with the decision',
-      body: dispute.reason.slice(0, 140),
+      body: clip(dispute.reason, 140),
       link: `/dispute/${dispute.id}`,
     });
   }
@@ -1646,7 +1647,7 @@ async function decideAppeal(request: HttpRequest, _context: InvocationContext) {
   const body = await bodyOf<{ outcome?: string; note?: string }>(request);
   const outcome = body?.outcome;
   if (outcome !== 'restore' && outcome !== 'keep') return error(400, 'invalid_outcome', 'Hand it back, or keep things as they are.');
-  const note = (body?.note ?? '').trim().slice(0, 500);
+  const note = clip((body?.note ?? '').trim(), 500);
   if (note.length < 10) return error(400, 'note_required', 'Tell them why, in a sentence or two. They are sent it.');
   const done = await decideAppealAsManager(repository, me.id, String(request.params.id ?? ''), outcome, note);
   if ('refused' in done) return error(done.status, 'not_found', done.refused);

@@ -15,7 +15,7 @@ import { ManagerMark } from '../components/ManagerBadge';
 import { compressImage } from '../imageCompress';
 import { OrderServices } from '../components/OrderServices';
 import { OfferRefundChoice } from '../components/OfferRefundChoice';
-import { Suspense, lazy, useCallback, useEffect, useRef, useState, type FormEvent } from 'react';
+import { Suspense, useCallback, useEffect, useRef, useState, type FormEvent } from 'react';
 import { FileIntoLot } from '../components/FileIntoLot';
 import { Link, useLocation, useNavigate, useParams, useSearchParams } from 'react-router-dom';
 import { BackBar, canGoBack } from '../components/ScrollManager';
@@ -76,9 +76,10 @@ import { AddressText, ShipToPicker } from '../components/Shipping';
 import { TOGETHER_OFFER_KINDS, addressAskOpensAt, addressLines, defaultAddress } from '@shared/shipping';
 import { CustomerPopup } from '../components/CustomerPopup';
 import { movieKindFor, stepTitle, useStepMovieOnce } from '../components/StepMovieHost';
+import { onDemand } from '../onDemand';
 
 /** The picture of the moment, drawn once the order itself is on screen. */
-const MomentPicture = lazy(() => import('../components/ShareSheet').then((module) => ({ default: module.MomentBanner })));
+const MomentPicture = onDemand(() => import('../components/ShareSheet').then((module) => module.MomentBanner), 'quiet');
 const MomentBanner = (props: { spec: ShareSpec; title: string; note: string }) => <Suspense fallback={null}><MomentPicture {...props} /></Suspense>;
 
 /**

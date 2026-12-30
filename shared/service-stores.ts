@@ -1,5 +1,6 @@
 import { refundToAnswer, refundToSend, refundUnsent } from './studio-refund.js';
 import { countryFlag } from './countries.js';
+import { plainLetters } from './handles.js';
 import type {
   ArtistJob, ArtistJobStatus, ArtistProfile, ForwarderProfile, FreightLane, InsurancePlan, Order, OrderAddOn,
   StoreCore, StoreMember, StoreRight, StoreStatus, User,
@@ -460,7 +461,7 @@ export function applicationGaps(kind: StoreKind, draft: StoreDraftLike, options:
 
 /** A readable slug that cannot collide with another account's. */
 export function storeSlug(name: string, userId: string): string {
-  const base = name.toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-|-$/g, '') || 'store';
+  const base = plainLetters(name).replace(/[^a-z0-9]+/g, '-').replace(/^-|-$/g, '') || 'store';
   return `${base}-${userId.slice(-5).toLowerCase().replace(/[^a-z0-9]/g, '')}`;
 }
 

@@ -1,3 +1,4 @@
+import { clip } from '../../../shared/clip.js';
 import { app, type HttpRequest, type InvocationContext } from '@azure/functions';
 import type { User } from '../../../shared/models.js';
 import {
@@ -48,7 +49,7 @@ function cardOf(owner: User, ref: SavedStoreRef): SavedStoreCard | null {
       key: savedStoreKey(ref.kind, owner.id), kind: ref.kind, ownerId: owner.id,
       name: shop.storefrontName, handle,
       photoUrl: shop.photoUrl ?? null,
-      line: (shop.bio ?? '').split('\n')[0]?.slice(0, 140) ?? '',
+      line: clip((shop.bio ?? '').split('\n')[0], 140) ?? '',
       place: shop.dispatchRegion || null,
       link: handle ? `/${handle}` : '/',
       gone: Boolean(owner.feeLock) || owner.suspended,
@@ -61,7 +62,7 @@ function cardOf(owner: User, ref: SavedStoreRef): SavedStoreCard | null {
     key: savedStoreKey(ref.kind, owner.id), kind: ref.kind, ownerId: owner.id,
     name: store.companyName, handle: store.handle ?? null,
     photoUrl: store.logoUrl ?? null,
-    line: (store.tagline || store.description || '').split('\n')[0]?.slice(0, 140) ?? '',
+    line: clip((store.tagline || store.description || '').split('\n')[0], 140) ?? '',
     place: [store.city, store.country].filter(Boolean).join(', ') || null,
     link: `/services/${ref.kind}/${store.directorySlug}`,
     gone: !isLive(store) || owner.suspended || store.listedInDirectory === false,

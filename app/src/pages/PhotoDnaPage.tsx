@@ -1,3 +1,4 @@
+import { clip } from '@shared/clip';
 import { useEffect, useState, type CSSProperties } from 'react';
 import { Link, Navigate, useSearchParams } from 'react-router-dom';
 import type { DnaSummary } from '@shared/dna';
@@ -192,7 +193,7 @@ export function PhotoDnaPage() {
           {sales && (
             <p className="pdnap__lede">
               {things.length > 1 && `${named} of them ${named === 1 ? 'has' : 'have'} a Product DNA. `}
-              {about && <span className="pdnap__about">“{about.length > 120 ? `${about.slice(0, 117)}…` : about}”</span>}
+              {about && <span className="pdnap__about">“{about.length > 120 ? `${clip(about, 117)}…` : about}”</span>}
             </p>
           )}
         </div>

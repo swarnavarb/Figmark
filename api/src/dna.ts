@@ -1,3 +1,4 @@
+import { clip } from '../../shared/clip.js';
 import { randomUUID } from 'node:crypto';
 import type { Listing, Post, RegionBox, SiteContent, Want } from '../../shared/models.js';
 import {
@@ -935,7 +936,7 @@ export async function dnasForPost(repository: Repo, post: Post, catalogue: Listi
   // identifies the item ("Dunk Low" is not "Dunk Low Setsubun"), and a
   // product only named is taken to be the original - a post about a copy is
   // on its DNA when it sells that copy, shows its photo, or its poster says so.
-  const said = productWords(post.body.slice(0, 500));
+  const said = productWords(clip(post.body, 500));
   const named = (listing: Listing) => covered(productWords(listing.title), said) >= HUNT_COVERED
     && lineOf(listing.category, listing.attributes) === 'original';
   const photos = [...new Set([post.photoUrl, ...(post.photoUrls ?? [])].filter((url): url is string => Boolean(url)))].slice(0, 4);
@@ -944,7 +945,7 @@ export async function dnasForPost(repository: Repo, post: Post, catalogue: Listi
     const name = await ownPhotoName(url).catch(() => null);
     if (!name) continue;
     read += 1;
-    const sales = await findSales(name, catalogue, post.body.slice(0, 500), post.authorId).catch(() => null);
+    const sales = await findSales(name, catalogue, clip(post.body, 500), post.authorId).catch(() => null);
     // A group with no label was found by the picture; a labelled one by the caption's words.
     for (const group of sales?.items ?? []) {
       found.push(...group.listings.filter((listing) => group.label === null || named(listing)).slice(0, 3)
@@ -958,7 +959,7 @@ export async function dnasForPost(repository: Repo, post: Post, catalogue: Listi
   for (const { listing, hint } of found) {
     if (dnas.length >= DNA_TAGS_PER_POST) break;
     const all = await dnasForListing(repository, listing, catalogue).catch(() => [] as ProductDna[]);
-    for (const dna of thingsNamed(all, hint ?? post.body.slice(0, 500))) {
+    for (const dna of thingsNamed(all, hint ?? clip(post.body, 500))) {
       if (dnas.length >= DNA_TAGS_PER_POST) break;
       if (dnas.some((entry) => entry.id === dna.id) || dna.blocked.includes(linkKey('post', post.id))) continue;
       dnas.push(dna);
@@ -1112,7 +1113,7 @@ export async function findBackground(repository: Repo, dna: ProductDna): Promise
     return response.ok ? (await response.json()) as unknown : null;
   };
   try {
-    const query = encodeURIComponent(dna.name.slice(0, 80));
+    const query = encodeURIComponent(clip(dna.name, 80));
     const search = await ask(`https://en.wikipedia.org/w/rest.php/v1/search/title?q=${query}&limit=5`) as
       { pages?: { title?: string }[] } | null;
     const fits = (title: string) => {
@@ -1131,7 +1132,7 @@ export async function findBackground(repository: Repo, dna: ProductDna): Promise
       if ((text + sentence).length > 420) break;
       text += sentence;
     }
-    text = (text || page.extract.slice(0, 400)).trim();
+    text = (text || clip(page.extract, 400)).trim();
     await saveDna(repository, dna.id, (current) => (current
       ? { ...current, background: { text, source: 'Wikipedia', title } } : null));
   } catch {

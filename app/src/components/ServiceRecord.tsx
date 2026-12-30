@@ -36,8 +36,7 @@ export function ServiceRecordCard({ kind, name, record, level, honours }: {
   const whom = kind === 'forwarder' ? 'forwarder' : 'studio';
   return (
     <section className="svrec stack" aria-label={`${name}'s record`}>
-      <button type="button" className="svrec__slab" onClick={() => setSheet(true)}
-        aria-label={`${whom} rating ${record.rating?.toFixed(1) ?? 'unrated'}. Show details`}>
+      <button type="button" className="svrec__slab" onClick={() => setSheet(true)} aria-haspopup="dialog">
         <span className="svrec__score">
           {record.rating === null ? <b>New</b> : <><b>{record.rating.toFixed(1)}</b><StarRow value={record.rating} size={13} /></>}
         </span>

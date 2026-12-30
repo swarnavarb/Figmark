@@ -1,12 +1,13 @@
-import { Suspense, lazy, useState } from 'react';
+import { Suspense, useState } from 'react';
 import { createPortal } from 'react-dom';
 import type { Order, PaymentClaim, StageEvent } from '@shared/models';
 import { formatDateOrdinal, formatMoney, timeAgo } from '../format';
 import { Modal } from './ui';
 import '../styles/PaymentProof.css';
+import { onDemand } from '../onDemand';
 
 // The full-screen viewer, only fetched once a screenshot is opened.
-const Lightbox = lazy(() => import('./Lightbox').then((module) => ({ default: module.Lightbox })));
+const Lightbox = onDemand(() => import('./Lightbox').then((module) => module.Lightbox), 'box');
 
 /** "Buyer paid directly." or "Buyer paid directly — reference X." - what the API notes for a payment claim. */
 const PAID_NOTE = /^Buyer paid directly(?: — reference (.+?))?\.$/;

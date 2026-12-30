@@ -11409,6 +11409,7 @@ const {
 const boardsRules = await import(new URL('../api/dist/shared/boards.js', import.meta.url));
 const { personPostsRoute: personPosts } = await import(new URL('social-routes.js', fns));
 const quest = await import(new URL('../api/dist/shared/quest.js', import.meta.url));
+const founding = Date.now() < Date.parse(quest.FOUNDING_BEFORE);
 
 await check('rarity reads sales and saves, and a timer turns the heat up', () => {
   const now = Date.parse('2026-09-27T12:00:00Z');
@@ -11703,8 +11704,8 @@ await check('the game needs a session, and a new account starts at level one', a
   assert.equal(view.cards, undefined, 'there are no cards');
   assert.equal(view.packs, undefined, 'and no packs');
   assert.ok(view.tasks.some((task) => task.kind === 'daily'));
-  assert.deepEqual(view.stickers.filter((sticker) => sticker.earned).map((sticker) => sticker.id), ['founding-member'],
-    'nothing earned yet but having joined in the founding season');
+  assert.deepEqual(view.stickers.filter((sticker) => sticker.earned).map((sticker) => sticker.id), founding ? ['founding-member'] : [],
+    'nothing earned yet but having joined in the founding season, while it lasts');
 });
 
 await check('checking in pays once a day and starts a streak', async () => {
@@ -11780,7 +11781,7 @@ await check('honours have five tiers and say what they mean', async () => {
   }
   assert.deepEqual(view.stickers.find((sticker) => sticker.id === 'haul').tiers, [1, 10, 50, 150, 500]);
   assert.match(view.stickers.find((sticker) => sticker.id === 'haul').how, /Diamond 500/);
-  assert.equal(view.stickers.find((sticker) => sticker.id === 'founding-member').earned, true, 'a new account now is a founding member');
+  assert.equal(view.stickers.find((sticker) => sticker.id === 'founding-member').earned, founding, 'a new account is a founding member until the season ends');
 });
 
 await check('Getting started steps pay once each, when done', async () => {

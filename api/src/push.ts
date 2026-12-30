@@ -1,3 +1,4 @@
+import { clip } from '../../shared/clip.js';
 import webpush from 'web-push';
 import { whatsappNotice, whatsappUpdatesEnabled } from './whatsapp-updates.js';
 import type { Notification, PushEndpoint } from '../../shared/models.js';
@@ -148,8 +149,8 @@ export async function pushToUser(
     const full: PushMessage = {
       ...message,
       // Push services cap a message at about 4KB, and a lock screen shows two lines.
-      title: message.title.slice(0, 120),
-      body: message.body.slice(0, 300),
+      title: clip(message.title, 120),
+      body: clip(message.body, 300),
       unread,
       ...(silent ? { silent: true } : {}),
     };

@@ -1,4 +1,4 @@
-import { Suspense, lazy, useCallback, useEffect, useState } from 'react';
+import { Suspense, useCallback, useEffect, useState } from 'react';
 import { SkelCards } from './PageSkeletons';
 import { Link } from 'react-router-dom';
 import type { StoreAccess } from '@shared/stores';
@@ -13,8 +13,9 @@ import { EngageHelp } from './EngageHelp';
 import '../styles/EngagePanel.css';
 
 import { plural } from '../format';
+import { onDemand } from '../onDemand';
 
-const PostStudio = lazy(() => import('./PostStudio').then((module) => ({ default: module.PostStudio })));
+const PostStudio = onDemand(() => import('./PostStudio').then((module) => module.PostStudio), 'box');
 
 const STARTS: { id: string; emoji: string; label: string; line: string; hue: string; mode: StudioMode; presets?: StudioPresets }[] = [
   { id: 'contest', emoji: '🏆', label: 'Photo competition', line: 'You set prizes; they or you pick.', hue: 'gold', mode: 'contest' },

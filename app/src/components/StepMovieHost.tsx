@@ -1,4 +1,5 @@
-import { Suspense, lazy, useEffect, useState } from 'react';
+import { Suspense, useEffect, useState } from 'react';
+import { onDemand } from '../onDemand';
 
 /*
  * The step movie: a short scene played over the page when an order moves on -
@@ -67,7 +68,7 @@ export function playStepMovie(movie: StepMovie): void {
 
 const WARM_AFTER_MS = 5000;
 const loadScenes = () => import('./StepMovie');
-const Scenes = lazy(loadScenes);
+const Scenes = onDemand(() => loadScenes().then((module) => module.default), 'quiet');
 
 /** How long a movie stays on screen; the scenes are timed to it. */
 export const MOVIE_MS = 2600;

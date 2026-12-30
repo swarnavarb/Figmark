@@ -1,10 +1,11 @@
-import { Suspense, lazy, useCallback, useEffect, useState } from 'react';
+import { Suspense, useCallback, useEffect, useState } from 'react';
 import { contestPhase } from '@shared/play';
 import { ApiRequestError, api as marketplace, type PostCard } from '../api';
 import { timeAgo } from '../format';
 import { SkelCards } from '../components/PageSkeletons';
+import { onDemand } from '../onDemand';
 
-const PostStudio = lazy(() => import('../components/PostStudio').then((module) => ({ default: module.PostStudio })));
+const PostStudio = onDemand(() => import('../components/PostStudio').then((module) => module.PostStudio), 'box');
 
 const PHASE_WORDS = { entries: 'Taking entries', shortlisting: 'Shortlisting', voting: 'Voting', judging: 'Judging', ended: 'Ended' } as const;
 

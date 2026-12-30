@@ -1,4 +1,7 @@
 import type { Post, User } from '../../shared/models.js';
+import { GONE } from '../../shared/parties.js';
+import { parseStoreKey } from '../../shared/service-work.js';
+import { inBatches } from './data/concurrency.js';
 import type { Repository } from './data/repository.js';
 
 /** One post with this person's name brought up to date wherever it was written down. */
@@ -49,5 +52,48 @@ export async function renameEverywhere(repository: Repository, user: User, befor
     ...reviews.map((review) => () => repository.saveStoreReview({ ...review, authorName: user.displayName })),
     ...wants.map((want) => () => repository.mutateWant(want.id, want.buyerId, (now) => ({ ...now, buyerName: user.displayName }))),
   ];
-  for (let i = 0; i < jobs.length; i += 10) await Promise.all(jobs.slice(i, i + 10).map((job) => job()));
+  await inBatches(jobs, 10, (job) => job());
+}
+
+/** One post with a deleted account's name taken off whatever it wrote there, as itself or as a store of its own. */
+function without(post: Post, id: string, theirPosts: ReadonlySet<string>): Post {
+  const theirs = (row: { authorId: string; asStore?: string | null }) => row.authorId === id
+    && (!row.asStore || (parseStoreKey(row.asStore)?.ownerId ?? row.asStore) === id);
+  const comments = post.comments ?? [];
+  const names = new Set(comments.filter(theirs).map((row) => row.authorName));
+  const nameless = <T extends { userId: string; name: string }>(rows: T[]) => rows.map((row) => (row.userId === id ? { ...row, name: GONE } : row));
+  return {
+    ...post,
+    ...(post.comments ? {
+      comments: comments.map((row) => ({
+        ...row,
+        authorName: theirs(row) ? GONE : row.authorName,
+        ...(row.replyToName && names.has(row.replyToName) ? { replyToName: GONE } : {}),
+      })),
+    } : {}),
+    ...(post.replyTo && theirPosts.has(post.replyTo.postId) ? { replyTo: { ...post.replyTo, authorName: GONE } } : {}),
+    ...(post.contest ? { contest: { ...post.contest, entries: nameless(post.contest.entries) } } : {}),
+    ...(post.guess ? { guess: { ...post.guess, guesses: nameless(post.guess.guesses) } } : {}),
+    ...(post.referral ? { referral: { ...post.referral, sharers: nameless(post.referral.sharers) } } : {}),
+    ...(post.debate?.best?.userId === id ? { debate: { ...post.debate, best: { ...post.debate.best, name: GONE } } } : {}),
+  };
+}
+
+/**
+ * Takes a deleted account's name off what stays up on other people's pages:
+ * its comments, its reviews, its entries and guesses, and quotes of its posts.
+ * What they said stays, or the answers under it would answer nothing.
+ */
+export async function forgetName(repository: Repository, id: string, theirPosts: ReadonlySet<string>): Promise<void> {
+  const [posts, comments, reviews] = await Promise.all([
+    repository.listPostsNaming(id, [...theirPosts]),
+    repository.listCommentsBy(id),
+    repository.listStoreReviewsByAuthor(id),
+  ]);
+  const jobs: (() => Promise<unknown>)[] = [
+    ...posts.filter((post) => !theirPosts.has(post.id)).map((post) => () => repository.mutatePost(post.channelId, post.id, (now) => without(now, id, theirPosts))),
+    ...comments.map((row) => () => repository.mutateComment(row.listingId, row.id, (now) => ({ ...now, authorName: GONE }))),
+    ...reviews.map((review) => () => repository.saveStoreReview({ ...review, authorName: GONE, authorHandle: null })),
+  ];
+  await inBatches(jobs, 10, (job) => job());
 }

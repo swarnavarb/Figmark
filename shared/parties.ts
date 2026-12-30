@@ -25,6 +25,9 @@ export interface PartyRef {
   href?: string;
 }
 
+/** The name on what somebody wrote, once they have deleted their account. */
+export const GONE = 'Deleted account';
+
 /** How they are named and addressed as a seller: the shop, not the person. */
 export function sellerRef(
   user: { displayName: string; username?: string | null; sellerProfile: User['sellerProfile'] } | null | undefined,

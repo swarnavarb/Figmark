@@ -19,6 +19,7 @@
  * pair of sneakers still counts as MISB everywhere that only knows the old
  * grades.
  */
+import { clip } from './clip.js';
 import type { ConditionTag } from './enums.js';
 
 export interface FieldOption {
@@ -634,7 +635,7 @@ export function cleanAttributes(category: string, raw: unknown, options: { allow
     }
 
     if (field.kind === 'text') {
-      attributes[field.key] = sent.slice(0, 80);
+      attributes[field.key] = clip(sent, 80);
       continue;
     }
 

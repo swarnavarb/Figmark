@@ -1,3 +1,4 @@
+import { clip } from '../../../shared/clip.js';
 import { randomUUID } from 'node:crypto';
 import { app, type HttpRequest, type InvocationContext } from '@azure/functions';
 import { CONDITION_TAGS, type ConditionTag } from '../../../shared/enums.js';
@@ -257,7 +258,7 @@ export async function createWant(
     buyerName: who.name,
     buyerHandle: who.handle,
     title,
-    details: (body.details ?? '').trim().slice(0, MAX_DETAILS),
+    details: clip((body.details ?? '').trim(), MAX_DETAILS),
     category,
     budgetMinor: budget ?? null,
     currency: 'INR',
@@ -518,7 +519,7 @@ async function offer(request: HttpRequest, _context: InvocationContext) {
     voice,
     listingId,
     priceMinor: price ?? null,
-    message: message.slice(0, MAX_DETAILS),
+    message: clip(message, MAX_DETAILS),
     createdAt: existing?.createdAt ?? now,
     updatedAt: now,
   };
@@ -557,7 +558,7 @@ async function offer(request: HttpRequest, _context: InvocationContext) {
       kind: 'sale',
       authorId: user.id,
       authorName: who.name,
-      body: `Found one for a hunt: ${want.title}\n\n${message.slice(0, 400)}`,
+      body: `Found one for a hunt: ${want.title}\n\n${clip(message, 400)}`,
       listingId,
       photoUrl: null,
       likeCount: 0,
