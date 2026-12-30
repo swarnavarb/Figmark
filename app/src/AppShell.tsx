@@ -1,7 +1,7 @@
 import { OfflineBar } from './components/OfflineBar';
 import { isProActive, proDaysLeft } from '@shared/billing';
 import { notePath } from './cameFrom';
-import { type CSSProperties, type PointerEvent as ReactPointerEvent, type ReactNode, Suspense, lazy, useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react';
+import { type CSSProperties, type PointerEvent as ReactPointerEvent, type ReactNode, Suspense, useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react';
 import { Link, NavLink, Outlet, useLocation, useNavigate, useSearchParams } from 'react-router-dom';
 import { FloatingCalc } from './components/FloatingCalcFab';
 import { Notifications } from './components/Notifications';
@@ -26,14 +26,16 @@ import { PageLoading } from './components/Feedback';
 import { TopStrip } from './components/TopStrip';
 import { reducedMotion, setMotion, useReducedMotion } from './motion';
 import { SiteFooter } from './components/Trust';
+import { onDemand } from './onDemand';
+import { ErrorBoundary } from './components/ErrorBoundary';
 
 /** The sign-in sheet, fetched the first time somebody needs it. */
-const AuthModal = lazy(() => import('./pages/AuthPage').then((module) => ({ default: module.AuthModal })));
+const AuthModal = onDemand(() => import('./pages/AuthPage').then((module) => module.AuthModal), 'box');
 /** Drawn only now and then, so not part of what every page waits for. */
-const MarketSearch = lazy(() => import('./components/MarketSearch').then((module) => ({ default: module.MarketSearch })));
-const StandingBanner = lazy(() => import('./components/StandingBanner').then((module) => ({ default: module.StandingBanner })));
-const PendingReviewsPrompt = lazy(() => import('./components/PendingReviewsPrompt').then((module) => ({ default: module.PendingReviewsPrompt })));
-const ArrivalPrompt = lazy(() => import('./components/ArrivalPrompt').then((module) => ({ default: module.ArrivalPrompt })));
+const MarketSearch = onDemand(() => import('./components/MarketSearch').then((module) => module.MarketSearch), 'box');
+const StandingBanner = onDemand(() => import('./components/StandingBanner').then((module) => module.StandingBanner), 'quiet');
+const PendingReviewsPrompt = onDemand(() => import('./components/PendingReviewsPrompt').then((module) => module.PendingReviewsPrompt), 'quiet');
+const ArrivalPrompt = onDemand(() => import('./components/ArrivalPrompt').then((module) => module.ArrivalPrompt), 'quiet');
 
 /**
  * Persistent chrome: brand, search, the cart and who you are.
@@ -251,9 +253,12 @@ export function AppShell() {
       {/* Each screen is its own download (see main.tsx), fetched the first
           time it is opened; the chrome around it stays put meanwhile. */}
       <RouteFade>
-        <Suspense fallback={<PageLoading />}>
-          <Outlet />
-        </Suspense>
+        {/* A screen that fails takes only itself down: the tabs stay, and lead away from it. */}
+        <ErrorBoundary at={pathname}>
+          <Suspense fallback={<PageLoading />}>
+            <Outlet />
+          </Suspense>
+        </ErrorBoundary>
       </RouteFade>
 
       {/* Who runs this and how to reach them, under every marketplace page.

@@ -1,3 +1,4 @@
+import { clip } from '../../shared/clip.js';
 import { checkButtons, withButtons } from '../../shared/buttons.js';
 import { normaliseSteps, tagStepPlaces, type RouteStep, type StageIcon } from '../../shared/routes.js';
 import { ROUTE_COMMON_ID, ROUTE_SAMPLES_ID, builtInCommonSteps, builtInSamples, isStageIcon, type SampleRoute } from '../../shared/route-samples.js';
@@ -47,7 +48,7 @@ export function cleanSample(input: unknown): { sample: SampleRoute } | { error: 
   const name = typeof body.name === 'string' ? body.name.trim() : '';
   if (!name) return { error: 'Give the sample route a name.' };
   if (name.length > 80) return { error: 'Keep the name under 80 characters.' };
-  const blurb = typeof body.blurb === 'string' ? body.blurb.trim().slice(0, 200) : '';
+  const blurb = typeof body.blurb === 'string' ? clip(body.blurb.trim(), 200) : '';
   const id = typeof body.id === 'string' && /^[a-z0-9_-]{1,40}$/i.test(body.id) ? body.id : '';
   if (!id) return { error: 'A sample route needs an id.' };
   if (!Array.isArray(body.steps)) return { error: 'A sample route needs its steps.' };

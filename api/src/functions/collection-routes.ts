@@ -1,3 +1,4 @@
+import { clip } from '../../../shared/clip.js';
 import { randomUUID } from 'node:crypto';
 import { app, type HttpRequest, type InvocationContext } from '@azure/functions';
 import type { CollectionGroup, CollectionItem, Listing, Order, User } from '../../../shared/models.js';
@@ -205,7 +206,7 @@ async function groups(request: HttpRequest, _context: InvocationContext) {
   const input = await body<{ action?: string; id?: string; name?: string }>(request);
   if (!input) return error(400, 'invalid_body', 'Request body must be JSON.');
   const list: CollectionGroup[] = [...(user.collectionGroups ?? [])];
-  const name = (input.name ?? '').trim().slice(0, GROUP_MAX);
+  const name = clip((input.name ?? '').trim(), GROUP_MAX);
 
   if (input.action === 'create') {
     if (!name) return error(400, 'invalid_name', 'Name the shelf.');

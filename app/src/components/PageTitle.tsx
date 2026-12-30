@@ -1,3 +1,4 @@
+import { clip } from '@shared/clip';
 import { useEffect, useState } from 'react';
 import { useLocation } from 'react-router-dom';
 
@@ -83,7 +84,7 @@ export function PageTitle() {
       const heading = document.querySelector('main h1, .route-fade h1');
       const words = heading?.textContent?.trim().replace(/\s+/g, ' ');
       const title = words || fallback;
-      document.title = title === 'Figmark' ? title : `${title.slice(0, 70)} · Figmark`;
+      document.title = title === 'Figmark' ? title : `${clip(title, 70)} · Figmark`;
       setBare(!heading);
     };
     const soon = () => {

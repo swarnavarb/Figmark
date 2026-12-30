@@ -1,3 +1,4 @@
+import { clip } from '../../../shared/clip.js';
 import { isProActive } from '../../../shared/billing.js';
 import { isShareCaption } from '../../../shared/share-captions.js';
 import { createHash, randomUUID } from 'node:crypto';
@@ -16,7 +17,7 @@ import { BANNED_FROM_COMMENTING, isBanned } from '../../../shared/shop-bans.js';
 import { isLive as storeIsLive, rightsIn, storeOf } from '../../../shared/service-stores.js';
 import { parseStoreKey, storeKey, type ChannelMessage } from '../../../shared/service-work.js';
 import { isExpired, isMultiple, rupees } from '../../../shared/payments.js';
-import { personRef, sellerRef, type PartyRef } from '../../../shared/parties.js';
+import { GONE, personRef, sellerRef, type PartyRef } from '../../../shared/parties.js';
 import { PERSON_FOLLOW, isPersonFollow, personFollowId } from '../../../shared/storefront.js';
 import { getAuthService } from '../auth/index.js';
 import { Refusal } from '../community.js';
@@ -277,7 +278,7 @@ function serviceRef(asStore: string, people: Map<string, User>, fallback?: strin
 
 /** A name and an address for a reaction or a comment: the shop it was given as, or the person. */
 function partyOf(userId: string, asStore: string | null | undefined, people: Map<string, User>, fallback?: string): PartyRef {
-  if (!asStore) return personRef(people.get(userId), fallback);
+  if (!asStore) return personRef(people.get(userId), GONE);
   return serviceRef(asStore, people, fallback) ?? sellerRef(people.get(asStore), fallback);
 }
 
@@ -291,7 +292,7 @@ function commentView(comment: StoredComment, post: Post, viewer: Actor, people: 
   return {
     id: comment.id,
     author: partyOf(comment.authorId, comment.asStore, people, comment.authorName),
-    authorName: comment.authorName,
+    authorName: comment.asStore || people.has(comment.authorId) ? comment.authorName : GONE,
     body: comment.body,
     parentId: comment.parentId,
     replyToName: comment.replyToName ?? null,
@@ -571,7 +572,7 @@ export function linkTo(post: Pick<Post, 'channelId' | 'id'>): string {
 /** A line of the post, for a notification that has to say which one. */
 export function gist(text: string): string {
   const line = text.replace(/\s+/g, ' ').trim();
-  return line.length > 60 ? `${line.slice(0, 57)}…` : line || 'your post';
+  return line.length > 60 ? `${clip(line, 57)}…` : line || 'your post';
 }
 
 /**
@@ -1382,7 +1383,7 @@ async function discover(request: HttpRequest, _context: InvocationContext) {
   const wantStream = cursor !== null || only === 'stream' || (only === null && page === 0);
   const wantLists = cursor === null && only !== 'stream';
   const interests = user ? [] : (request.query?.get('interests') ?? '').split(',')
-    .map((word) => tagKey(word.trim().slice(0, 40))).filter(Boolean).slice(0, 8);
+    .map((word) => tagKey(clip(word.trim(), 40))).filter(Boolean).slice(0, 8);
 
   const [recentRead, me, follows, liked, moderated, forums] = await Promise.all([
     // Going round again reaches back further than the fresh stream does.
@@ -2402,7 +2403,7 @@ async function createPost(request: HttpRequest, _context: InvocationContext) {
     const raw = Array.isArray(body.compare.labels) ? body.compare.labels : [];
     const label = (value: unknown, fallback: string) => {
       const text = typeof value === 'string' ? value.trim() : '';
-      return text ? text.slice(0, COMPARE_LABEL_MAX) : fallback;
+      return text ? clip(text, COMPARE_LABEL_MAX) : fallback;
     };
     const fallback = COMPARE_DEFAULTS[body.compare.kind];
     compare = { kind: body.compare.kind, labels: [label(raw[0], fallback[0]), label(raw[1], fallback[1])] };
@@ -2643,7 +2644,7 @@ async function createPost(request: HttpRequest, _context: InvocationContext) {
     for (const [index, entry] of (rawPrizes as (Record<string, unknown> | null)[]).entries()) {
       const amount = figmarkHost ? 0 : credit(entry?.amountMinor);
       if (amount === null) return badCredit();
-      const note = typeof entry?.note === 'string' ? entry.note.trim().slice(0, PRIZE_NOTE_MAX) : '';
+      const note = typeof entry?.note === 'string' ? clip(entry.note.trim(), PRIZE_NOTE_MAX) : '';
       if (amount > 0 || note) prizes.push({ place: (index + 1) as 1 | 2 | 3, amountMinor: amount, note });
     }
     const opens = Date.now();
@@ -4080,7 +4081,7 @@ async function moderateForum(request: HttpRequest, _context: InvocationContext) 
   if (!them) return error(404, 'not_found', `Nobody is called @${who}.`);
   if (them.id === forum.createdBy) return error(403, 'forbidden', 'Nobody can act against the forum\'s admin.');
   if (them.id === user.id) return error(400, 'invalid_user', 'Not on yourself.');
-  const note = typeof body.note === 'string' ? body.note.trim().slice(0, 300) : '';
+  const note = typeof body.note === 'string' ? clip(body.note.trim(), 300) : '';
   const slow = await tooFast(user.id, 'moderate');
   if (slow) return slow;
   if (action === 'warn' && !(forum.memberIds ?? []).includes(them.id) && !(await wroteIn(repository, forum.id, them.id))) {
@@ -4239,7 +4240,7 @@ async function markCards(repository: Awaited<ReturnType<typeof getRepository>>, 
     if (!blobName) return;
     const current = await photoDnaRecord(repository, blobName);
     if (current?.decidedBy || !(await uploadedBy(blobName, by))) return;
-    await savePhotoDna(repository, { blobName, url, state: 'card', why: 'Share card', about: about.slice(0, 300), by, decidedBy: null });
+    await savePhotoDna(repository, { blobName, url, state: 'card', why: 'Share card', about: clip(about, 300), by, decidedBy: null });
   })).catch(() => undefined);
 }
 

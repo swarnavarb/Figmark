@@ -1,3 +1,4 @@
+import { clip } from '../../shared/clip.js';
 import {
   APPEAL_ATTACHMENTS_MAX, BEHAVIOUR_KINDS, BEHAVIOUR_LABELS, FREE_APPEAL_REVIEW_MINUTES, appealIsFree, behaviourLimit,
   countBehaviour, needsReview, sameItemAgain, warningsFor,
@@ -516,7 +517,7 @@ export function appealAttachments(raw: unknown): AppealAttachment[] | null {
     if (!entry || typeof entry !== 'object') return null;
     const url = String((entry as { url?: unknown }).url ?? '').trim();
     if (!/^https?:\/\/\S+$/i.test(url) && !/^\/api\/photos\/[\w.%-]+$/.test(url)) return null;
-    out.push({ url, caption: String((entry as { caption?: unknown }).caption ?? '').trim().slice(0, 200) });
+    out.push({ url, caption: clip(String((entry as { caption?: unknown }).caption ?? '').trim(), 200) });
   }
   return out;
 }
@@ -581,7 +582,7 @@ export async function appealBehaviour(
   await notify(repository, [manager.id], {
     kind: 'dispute_assigned',
     title: `You have an appeal to decide: ${user.displayName}`,
-    body: text.slice(0, 160),
+    body: clip(text, 160),
     link: '/community-service#appeals',
   });
   await notify(repository, [userId], {
@@ -604,7 +605,7 @@ export async function settleFreeAppeal(repository: Repo, userId: string, now = D
   if (!user || !appeal?.reviewAt || Date.parse(appeal.reviewAt) > now) return false;
   await decideBehaviour(repository, userId, { id: 'system', email: null }, 'restore',
     'We looked into your appeal and have handed back your buying and selling.',
-    `First appeal, free; approved automatically after ${FREE_APPEAL_REVIEW_MINUTES} minutes. They wrote: ${appeal.text.slice(0, 300)}`);
+    `First appeal, free; approved automatically after ${FREE_APPEAL_REVIEW_MINUTES} minutes. They wrote: ${clip(appeal.text, 300)}`);
   return true;
 }
 

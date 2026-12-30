@@ -1,4 +1,4 @@
-import { Suspense, lazy, useEffect, useRef, useState, type FormEvent } from 'react';
+import { Suspense, useEffect, useRef, useState, type FormEvent } from 'react';
 import { SkelRows } from './PageSkeletons';
 import { ApiRequestError, api, type ForumRow, type ShareableListing } from '../api';
 import type { Post } from '@shared/models';
@@ -14,12 +14,13 @@ import { useSession } from '../session';
 
 import '../styles/SocialComposer.css';
 import { useDraftUploads } from '../draft-uploads';
+import { onDemand } from '../onDemand';
 
 /*
  * Polls are made in the studio - the same form the + opens - so a poll from
  * the feed and a poll from the + can never differ. It arrives on first tap.
  */
-const PostStudio = lazy(() => import('./PostStudio').then((module) => ({ default: module.PostStudio })));
+const PostStudio = onDemand(() => import('./PostStudio').then((module) => module.PostStudio), 'box');
 
 /** A post from the feed goes into three forums at most. */
 const MAX_FORUMS = 3;

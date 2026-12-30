@@ -1,3 +1,4 @@
+import { clip } from './clip.js';
 import { refundToAnswer, refundToSend, refundUnsent, type StudioRefund } from './studio-refund.js';
 import type { DueTold } from './deadlines.js';
 import { CONFIRM_PROMPT_AFTER_DAYS, NOT_RECEIVED_MAX } from './orders.js';
@@ -217,7 +218,7 @@ export interface Dimensions {
 export type AnswerValue = string | number | boolean | ItemRow[] | AddressValue | Dimensions | null;
 export type Answers = Record<string, AnswerValue>;
 
-const str = (value: unknown, max: number) => (typeof value === 'string' ? value.trim().slice(0, max) : '');
+const str = (value: unknown, max: number) => (typeof value === 'string' ? clip(value.trim(), max) : '');
 const num = (value: unknown, max: number) => {
   const n = Number(value);
   return Number.isFinite(n) && n > 0 ? Math.min(n, max) : 0;

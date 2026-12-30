@@ -1,3 +1,4 @@
+import { clip } from '../../../shared/clip.js';
 import { fullNameOf } from '../../../shared/names.js';
 import { app, type HttpRequest, type InvocationContext } from '@azure/functions';
 import type { ManagerRights, TradeRight, User } from '../../../shared/models.js';
@@ -143,7 +144,7 @@ async function decideBusiness(request: HttpRequest, _context: InvocationContext)
     return error(400, 'invalid_body', 'Request body must be JSON.');
   }
   if (typeof body.approve !== 'boolean') return error(400, 'invalid_decision', 'Approve it or turn it down.');
-  const note = typeof body.note === 'string' ? body.note.trim().slice(0, 300) : '';
+  const note = typeof body.note === 'string' ? clip(body.note.trim(), 300) : '';
   if (!body.approve && !note) return error(400, 'note_required', 'Say why: it is sent to them.');
 
   const user = await repository.getUserById(id);
@@ -206,7 +207,7 @@ async function behaviourReview(request: HttpRequest, _context: InvocationContext
   }
   const decision = body.decision as BehaviourDecision;
   if (!BEHAVIOUR_DECISIONS.includes(decision)) return error(400, 'invalid_decision', 'Choose what happens next.');
-  const note = typeof body.note === 'string' ? body.note.trim().slice(0, 500) : '';
+  const note = typeof body.note === 'string' ? clip(body.note.trim(), 500) : '';
   if (decision !== 'none' && !note) return error(400, 'note_required', 'Write the note: it is sent to them.');
   const saved = await decideBehaviour(repository, id, admin, decision, note);
   if (!saved) return error(404, 'not_found', 'No such account.');
@@ -247,7 +248,7 @@ async function rights(request: HttpRequest, _context: InvocationContext) {
   if (!TRADE_RIGHTS.includes(buy) || !TRADE_RIGHTS.includes(sell)) {
     return error(400, 'invalid_rights', 'Buy and sell are each auto, grant or block.');
   }
-  const reason = typeof body.reason === 'string' ? body.reason.trim().slice(0, 300) : '';
+  const reason = typeof body.reason === 'string' ? clip(body.reason.trim(), 300) : '';
   if ((buy !== 'auto' || sell !== 'auto') && !reason) {
     return error(400, 'reason_required', 'Say why: it is kept with the decision.');
   }
@@ -332,12 +333,12 @@ async function userDetail(request: HttpRequest, _context: InvocationContext) {
     lots: lots.map((lot) => ({ id: lot.id, name: lot.name, stage: lot.stage, status: lot.status })),
     posts: posts.map((post) => ({
       id: post.id, channelId: post.channelId, kind: post.kind,
-      body: post.body.slice(0, 200), createdAt: post.createdAt,
+      body: clip(post.body, 200), createdAt: post.createdAt,
     })),
     orders: { purchases: purchases.length, sales: sales.length },
     reviews: reviewsAbout.map((review) => ({
       id: review.id, subjectId: review.subjectId, rating: review.rating,
-      body: review.body.slice(0, 200), revealed: reviewRevealed(review), createdAt: review.createdAt,
+      body: clip(review.body, 200), revealed: reviewRevealed(review), createdAt: review.createdAt,
     })),
     // What stands between this account and deletion, if anything.
     blockers: await everythingOpen(id, repository),
@@ -729,7 +730,7 @@ async function decideAction(request: HttpRequest, _context: InvocationContext) {
     if (!Number.isInteger(points) || points < 1 || points > 50) return error(400, 'invalid_request', 'Between 1 and 50 rating points.');
     sanction.points = points;
   }
-  if (body.message !== undefined) sanction.message = String(body.message).trim().slice(0, 300);
+  if (body.message !== undefined) sanction.message = clip(String(body.message).trim(), 300);
   if (body.forumId !== undefined && sanction.kind === 'warning_post') {
     if (body.forumId) {
       const forum = await repository.getForum(String(body.forumId));
@@ -759,7 +760,7 @@ async function decideAction(request: HttpRequest, _context: InvocationContext) {
       status: body.approve ? 'approved' : 'rejected',
       decidedAt: now,
       decidedBy: admin.displayName ?? admin.email,
-      note: body.note?.trim().slice(0, 500) || null,
+      note: clip(body.note?.trim(), 500) || null,
     };
     return action;
   }));

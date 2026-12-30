@@ -1004,8 +1004,8 @@ function DeleteAccount() {
     <section className="card card--pad stack" style={{ marginTop: 18 }}>
       <span className="card__title">Delete your account</span>
       <p className="faint" style={{ margin: 0 }}>
-        Your listings, lots and posts are deleted with it. Orders stay on the other side of each trade, without your
-        account. This cannot be undone.
+        Your listings, lots and posts are deleted with it. Comments and reviews you left on other people's pages stay,
+        without your name. Orders and chats stay with the person on the other side. This cannot be undone.
       </p>
       {!open ? (
         <button type="button" className="btn btn--danger" style={{ justifySelf: 'start' }} onClick={() => setOpen(true)}>

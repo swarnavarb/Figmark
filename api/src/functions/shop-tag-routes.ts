@@ -1,3 +1,4 @@
+import { clip } from '../../../shared/clip.js';
 import { app, type HttpRequest, type InvocationContext } from '@azure/functions';
 import type { Listing } from '../../../shared/models.js';
 import { isExpired } from '../../../shared/payments.js';
@@ -25,7 +26,7 @@ const keysOf = (listing: Pick<Listing, 'tags' | 'category'>) =>
 
 /** GET /api/shops/search?q= - shops whose name or tags match. */
 async function searchShops(request: HttpRequest, _context: InvocationContext) {
-  const q = (request.query.get('q') ?? '').trim().slice(0, 60);
+  const q = clip((request.query.get('q') ?? '').trim(), 60);
   if (q.length < 2) return json(200, { shops: [] });
   const shops = await shopIndex(await getRepository());
   const hits = shops

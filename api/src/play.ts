@@ -1,3 +1,4 @@
+import { clip } from '../../shared/clip.js';
 import type { Payout, Post } from '../../shared/models.js';
 import {
   BADGE_META, LAST_CALL_MS, LEADER_POINTS, PICK_DAYS, PICK_REMIND_DAYS, PICK_WARN_DAYS, PLACE_LABELS, SHORTLIST_MIN, VOTE_POINTS_CAP, closestGuess, contestPhase,
@@ -37,7 +38,7 @@ const linkOf = (post: Pick<Post, 'channelId' | 'id'>) =>
 
 const gist = (text: string) => {
   const line = text.replace(/\s+/g, ' ').trim();
-  return line.length > 60 ? `${line.slice(0, 57)}…` : line || 'the post';
+  return line.length > 60 ? `${clip(line, 57)}…` : line || 'the post';
 };
 
 /* ── Paying ─────────────────────────────────────────────────────────────── */

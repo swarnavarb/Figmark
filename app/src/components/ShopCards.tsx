@@ -1,3 +1,4 @@
+import { clip } from '@shared/clip';
 import { ProBadge } from './ProBadge';
 import { Fragment, useEffect, useRef, useState, type MouseEvent, type ReactNode } from 'react';
 import { Link, useNavigate } from 'react-router-dom';
@@ -13,7 +14,7 @@ import '../styles/ShopCards.css';
 import { reducedMotion, useReducedMotion } from '../motion';
 
 /** A name cut to what a shop may be called now; names from before the limit end in "…". */
-export const shortName = (name: string) => (name.length > SHOP_NAME_MAX ? `${name.slice(0, SHOP_NAME_MAX - 1).trimEnd()}…` : name);
+export const shortName = (name: string) => (name.length > SHOP_NAME_MAX ? `${clip(name, SHOP_NAME_MAX - 1).trimEnd()}…` : name);
 
 /** Where a tag's own page lives: "Resin kits" → /tags/resin-kit. */
 export const tagPath = (label: string) => `/tags/${encodeURIComponent(tagSlug(tagKey(label)))}`;

@@ -1,3 +1,4 @@
+import { clip } from '@shared/clip';
 import { useCallback, useEffect, useState } from 'react';
 import { ApiRequestError, admin, type PhotoDnaRow } from './api';
 import { timeAgo } from '../format';
@@ -95,7 +96,7 @@ function PhotoCard({ row, onDone }: { row: PhotoDnaRow; onDone: () => Promise<vo
         <img src={row.url} alt="" width={96} height={96} loading="lazy" style={{ borderRadius: 10, objectFit: 'cover', flex: 'none' }} />
         <div className="stack" style={{ gap: 2, minWidth: 0 }}>
           {row.why && <span><b>Why</b> {row.why}</span>}
-          {row.about && <span className="faint" style={{ overflowWrap: 'anywhere' }}>“{row.about.length > 140 ? `${row.about.slice(0, 137)}…` : row.about}”</span>}
+          {row.about && <span className="faint" style={{ overflowWrap: 'anywhere' }}>“{row.about.length > 140 ? `${clip(row.about, 137)}…` : row.about}”</span>}
           <span className="faint">{timeAgo(row.at)}{row.decidedBy ? ` · by ${row.decidedBy}` : ''}</span>
         </div>
       </div>

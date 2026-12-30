@@ -1,6 +1,6 @@
 import { Spinner } from '../components/Spinner';
 import { confirmAsk } from '../components/Ask';
-import { lazy, useCallback, useEffect, useMemo, useState } from 'react';
+import { useCallback, useEffect, useMemo, useState } from 'react';
 import { Link, useLocation, useNavigate, useSearchParams } from 'react-router-dom';
 import { factsOf } from '@shared/catalog';
 import { readSheet } from '@shared/listing-import';
@@ -24,10 +24,11 @@ import { Svg } from '../components/BlockIcons';
 import { EarnPill, earnOf } from '../components/EarnPill';
 import { Select } from '../components/Select';
 import { useShopBase, SegTabs, Later } from './ShopParts';
+import { onDemand } from '../onDemand';
 
 /* The shop console. Listings: what the shop has up, its shelf and its figures. */
 
-const PowerSalePanel = lazy(() => import('../components/PowerSale').then((module) => ({ default: module.PowerSalePanel })));
+const PowerSalePanel = onDemand(() => import('../components/PowerSale').then((module) => module.PowerSalePanel), 'part');
 
 /* ── Items ──────────────────────────────────────────────────────────────── */
 

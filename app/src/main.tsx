@@ -1,4 +1,4 @@
-import { StrictMode, Suspense, lazy, type ComponentType } from 'react';
+import { StrictMode, Suspense, type ComponentType } from 'react';
 import { createRoot } from 'react-dom/client';
 import { BrowserRouter, Navigate, Route, Routes, useLocation, useParams } from 'react-router-dom';
 import { AppShell } from './AppShell';
@@ -20,6 +20,7 @@ import { TOUR_GROUND, TopStrip } from './components/TopStrip';
 import { loadRouteWords } from './routeWords';
 import { ErrorBoundary } from './components/ErrorBoundary';
 import { listenForErrors } from './errors';
+import { onDemand } from './onDemand';
 import { listenForPresses } from './pressFeedback';
 import { pauseOffscreenAnimations } from './pauseOffscreen';
 import { primeStartupReads } from './api';
@@ -54,10 +55,10 @@ document.addEventListener('pointerdown', (event) => {
  * AppShell shows the loading mark in the page area while one arrives.
  */
 function page<M, K extends keyof M>(load: () => Promise<M>, name: K) {
-  return lazy(() => {
+  return onDemand(() => {
     const code = screenCode(load);
-    return { then: (done, failed) => code.then((module) => done?.({ default: module[name] as ComponentType }), failed) } as Promise<{ default: ComponentType }>;
-  });
+    return { then: (done, failed) => code.then((module) => done?.(module[name] as ComponentType), failed) } as PromiseLike<ComponentType>;
+  }, 'screen');
 }
 
 const FeedPage = page(loaders.feed, 'FeedPage');

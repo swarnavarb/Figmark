@@ -1,3 +1,4 @@
+import { clip } from '@shared/clip';
 import { useEffect, useRef, useState } from 'react';
 import { cameFromListing } from '../dnaCameFrom';
 import { Link } from 'react-router-dom';
@@ -199,7 +200,7 @@ const QUICK_ASKS = [
 export function photoDnaHref(url: string, about = '', by = '', poster: PhotoPoster | null = null, post: PhotoPost | null = null): string {
   const query = new URLSearchParams({ u: url });
   if (post) { query.set('pc', post.channelId); query.set('pi', post.id); }
-  if (about) query.set('a', about.slice(0, 300));
+  if (about) query.set('a', clip(about, 300));
   if (by) query.set('b', by);
   if (poster?.name) query.set('pn', poster.name);
   if (poster?.handle) query.set('ph', poster.handle);

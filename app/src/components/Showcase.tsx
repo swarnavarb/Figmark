@@ -500,10 +500,10 @@ export function FillingBoxes({ lots }: { lots: FillingLot[] }) {
                       <span className="crate__box">
                         <span className="crate__stamp">{route ?? `LOT ${lot.number}`}</span>
                         <span className="crate__label"><b>{lot.people}</b><small>{lot.people === 1 ? 'person in' : 'people in'}</small></span>
-                        <span className="crate__plus">+1</span>
+                        <span className="crate__plus" aria-hidden="true">+1</span>
                       </span>
                     </span>
-                    <span className="crate__shop">{lot.shop.name}</span>
+                    <span className="crate__shop">{lot.shop.name}<span className="sr-only">: {lot.name}</span></span>
                   </>
                 );
                 // The repeat is not a link: a pointer can still open it, but
@@ -511,8 +511,7 @@ export function FillingBoxes({ lots }: { lots: FillingLot[] }) {
                 return echo ? (
                   <div key={n} className="crate" aria-hidden="true" onClick={() => navigate(to)}>{inside}</div>
                 ) : (
-                  <Link key={n} to={to} className="crate" draggable={false}
-                    aria-label={`${lot.shop.name}: ${lot.name}, ${lot.people} ${lot.people === 1 ? 'person' : 'people'} in`}>
+                  <Link key={n} to={to} className="crate" draggable={false}>
                     {inside}
                   </Link>
                 );

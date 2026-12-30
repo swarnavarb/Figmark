@@ -1,3 +1,4 @@
+import { clip } from '../../../shared/clip.js';
 import { soldForMinor } from '../../../shared/service-stores.js';
 import { app, type HttpRequest, type InvocationContext } from '@azure/functions';
 import { affiliateCommissionMinor, affiliateStatus, affiliateUnitMinor } from '../../../shared/affiliate.js';
@@ -79,7 +80,7 @@ async function markAffiliatePaid(request: HttpRequest, _context: InvocationConte
     /* no body is fine */
   }
   const now = new Date().toISOString();
-  order.affiliate = { ...order.affiliate, paidAt: now, paidReference: body.reference?.trim().slice(0, 80) || null };
+  order.affiliate = { ...order.affiliate, paidAt: now, paidReference: clip(body.reference?.trim(), 80) || null };
   order.updatedAt = now;
   await repository.updateOrder(order);
 

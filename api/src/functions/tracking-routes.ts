@@ -1,3 +1,4 @@
+import { clip } from '../../../shared/clip.js';
 import { repriceBasket } from '../offers.js';
 import { receiveFirst, lotReachedShop, namesReceiving, readyToSend, receivedNotice, saveShippingDue, syncShippingDue } from '../shipping-due.js';
 import { randomUUID } from 'node:crypto';
@@ -51,8 +52,8 @@ const TRACKING_ID_MAX = 80;
 const SHIPPER_MAX = 80;
 
 /** Trimmed and cut to `max` characters; blank comes back as undefined. */
-function clip(value: unknown, max: number): string | undefined {
-  return typeof value === 'string' ? value.trim().slice(0, max) || undefined : undefined;
+function textOf(value: unknown, max: number): string | undefined {
+  return typeof value === 'string' ? clip(value.trim(), max) || undefined : undefined;
 }
 
 /* ── Route templates ───────────────────────────────────────────────────── */
@@ -139,7 +140,7 @@ async function saveRoute(request: HttpRequest, _context: InvocationContext) {
     return error(400, 'invalid_body', 'Request body must be JSON.');
   }
 
-  const name = clip(body.name, ROUTE_NAME_MAX);
+  const name = textOf(body.name, ROUTE_NAME_MAX);
   if (!name) return error(400, 'invalid_route', 'Give the route a name.');
   if (!Array.isArray(body.steps ?? [])) return error(400, 'invalid_route', 'Steps must be a list.');
   if ((body.steps ?? []).length > ROUTE_STEPS_MAX) {
@@ -151,10 +152,10 @@ async function saveRoute(request: HttpRequest, _context: InvocationContext) {
   const written = normaliseSteps(
     (body.steps ?? []).map((step) => ({
       ...step,
-      name: typeof step?.name === 'string' ? step.name.slice(0, STEP_NAME_MAX) : '',
-      description: typeof step?.description === 'string' ? step.description.slice(0, STEP_TEXT_MAX) : '',
-      waitMessage: typeof step?.waitMessage === 'string' ? step.waitMessage.slice(0, STEP_TEXT_MAX) : undefined,
-      stageName: typeof step?.stageName === 'string' ? step.stageName.slice(0, STEP_NAME_MAX) : undefined,
+      name: typeof step?.name === 'string' ? clip(step.name, STEP_NAME_MAX) : '',
+      description: typeof step?.description === 'string' ? clip(step.description, STEP_TEXT_MAX) : '',
+      waitMessage: typeof step?.waitMessage === 'string' ? clip(step.waitMessage, STEP_TEXT_MAX) : undefined,
+      stageName: typeof step?.stageName === 'string' ? clip(step.stageName, STEP_NAME_MAX) : undefined,
       stageIcon: step?.stageIcon as StageIcon | undefined,
     })),
     { keepButtons: true },
@@ -520,13 +521,13 @@ async function stepLot(request: HttpRequest, _context: InvocationContext) {
     stage,
     step: step.name,
     enteredAt: now,
-    note: clip(body.note, NOTE_MAX) ?? null,
+    note: textOf(body.note, NOTE_MAX) ?? null,
     recordedBy: userId,
     // Only kept where the step this move lands on is actually a hand-over -
     // a stray trackingId sent against a step nobody flagged `forward` would
     // read as tracking for a leg that never had a carrier.
-    trackingId: step.forward ? clip(body.trackingId, TRACKING_ID_MAX) : undefined,
-    shipper: step.forward ? clip(body.shipper, SHIPPER_MAX) : undefined,
+    trackingId: step.forward ? textOf(body.trackingId, TRACKING_ID_MAX) : undefined,
+    shipper: step.forward ? textOf(body.shipper, SHIPPER_MAX) : undefined,
     ...undoTag(now),
     undoFrom: from,
   };
@@ -975,7 +976,7 @@ async function noteOnLot(request: HttpRequest, _context: InvocationContext) {
     return error(400, 'invalid_body', 'Request body must be JSON.');
   }
 
-  const note = clip(body.note, NOTE_MAX);
+  const note = textOf(body.note, NOTE_MAX);
   if (!note) return error(400, 'invalid_request', 'Write the note first.');
 
   const route = routeOf(lot);
@@ -1079,7 +1080,7 @@ async function stepItem(request: HttpRequest, _context: InvocationContext) {
     }
   }
 
-  const note = undoing ? null : clip(body.note, NOTE_MAX) ?? null;
+  const note = undoing ? null : textOf(body.note, NOTE_MAX) ?? null;
   const moving = typeof body.to === 'number';
   if (!moving && !note) {
     return error(400, 'invalid_request', 'Write a note, or pick a step to move it to.');
@@ -1114,8 +1115,8 @@ async function stepItem(request: HttpRequest, _context: InvocationContext) {
     enteredAt: now,
     note,
     recordedBy: userId,
-    trackingId: moving && targetStep?.forward ? clip(body.trackingId, TRACKING_ID_MAX) : undefined,
-    shipper: moving && targetStep?.forward ? clip(body.shipper, SHIPPER_MAX) : undefined,
+    trackingId: moving && targetStep?.forward ? textOf(body.trackingId, TRACKING_ID_MAX) : undefined,
+    shipper: moving && targetStep?.forward ? textOf(body.shipper, SHIPPER_MAX) : undefined,
     // A move can be taken back for a while; a note is just said.
     ...(moving ? { ...undoTag(now), undoFrom: here } : {}),
   };

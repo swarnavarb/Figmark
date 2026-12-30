@@ -1,3 +1,4 @@
+import { clip } from './clip.js';
 import { canonicalCategory, specFor } from './category-specs.js';
 import type { RegionBox } from './models.js';
 import { wordKeys } from './shop-tags.js';
@@ -345,7 +346,7 @@ export function nameFrom(title: string): string {
   while (tokens.length > 1 && trailing(tokens[tokens.length - 1]!, tokens[tokens.length - 2])) tokens.pop();
   while (tokens.length > 1 && leading(tokens[0]!, tokens[1])) tokens.shift();
   const name = tokens.join(' ').replace(/[\s,|/-]+$/, '');
-  return name.length > 70 ? `${name.slice(0, 67).trimEnd()}…` : name;
+  return name.length > 70 ? `${clip(name, 67).trimEnd()}…` : name;
 }
 
 /**

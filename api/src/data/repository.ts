@@ -140,6 +140,14 @@ export function inPage(post: Post, options: PostPageOptions): boolean {
   return true;
 }
 
+/** An email or phone number that is on another account. */
+export class IdentifierTakenError extends Error {
+  constructor(what = 'email or phone number') {
+    super(`That ${what} is already registered.`);
+    this.name = 'IdentifierTakenError';
+  }
+}
+
 export interface Repository {
   readonly backend: BackendKind;
 
@@ -152,7 +160,11 @@ export interface Repository {
   /** Resolves an email or phone to its account. */
   getUserByIdentifier(identifier: string): Promise<User | null>;
 
-  /** Creates an account, reserving both identifiers. Throws on a duplicate. */
+  /**
+   * Creates an account, reserving its identifiers. Throws `IdentifierTakenError`
+   * when one is somebody's already; on any other failure nothing is left
+   * holding them.
+   */
   createUser(user: User): Promise<User>;
 
   /** Sign-in hints for the mock provider; empty once real auth is in use. */
@@ -545,6 +557,8 @@ export interface Repository {
   deleteReview(subjectId: string, id: string): Promise<void>;
 
   listComments(listingId: string): Promise<ListingComment[]>;
+  /** Everything this person wrote under anybody's listing. */
+  listCommentsBy(authorId: string): Promise<ListingComment[]>;
   addComment(comment: ListingComment): Promise<ListingComment>;
   /** Like `mutatePost`, for a post on a listing. */
   mutateComment(listingId: string, id: string, change: (comment: ListingComment) => ListingComment | null): Promise<ListingComment | null>;

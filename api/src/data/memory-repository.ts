@@ -22,7 +22,7 @@ import { STORE_KINDS, storeOf, type StoreKind } from '../../../shared/service-st
 import { matchesKind, matchesSearch, newestOrder, popularity } from '../../../shared/catalog.js';
 import { settleDeal } from '../../../shared/deals.js';
 import type { BackendStatus, CatalogQuery, OrderFigures, PostPageOptions, Repository, SellerCardSource } from './repository.js';
-import { BUMP_COOLDOWN_MS, ORDER_FIGURE_FIELDS, type OrderPlaceFacts, feedOrder, inPage, sessionDigest } from './repository.js';
+import { BUMP_COOLDOWN_MS, IdentifierTakenError, ORDER_FIGURE_FIELDS, type OrderPlaceFacts, feedOrder, inPage, sessionDigest } from './repository.js';
 import { photoNamesIn } from '../storage/unused.js';
 import { VIEW_LOG_DAYS, dayKey, type ViewSource } from '../../../shared/seller-data.js';
 
@@ -194,7 +194,7 @@ export class MemoryRepository implements Repository {
   async createUser(user: User): Promise<User> {
     for (const identifier of identifiersOf(user)) {
       if (this.identifiers.has(identifier)) {
-        throw new Error(`That ${identifier.includes('@') ? 'email' : 'phone number'} is already registered.`);
+        throw new IdentifierTakenError(identifier.includes('@') ? 'email' : 'phone number');
       }
     }
     this.indexUser(user);
@@ -600,6 +600,10 @@ export class MemoryRepository implements Repository {
     return [...this.comments.values()]
       .filter((c) => c.listingId === listingId)
       .sort((a, b) => a.createdAt.localeCompare(b.createdAt));
+  }
+
+  async listCommentsBy(authorId: string): Promise<ListingComment[]> {
+    return [...this.comments.values()].filter((comment) => comment.authorId === authorId);
   }
 
   async addComment(comment: ListingComment): Promise<ListingComment> {

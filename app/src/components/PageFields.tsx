@@ -1,3 +1,4 @@
+import { clip } from '@shared/clip';
 import { useId, useState } from 'react';
 import { ApiRequestError, api } from '../api';
 import type { DraftUploads } from '../draft-uploads';
@@ -89,7 +90,7 @@ export function TagInput({ value, onChange, ideas = [], hint, fullHint }: {
   const add = (raw: string[]) => {
     const next = [...value];
     for (const piece of raw) {
-      const tag = piece.trim().slice(0, 24);
+      const tag = clip(piece.trim(), 24);
       if (tag && next.length < 6 && !next.some((row) => row.toLowerCase() === tag.toLowerCase())) next.push(tag);
     }
     if (next.length !== value.length) onChange(next);

@@ -1,3 +1,4 @@
+import { clip } from '../../../shared/clip.js';
 import { randomUUID } from 'node:crypto';
 import { app, type HttpRequest, type InvocationContext } from '@azure/functions';
 import { CONDITION_TAGS, type ConditionTag } from '../../../shared/enums.js';
@@ -118,7 +119,7 @@ function readAttributes(category: string, raw: Record<string, unknown> | null): 
   if (!raw || typeof raw !== 'object' || Array.isArray(raw)) return {};
   const strings: Record<string, string> = {};
   for (const [key, value] of Object.entries(raw)) {
-    if (typeof value === 'string' && value.trim()) strings[key.slice(0, 40)] = value.trim().slice(0, 80);
+    if (typeof value === 'string' && value.trim()) strings[key.slice(0, 40)] = clip(value.trim(), 80);
   }
   return pruneAttributes(category, strings);
 }
@@ -471,7 +472,7 @@ async function assignOrderToLot(request: HttpRequest, _context: InvocationContex
        second one beside it: "moved to the next run" and "the airline bumped
        us" are one thing that happened, and a buyer reading two rows would
        wonder what the other one was. */
-    note: (typeof body.note === 'string' ? body.note.trim().slice(0, 1000) : '') || null,
+    note: (typeof body.note === 'string' ? clip(body.note.trim(), 1000) : '') || null,
     recordedBy: user.id,
   };
 

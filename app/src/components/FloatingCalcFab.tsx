@@ -1,7 +1,8 @@
 import { SkelBlock } from './PageSkeletons';
-import { Suspense, lazy, useEffect, useRef, useState } from 'react';
+import { Suspense, useEffect, useRef, useState } from 'react';
 import { useDialog } from './ui';
 import { CalcIcon } from './CalcIcon';
+import { onDemand } from '../onDemand';
 
 
 /**
@@ -11,8 +12,8 @@ import { CalcIcon } from './CalcIcon';
  * the cost sheet - is fetched the first time it is opened, so a screen that
  * never opens it does not wait for it to download.
  */
-const ProGate = lazy(() => import('./Billing').then((module) => ({ default: module.ProGate })));
-const QuickCalc = lazy(() => import('./FloatingCalc').then((module) => ({ default: module.QuickCalc })));
+const ProGate = onDemand(() => import('./Billing').then((module) => module.ProGate), 'part');
+const QuickCalc = onDemand(() => import('./FloatingCalc').then((module) => module.QuickCalc), 'part');
 
 const FLOAT_KEY = 'figmark:float-calc';
 const FLOAT_EVENT = 'figmark:float-calc';

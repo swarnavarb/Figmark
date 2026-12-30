@@ -1,14 +1,15 @@
-import { lazy, useEffect, useState } from 'react';
+import { useEffect, useState } from 'react';
 import { Link } from 'react-router-dom';
 import type { StoreAccess } from '@shared/stores';
 import { ApiRequestError, api, type InsightsResponse, type PartyRef } from '../api';
 import { formatMoney } from '../format';
 import { PayoutsPanel } from '../components/Payouts';
 import { Later } from './ShopParts';
+import { onDemand } from '../onDemand';
 
 /* The shop console. Money: payouts and the orders report. */
 
-const SalesPanel = lazy(() => import('./ShopData').then((module) => ({ default: module.SalesPanel })));
+const SalesPanel = onDemand(() => import('./ShopData').then((module) => module.SalesPanel), 'part');
 
 /* ── Analytics ──────────────────────────────────────────────────────────── */
 

@@ -1,3 +1,4 @@
+import { clip } from '../../../shared/clip.js';
 import { proRefusal } from '../billing.js';
 import { randomUUID } from 'node:crypto';
 import { app, type HttpRequest, type InvocationContext } from '@azure/functions';
@@ -32,7 +33,7 @@ function cleanLine(raw: Partial<CostLine>, index: number): CostLine {
   const stage: CostStage = COST_STAGES.includes(raw.stage as CostStage) ? (raw.stage as CostStage) : 'selling';
   return {
     id: typeof raw.id === 'string' && /^[\w-]{1,40}$/.test(raw.id) ? raw.id : `line_${index}_${randomUUID().slice(0, 6)}`,
-    label: (typeof raw.label === 'string' ? raw.label.trim() : '').slice(0, 80) || 'Cost',
+    label: clip(typeof raw.label === 'string' ? raw.label.trim() : '', 80) || 'Cost',
     stage,
     kind,
     amount: clampNumber(raw.amount, 0, 1e9),
@@ -74,7 +75,7 @@ async function saveProfitTemplate(request: HttpRequest, _context: InvocationCont
   } catch {
     return error(400, 'invalid_body', 'Request body must be JSON.');
   }
-  const name = body.name?.trim().slice(0, 60);
+  const name = clip(body.name?.trim(), 60);
   if (!name) return error(400, 'invalid_template', 'Give the calculator a name.');
   if (!Array.isArray(body.lines) || body.lines.length > MAX_LINES) {
     return error(400, 'invalid_template', `A calculator holds up to ${MAX_LINES} cost lines.`);

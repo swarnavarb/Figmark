@@ -1,3 +1,4 @@
+import { clip } from './clip.js';
 import { LOT_STAGES, LOT_STAGE_LABELS, ORDER_CHECKPOINTS, type LotStage, type OrderCheckpoint } from './enums.js';
 import type { BaseDocument, Lot } from './models.js';
 import { COUNTRIES, countryFlag } from './countries.js';
@@ -975,7 +976,7 @@ export function normaliseSteps(
       forward: step.forward === true || undefined,
       waitMessage: step.waitMessage?.trim() || undefined,
       lastMile: step.lastMile === true || undefined,
-      button: step.trigger || step.custom || keepButtons ? step.button?.trim().slice(0, 28) || undefined : undefined,
+      button: step.trigger || step.custom || keepButtons ? clip(step.button?.trim(), 28) || undefined : undefined,
       custom: step.custom === true && (keepButtons || !step.trigger) ? true : undefined,
       // A forwarder may be handed a lot step, which has no button of its own,
       // so theirs is carried whatever the step; `assignButtons` drops it where
@@ -1127,7 +1128,7 @@ export const STEP_TEXT_MAX = 500;
  * cut to length. Two steps or none: one step before the wall says nothing.
  */
 export function readPreLot(steps: unknown, name: unknown): { routeId: null; name: string; steps: RouteStep[] } | null {
-  const cut = (value: unknown, max: number) => (typeof value === 'string' ? value.trim().slice(0, max) : '');
+  const cut = (value: unknown, max: number) => (typeof value === 'string' ? clip(value.trim(), max) : '');
   const read = normaliseSteps((Array.isArray(steps) ? steps : []).slice(0, ROUTE_STEPS_MAX)
     .filter((step): step is Partial<RouteStep> => Boolean(step) && typeof step === 'object')
     .map((step) => ({

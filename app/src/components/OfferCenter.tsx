@@ -1,4 +1,4 @@
-import { Suspense, lazy, useEffect, useMemo, useState, type ReactNode } from 'react';
+import { Suspense, useEffect, useMemo, useState, type ReactNode } from 'react';
 import { Link } from 'react-router-dom';
 import { rewardWords, type LoyaltyCard } from '@shared/loyalty';
 import {
@@ -17,9 +17,10 @@ import { Spinner } from './Spinner';
 import { ProGate } from './Billing';
 
 // Opened from the popup now and then; loaded only then.
-const LoyaltyManager = lazy(() => import('./LoyaltyManager').then((module) => ({ default: module.LoyaltyManager })));
+const LoyaltyManager = onDemand(() => import('./LoyaltyManager').then((module) => module.LoyaltyManager), 'part');
 import type { TermsDraft } from './Buy';
 import '../styles/OfferCenter.css';
+import { onDemand } from '../onDemand';
 
 /**
  * Offers & rewards: one place for everything an item gives away.

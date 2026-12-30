@@ -1,3 +1,4 @@
+import { clip } from '../../../shared/clip.js';
 import { randomUUID } from 'node:crypto';
 import { app, type HttpRequest, type HttpResponseInit, type InvocationContext } from '@azure/functions';
 import { DRAFT_KEEP_DAYS, MAX_DRAFT_BYTES, MAX_IMPORTED_DRAFTS, MAX_LISTING_DRAFTS, draftDeletesAt, type ListingDraft } from '../../../shared/templates.js';
@@ -192,7 +193,7 @@ async function saveDraft(request: HttpRequest, _context: InvocationContext) {
   if (JSON.stringify(form).length > MAX_DRAFT_BYTES) return error(413, 'draft_too_big', 'This draft is too long to keep.');
 
   const fields = form as { title?: unknown; price?: unknown; category?: unknown; photos?: unknown };
-  const title = typeof fields.title === 'string' ? fields.title.trim().slice(0, 200) : '';
+  const title = typeof fields.title === 'string' ? clip(fields.title.trim(), 200) : '';
   const price = Math.round(Number(fields.price) * 100);
   const photos = Array.isArray(fields.photos) ? fields.photos as { url?: unknown; isPrimary?: unknown }[] : [];
   const lead = photos.find((photo) => photo?.isPrimary) ?? photos[0];
@@ -216,8 +217,8 @@ async function saveDraft(request: HttpRequest, _context: InvocationContext) {
     docType: 'listingDraft',
     title,
     priceMinor: Number.isFinite(price) && price > 0 ? price : null,
-    category: typeof fields.category === 'string' ? fields.category.slice(0, 80) : null,
-    photoUrl: lead && typeof lead.url === 'string' ? lead.url.slice(0, 600) : null,
+    category: typeof fields.category === 'string' ? clip(fields.category, 80) : null,
+    photoUrl: lead && typeof lead.url === 'string' ? clip(lead.url, 600) : null,
     form: form as Record<string, unknown>,
     savedBy: user.id,
     ...(imported ? { imported: true } : {}),

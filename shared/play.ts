@@ -1,3 +1,5 @@
+import { clip } from './clip.js';
+
 /**
  * The games a post can be: a photo competition, a guess-the-price, and what
  * they hand out - store credit and badges.
@@ -49,7 +51,7 @@ export const GUESS_MAX_WINNERS = 10;
 /** Terms as asked for: trimmed, capped, null when there are none. */
 export function termsFrom(value: unknown): string | null {
   if (typeof value !== 'string') return null;
-  const text = value.trim().slice(0, PRIZE_TERMS_MAX);
+  const text = clip(value.trim(), PRIZE_TERMS_MAX);
   return text || null;
 }
 /** A shortlist has to leave something to vote between, and not be the whole field. */

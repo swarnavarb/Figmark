@@ -1,3 +1,4 @@
+import { clip } from '@shared/clip';
 import { SELLER_TIER_LABELS } from '@shared/enums';
 import { useEffect, useId, useState, type FormEvent, type ReactNode } from 'react';
 import { Link, useLocation } from 'react-router-dom';
@@ -330,7 +331,7 @@ export function StorefrontEditor({ onSaved, wizard = false }: { onSaved?: () => 
     <>
       <label className="field">
         <span>Storefront name *</span>
-        <input value={draft.storefrontName ?? ''} onChange={(e) => set('storefrontName', e.target.value.slice(0, SHOP_NAME_MAX))}
+        <input value={draft.storefrontName ?? ''} onChange={(e) => set('storefrontName', clip(e.target.value, SHOP_NAME_MAX))}
           placeholder="Kaiju Imports" maxLength={Math.max(SHOP_NAME_MAX, saved?.storefrontName.length ?? 0)} required />
         <span className="field__hint">
           What buyers see instead of your own name. {(draft.storefrontName ?? '').length}/{SHOP_NAME_MAX}

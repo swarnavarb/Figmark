@@ -24,6 +24,7 @@
  * while listing is the fee they are charged.
  */
 
+import { clip } from './clip.js';
 import { MAX_PRICE_MINOR, MIN_PRICE_MINOR } from './catalog.js';
 import type { RegionBox } from './models.js';
 
@@ -143,7 +144,7 @@ export function cleanPieces(value: unknown): { pieces: ListingPiece[] } | { erro
   const pieces: ListingPiece[] = [];
   for (const [index, raw] of (value as Record<string, unknown>[]).entries()) {
     const number = index + 1;
-    const title = typeof raw?.title === 'string' ? raw.title.trim().replace(/\s+/g, ' ').slice(0, MAX_TITLE) : '';
+    const title = typeof raw?.title === 'string' ? clip(raw.title.trim().replace(/\s+/g, ' '), MAX_TITLE) : '';
     if (title.length < 2) return { error: `Item ${number} needs a title.` };
     const price = Math.round(Number(raw?.priceMinor));
     if (!Number.isFinite(price) || price < MIN_PRICE_MINOR || price > MAX_PRICE_MINOR) {
@@ -188,7 +189,7 @@ export function cleanSetItems(value: unknown, priceMinor: number): { items: List
   const share = Math.floor(priceMinor / value.length);
   const odd = priceMinor - share * value.length;
   for (const [index, raw] of (value as Record<string, unknown>[]).entries()) {
-    const title = typeof raw?.title === 'string' ? raw.title.trim().replace(/\s+/g, ' ').slice(0, MAX_TITLE) : '';
+    const title = typeof raw?.title === 'string' ? clip(raw.title.trim().replace(/\s+/g, ' '), MAX_TITLE) : '';
     const boxes = (Array.isArray(raw?.boxes) ? raw.boxes : []).map(cleanBox).filter((box): box is RegionBox => box !== null).slice(0, MAX_VIEWS);
     if (boxes.length === 0) return { error: `Mark where item ${index + 1} is in the photo.` };
     items.push({ id: `pz_${randomId()}`, title: title.length >= 2 ? title : `Item ${index + 1}`, priceMinor: share + (index === 0 ? odd : 0), boxes });
@@ -277,7 +278,7 @@ export function parsePriceList(text: string): PriceLine[] {
 
 /** "MARVEL LEGENDS WOLVERINE CLASSIC YELLOW" reads as a title, not a shout. */
 function tidyTitle(raw: string): string {
-  const title = raw.replace(/[\s\-–—:=@|]+$/, '').trim().slice(0, MAX_TITLE);
+  const title = clip(raw.replace(/[\s\-–—:=@|]+$/, '').trim(), MAX_TITLE);
   const letters = title.replace(/[^a-z]/gi, '');
   if (letters.length > 3 && letters === letters.toUpperCase()) {
     return title.toLowerCase().replace(/\b([a-z])/g, (_, first: string) => first.toUpperCase());

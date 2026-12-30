@@ -1,3 +1,4 @@
+import { clip } from '../../../shared/clip.js';
 import { studioRefundsFor } from '../studio-refunds.js';
 import { indiaDate } from '../../../shared/india-time.js';
 import { tipReviewer } from '../habits.js';
@@ -1519,7 +1520,7 @@ const REASON_MAX = 500;
 const NOTE_TO_BUYER_MAX = 2_000;
 
 function words(value: string | null | undefined, max: number): string {
-  return (value ?? '').trim().slice(0, max).trim();
+  return clip((value ?? '').trim(), max).trim();
 }
 
 async function bodyOf<T>(request: HttpRequest): Promise<Partial<T>> {
@@ -2319,7 +2320,7 @@ async function flagDispute(request: HttpRequest, _context: InvocationContext) {
   const evidence = (Array.isArray(body.evidence) ? body.evidence : []).slice(0, 8).flatMap((entry) => {
     const url = String(entry?.url ?? '').trim();
     if (!/^https?:\/\/\S+$/i.test(url) && !/^\/api\/photos\/[\w.%-]+$/.test(url)) return [];
-    return [{ url, blobName: null, caption: String(entry?.caption ?? '').slice(0, 200), uploadedBy: user.id, uploadedAt: new Date().toISOString() }];
+    return [{ url, blobName: null, caption: clip(String(entry?.caption ?? ''), 200), uploadedBy: user.id, uploadedAt: new Date().toISOString() }];
   });
 
   // Raised with a community manager of the raiser's choosing (or the
@@ -2372,7 +2373,7 @@ async function myDisputes(request: HttpRequest, _context: InvocationContext) {
     return {
       id: dispute.id,
       orderId: order?.id ?? null,
-      itemName: order?.itemName ?? dispute.subjectRef?.excerpt.slice(0, 80) ?? 'Dispute',
+      itemName: order?.itemName ?? clip(dispute.subjectRef?.excerpt, 80) ?? 'Dispute',
       currency: order?.currency ?? 'INR',
       counterpartyName: sideName(dispute, people.get(counterparty)),
       topic,
@@ -2686,7 +2687,7 @@ async function closeOrder(request: HttpRequest, _context: InvocationContext) {
   } catch {
     body = {};
   }
-  const reason = (body.reason ?? '').trim().slice(0, 300);
+  const reason = clip((body.reason ?? '').trim(), 300);
   if (reason.length < 4) return error(400, 'no_reason', 'Say why you are closing it: the buyer is shown your reason.');
 
   const now = new Date().toISOString();

@@ -1,3 +1,4 @@
+import { clip } from '../../../shared/clip.js';
 import type { HttpRequest } from '@azure/functions';
 import { appealIsFree, BEHAVIOUR_LABELS, needsReview } from '../../../shared/behaviour.js';
 import type {
@@ -12,7 +13,8 @@ import { deriveCapabilities, hasAnyCapability } from '../../../shared/capabiliti
 import { randomUUID } from 'node:crypto';
 import type { SignupRequest } from '../../../shared/contracts.js';
 import type { User, VerificationState } from '../../../shared/models.js';
-import type { Repository } from '../data/repository.js';
+import { IdentifierTakenError, type Repository } from '../data/repository.js';
+import { logWarn } from '../log.js';
 import { config } from '../config.js';
 import { AuthError } from './errors.js';
 import { USERNAME_PROBLEMS, checkUsername, handleShapeProblem, suggestUsername } from '../../../shared/handles.js';
@@ -415,7 +417,7 @@ export class MockAuthProvider implements AuthService {
   /** Makes an account from a Google sign-in: no password. */
   async googleSignUp(who: GoogleIdentity, body: { displayName?: string; acceptTerms?: boolean }): Promise<LoginResponse> {
     this.requireSigningKey();
-    const displayName = (body.displayName ?? '').trim().slice(0, 80) || who.name;
+    const displayName = clip((body.displayName ?? '').trim(), 80) || who.name;
     if (!displayName) throw new AuthError(400, 'invalid_signup', 'Please enter your name.');
     return this.register({
       displayName, email: who.email, passwordHash: null, googleSub: who.sub,
@@ -836,9 +838,13 @@ export class MockAuthProvider implements AuthService {
         updatedAt: now,
       });
     } catch (error) {
-      // No account came of it, so the handle goes back.
-      await this.repository.releaseHandle(username).catch(() => undefined);
-      throw new AuthError(409, 'identifier_taken', error instanceof Error ? error.message : 'That account already exists.');
+      const taken = error instanceof IdentifierTakenError;
+      // No account came of it, so the handle goes back - unless it cannot be told whether one did.
+      const there = taken ? null : await this.repository.getUserById(userId).catch(() => undefined);
+      if (there === null) await this.repository.releaseHandle(username).catch(() => undefined);
+      if (taken) throw new AuthError(409, 'identifier_taken', error.message);
+      logWarn('A sign-up was not saved', error);
+      throw new AuthError(503, 'not_saved', 'We could not create your account just now. Wait a minute, then try again.');
     }
 
     return {
@@ -948,7 +954,7 @@ function forwarderSummary(profile: User['forwarderProfile']): AuthUser['forwarde
   return {
     companyName: profile.companyName,
     directorySlug: profile.directorySlug,
-    description: profile.description.slice(0, 200),
+    description: clip(profile.description, 200),
     routes: [],
     contactEmail: profile.contactEmail,
     contactPhone: profile.contactPhone,

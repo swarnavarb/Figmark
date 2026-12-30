@@ -1,3 +1,5 @@
+import { clip } from './clip.js';
+
 /**
  * The profit calculator (Pro): what an imported item really costs by the time
  * it is in a buyer's hands, and what is left of the selling price after that.
@@ -629,7 +631,7 @@ export function solveFormula(expr: string, rupees: number): number | null {
 
 const CODE = /^[A-Z]{3}$/;
 const ID = /^[\w-]{1,40}$/;
-const cleanExpr = (raw: unknown) => (typeof raw === 'string' && evalFormula(raw.trim(), 1) !== null ? raw.trim().slice(0, 200) : null);
+const cleanExpr = (raw: unknown) => (typeof raw === 'string' && evalFormula(raw.trim(), 1) !== null ? clip(raw.trim(), 200) : null);
 const round4 = (value: number) => Math.round(value * 1e4) / 1e4;
 const positive = (raw: unknown, max: number) =>
   (typeof raw === 'number' && Number.isFinite(raw) && raw > 0 && raw <= max ? round4(raw) : null);
@@ -908,7 +910,7 @@ export function cleanCostSheet(raw: unknown, now: string, sellingRupees?: number
   if (rows.length > MAX_SHEET_STEPS) throw new Error(`An item holds up to ${MAX_SHEET_STEPS} cost steps.`);
   const steps: CostStep[] = rows.map((step: Partial<CostStep>, at) => withFormula({
     id: typeof step.id === 'string' && /^[\w-]{1,40}$/.test(step.id) ? step.id : `step_${at}`,
-    label: (typeof step.label === 'string' ? step.label.trim() : '').slice(0, 80) || 'Cost',
+    label: clip(typeof step.label === 'string' ? step.label.trim() : '', 80) || 'Cost',
     stage: COST_STAGES.includes(step.stage as CostStage) ? (step.stage as CostStage) : 'selling',
     amountMinor: typeof step.amountMinor === 'number' && Number.isFinite(step.amountMinor)
       ? Math.min(1e11, Math.max(0, Math.round(step.amountMinor)))
@@ -916,7 +918,7 @@ export function cleanCostSheet(raw: unknown, now: string, sellingRupees?: number
   }, step.formula));
   return {
     templateId: typeof body.templateId === 'string' ? body.templateId.slice(0, 40) : null,
-    templateName: typeof body.templateName === 'string' ? body.templateName.slice(0, 60) : null,
+    templateName: typeof body.templateName === 'string' ? clip(body.templateName, 60) : null,
     steps: settleSteps(steps, sellingRupees),
     savedAt: now,
   };
@@ -951,7 +953,7 @@ const calcNumber = (value: unknown, max: number) =>
 export function cleanSavedCalc(raw: unknown, id: string, now: string, existing?: SavedCalc): SavedCalc {
   if (!raw || typeof raw !== 'object') throw new Error('Send the calculation to save.');
   const body = raw as Partial<SavedCalc>;
-  const title = (typeof body.title === 'string' ? body.title.trim() : '').slice(0, 120);
+  const title = clip(typeof body.title === 'string' ? body.title.trim() : '', 120);
   if (!title) throw new Error('Say what the item is.');
   const sheet = cleanCostSheet({ ...body, steps: body.steps ?? [] }, now);
   const input = (body.input ?? {}) as Partial<ProfitInput>;
@@ -959,7 +961,7 @@ export function cleanSavedCalc(raw: unknown, id: string, now: string, existing?:
     id,
     title,
     templateId: sheet?.templateId ?? (typeof body.templateId === 'string' ? body.templateId.slice(0, 40) : null),
-    templateName: sheet?.templateName ?? (typeof body.templateName === 'string' ? body.templateName.slice(0, 60) : null),
+    templateName: sheet?.templateName ?? (typeof body.templateName === 'string' ? clip(body.templateName, 60) : null),
     input: {
       itemPrice: calcNumber(input.itemPrice, 1e9),
       quantity: Math.max(1, Math.round(calcNumber(input.quantity, 100_000))),

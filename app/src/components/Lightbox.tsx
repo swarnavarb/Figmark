@@ -1,11 +1,12 @@
-import { Suspense, lazy, useCallback, useEffect, useRef, useState } from 'react';
+import { Suspense, useCallback, useEffect, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
 import { reducedMotion } from '../motion';
 import { Icon } from './Icon';
 import type { PhotoPost, PhotoPoster } from './PhotoSales';
+import { onDemand } from '../onDemand';
 
 // Where to buy what is in the photo: only fetched once a photo is opened.
-const PhotoSales = lazy(() => import('./PhotoSales').then((module) => ({ default: module.PhotoSales })));
+const PhotoSales = onDemand(() => import('./PhotoSales').then((module) => module.PhotoSales), 'quiet');
 
 /** A photo filling the screen, with the rest a swipe or an arrow key away. */
 export function Lightbox({ photos, start, onClose, title, caption, about, by, poster, post, origin, royal, listingId, plain = false }: {

@@ -1,13 +1,14 @@
-import { Suspense, lazy, useCallback, useState, type ReactNode } from 'react';
+import { Suspense, useCallback, useState, type ReactNode } from 'react';
 import type { ShareKind } from '@shared/models';
 import { api } from '../api';
 import { inviteCodeFor } from './inviteCode';
 import type { Moment, MomentBadge } from './momentCard';
+import { onDemand } from '../onDemand';
 
 export { inviteCodeFor };
 
 /** The sheet and the drawing of its picture, fetched when somebody shares. */
-const Sheet = lazy(() => import('./ShareSheet').then((module) => ({ default: module.ShareSheet })));
+const Sheet = onDemand(() => import('./ShareSheet').then((module) => module.ShareSheet), 'box');
 
 /*
  * Sharing out of the app, in one place.

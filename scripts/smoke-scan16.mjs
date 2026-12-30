@@ -20,6 +20,8 @@ const [billing, loyalty, chunked, suspension, { decoded }] = await Promise.all([
   api('billing.js'), api('loyalty.js'), api('chunked.js'), api('suspension.js'), at('http.js'),
 ]);
 
+const { indiaMonth } = await import(new URL('shared/india-time.js', dist));
+
 const to = (route, who, params, body, query = {}) => route({ ...req({ headers: who?.headers ?? {}, params, body }), query: new URLSearchParams(query) }, ctx);
 const ok = async (answer) => {
   const { status, jsonBody } = await answer;
@@ -186,7 +188,8 @@ const feeLine = (n, at_ = now()) => ({
 });
 await check('a shop with nine thousand sales still gets its fees page, and every sale is in it once', 1, async () => {
   const shop = await newBuyer();
-  const month = now().slice(0, 7);
+  // The month it is in India, which is what the book goes by.
+  const month = indiaMonth(now());
   // As it was kept before: one document, nearly full.
   await repository.mutateSiteContent(`fee-book-${shop.id}`, () => ({
     id: `fee-book-${shop.id}`, updatedBy: 'system', createdAt: now(), updatedAt: now(),

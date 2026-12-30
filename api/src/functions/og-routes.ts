@@ -1,3 +1,4 @@
+import { clip } from '../../../shared/clip.js';
 import { readFile } from 'node:fs/promises';
 import { app, type HttpRequest, type InvocationContext } from '@azure/functions';
 import type { Listing, User } from '../../../shared/models.js';
@@ -270,14 +271,14 @@ async function metaFor(repository: Repo, origin: string, url: URL): Promise<Meta
         `Level ${level} ${storeTitleFor(level)}`,
         shop.followerCount ? `${shop.followerCount.toLocaleString('en-IN')} ${shop.followerCount === 1 ? 'follower' : 'followers'}` : null,
         user.sellerTrust.score >= 80 && user.sellerTrust.completedTransactions >= TRUSTED_MIN_ORDERS ? 'Trusted seller' : null,
-        shop.bio?.trim().slice(0, 120) || null,
+        clip(shop.bio?.trim(), 120) || null,
       ].filter(Boolean);
       return { title: `${shop.storefrontName} on Figmark`, description: bits.join(' · '), image: personCardUrl(origin, second, user), large: true, fallback: back, ...CARD_TAGS };
     }
     const level = user.quest?.levelCache ?? 1;
     return {
       title: `${user.displayName} on Figmark`,
-      description: [`Level ${level} ${titleFor(level)}`, `${(user.collection ?? []).length} in their collection`, user.bio?.trim().slice(0, 120)].filter(Boolean).join(' · '),
+      description: [`Level ${level} ${titleFor(level)}`, `${(user.collection ?? []).length} in their collection`, clip(user.bio?.trim(), 120)].filter(Boolean).join(' · '),
       image: personCardUrl(origin, second, user), large: true, fallback: back, ...CARD_TAGS,
     };
   }
@@ -310,8 +311,8 @@ async function metaFor(repository: Repo, origin: string, url: URL): Promise<Meta
     const words = post.body.replace(/\s+/g, ' ').trim();
     return {
       ...fallbackMeta,
-      title: post.debate ? `${post.authorName} asks: ${words.slice(0, 80) || 'which one?'}` : `${post.authorName} on Figmark`,
-      description: words.slice(0, 180) || (post.flex ? 'A collection, tagged piece by piece.' : 'Shared on Figmark.'),
+      title: post.debate ? `${post.authorName} asks: ${clip(words, 80) || 'which one?'}` : `${post.authorName} on Figmark`,
+      description: clip(words, 180) || (post.flex ? 'A collection, tagged piece by piece.' : 'Shared on Figmark.'),
       image: photo ? new URL(photo, origin).toString() : fallbackMeta.image,
       fallback: `/social/p/${encodeURIComponent(post.channelId)}/${encodeURIComponent(post.id)}`,
     };

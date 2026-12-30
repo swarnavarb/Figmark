@@ -1,10 +1,11 @@
-import { Suspense, lazy, useEffect, useRef, useState, type CSSProperties } from 'react';
+import { Suspense, useEffect, useRef, useState, type CSSProperties } from 'react';
 import { createPortal } from 'react-dom';
 import { type ReportTarget } from '@shared/moderation';
+import { onDemand } from '../onDemand';
 
 /* The two forms behind the menu: fetched when one is opened. */
-const ReportModal = lazy(() => import('./DisputeFlows').then((module) => ({ default: module.ReportModal })));
-const RaiseDisputeModal = lazy(() => import('./DisputeFlows').then((module) => ({ default: module.RaiseDisputeModal })));
+const ReportModal = onDemand(() => import('./DisputeFlows').then((module) => module.ReportModal), 'box');
+const RaiseDisputeModal = onDemand(() => import('./DisputeFlows').then((module) => module.RaiseDisputeModal), 'box');
 
 /**
  * The ⋯ on a review, comment or post: "Report now" and "Raise a dispute".

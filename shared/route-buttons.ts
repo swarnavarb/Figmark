@@ -1,3 +1,4 @@
+import { clip } from './clip.js';
 import { STEP_KINDS, type StepKind } from './buttons.js';
 import type { StepAssignee } from './routes.js';
 
@@ -65,7 +66,7 @@ export function stepKinds(library: ButtonLibrary = current): StepKind[] {
 
 const MAX_EXTRA = 40;
 const ASSIGNEES: readonly StepAssignee[] = ['supplier', 'handler', 'forwarder'];
-const text = (value: unknown, max: number) => (typeof value === 'string' ? value.trim().slice(0, max) : '');
+const text = (value: unknown, max: number) => (typeof value === 'string' ? clip(value.trim(), max) : '');
 
 /** What the console sent, made safe to store, or why it cannot be. */
 export function cleanButtonLibrary(input: unknown): { library: ButtonLibrary } | { error: string } {

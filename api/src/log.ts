@@ -9,6 +9,7 @@
  *
  * Never logged: a query string, a body, or who asked.
  */
+import { clip } from '../../shared/clip.js';
 import { AsyncLocalStorage } from 'node:async_hooks';
 import { randomUUID } from 'node:crypto';
 
@@ -36,12 +37,12 @@ function causeOf(err: unknown): Fields {
   if (!(err instanceof Error)) {
     // The database's errors are sometimes plain objects with a code and a message.
     const plain = err as { code?: unknown; message?: unknown } | null;
-    if (typeof plain === 'object' && plain) return { cause: String(plain.message ?? 'unknown').slice(0, 500), code: String(plain.code ?? '') || undefined };
-    return { cause: String(err).slice(0, 500) };
+    if (typeof plain === 'object' && plain) return { cause: clip(String(plain.message ?? 'unknown'), 500), code: String(plain.code ?? '') || undefined };
+    return { cause: clip(String(err), 500) };
   }
   const code = (err as { code?: unknown }).code;
   return {
-    cause: `${err.name}: ${err.message}`.slice(0, 500),
+    cause: clip(`${err.name}: ${err.message}`, 500),
     ...(code !== undefined ? { code: String(code) } : {}),
     stack: err.stack?.split('\n').slice(1, 9).map((line) => line.trim()).join(' | '),
   };

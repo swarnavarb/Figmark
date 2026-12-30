@@ -1,6 +1,6 @@
 import { NewLotButton } from '../components/NewLotButton';
 import { LotPickBody, lotHasMoved } from '../components/FileIntoLot';
-import { lazy, useCallback, useEffect, useState, type ReactNode } from 'react';
+import { useCallback, useEffect, useState, type ReactNode } from 'react';
 import { useLocation, useNavigate, useSearchParams } from 'react-router-dom';
 import { lotDraftWaitingAt } from '../lotDraft';
 import { countryFlag } from '@shared/countries';
@@ -21,11 +21,12 @@ import { formatMoney, timeAgo } from '../format';
 import { reducedMotion } from '../motion';
 import { useShopBase, stateOf, FileIntoLot, Later } from './ShopParts';
 import { Orders } from './ShopOrders';
+import { onDemand } from '../onDemand';
 
 /* The shop console. Lots: orders that ship together. */
 
-const LotDetail = lazy(() => import('./LotsPage').then((module) => ({ default: module.LotDetail })));
-const NewLotForm = lazy(() => import('./LotsPage').then((module) => ({ default: module.NewLotForm })));
+const LotDetail = onDemand(() => import('./LotsPage').then((module) => module.LotDetail), 'part');
+const NewLotForm = onDemand(() => import('./LotsPage').then((module) => module.NewLotForm), 'part');
 
 /**
  * Every order of the shop's still not in a lot: active, imported, and bound

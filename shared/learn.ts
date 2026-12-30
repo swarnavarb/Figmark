@@ -1,3 +1,5 @@
+import { clip } from './clip.js';
+
 /**
  * The Learn guide: side tabs, each with sections, each with numbered steps.
  *
@@ -69,7 +71,7 @@ function slug(text: string, fallback: string): string {
 }
 
 function text(value: unknown, max: number): string {
-  return typeof value === 'string' ? value.replace(/\r\n/g, '\n').trim().slice(0, max) : '';
+  return typeof value === 'string' ? clip(value.replace(/\r\n/g, '\n').trim(), max) : '';
 }
 
 /**

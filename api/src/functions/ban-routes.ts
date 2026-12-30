@@ -1,3 +1,5 @@
+import { GONE } from '../../../shared/parties.js';
+import { clip } from '../../../shared/clip.js';
 import { app, type HttpRequest, type InvocationContext } from '@azure/functions';
 import { BAN_SCOPES, SHOP_BANS_MAX, type BanScope, type ShopBan } from '../../../shared/shop-bans.js';
 import { getAuthService } from '../auth/index.js';
@@ -18,7 +20,7 @@ async function rowsFor(repository: Repo, bans: readonly ShopBan[]) {
     const person = people.get(ban.userId);
     return {
       userId: ban.userId,
-      name: person?.displayName ?? 'Deleted account',
+      name: person?.displayName ?? GONE,
       handle: person?.username ?? null,
       scopes: ban.scopes,
       reason: ban.reason ?? null,
@@ -66,7 +68,7 @@ async function setBan(request: HttpRequest, _context: InvocationContext) {
   const me = await repository.getUserById(user.id);
   if (!me) return error(404, 'not_found', 'No such account.');
   if (!me.sellerProfile) return error(409, 'no_shop', 'Only a shop can restrict buyers.');
-  const reason = typeof body.reason === 'string' ? body.reason.trim().slice(0, 200) || null : null;
+  const reason = typeof body.reason === 'string' ? clip(body.reason.trim(), 200) || null : null;
 
   const others = (me.shopBans ?? []).filter((ban) => ban.userId !== target.id);
   if (scopes.length > 0 && others.length >= SHOP_BANS_MAX) {

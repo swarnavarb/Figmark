@@ -1,3 +1,4 @@
+import { clip } from '@shared/clip';
 import { useToast } from './Feedback';
 import { useEffect, useState, type FormEvent, type CSSProperties } from 'react';
 import { useNow } from '../clock';
@@ -165,7 +166,7 @@ export function DealForm({ us, them, onClose, onSent, initialTitle = '' }: {
   initialTitle?: string;
 }) {
   const toast = useToast();
-  const [title, setTitle] = useState(initialTitle.slice(0, 120));
+  const [title, setTitle] = useState(clip(initialTitle, 120));
   const [description, setDescription] = useState('');
   const [price, setPrice] = useState('');
   const [quantity, setQuantity] = useState('1');
