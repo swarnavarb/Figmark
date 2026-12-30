@@ -45,7 +45,7 @@
   content: ''; position: absolute; z-index: 1; top: -9px; left: 50%; width: 18px; height: 18px; margin-left: -9px;
   background: linear-gradient(135deg, var(--gold-pale), var(--gold));
   clip-path: polygon(50% 0, 61% 35%, 98% 35%, 68% 57%, 79% 91%, 50% 70%, 21% 91%, 32% 57%, 2% 35%, 39% 35%);
-  animation: simcard-pin 2.8s ease-in-out calc(var(--i, 0) * 0.3s) 2;
+  animation: simcard-pin 2.8s ease-in-out calc(var(--i, 0) * 0.3s);
 }
 @keyframes simcard-pin { 0%, 100% { transform: scale(1) rotate(0deg); } 50% { transform: scale(1.18) rotate(18deg); } }
 .simcard:hover .simcard__frame, .simcard:focus-visible .simcard__frame {

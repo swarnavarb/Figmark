@@ -5,15 +5,23 @@
 .storyfilm > .storyfilm__still, .storyfilm > .storyfilm__screen { position: absolute; bottom: 0; left: 50%; width: 688px; max-width: none; margin-left: -344px; }
 /* A band made tall by large text is still filled, from its foot up. */
 .storyfilm > .storyfilm__still { height: auto; min-height: 100%; object-fit: cover; object-position: center bottom; }
-/* The film is laid over the same place in the picture; its top edge is faded so the two meet without a line,
-   and only just: whatever reaches up into the fade at the end would show through it all along. */
-.storyfilm > .storyfilm__screen {
-  opacity: 0; transition: opacity 600ms var(--ease-out);
-  -webkit-mask: linear-gradient(180deg, transparent, #000 3px); mask: linear-gradient(180deg, transparent, #000 3px);
-}
+/* The film is laid over the same place in the picture, and its top rows are the picture's own
+   (design/stories/cut.py), so the two meet without a line. No mask: one on a film, or on the band
+   it is in, has the phone draw the lot aside and cut it out again for every frame. */
+.storyfilm > .storyfilm__screen { opacity: 0; transition: opacity 600ms var(--ease-out); }
+/* A phone is sent only the middle of it. */
+.storyfilm > .storyfilm__screen--phone { width: 448px; margin-left: -224px; }
 .storyfilm > .storyfilm__screen.is-playing { opacity: 1; }
-/* These two are the whole band, with no edge to hide, and a mask is work for every frame. */
-.storyfilm--night > .storyfilm__screen, .storyfilm--street > .storyfilm__screen { -webkit-mask: none; mask: none; }
+/* The band's cut edges: what lies outside them, in the page's colour. Drawn once each, and laid on top. */
+.storyfilm__hem {
+  position: absolute; z-index: 1; left: 0; right: 0; height: var(--hem); background: var(--bg);
+  --cut: var(--hem-top);
+  -webkit-mask: var(--cut) 0 0 / var(--hem-wide, 160px) var(--hem) repeat-x, linear-gradient(#000 0 0);
+          mask: var(--cut) 0 0 / var(--hem-wide, 160px) var(--hem) repeat-x, linear-gradient(#000 0 0);
+  -webkit-mask-composite: xor; mask-composite: exclude;
+}
+.storyfilm__hem--top { top: 0; }
+.storyfilm__hem--foot { bottom: 0; --cut: var(--hem-bottom); }
 /* The heading is read over the top of the picture. */
 .storyfilm::after {
   content: ''; position: absolute; inset: 0 0 auto; height: 160px;
