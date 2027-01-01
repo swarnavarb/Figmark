@@ -8,7 +8,7 @@ the empty set (soft at the sides, where the two renders differ by a hair), and
 that on the foot of the picture, `still`, so that a film is never so low that a
 phone's video chip will not take it. Each goes round without a stop: its last
 moment is held for a breath and laid across its first. They are made to be easy
-to play: few frames to look back on.
+to play: few frames to look back on, twelve a second, and none where nothing moves.
 Needs Pillow and ffmpeg.
 """
 import glob, os, subprocess, sys, tempfile
@@ -16,13 +16,14 @@ import numpy as np
 from PIL import Image, ImageFilter
 import heavens, stars
 CALLED = dict(invitation='carnival', lab='lab', ocean='ocean', cast='stage', quest='map', scene='cinema', night='night', street='street')
-FPS, SOFT, W = 24, 20, 1032
+# Rendered at FPS, and every EVERY-th shown, as drawn films are: what one costs a phone is each new picture on the screen.
+FPS, EVERY, SOFT, W = 24, 2, 20, 1032
 # The middle of each, for a screen no wider than 448 (NARROW in StoryFilm.tsx).
 PHONE = 672
 # How many rows of the picture each covers: `tall` in StoryFilm.tsx, half as many again.
 TALL = dict(scene=176, night=720, street=624)
-# All of the sea moves, so it takes the most; its water hides being drawn coarser.
-CRF = dict(ocean=30, street=26, night=23)
+# All of the sea moves, so it takes the most; its water hides being drawn coarser, though much more so and it blinks at each key frame.
+CRF = dict(ocean=29, street=26, night=23)
 # Seconds the end is held, and seconds it takes to turn into the beginning. The sea never stops, and the street's day comes round by itself.
 HOLD, LAP = dict(ocean=0, street=0), dict(ocean=1, street=0)
 OUT = os.environ.get('OUT', os.path.join(tempfile.gettempdir(), 'stories'))
@@ -63,12 +64,12 @@ def cut(where, name):
         if name == 'night': full = stars.draw(full, n / FPS)
         return full.crop((0, full.height - h, W, full.height))
     hold, lap = round(HOLD.get(name, .8) * FPS), round(LAP.get(name, .8) * FPS); last = len(frames) - 1; round_ = len(frames) - (1 if name == 'street' else 0) + hold
-    pipe = subprocess.Popen(['ffmpeg', '-y', '-loglevel', 'error', '-f', 'rawvideo', '-pix_fmt', 'rgb24', '-s', f'{W}x{h}', '-r', str(FPS), '-i', '-',
+    pipe = subprocess.Popen(['ffmpeg', '-y', '-loglevel', 'error', '-f', 'rawvideo', '-pix_fmt', 'rgb24', '-s', f'{W}x{h}', '-r', str(FPS // EVERY), '-i', '-',
         *(a for to_, crop in ((f'{to}.mp4', ''), (f'{to}-phone.mp4', f'crop={PHONE}:{h},')) for a in (
-        '-vf', f'{crop}scale=out_color_matrix=bt709:out_range=tv,format=yuv420p', '-c:v', 'libx264', '-profile:v', 'high', '-preset', 'veryslow', '-refs', '2', '-bf', '2', '-g', str(8 * FPS), '-crf', str(CRF.get(name, 22)),
+        '-vf', f'{crop}mpdecimate=hi=256:lo=128:frac=0.01,scale=out_color_matrix=bt709:out_range=tv,format=yuv420p', '-fps_mode', 'vfr', '-c:v', 'libx264', '-profile:v', 'high', '-preset', 'veryslow', '-refs', '2', '-bf', '2', '-g', str(8 * FPS // EVERY), '-crf', str(CRF.get(name, 22)),
         '-colorspace', 'bt709', '-color_primaries', 'bt709', '-color_trc', 'bt709', '-movflags', '+faststart', '-an', to_))], stdin=subprocess.PIPE)
     end = None
-    for n in range(lap, round_):
+    for n in range(lap, round_, EVERY):
         k = (n - (round_ - lap) + 1) / (lap + 1) if lap else 0
         if n >= last: im = end = end or frame(last)
         else: im = frame(n)

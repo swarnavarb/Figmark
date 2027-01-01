@@ -16,18 +16,24 @@ import { StoryFilm } from './StoryFilm';
  */
 export type StoryTheme = 'carnival' | 'lab' | 'ocean' | 'stage' | 'map' | 'cinema' | 'night';
 
+/** How long after its first is set off a band's last card has surely arrived (styles.css, story-*). */
+const ARRIVED_MS = 1600;
+
 /**
  * A chapter's classes, its scene, and the ref that runs both.
  *
  * - The cards play their entrance the first time the band scrolls in. Nothing
  *   is hidden until the observer is known to work (`is-armed`), so a browser
- *   without one - or a printed page - still shows every card.
- * - The film only plays while the band is on screen (`is-live`), and not for
- *   long: a chapter out of sight, or already told, costs nothing.
+ *   without one - or a printed page - still shows every card. Once they are
+ *   all in, the entrance is taken off them (`is-shown` goes): Discover leaves
+ *   out what is off screen, and an entrance cut short by that is one the
+ *   browser goes on trying to finish, sixty times a second.
+ * - Lights only play while the band is on screen (`is-live`), and the film
+ *   looks after itself (StoryFilm.tsx): a chapter out of sight costs nothing.
  */
 export function useStory(theme: StoryTheme): { ref: (node: HTMLElement | null) => void; className: string; scene: ReactNode } {
   const [node, setNode] = useState<HTMLElement | null>(null);
-  const [state, setState] = useState<'idle' | 'armed' | 'shown'>('idle');
+  const [state, setState] = useState<'idle' | 'armed' | 'shown' | 'in'>('idle');
   const [live, setLive] = useState(false);
   useEffect(() => {
     if (!node) return;
@@ -36,15 +42,20 @@ export function useStory(theme: StoryTheme): { ref: (node: HTMLElement | null) =
       setLive(true);
       return;
     }
-    setState((now) => (now === 'shown' ? now : 'armed'));
+    setState((now) => (now === 'idle' ? 'armed' : now));
     const watch = new IntersectionObserver((entries) => {
       const seen = entries.some((entry) => entry.isIntersecting);
       setLive(seen);
-      if (seen) setState('shown');
+      if (seen) setState((now) => (now === 'in' ? now : 'shown'));
     }, { rootMargin: '0px 0px -8% 0px', threshold: 0.1 });
     watch.observe(node);
     return () => watch.disconnect();
   }, [node]);
+  useEffect(() => {
+    if (state !== 'shown') return undefined;
+    const arrived = window.setTimeout(() => setState('in'), ARRIVED_MS);
+    return () => window.clearTimeout(arrived);
+  }, [state]);
   useEffect(() => (node ? swingRows(node) : undefined), [node]);
   return {
     ref: setNode,

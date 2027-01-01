@@ -39,6 +39,12 @@ import '../styles/StoryFilm.css';
  * foot of the band; the night and the street are all of it, because their skies
  * take part.
  *
+ * What costs a phone is not playing a film but every new picture it puts on the
+ * screen, so they are made at twelve a second, as drawn films are, and where nothing in one moves
+ * there is no new picture at all. They rest under an open box, and when nobody
+ * has touched the page for a while: some phones will not go to sleep as long
+ * as a film is playing.
+ *
  * What keeps it light is how little there is of it: a film is fetched only as
  * its band comes near, once however many bands show it, and the player is
  * taken away again when the band is far off, so a long page never holds more
@@ -70,6 +76,12 @@ const FILMS: Record<StoryTheme | 'street', Film> = {
 const NARROW = '(max-width: 448px)';
 /** How often a film that ought to be moving is looked at, to see that it is. */
 const CHECK_MS = 2500;
+/** How long after the last touch the films go on: the street's whole day, twice over. */
+const ALONE_MS = 90_000;
+/** The end of a touch and a click are the two an iPhone saving its battery will start a film on. */
+const TOUCHES = ['pointerdown', 'pointermove', 'touchmove', 'touchend', 'click', 'wheel', 'scroll', 'keydown'];
+/** A sheet or a box is open over the page: they all hold the page still, in one of two ways. */
+const covered = () => document.body.classList.contains('is-locked') || document.body.style.overflow === 'hidden';
 
 function tooMuchToAsk(): boolean {
   const nav = navigator as Navigator & { deviceMemory?: number; connection?: { saveData?: boolean } };
@@ -138,9 +150,10 @@ export function StoryFilm({ theme }: { theme: keyof typeof FILMS }) {
     if (!video || !reel) return undefined;
     // The clean-up below empties it, and React may run this again on the same player.
     if (!video.getAttribute('src')) video.src = reel;
-    let live = false, last = -1, stuck = 0, check = 0;
+    let live = false, last = -1, stuck = 0, check = 0, touchedAt = Date.now();
+    const resting = () => !live || document.hidden || covered() || Date.now() - touchedAt > ALONE_MS;
     const play = () => {
-      if (!live || document.hidden) return;
+      if (resting()) return;
       // Refused (an iPhone saving its battery wants to be touched first), it is asked again below.
       video.play().then(() => setPlaying(true)).catch(() => undefined);
     };
@@ -149,14 +162,15 @@ export function StoryFilm({ theme }: { theme: keyof typeof FILMS }) {
     // where it was the last time? Ask it to play; and if that does nothing,
     // hand it the film afresh.
     const look = () => {
-      if (!live || document.hidden) { last = -1; return; }
+      if (resting()) { last = -1; video.pause(); return; }
       if (video.currentTime !== last) { last = video.currentTime; stuck = 0; return; }
       stuck += 1;
       if (stuck % 3 === 0) video.load();
       play();
     };
-    const turned = () => { if (document.hidden) video.pause(); else play(); };
-    const touched = () => { if (video.paused) play(); };
+    const turned = () => { if (resting()) video.pause(); else play(); };
+    const touched = () => { touchedAt = Date.now(); if (live && video.paused) play(); };
+    const cover = new MutationObserver(turned);
     const turn = () => { if (dark) setNight(video.currentTime >= dark[0] && video.currentTime < dark[1]); };
     // Any of it at all: a film may be paused only where nobody can see it standing still.
     const watch = new IntersectionObserver((entries) => {
@@ -168,17 +182,17 @@ export function StoryFilm({ theme }: { theme: keyof typeof FILMS }) {
     watch.observe(video);
     if (dark) video.addEventListener('timeupdate', turn);
     document.addEventListener('visibilitychange', turned);
+    cover.observe(document.body, { attributeFilter: ['class', 'style'] });
+    for (const touch of TOUCHES) window.addEventListener(touch, touched, { passive: true, capture: true });
     window.addEventListener('pageshow', play);
-    window.addEventListener('touchend', touched, { passive: true });
-    window.addEventListener('click', touched);
     return () => {
       watch.disconnect();
       window.clearInterval(check);
       video.removeEventListener('timeupdate', turn);
       document.removeEventListener('visibilitychange', turned);
+      cover.disconnect();
+      for (const touch of TOUCHES) window.removeEventListener(touch, touched, { capture: true });
       window.removeEventListener('pageshow', play);
-      window.removeEventListener('touchend', touched);
-      window.removeEventListener('click', touched);
       setPlaying(false);
       setNight(false);
       // Emptied, or Safari keeps the player for a film nobody is showing.
