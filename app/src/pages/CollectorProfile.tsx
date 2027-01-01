@@ -21,6 +21,7 @@ import {
   Bio, FollowCounts, HonoursCard, LEVELS_EXPLAINED, PageActions, RatingSheet, RatingSlab, ReviewsTab,
 } from '../components/ProfileParts';
 import { PhotoSales } from '../components/PhotoSales';
+import { LoadsMore } from '../components/LoadsMore';
 import { Select } from '../components/Select';
 import { reducedMotion } from '../motion';
 import { useDraftUploads } from '../draft-uploads';
@@ -765,6 +766,11 @@ export function CollectorProfile({ profile, isMe, onFollow, reload }: {
 }) {
   const [posts, setPosts] = useState<PostCard[] | null>(null);
   const [postsFailed, setPostsFailed] = useState(false);
+  // How many there are, and where the next page of them starts.
+  const [postCount, setPostCount] = useState(0);
+  const [olderPosts, setOlderPosts] = useState<string | null>(null);
+  const [loadingOlder, setLoadingOlder] = useState(false);
+  const [olderFailed, setOlderFailed] = useState(false);
   // Feed first: the shelf above the tabs already shows the collection -
   // unless the news of a badge brought them here, which opens it under Wins.
   const [params] = useSearchParams();
@@ -787,8 +793,36 @@ export function CollectorProfile({ profile, isMe, onFollow, reload }: {
   }, [profile.sellerId]);
   useEffect(() => {
     if (tab !== 'feed' || posts !== null || postsFailed) return;
-    void api.personPosts(profile.sellerId).then((result) => setPosts(result.posts)).catch(() => setPostsFailed(true));
+    let live = true;
+    api.personPosts(profile.sellerId).then((result) => {
+      if (!live) return;
+      setPosts(result.posts);
+      setPostCount(result.total);
+      setOlderPosts(result.older);
+      setOlderFailed(false);
+    }).catch(() => live && setPostsFailed(true));
+    return () => {
+      live = false;
+    };
   }, [tab, posts, postsFailed, profile.sellerId]);
+  const showing = useRef(profile.sellerId);
+  showing.current = profile.sellerId;
+  async function morePosts() {
+    if (!olderPosts || loadingOlder) return;
+    const whose = profile.sellerId;
+    setLoadingOlder(true);
+    setOlderFailed(false);
+    try {
+      const page = await api.personPosts(whose, olderPosts);
+      if (showing.current !== whose) return;
+      setPosts((list) => [...(list ?? []), ...page.posts.filter((card) => !list?.some((held) => held.post.id === card.post.id))]);
+      setOlderPosts(page.older);
+    } catch {
+      if (showing.current === whose) setOlderFailed(true);
+    } finally {
+      setLoadingOlder(false);
+    }
+  }
 
   const person: Person = {
     userId: profile.sellerId,
@@ -813,7 +847,7 @@ export function CollectorProfile({ profile, isMe, onFollow, reload }: {
         <CollectionPreview userId={profile.sellerId} onOpen={openCollection} />
         <div ref={tabsAttach} className={`tabs tabs--sticky${stuck ? ' is-stuck' : ''}`}>
           <button type="button" className={`tab${tab === 'feed' ? ' is-on' : ''}`} onClick={() => setTab('feed')}>
-            Feed {posts ? posts.length : ''}
+            Feed {posts ? postCount : ''}
           </button>
           <button type="button" className={`tab${tab === 'collection' ? ' is-on' : ''}`} onClick={() => setTab('collection')}>
             Collection
@@ -845,8 +879,12 @@ export function CollectorProfile({ profile, isMe, onFollow, reload }: {
             <div className="stack">
               {posts.map((card) => (
                 <SocialPostCard key={card.post.id} card={card}
-                  onRemoved={(id) => setPosts((list) => list?.filter((entry) => entry.post.id !== id) ?? list)} />
+                  onRemoved={(id) => {
+                    setPosts((list) => list?.filter((entry) => entry.post.id !== id) ?? list);
+                    setPostCount((count) => Math.max(0, count - 1));
+                  }} />
               ))}
+              {olderPosts && <LoadsMore onReach={() => void morePosts()} busy={loadingOlder} failed={olderFailed} />}
             </div>
           )
         ) : tab === 'wins' ? (

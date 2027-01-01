@@ -19,7 +19,8 @@ import type {
 import { handleKey } from '../../../shared/handles.js';
 import { namesHeld } from '../voices.js';
 import type { StoreKind } from '../../../shared/service-stores.js';
-import { BUMP_TOP_MS, newestOrder, popularity, searchWords } from '../../../shared/catalog.js';
+import { BUMP_TOP_MS, MAX_SEARCH_WORDS, newestOrder, popularity, searchWords } from '../../../shared/catalog.js';
+import { foldText } from '../../../shared/fold.js';
 import { settleDeal } from '../../../shared/deals.js';
 import type { CosmosConfig } from '../config.js';
 import type { BackendStatus, CatalogQuery, OrderFigures, OrderPlaceFacts, PostPageOptions, Repository, SellerCardSource } from './repository.js';
@@ -1295,17 +1296,45 @@ export class CosmosRepository implements Repository {
   async searchUsers(needle: string, limit: number): Promise<User[]> {
     const { resources } = await this.container('users')
       .items.query<User>({
-        // The lowercased words are stored with the account when it is saved
-        // (searchKey), so most rows are matched without lowercasing five
-        // fields of every account; one saved before that is matched the old way.
-        query: 'SELECT TOP @limit * FROM c WHERE (IS_DEFINED(c.searchKey) ? CONTAINS(c.searchKey, @q)'
-          + ' : (CONTAINS(LOWER(c.displayName), @q) OR CONTAINS(c.username, @q)'
-          + ' OR CONTAINS(LOWER(c.sellerProfile.storefrontName), @q) OR CONTAINS(c.sellerProfile.username, @q)'
-          + ' OR CONTAINS(LOWER(c.sellerProfile.bio), @q)))',
-        parameters: [{ name: '@q', value: needle }, { name: '@limit', value: limit }],
+        // The folded words are stored with the account when it is saved
+        // (searchFold), so a row is matched without lowercasing five fields of
+        // every account; one saved before that is matched the old way, until
+        // the clock writes it (see foldOldSearchKeys).
+        query: 'SELECT TOP @limit * FROM c WHERE (IS_DEFINED(c.searchFold) ? CONTAINS(c.searchFold, @q)'
+          + ' : (CONTAINS(LOWER(c.displayName), @typed) OR CONTAINS(c.username, @typed)'
+          + ' OR CONTAINS(LOWER(c.sellerProfile.storefrontName), @typed) OR CONTAINS(c.sellerProfile.username, @typed)'
+          + ' OR CONTAINS(LOWER(c.sellerProfile.bio), @typed)))',
+        parameters: [{ name: '@q', value: foldText(needle) }, { name: '@typed', value: needle.toLowerCase() }, { name: '@limit', value: limit }],
       })
       .fetchAll();
     return resources;
+  }
+
+  async foldOldSearchKeys(limit: number): Promise<number> {
+    // Written against the copy read, so a save landing in between - which
+    // writes the key itself - is left as it is.
+    const fold = async <T extends { id: string; _etag?: string }>(
+      name: 'listings' | 'users', partition: (row: T) => string, keyed: (row: T) => T,
+    ) => {
+      const items = this.container(name);
+      const { resources } = await items.items.query<T>({
+        query: 'SELECT TOP @limit * FROM c WHERE NOT IS_DEFINED(c.searchFold)',
+        parameters: [{ name: '@limit', value: limit }],
+      }).fetchAll();
+      const done = await mapLimit(resources, 8, async (row) => {
+        try {
+          await items.item(row.id, partition(row))
+            .replace(keyed(row), { accessCondition: { type: 'IfMatch', condition: row._etag ?? '' } });
+          return 1;
+        } catch (error) {
+          if (isNotFound(error) || (error as { code?: number }).code === 412) return 0;
+          throw error;
+        }
+      });
+      return done.reduce<number>((sum, one) => sum + one, 0);
+    };
+    return await fold<Listing & { _etag?: string }>('listings', (row) => row.sellerId, withListingSearchKey)
+      + await fold<User & { _etag?: string }>('users', (row) => row.id, withSearchKey);
   }
 
   async blobReferences(): Promise<Set<string>> {
@@ -2193,6 +2222,18 @@ export class CosmosRepository implements Repository {
     return resources;
   }
 
+  async listPinnedPosts(channelId: string): Promise<Post[]> {
+    const { resources } = await this.container('posts').items
+      .query<Post>({ query: 'SELECT * FROM c WHERE c.pinned = true' }, { partitionKey: channelId }).fetchAll();
+    return resources.sort(feedOrder);
+  }
+
+  async countPosts(channelId: string): Promise<number> {
+    const { resources } = await this.container('posts').items
+      .query<number>({ query: 'SELECT VALUE COUNT(1) FROM c' }, { partitionKey: channelId }).fetchAll();
+    return resources[0] ?? 0;
+  }
+
   /**
    * Newest first across several channels.
    *
@@ -2552,8 +2593,11 @@ export class CosmosRepository implements Repository {
     if (kind === 'in_hand') clauses.push('c.sourcing = "in_hand"');
     if (kind === 'in_stock') clauses.push('(NOT IS_DEFINED(c.preOrder) OR IS_NULL(c.preOrder))');
     words.forEach((word, i) => parameters.push({ name: `@w${i}`, value: word }));
+    // The same words as typed, for the rows whose folded key is not written yet.
+    const typed = (query.search ?? '').toLowerCase().split(/\s+/).filter(Boolean).slice(0, MAX_SEARCH_WORDS);
+    typed.forEach((word, i) => parameters.push({ name: `@t${i}`, value: word }));
     parameters.push({ name: '@limit', value: limit });
-    const searched = words.map((_, i) => searchClause(`@w${i}`)).join('');
+    const searched = words.map((_, i) => searchClause(`@w${i}`)).join('') + typed.map((_, i) => oldSearchClause(`@t${i}`)).join('');
     const whereSql = 'SELECT * FROM c WHERE ' + (clauses.length > 0 ? clauses.join(' AND ') : 'true') + searched;
     const bound = { parameters };
     const options = query.sellerId ? { partitionKey: query.sellerId } : undefined;
@@ -3113,17 +3157,20 @@ const CATALOG_ORDER: Record<string, string> = {
 /**
  * One search word's clause: the word, passed as the parameter `name`, somewhere
  * in the title, description, category or a tag - the four fields matchesSearch
- * in shared/catalog reads, matched the same way, ignoring case (the word is
- * already lowercased by searchWords, and so is the stored key).
+ * in shared/catalog reads, matched the same way, ignoring case and accents (the
+ * word is already folded by searchWords, and so is the stored key): one
+ * case-sensitive CONTAINS over one field. See withListingSearchKey.
  */
 function searchClause(name: string): string {
-  // The stored key when the row has one (see withListingSearchKey): one
-  // case-sensitive CONTAINS over one field. A row saved before it existed is
-  // read the old way, until its next save writes the key.
-  return ' AND (IS_DEFINED(c.searchKey) ? CONTAINS(c.searchKey, ' + name + ')' +
-    ' : (CONTAINS(c.title, ' + name + ', true) OR CONTAINS(c.description, ' + name + ', true)' +
+  return ' AND (NOT IS_DEFINED(c.searchFold) OR CONTAINS(c.searchFold, ' + name + '))';
+}
+
+/** The same for a row saved before the folded key existed: as typed, field by field, until the clock writes its key. */
+function oldSearchClause(name: string): string {
+  return ' AND (IS_DEFINED(c.searchFold)' +
+    ' OR CONTAINS(c.title, ' + name + ', true) OR CONTAINS(c.description, ' + name + ', true)' +
     ' OR CONTAINS(c.category, ' + name + ', true)' +
-    ' OR EXISTS(SELECT VALUE t FROM t IN c.tags WHERE CONTAINS(t, ' + name + ', true))))';
+    ' OR EXISTS(SELECT VALUE t FROM t IN c.tags WHERE CONTAINS(t, ' + name + ', true)))';
 }
 
 /** A listing as it is stored: with the popularity the catalog orders by. */
@@ -3132,8 +3179,8 @@ function withPopularity(listing: Listing): Listing {
 }
 
 /**
- * A listing as it is stored: with its searchable words lowercased once into
- * one field (searchKey), so a search reads one field with a plain CONTAINS
+ * A listing as it is stored: with its searchable words folded once into one
+ * field (searchFold: lowercase, no accents), so a search reads one field with a plain CONTAINS
  * instead of lowercasing four of them, tags through a subquery, on every row
  * it scans. Lines apart, so a word never matches across two fields - a search
  * word never holds whitespace. Written on every save that can change the text;
@@ -3141,7 +3188,9 @@ function withPopularity(listing: Listing): Listing {
  */
 function withListingSearchKey<T extends Listing>(listing: T): T {
   const words = [listing.title, listing.description, listing.category, ...(listing.tags ?? [])];
-  return { ...listing, searchKey: words.filter((word) => typeof word === 'string').join('\n').toLowerCase() };
+  // The key's first version, which kept accents, goes: nothing reads it now.
+  const { searchKey: _was, ...kept } = listing as T & { searchKey?: string };
+  return { ...(kept as unknown as T), searchFold: foldText(words.filter((word) => typeof word === 'string').join('\n')) };
 }
 
 /** What writeChecked sends: a listing carries its search key; any other document goes as it is. */
@@ -3191,11 +3240,12 @@ function describeError(error: unknown): string {
 }
 
 /**
- * The account's searchable words, lowercased once, as people search for them:
+ * The account's searchable words, folded once, as people search for them:
  * its name, handle, shop name, shop handle and bio. Never its email or phone.
  */
 function withSearchKey<T extends User>(user: T): T {
   const words = [user.displayName, user.username, user.sellerProfile?.storefrontName, user.sellerProfile?.username,
     user.sellerProfile?.bio].filter((word): word is string => typeof word === 'string' && word.length > 0);
-  return { ...user, searchKey: words.join('\n').toLowerCase() };
+  const { searchKey: _was, ...kept } = user as T & { searchKey?: string };
+  return { ...(kept as unknown as T), searchFold: foldText(words.join('\n')) };
 }

@@ -7,7 +7,7 @@ import { PARCEL_AUTO_DELIVER_DAYS, parcelClosesAt, requestPartsMinor, statusLabe
 import { ApiRequestError, api, type RequestView, type TeamRow } from '../api';
 import { BackLink } from '../components/ScrollManager';
 import { EmptyState, Icon } from '../components/ui';
-import { formatMoney, timeAgo } from '../format';
+import { formatMoney, timeAgo, formatShortDate } from '../format';
 import { Picture, StoreMark } from '../components/StoreKit';
 import { accentStyle } from '../components/storeAccent';
 import { AnswerList, BillCard, PriceRows, RequestActions, RequestBadge, RequestLog, RequestProgress, Stars, WarehouseCards, awbOf, priceWord } from '../components/ServiceWorkKit';
@@ -245,7 +245,7 @@ function nextStep(view: RequestView): { title: string; body?: string } {
         return { title: request.payment?.amountMinor === 0 ? 'Nothing to pay — delivering soon' : 'Paid — delivering soon', body: 'They hand it to a courier next and send you the tracking number.' };
       case 'shipped': {
         const closes = parcelClosesAt(request);
-        const on = closes ? new Date(closes).toLocaleDateString('en-IN', { day: 'numeric', month: 'short' }) : '';
+        const on = closes ? formatShortDate(closes) : '';
         return {
           title: request.storeDeliveredAt ? `${request.storeName} says it was delivered — did you get it?` : 'Package dispatched',
           body: `Tap "I received it" once it reaches you and it closes straight away. Not there yet? Tap "Not received yet" to keep it open longer. If you say nothing it closes by itself on ${on} (${PARCEL_AUTO_DELIVER_DAYS + (request.closeExtraDays ?? 0)} days after dispatch) - unless you raise a dispute below before then.`,

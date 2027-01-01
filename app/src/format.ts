@@ -56,7 +56,25 @@ export function formatCount(value: number): string {
 
 /** A moment, date and time, the same on every screen whatever the browser's own language. */
 export function formatDateTime(iso: string | number | Date): string {
-  return new Date(iso).toLocaleString('en-IN', { day: 'numeric', month: 'short', hour: 'numeric', minute: '2-digit' });
+  const date = new Date(iso);
+  return date.toLocaleString('en-IN', { day: 'numeric', month: 'short', ...yearIfNot(date), hour: 'numeric', minute: '2-digit' });
+}
+
+/** The year, for a date that is not in this one: "12 Mar" alone reads as the last one that went by. */
+const yearIfNot = (date: Date): Intl.DateTimeFormatOptions =>
+  (date.getFullYear() === new Date().getFullYear() ? {} : { year: 'numeric' });
+
+/** The day a chat's messages are under - "Sat, 12 Mar" - with the year when it is not this one. */
+export function formatDayHeading(day: Date): string {
+  const heading = day.toLocaleDateString('en-IN', { weekday: 'short', day: 'numeric', month: 'short' });
+  // Added by hand: asked for with the weekday, the year comes after a second comma.
+  return yearIfNot(day).year ? `${heading} ${day.getFullYear()}` : heading;
+}
+
+/** "12 Mar", with the year when it is not this one. */
+export function formatShortDate(iso: string | number | Date): string {
+  const date = new Date(iso);
+  return date.toLocaleDateString('en-IN', { day: 'numeric', month: 'short', ...yearIfNot(date) });
 }
 
 export function formatWeight(grams: number): string {

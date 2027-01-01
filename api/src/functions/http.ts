@@ -51,7 +51,7 @@ export function json(status: number, body: unknown, cookies: string[] = []): Htt
  * those are kept in. Readers get counts and "someone is buying this" instead.
  */
 const STORE_FIELDS = new Set([
-  '_rid', '_self', '_etag', '_attachments', '_ts', '_parts', 'passwordHash', 'googleSub', 'searchKey', 'mfa', 'challenges', 'viewLog',
+  '_rid', '_self', '_etag', '_attachments', '_ts', '_parts', 'passwordHash', 'googleSub', 'searchKey', 'searchFold', 'mfa', 'challenges', 'viewLog',
   'restockWatch', 'stockHolds', 'stockMoves', 'chatAddress',
 ]);
 

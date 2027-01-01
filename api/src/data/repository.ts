@@ -531,6 +531,11 @@ export interface Repository {
   /** People and shops whose name or handle contains `needle` (lower case), at most `limit`. */
   searchUsers(needle: string, limit: number): Promise<User[]>;
   /**
+   * Write the key a search reads (see foldText) on up to `limit` items and
+   * `limit` accounts saved before it existed. How many it wrote.
+   */
+  foldOldSearchKeys(limit: number): Promise<number>;
+  /**
    * Every photo name any record still mentions, lower-cased.
    *
    * Read as text across every container, so a photo counts as used wherever it
@@ -694,6 +699,10 @@ export interface Repository {
 
   /** One channel or forum, newest first. */
   listPosts(channelId: string, limit?: number): Promise<Post[]>;
+  /** Every post pinned in one channel or forum, newest first, however old. */
+  listPinnedPosts(channelId: string): Promise<Post[]>;
+  /** How many posts one channel or forum holds. */
+  countPosts(channelId: string): Promise<number>;
   /** The feed: posts across many channels, newest first. */
   /**
    * Newest first across several channels. `before` pages back; `feedOnly`

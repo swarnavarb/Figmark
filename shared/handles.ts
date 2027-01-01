@@ -1,3 +1,4 @@
+import { spellOut } from './fold.js';
 /**
  * Usernames, and the namespace they share.
  *
@@ -114,12 +115,8 @@ export const USERNAME_PROBLEMS: Record<UsernameProblem, string> = {
   reserved: 'That username is reserved, or could be mistaken for Figmark or its staff.',
 };
 
-/** Letters that are not a plain one with a mark on it, as people write them without. */
-const SPELT: Record<string, string> = { ß: 'ss', æ: 'ae', œ: 'oe', ø: 'o', đ: 'd', ð: 'd', ł: 'l', þ: 'th', ı: 'i' };
-
 /** Lowercase, with accents taken off rather than the letters under them: "José Ñandú" is "jose nandu". */
-export const plainLetters = (text: string): string => text.toLowerCase().normalize('NFKD').replace(/\p{M}+/gu, '')
-  .replace(/[ßæœøđðłþı]/g, (letter) => SPELT[letter]!);
+export const plainLetters = (text: string): string => spellOut(text.toLowerCase().normalize('NFKD').replace(/\p{M}+/gu, ''));
 
 /**
  * Turn a display name into a username worth suggesting.

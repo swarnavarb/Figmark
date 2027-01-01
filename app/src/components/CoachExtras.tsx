@@ -5,7 +5,7 @@ import {
   type CoachFixKind, type CoachPlan, type CoachPrefsView, type CoachSignals, type ReplyKind,
 } from '@shared/coach';
 import { ApiRequestError, api, type CoachBench } from '../api';
-import { formatMoney } from '../format';
+import { formatMoney, formatShortDate } from '../format';
 import type { StoreAccess } from '@shared/stores';
 import { Icon } from './Icon';
 import { ProBadge } from './ProBadge';
@@ -319,7 +319,7 @@ export function WeekReport({ signals, health }: { signals: CoachSignals; health:
       {signals.payouts && signals.payouts.heldMinor > 0 && (
         <p className="coachx__muted coachx__held">
           <b>{rupees(signals.payouts.heldMinor)}</b> is held under Buyer Protection
-          {signals.payouts.nextReleaseAt ? `. The next payment is released by ${new Date(signals.payouts.nextReleaseAt).toLocaleDateString('en-IN', { day: 'numeric', month: 'short' })}.` : ' until buyers confirm delivery.'}
+          {signals.payouts.nextReleaseAt ? `. The next payment is released by ${formatShortDate(signals.payouts.nextReleaseAt)}.` : ' until buyers confirm delivery.'}
         </p>
       )}
     </section>

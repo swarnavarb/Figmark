@@ -4,7 +4,7 @@ import { app, type HttpRequest, type InvocationContext } from '@azure/functions'
 import { CONDITION_TAGS, type ConditionTag } from '../../../shared/enums.js';
 import type { Listing, Want, WantOffer } from '../../../shared/models.js';
 import { personRef, sellerRef } from '../../../shared/parties.js';
-import { isExpired } from '../../../shared/payments.js';
+import { isExpired, isOffSale } from '../../../shared/payments.js';
 import { can } from '../../../shared/stores.js';
 import { getAuthService } from '../auth/index.js';
 import { ownPhotos } from '../storage/index.js';
@@ -20,6 +20,7 @@ import { error, handler, json } from './http.js';
 import { messagesBlocked } from './message-routes.js';
 import { notify } from './notify.js';
 import { matchesSearch } from '../../../shared/catalog.js';
+import { foldText } from '../../../shared/fold.js';
 
 /**
  * What people are looking for, and who says they can get it.
@@ -77,9 +78,18 @@ const FILLER = new Set([
   'want', 'wanted', 'need', 'please', 'version', 'colourway', 'colorway', 'scale', 'figure', 'item',
 ]);
 
-/** The words in a hunt's title that name the thing. */
+/** Japanese and Chinese, written without spaces: a run of one script is as near to a word as can be told. */
+const UNSPACED = /\p{Script=Han}+|[\p{Script=Katakana}ー]+|\p{Script=Hiragana}+|[^\p{Script=Han}\p{Script=Katakana}\p{Script=Hiragana}ー]+/gu;
+const IS_UNSPACED = /[\p{Script=Han}\p{Script=Katakana}\p{Script=Hiragana}]/u;
+
+/** The words in a hunt's title that name the thing, in whatever script it was written. */
 function keyWords(title: string): string[] {
-  return [...new Set(title.toLowerCase().split(/[^a-z0-9]+/).filter((word) => word.length >= 3 && !FILLER.has(word)))];
+  const words = foldText(title).split(/[^\p{L}\p{M}\p{N}ー]+/u).flatMap((word) => {
+    if (!IS_UNSPACED.test(word)) return word.length >= 3 && !FILLER.has(word) ? [word] : [];
+    // Two characters are a word in kanji or katakana; a shorter run of anything else is grammar or a number.
+    return (word.match(UNSPACED) ?? []).filter((run) => run.length >= (/^[\p{Script=Han}\p{Script=Katakana}]/u.test(run) ? 2 : 3));
+  });
+  return [...new Set(words)];
 }
 
 /**
@@ -90,7 +100,7 @@ function keyWords(title: string): string[] {
  */
 function looksLike(listing: Listing, words: readonly string[]): boolean {
   if (words.length === 0) return false;
-  const text = `${listing.title} ${listing.description} ${listing.tags.join(' ')}`.toLowerCase();
+  const text = foldText(`${listing.title} ${listing.description} ${listing.tags.join(' ')}`);
   const hits = words.filter((word) => text.includes(word)).length;
   return hits >= Math.max(1, Math.ceil(words.length * 0.6));
 }
@@ -113,7 +123,8 @@ async function inventoryFor(wants: readonly Want[], repository: Repo): Promise<M
   await Promise.all(wants.filter((want) => want.status === 'open').map(async (want) => {
     const words = keyWords(want.title);
     const listings = (await pool(want.category))
-      .filter((listing) => listing.sellerId !== want.buyerId && !listing.privateFor && looksLike(listing, words));
+      .filter((listing) => listing.sellerId !== want.buyerId && !listing.privateFor
+        && onSale(listing) && !isOffSale(listing) && looksLike(listing, words));
     found.set(want.id, listings);
   }));
   return found;
@@ -133,10 +144,15 @@ function matchRow(listing: Listing) {
   };
 }
 
+/** Hunts on the board before more are asked for, and the most one answer carries. */
+const BOARD_PAGE = 50;
+const BOARD_MAX = 2_000;
+
 /**
  * GET /api/wants - the board.
  *
- * Open hunts only, newest first, optionally one category. Closed and expired
+ * Open hunts only, newest first, optionally one category. `?limit=` asks for
+ * more of it than the first page, and `?q=` looks through all of it. Closed and expired
  * ones are gone from it: a board of hunts nobody is still hunting is a board
  * sellers stop opening, and this only earns its place while sellers read it.
  */
@@ -147,15 +163,17 @@ async function board(request: HttpRequest, _context: InvocationContext) {
 
   const category = request.query.get('category')?.trim() || undefined;
   sweepSoon(repository);
-  const [open, moderated] = await Promise.all([repository.listOpenWants({ category, limit: 50 }), moderation(repository)]);
-  const wants = open.filter((want) => !moderated.isSuspended(want.buyerId));
-
-  const search = (request.query.get('q') ?? '').trim().toLowerCase();
-  const matching = search
-    ? wants.filter((want) =>
-        `${want.title} ${want.details} ${want.category}`.toLowerCase().includes(search),
-      )
-    : wants;
+  const asked = Number(request.query.get('limit'));
+  const limit = Number.isInteger(asked) && asked > BOARD_PAGE ? Math.min(asked, BOARD_MAX) : BOARD_PAGE;
+  const search = foldText((request.query.get('q') ?? '').trim());
+  const [open, moderated] = await Promise.all([
+    // One over, to know whether there is more behind it.
+    repository.listOpenWants({ category, limit: search ? BOARD_MAX : limit + 1 }), moderation(repository),
+  ]);
+  const found = search
+    ? open.filter((want) => foldText(`${want.title} ${want.details} ${want.category}`).includes(search))
+    : open;
+  const matching = found.slice(0, limit).filter((want) => !moderated.isSuspended(want.buyerId));
 
   // Which of these the reader is already on, in one query rather than one per
   // card — the button under each has to know, and fifty reads to draw a list
@@ -170,6 +188,7 @@ async function board(request: HttpRequest, _context: InvocationContext) {
 
   return json(200, {
     wants: matching.map(withJoined),
+    more: found.length > limit && limit < BOARD_MAX,
     // Their own, so the board can say what they are already asking for
     // rather than making them go and look somewhere else.
     mine: mine.map(withJoined),
@@ -281,8 +300,11 @@ export async function createWant(
 
   // Matching starts the moment it is posted: whoever already lists something
   // like it hears so, and can answer with the item rather than a promise.
+  // Not a shop kept out of writing to them, or keeping them out: it could not answer.
   const matches = (await inventoryFor([savedWant], repository)).get(savedWant.id) ?? [];
-  await notify(repository, [...new Set(matches.map((listing) => listing.sellerId))], {
+  const shops = [...new Set(matches.map((listing) => listing.sellerId))];
+  const walled = await Promise.all(shops.map((shop) => messagesBlocked(user.id, shop, repository)));
+  await notify(repository, shops.filter((_, at) => !walled[at]), {
     kind: 'want_matched',
     title: 'Somebody is hunting for something you list',
     body: savedWant.title,

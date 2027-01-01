@@ -20,6 +20,7 @@ import { handleKey } from '../../../shared/handles.js';
 import { namesHeld } from '../voices.js';
 import { STORE_KINDS, storeOf, type StoreKind } from '../../../shared/service-stores.js';
 import { matchesKind, matchesSearch, newestOrder, popularity } from '../../../shared/catalog.js';
+import { foldText } from '../../../shared/fold.js';
 import { settleDeal } from '../../../shared/deals.js';
 import type { BackendStatus, CatalogQuery, OrderFigures, PostPageOptions, Repository, SellerCardSource } from './repository.js';
 import { BUMP_COOLDOWN_MS, IdentifierTakenError, ORDER_FIGURE_FIELDS, type OrderPlaceFacts, feedOrder, inPage, sessionDigest } from './repository.js';
@@ -1263,11 +1264,16 @@ export class MemoryRepository implements Repository {
   }
 
   async searchUsers(needle: string, limit: number): Promise<User[]> {
-    const hit = (field: string | null | undefined) => (field ?? '').toLowerCase().includes(needle);
+    const folded = foldText(needle);
+    const hit = (field: string | null | undefined) => foldText(field ?? '').includes(folded);
     return [...this.users.values()]
       .filter((user) => hit(user.displayName) || hit(user.username)
         || hit(user.sellerProfile?.storefrontName) || hit(user.sellerProfile?.username) || hit(user.sellerProfile?.bio))
       .slice(0, limit);
+  }
+
+  async foldOldSearchKeys(): Promise<number> {
+    return 0;
   }
 
   async blobReferences(): Promise<Set<string>> {
@@ -1438,6 +1444,14 @@ export class MemoryRepository implements Repository {
       .filter((post) => post.channelId === channelId)
       .sort(newestFirst)
       .slice(0, limit);
+  }
+
+  async listPinnedPosts(channelId: string): Promise<Post[]> {
+    return [...this.posts.values()].filter((post) => post.channelId === channelId && post.pinned).sort(feedOrder);
+  }
+
+  async countPosts(channelId: string): Promise<number> {
+    return [...this.posts.values()].filter((post) => post.channelId === channelId).length;
   }
 
   async listPostsForChannels(channelIds: readonly string[], limit = 60, options: PostPageOptions = {}): Promise<Post[]> {

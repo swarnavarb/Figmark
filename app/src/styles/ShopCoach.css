@@ -1010,3 +1010,8 @@ html[data-motion='reduced'] .feedue, html[data-motion='reduced'] .feedue__icon {
   .feeline { background: color-mix(in srgb, var(--tone) 10%, transparent); }
 }
 html[data-motion='reduced'] .feeline, html[data-motion='reduced'] .feeline__bell { animation: none !important; }
+
+/* The narrowest phones: "attention" whole rather than broken over two lines. */
+@media (max-width: 345px) {
+  .coachpulse__cell { padding: 6px; gap: 4px; }
+}

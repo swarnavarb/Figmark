@@ -4,7 +4,7 @@ import type { BatteryRule, FreightLane, MessagePayLink, MessageQuote } from '@sh
 import { FREIGHT_MODE_LABELS, laneLabel, type FreightMode } from '@shared/service-stores';
 import { BATTERY_RULE_LABELS, QUOTE_MAX_DAYS, QUOTE_STATUS_LABELS, type PublicPiece } from '@shared/service-work';
 import { ApiRequestError, api, type QuoteView, type ServiceStoreRole } from '../api';
-import { formatMoney } from '../format';
+import { formatMoney, formatShortDate } from '../format';
 import { ErrorNotice, Icon } from './ui';
 import { Spinner } from './Spinner';
 import { MoneyInput, Picture } from './StoreKit';
@@ -223,7 +223,7 @@ export function PayLinkSheet({ stores, customer, customerName, onClose, onSent }
 /* ── A forwarder's custom quote, in the chat ─────────────────────────── */
 
 const day = (at: number) => new Date(at).toISOString().slice(0, 10);
-const shortDay = (iso: string) => new Date(iso).toLocaleDateString('en-IN', { day: 'numeric', month: 'short' });
+const shortDay = formatShortDate;
 
 /**
  * A forwarder prices a job per kg for the person they are chatting with -

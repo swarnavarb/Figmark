@@ -185,6 +185,7 @@
 .oempty__icon { font-size: var(--t-2xl); line-height: 1; margin-bottom: var(--s1); }
 .oempty__title { font-family: var(--display); font-size: var(--t-md); }
 .segwrap {
+  grid-template-columns: minmax(0, 1fr);
   display: grid; gap: var(--s1); padding: 5px; border-radius: var(--r-xl);
   background: linear-gradient(180deg, var(--surface-2), var(--surface));
   box-shadow: inset 0 0 0 1px var(--border), inset 0 1px 0 rgba(255, 255, 255, 0.05), 0 8px 24px rgba(0, 0, 0, 0.25);
@@ -635,8 +636,9 @@ button.lpulse__chip:focus-visible { outline: 2px solid var(--accent); outline-of
 /* ── The seller's console ──────────────────────────────────────────────────
    Whose shop, what is waiting, five tabs, then the work. One surface colour,
    hairlines rather than cards, and colour only where something needs doing. */
-.sellpage { display: grid; gap: 0; align-content: start; }
-.shophead { display: grid; gap: var(--s3); margin-bottom: var(--s3); }
+.sellpage { display: grid; grid-template-columns: minmax(0, 1fr); gap: 0; align-content: start; }
+.sellpage .stack { grid-template-columns: minmax(0, 1fr); }
+.shophead { display: grid; grid-template-columns: minmax(0, 1fr); gap: var(--s3); margin-bottom: var(--s3); }
 .shophead__top { display: flex; align-items: center; justify-content: space-between; gap: var(--s3); min-width: 0; }
 .shophead__id { display: grid; gap: 4px; min-width: 0; }
 /* The workspace switcher in the title's place: no gap under it, and it gives way to the gear and status, its name trimming first. */
@@ -676,6 +678,13 @@ button.lpulse__chip:focus-visible { outline: 2px solid var(--accent); outline-of
 .shophead__drop .probadge-sport { margin-left: 2px; text-shadow: none; }
 @keyframes shophead-drop { from { background-position: 0% 50%; } to { background-position: 100% 50%; } }
 @media (prefers-reduced-motion: reduce) { .shophead__drop { animation: none; } }
+/* The narrowest phones: the two big buttons and the status keep every word, closer together. */
+@media (max-width: 345px) {
+  .shophead__top, .shophead__side { gap: 6px; }
+  .shophead__btn { padding-inline: 6px; gap: 5px; font-size: var(--t-sm); }
+  .segwrap .segtab { flex: 1 1 auto; padding-inline: 4px; gap: 3px; }
+  .segwrap .segtab__n { min-width: 16px; padding-inline: 4px; }
+}
 .statuspill {
   display: inline-flex; align-items: center; gap: 6px; padding: 2px 9px 2px 8px; border-radius: var(--r-pill);
   border: 1px solid var(--border); background: transparent; color: var(--text-dim);

@@ -5,7 +5,9 @@ import { Link, Navigate, useParams } from 'react-router-dom';
 import { ApiRequestError, api, messageOf, type ChannelRow, type ChannelThread, type PostCard } from '../api';
 import { REACTIONS, REACTION_META, type ReactionKind } from '@shared/social';
 import { isAnnouncement } from '@shared/posts';
-import { formatMoney, timeAgo } from '../format';
+import { formatDayHeading, formatMoney, timeAgo } from '../format';
+import { addOlder, changePost, pinnedIn, readAgain } from '../room-pages';
+import { Spinner } from './Spinner';
 import { useSession } from '../session';
 import { ErrorNote, Avatar, EmptyState, ErrorNotice, PersonLink, Thumb, useConfirm } from './ui';
 import { Icon } from './Icon';
@@ -243,7 +245,7 @@ function dayLabel(iso: string): string {
   const same = (a: Date, b: Date) => a.toDateString() === b.toDateString();
   if (same(day, today)) return 'Today';
   if (same(day, yesterday)) return 'Yesterday';
-  return day.toLocaleDateString(undefined, { weekday: 'short', day: 'numeric', month: 'short' });
+  return formatDayHeading(day);
 }
 
 function Room() {
@@ -293,7 +295,7 @@ function Room() {
       const arrived = next.posts.filter((card) => !known.current.has(card.post.id));
       const wasNear = nearBottom();
       // A light refresh leaves the item list out; keep the one already here.
-      setData((current) => (quiet && current ? { ...next, shareable: current.shareable } : next));
+      setData((current) => readAgain(current, quiet && current ? { ...next, shareable: current.shareable } : next));
       setFollowing(Boolean(next.channel.following));
       next.posts.forEach((card) => known.current.add(card.post.id));
       if (quiet && arrived.length > 0 && !wasNear) setFresh((count) => count + arrived.length);
@@ -305,6 +307,27 @@ function Room() {
       setError(err instanceof ApiRequestError ? err.message : 'Could not load this channel.');
     }
   }, [id, voice.storeId]);
+
+  /* The page before the first message here, kept in place on screen. `held`
+     is the room as it stands, for walking back several pages in one go. */
+  const [loadingOlder, setLoadingOlder] = useState(false);
+  const hold = useRef<{ height: number; top: number } | null>(null);
+  const loadOlder = async (held: ChannelThread, still = true): Promise<ChannelThread | null> => {
+    if (!id || !held.older) return null;
+    setLoadingOlder(true);
+    try {
+      const page = await api.channelOlder(id, voice.storeId, held.older);
+      page.posts.forEach((card) => known.current.add(card.post.id));
+      if (still) hold.current = { height: document.documentElement.scrollHeight, top: window.scrollY };
+      setData((current) => current && addOlder(current, id, page));
+      return addOlder(held, id, page);
+    } catch (err) {
+      toast(messageOf(err, 'Could not load earlier messages. Try again.'), 'error');
+      return null;
+    } finally {
+      setLoadingOlder(false);
+    }
+  };
 
   useEffect(() => {
     known.current = new Set();
@@ -331,6 +354,12 @@ function Room() {
       firstLoad.current = false;
       toBottom(false);
     }
+    // Hold the reader where they were as earlier messages go in above, rather than jumping to the top.
+    if (hold.current) {
+      const { height, top } = hold.current;
+      hold.current = null;
+      window.scrollTo({ top: top + document.documentElement.scrollHeight - height, behavior: 'instant' });
+    }
   }, [data]);
 
   useEffect(() => {
@@ -343,7 +372,8 @@ function Room() {
 
   const isForum = data?.channel.kind === 'forum';
   const ordered = useMemo(() => [...(data?.posts ?? [])].reverse(), [data]);
-  const pinned = ordered.filter((card) => card.post.pinned);
+  // Oldest first, as the room reads, and with the pins from further back than is loaded.
+  const pinned = useMemo(() => pinnedIn(data).reverse(), [data]);
   const media = ordered.filter((card) => photosOf(card).length > 0);
   const photoCount = media.reduce((sum, card) => sum + photosOf(card).length, 0);
   const shown = show === 'media'
@@ -392,12 +422,7 @@ function Room() {
   const canPin = channel.mine && !isForum;
 
   const patch = (postId: string, change: (card: PostCard) => PostCard | null) =>
-    setData((current) => current && {
-      ...current,
-      posts: current.posts
-        .map((card) => (card.post.id === postId ? change(card) : card))
-        .filter((card): card is PostCard => card !== null),
-    });
+    setData((current) => current && changePost(current, postId, change));
 
   const jump = (postId: string) => {
     const node = document.getElementById(`msg-${postId}`);
@@ -433,6 +458,19 @@ function Room() {
   });
 
   const current = pinned[pinAt % Math.max(1, pinned.length)];
+
+  /** To a pinned message, loading back to it first when it is from before what is here. */
+  const goToPin = async (postId: string) => {
+    for (let held: ChannelThread | null = data; held && !held.posts.some((card) => card.post.id === postId);) {
+      held = await loadOlder(held, false);
+    }
+    window.setTimeout(() => jump(postId), 0);
+  };
+  const earlier = data.older ? (
+    <button type="button" className="chmore" disabled={loadingOlder} onClick={() => void loadOlder(data)}>
+      {loadingOlder && <Spinner size={14} label="Loading" />} Load earlier messages
+    </button>
+  ) : null;
 
   return (
     <div className="social">
@@ -504,9 +542,9 @@ function Room() {
           ))}
         </div>
         {current && (
-          <button type="button" className="chpin" onClick={() => {
-            if (show === 'media') setShow('everything');
-            window.setTimeout(() => jump(current.post.id), 0);
+          <button type="button" className="chpin" disabled={loadingOlder} onClick={() => {
+            if (show !== 'everything' && !(show === 'announcements' && isAnnouncement(current.post))) setShow('everything');
+            void goToPin(current.post.id);
             setPinAt((at) => at + 1);
           }}>
             <span className="chpin__bar" aria-hidden="true">
@@ -524,8 +562,13 @@ function Room() {
 
       {show === 'media' ? (
         media.length === 0 ? (
-          <EmptyState title="No photos yet">Photos shared in this room collect here.</EmptyState>
+          <>
+            {earlier}
+            <EmptyState title="No photos yet">Photos shared in this room collect here.</EmptyState>
+          </>
         ) : (
+          <>
+          {earlier}
           <div className="chmedia">
             {media.flatMap((card) => photosOf(card).map((url, at) => (
               <button key={`${card.post.id}-${at}`} type="button" className="chmedia__tile"
@@ -534,9 +577,11 @@ function Room() {
               </button>
             )))}
           </div>
+          </>
         )
       ) : (
         <div className="chthread">
+          {earlier}
           {shown.length === 0 ? (
             <EmptyState title={channel.mine ? 'Say the first thing' : 'Nothing here yet'}>
               {channel.mine
