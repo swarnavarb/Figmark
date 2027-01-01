@@ -324,9 +324,10 @@
 .discover__stream { display: grid; gap: 14px; }
 /* Speed: what is far off screen is not laid out or painted at all until the
    reader scrolls near it (the browser keeps its last height, so nothing
-   jumps). A post with its menu open draws as usual, so the menu is never cut. */
+   jumps). A post with its menu open draws as usual, so the menu is never cut,
+   and so does a chapter whose cards or curtain are on the move (Story.tsx). */
 .discover__stream > .spost:not(:has(.spost__menu)),
-.discover__stream > .story {
+.discover__stream > .story:not(.is-shown, :has(.is-rolling)) {
   content-visibility: auto;
   contain-intrinsic-size: auto 440px;
 }
