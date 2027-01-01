@@ -25,7 +25,7 @@ import { FREIGHT_MODE_LABELS, laneLabel, type FreightMode } from '@shared/servic
 import { platformFee } from '@shared/billing';
 import { ApiRequestError, api, type ChannelView, type RequestView, type StoreReviewRow, type TeamRow } from '../api';
 import { useSession } from '../session';
-import { formatMoney, timeAgo } from '../format';
+import { formatMoney, timeAgo, formatShortDate } from '../format';
 import { EmptyState, ErrorNotice, Icon, Modal } from './ui';
 import { JobFee } from './Billing';
 import { Spinner } from './Spinner';
@@ -853,7 +853,7 @@ export function RequestActions({ view, team, onChanged }: {
 
   const simple = (['receive', 'start', 'deliver', 'complete', 'accept', 'confirm_payment', 'confirm_cover'] as const).filter((action) => actions.includes(action));
   const closes = shipsHome(request) ? parcelClosesAt(request) : null;
-  const closesWords = closes ? new Date(closes).toLocaleDateString('en-IN', { day: 'numeric', month: 'short' }) : '';
+  const closesWords = closes ? formatShortDate(closes) : '';
   const saidNot = request.notReceived?.length ?? 0;
   const [cStars, setCStars] = useState(0);
   const [cReview, setCReview] = useState('');

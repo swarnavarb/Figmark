@@ -12,6 +12,7 @@
  * mixes them makes both harder to read.
  */
 import { CATEGORY_SPECS } from './category-specs.js';
+import { foldText } from './fold.js';
 import { clockEndsAt } from './preorder.js';
 import type { PreOrder } from './models.js';
 
@@ -215,7 +216,8 @@ interface SearchShape {
 }
 
 /**
- * The words a search term is made of, lower-cased.
+ * The words a search term is made of, as searches compare them: lower-cased,
+ * without accents or curly quotes (see foldText).
  *
  * Capped, because each word is a clause in the Cosmos query: a pasted
  * paragraph should narrow by its first few words rather than build a
@@ -224,8 +226,12 @@ interface SearchShape {
 export const MAX_SEARCH_WORDS = 8;
 
 export function searchWords(term: string): string[] {
-  return term.trim().toLowerCase().split(/\s+/).filter(Boolean).slice(0, MAX_SEARCH_WORDS);
+  return foldText(term).split(/\s+/).filter(Boolean).slice(0, MAX_SEARCH_WORDS);
 }
+
+/** The fields a search reads, folded the way its words are. */
+const searchedFields = (listing: SearchShape): string[] =>
+  [listing.title, listing.description, listing.category, ...listing.tags].map(foldText);
 
 /**
  * Whether a listing answers a search term.
@@ -238,7 +244,7 @@ export function searchWords(term: string): string[] {
 export function matchesSearch(listing: SearchShape, term: string): boolean {
   const words = searchWords(term);
   if (words.length === 0) return true;
-  const fields = [listing.title, listing.description, listing.category, ...listing.tags].map((field) => field.toLowerCase());
+  const fields = searchedFields(listing);
   return words.every((word) => fields.some((field) => field.includes(word)));
 }
 
@@ -295,8 +301,8 @@ function withinEdits(a: string, b: string, max: number): boolean {
 export function matchesSearchLoosely(listing: SearchShape, term: string, looser = false): boolean {
   const words = searchWords(term);
   if (words.length === 0) return true;
-  const fields = [listing.title, listing.description, listing.category, ...listing.tags].map((field) => field.toLowerCase());
-  const tokens = [...new Set(fields.flatMap((field) => field.split(/[^\p{L}\p{N}]+/u)).filter(Boolean))];
+  const fields = searchedFields(listing);
+  const tokens = [...new Set(fields.flatMap((field) => field.split(/[^\p{L}\p{M}\p{N}]+/u)).filter(Boolean))];
   return words.every((word) => {
     if (fields.some((field) => field.includes(word))) return true;
     const max = typosAllowed(word, looser);

@@ -2360,7 +2360,7 @@ function printPackingSlip(shop: string, buyer: string, rows: readonly SaleRow[])
     .tick{width:18px}.tick::before{content:"";display:block;width:14px;height:14px;border:1.5px solid #111;border-radius:3px;margin-top:3px}
     .qty{white-space:nowrap;text-align:right;font-weight:600}.id{white-space:nowrap;text-align:right;color:#777;font-size:12px}
     footer{margin-top:20px;color:#555}
-  </style></head><body><h1>${slipText(buyer)}</h1><p>Packing slip · ${slipText(shop)} · ${new Date().toLocaleDateString()}</p>
+  </style></head><body><h1>${slipText(buyer)}</h1><p>Packing slip · ${slipText(shop)} · ${formatDate(new Date().toISOString())}</p>
   <table>${lines}</table><footer>${rows.length} ${rows.length === 1 ? 'line' : 'lines'} · ${units} ${units === 1 ? 'piece' : 'pieces'}</footer></body></html>`);
   sheet.document.close();
   sheet.focus();

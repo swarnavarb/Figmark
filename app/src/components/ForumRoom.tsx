@@ -2,6 +2,7 @@ import { useCallback, useEffect, useRef, useState } from 'react';
 import { SkelBlock, SkelInline, SkelPosts } from './PageSkeletons';
 import { CommunityNotices } from './CommunityAlerts';
 import { Link, useParams } from 'react-router-dom';
+import { foldText } from '@shared/fold';
 import { ApiRequestError, api, type ChannelThread, type PostCard } from '../api';
 import { EmptyState, ErrorNotice } from './ui';
 import { Icon } from './Icon';
@@ -14,6 +15,8 @@ import { markSeen } from './Channels';
 import { ForumPeople, RoleChip } from './ForumMod';
 import '../styles/ForumRoom.css';
 import { plural } from '../format';
+import { addOlder, changePost, pinnedIn, readAgain } from '../room-pages';
+import { LoadsMore } from './LoadsMore';
 
 /**
  * A forum, read as a feed with a subject.
@@ -54,7 +57,8 @@ function Forum() {
   const load = useCallback(async () => {
     if (!id) return;
     try {
-      setData(await api.channelThread(id));
+      const next = await api.channelThread(id);
+      setData((current) => readAgain(current, next));
       markSeen(id);
     } catch (err) {
       setMissing(err instanceof ApiRequestError && err.status === 404);
@@ -66,6 +70,22 @@ function Forum() {
     setData(null);
     void load();
   }, [load]);
+
+  const [loadingOlder, setLoadingOlder] = useState(false);
+  const [olderFailed, setOlderFailed] = useState(false);
+  async function loadOlder() {
+    if (!id || !data?.older || loadingOlder) return;
+    setLoadingOlder(true);
+    setOlderFailed(false);
+    try {
+      const page = await api.channelOlder(id, null, data.older);
+      setData((current) => current && addOlder(current, id, page));
+    } catch {
+      setOlderFailed(true);
+    } finally {
+      setLoadingOlder(false);
+    }
+  }
 
   async function join() {
     if (!id || !data) return;
@@ -105,17 +125,17 @@ function Forum() {
   const channel = data?.channel;
   const member = Boolean(channel?.member);
   const runs = channel?.role === 'admin' || channel?.role === 'moderator';
-  const needle = query.trim().toLowerCase();
-  let posts = [...(data?.posts ?? [])];
-  if (needle) posts = posts.filter((card) => `${card.post.body} ${card.post.authorName}`.toLowerCase().includes(needle));
+  const needle = foldText(query.trim());
+  // With the pins from further back than is loaded, so they are on top from the start.
+  const loaded = data?.posts ?? [];
+  let posts = [...new Set([...loaded, ...pinnedIn(data)])];
+  if (needle) posts = posts.filter((card) => foldText(`${card.post.body} ${card.post.authorName}`).includes(needle));
   if (order === 'media') posts = posts.filter((card) => Boolean(card.post.photoUrls?.length || card.post.photoUrl));
   if (order === 'top') posts.sort((a, b) => score(b) - score(a));
   // Pinned first, whatever the order: that is what pinning is for.
   posts.sort((a, b) => Number(Boolean(b.post.pinned)) - Number(Boolean(a.post.pinned)));
-  const patchPost = (postId: string, pinned: boolean) => setData((current) => current && {
-    ...current,
-    posts: current.posts.map((card) => (card.post.id === postId ? { ...card, post: { ...card.post, pinned } } : card)),
-  });
+  const patchPost = (postId: string, pinned: boolean) => setData((current) => current
+    && changePost(current, postId, (card) => ({ ...card, post: { ...card.post, pinned } })));
 
   return (
     <div className="social">
@@ -249,7 +269,7 @@ function Forum() {
             </div>
           )}
 
-          {data && posts.length === 0 && (
+          {data && posts.length === 0 && !data.older && (
             <EmptyState title={needle || order === 'media' ? 'Nothing matches' : 'Nobody has posted yet'}>
               {member ? 'Start the first conversation here.' : 'Join, and start the first conversation.'}
             </EmptyState>
@@ -258,11 +278,10 @@ function Forum() {
           {posts.map((card) => (
             <SocialPostCard key={`${card.post.id}-${card.post.pinned ? 'p' : ''}`} card={card} inForum
               canModerate={runs} onPinned={patchPost}
-              onRemoved={(postId) => setData((current) => current && {
-                ...current,
-                posts: current.posts.filter((entry) => entry.post.id !== postId),
-              })} />
+              onRemoved={(postId) => setData((current) => current && changePost(current, postId, () => null))} />
           ))}
+          {/* Searching, or looking at photos, this carries on back through the forum until something fills the screen. */}
+          {data?.older && <LoadsMore onReach={() => void loadOlder()} busy={loadingOlder} failed={olderFailed} />}
         </div>
       </main>
     </div>

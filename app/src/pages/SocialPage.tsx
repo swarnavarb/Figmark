@@ -238,17 +238,40 @@ function FollowingFeed() {
 
   // Saved is its own list: posts saved from anywhere, not only from this feed.
   const [savedFailed, setSavedFailed] = useState(false);
+  const [savedOlder, setSavedOlder] = useState<string | null>(null);
+  const [savedMore, setSavedMore] = useState<'busy' | 'failed' | null>(null);
   useEffect(() => {
     if (filter !== 'saved' || savedFailed) return;
     let live = true;
     setSaved(null);
     api.savedPosts(as)
-      .then((found) => live && setSaved(found.posts))
+      .then((found) => {
+        if (!live) return;
+        setSaved(found.posts);
+        setSavedOlder(found.older);
+        setSavedMore(null);
+      })
       .catch(() => live && setSavedFailed(true));
     return () => {
       live = false;
     };
   }, [filter, as, savedFailed]);
+
+  const savedFor = useRef(as);
+  savedFor.current = as;
+  const moreSaved = async () => {
+    if (!savedOlder || savedMore === 'busy') return;
+    setSavedMore('busy');
+    try {
+      const found = await api.savedPosts(as, savedOlder);
+      if (savedFor.current !== as) return;
+      setSaved((current) => [...(current ?? []), ...found.posts.filter((card) => !current?.some((held) => held.post.id === card.post.id))]);
+      setSavedOlder(found.older);
+      setSavedMore(null);
+    } catch {
+      if (savedFor.current === as) setSavedMore('failed');
+    }
+  };
 
   // Anything new from the people followed? Asked now and then while the feed
   // is on screen - never while the app is in the background - and answered
@@ -368,7 +391,7 @@ function FollowingFeed() {
           <AfterFollowing exclude={[]} empty />
         </>
       ) : shown.length === 0 ? (
-        filter === 'saved' ? (
+        filter === 'saved' ? savedOlder ? null : (
           <EmptyState title="Nothing saved yet">
             Press ··· on any post and Save it to read again later. Saved posts wait here.
           </EmptyState>
@@ -394,6 +417,9 @@ function FollowingFeed() {
         </>
       )}
 
+      {filter === 'saved' && saved && savedOlder && !savedFailed && (
+        <LoadsMore onReach={() => void moreSaved()} busy={savedMore === 'busy'} failed={savedMore === 'failed'} />
+      )}
       {error && posts && !own && <ErrorNotice message={error} />}
       {!own && posts && next && shown.length > 0 && (
         <LoadsMore onReach={() => void loadMore()} busy={more} failed={error !== null} />
