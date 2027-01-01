@@ -1,4 +1,5 @@
 import { app, type HttpRequest, type InvocationContext } from '@azure/functions';
+import { foldText } from '../../../shared/fold.js';
 import { hasAnyCapability, type UserCapabilities } from '../../../shared/capabilities.js';
 import { inLot } from '../../../shared/fulfilment.js';
 import type { Order, PhotoAudience } from '../../../shared/models.js';
@@ -29,13 +30,14 @@ type Repo = Awaited<ReturnType<typeof getRepository>>;
 async function suggestPeople(request: HttpRequest, _context: InvocationContext) {
   const auth = await getAuthService();
   const user = await auth.requireAuth(request);
-  const needle = (request.query.get('q') ?? '').trim().toLowerCase().replace(/^@/, '');
+  const typed = (request.query.get('q') ?? '').trim().replace(/^@/, '');
+  const needle = foldText(typed);
   if (!needle) return json(200, { people: [] });
 
   const repository = await getRepository();
-  const hit = (field: string | null | undefined) => (field ?? '').toLowerCase().includes(needle);
-  const starts = (field: string | null | undefined) => (field ?? '').toLowerCase().startsWith(needle);
-  const people = (await repository.searchUsers(needle, 60))
+  const hit = (field: string | null | undefined) => foldText(field ?? '').includes(needle);
+  const starts = (field: string | null | undefined) => foldText(field ?? '').startsWith(needle);
+  const people = (await repository.searchUsers(typed, 60))
     // Their own handle, matched on their own name or handle: a shop owner turns
     // up as themselves, never because their shop's name matched.
     .filter((person) => person.id !== user.id && !person.suspended && person.username

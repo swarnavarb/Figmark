@@ -13,8 +13,7 @@ import { ErrorNote, Avatar, EmptyState, ErrorNotice, Icon, LevelChip, useConfirm
 import { SkeletonRows, useToast } from '../components/Feedback';
 import { haptic } from '../haptics';
 import { DealCard, DealForm, DealPicker, ItemRefCard, offerIn, offerLine, useMakeDeal } from '../components/PrivateDeal';
-import { formatMoney } from '../format';
-import { timeAgo } from '../format';
+import { formatDayHeading, formatMoney, timeAgo } from '../format';
 import { VoicePicker, VoiceScope } from '../components/SocialVoice';
 import { RoomBar } from '../components/SocialChrome';
 import { useLongPress } from '../components/useLongPress';
@@ -1114,7 +1113,7 @@ function dayOf(iso: string): string {
   const same = (a: Date, b: Date) => a.toDateString() === b.toDateString();
   if (same(day, new Date())) return 'Today';
   if (same(day, new Date(Date.now() - 86_400_000))) return 'Yesterday';
-  return day.toLocaleDateString(undefined, { weekday: 'short', day: 'numeric', month: 'short' });
+  return formatDayHeading(day);
 }
 
 /** Five minutes. Long enough to be the same thought, short enough to be one. */

@@ -94,18 +94,27 @@ async function savePost(request: HttpRequest, _context: InvocationContext) {
   return json(200, { saved: !already, count: prefs.saved?.length ?? 0 });
 }
 
+/** Saved posts on one page. */
+const SAVED_PAGE = 50;
+
 /** GET /api/social/saved - the posts this person saved, newest saved first. */
 async function savedPosts(request: HttpRequest, _context: InvocationContext) {
   const { viewer, repository, user } = await account(request);
   if (!user) return error(401, 'unauthorized', 'Sign in first.');
   const actor = await actorFor(request, viewer, repository);
   if (!actor) return notYours();
-  const refs = user.feedPrefs?.saved ?? [];
-  const found = await Promise.all(refs.slice(0, 100).map((ref) => repository.getPost(ref.channelId, ref.postId)));
+  // A page at a time, from just after the one saved at `?before=`.
+  const before = request.query?.get('before') ?? '';
+  const refs = (user.feedPrefs?.saved ?? []).filter((ref) => !before || ref.savedAt < before);
+  const page = refs.slice(0, SAVED_PAGE);
+  const found = await Promise.all(page.map((ref) => repository.getPost(ref.channelId, ref.postId)));
   const readable: Post[] = [];
   for (const post of found) if (post && !(await fromSuspended(post, repository)) && (await mayRead(post, viewer.id, repository))) readable.push(post);
   const cards = await decorate(readable, repository, actor);
-  return json(200, { posts: cards.map((card) => ({ ...card, saved: true })) });
+  return json(200, {
+    posts: cards.map((card) => ({ ...card, saved: true })),
+    older: refs.length > page.length ? page.at(-1)!.savedAt : null,
+  });
 }
 
 /**

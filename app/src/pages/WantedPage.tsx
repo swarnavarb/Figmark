@@ -17,6 +17,10 @@ import { Select } from '../components/Select';
 import { useDraftUploads } from '../draft-uploads';
 import { DEFAULT_TIMED_DAYS, timeLeft } from '@shared/timed';
 import { TimedPicker } from '../components/TimedPicker';
+import { LoadsMore } from '../components/LoadsMore';
+
+/** Requests shown at first, and added each time the end is reached. */
+const BOARD_PAGE = 50;
 
 /**
  * What people are looking for.
@@ -34,23 +38,49 @@ import { TimedPicker } from '../components/TimedPicker';
 export function WantedPage() {
   const { user } = useSession();
   const [params, setParams] = useSearchParams();
-  const [data, setData] = useState<{ wants: WantCard[]; mine: WantCard[] } | null>(null);
+  const [data, setData] = useState<{ wants: WantCard[]; mine: WantCard[]; more?: boolean } | null>(null);
   const [category, setCategory] = useState<string>('');
   const [error, setError] = useState<string | null>(null);
   // The Create sheet's "Post an ISO Request" lands here with the form open.
   const [asking, setAsking] = useState(params.get('ask') === '1');
   const [openWant, setOpenWant] = useState<WantCard | null>(null);
 
+  // How much of the board is showing. Every read asks for that much, so a tap
+  // that reads it again does not take back what was scrolled to.
+  const showing = useRef(BOARD_PAGE);
+  const [more, setMore] = useState<'busy' | 'failed' | null>(null);
+  const chosen = useRef(category);
+  chosen.current = category;
+
   const load = useCallback(async () => {
     setError(null);
     try {
-      setData(await api.wants(category ? { category } : {}));
+      const board = await api.wants({ ...(category ? { category } : {}), limit: showing.current });
+      // Another category was picked while this one was being read.
+      if (chosen.current === category) setData(board);
     } catch (err) {
-      setError(err instanceof ApiRequestError ? err.message : 'Could not load the board.');
+      if (chosen.current === category) setError(err instanceof ApiRequestError ? err.message : 'Could not load the board.');
     }
   }, [category]);
 
+  async function loadMore() {
+    if (more === 'busy') return;
+    setMore('busy');
+    try {
+      const board = await api.wants({ ...(category ? { category } : {}), limit: showing.current + BOARD_PAGE });
+      if (chosen.current === category) {
+        showing.current += BOARD_PAGE;
+        setData(board);
+      }
+      setMore(null);
+    } catch {
+      setMore('failed');
+    }
+  }
+
   useEffect(() => {
+    showing.current = BOARD_PAGE;
+    setMore(null);
     void load();
   }, [load]);
 
@@ -115,8 +145,8 @@ export function WantedPage() {
           )}
           <span className="wanthero__stat">
             {openMine.length > 0
-              ? `${openMine.length} yours · ${others.length} from others`
-              : `${others.length} open`}
+              ? `${openMine.length} yours · ${others.length}${data.more ? '+' : ''} from others`
+              : `${others.length}${data.more ? '+' : ''} open`}
           </span>
         </div>
       </section>
@@ -146,7 +176,7 @@ export function WantedPage() {
         ))}
       </div>
 
-      {others.length === 0 ? (
+      {others.length === 0 ? data.more ? null : (
         // Your own wants are listed above, so with only yours on the board the
         // empty state speaks about everybody else's, not the board as a whole.
         <EmptyState title={openMine.length > 0 ? 'Nobody else has posted a want yet' : 'No open wants yet'}>
@@ -164,6 +194,7 @@ export function WantedPage() {
           ))}
         </div>
       )}
+      {data.more && <LoadsMore onReach={() => void loadMore()} busy={more === 'busy'} failed={more === 'failed'} />}
 
       {asking && user && (
         <AskDialog

@@ -9,7 +9,7 @@ import {
 import type { StoreDraft } from '../api';
 import { checkUsername, plainLetters, USERNAME_PROBLEMS } from '@shared/handles';
 import { isPaymentWayEmpty, paymentFromWays, paymentWays, upiProblem } from '@shared/payments';
-import { formatMoney } from '../format';
+import { formatMoney, formatShortDate } from '../format';
 import { DecimalInput } from './DecimalInput';
 import { Icon } from './ui';
 import { PictureField } from './PageFields';
@@ -748,7 +748,7 @@ export function PortfolioSection({ draft, set, uploads, confirmPiece }: SectionP
             </div>
             <label className="field"><span>Story (optional)</span>
               <input value={piece.caption} maxLength={120} onChange={(e) => update(piece.id, { caption: e.target.value })} placeholder="One line about it" /></label>
-            {piece.soldAt && <span className="faint">Sold {new Date(piece.soldAt).toLocaleDateString('en-IN', { day: 'numeric', month: 'short' })}. Set it to Ready again if you have another.</span>}
+            {piece.soldAt && <span className="faint">Sold {formatShortDate(piece.soldAt)}. Set it to Ready again if you have another.</span>}
             {piece.heldFor && <span className="faint">Reserved — someone is paying for it. It is sold once you confirm their payment.</span>}
             {piece.copyCheck && !piece.copyCheck.confirmedAt && (
               <div className="notice notice--warn sf-piece__check">

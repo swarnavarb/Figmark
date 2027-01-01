@@ -15,7 +15,7 @@ import { Lightbox } from '../components/Lightbox';
 import { Modal, PageError, useConfirm } from '../components/ui';
 import { TimedPicker } from '../components/TimedPicker';
 import { DEFAULT_TIMED_DAYS, timeLeft } from '@shared/timed';
-import { formatMoney, timeAgo } from '../format';
+import { formatMoney, timeAgo, formatShortDate } from '../format';
 import { useReducedMotion } from '../motion';
 import { useSession } from '../session';
 import '../styles/DnaPage.css';
@@ -383,7 +383,7 @@ function FollowSheet({ view, onClose, onDone }: { view: DnaView; onClose: () => 
       <p className="dnap__sheettext">
         Hear when its lowest price goes up or down, when it comes back on sale or sells out, and when a new shop starts selling it.
       </p>
-      {view.follow && <p className="dnap__sheettext dnap__dim">Now until {new Date(view.follow.until).toLocaleDateString('en-IN', { day: 'numeric', month: 'short' })} · {timeLeft(view.follow.until)}. Pick again to change it.</p>}
+      {view.follow && <p className="dnap__sheettext dnap__dim">Now until {formatShortDate(view.follow.until)} · {timeLeft(view.follow.until)}. Pick again to change it.</p>}
       <div className="dnap__sheetfield">
         <span className="dnap__sheetlabel">For how long</span>
         <TimedPicker days={days} onChange={setDays} label="Follow for how long" />

@@ -40,7 +40,7 @@ export function listingNow(listing: Listing, now = Date.now()): Listing {
 
 /* Not listPostsByAuthor, nor listListings with includeHidden: those are the
    operators' whole view of an account, and what they delete with it. */
-const POST_LISTS = ['listPosts', 'listPostsForChannels', 'listRecentPosts'] as const;
+const POST_LISTS = ['listPosts', 'listPinnedPosts', 'listPostsForChannels', 'listRecentPosts'] as const;
 const LISTING_LISTS = ['listListingsByIds', 'listListingsInLot', 'listPreOrdersDue', 'listListingsWithLapsedHolds'] as const;
 
 export function withTimedView(base: Repository): Repository {

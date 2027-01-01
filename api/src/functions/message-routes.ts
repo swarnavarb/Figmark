@@ -1090,7 +1090,7 @@ async function dealItems(request: HttpRequest, _context: InvocationContext) {
   if (!us?.isStore) return error(403, 'forbidden', 'Make deals as one of your shops.');
   const owner = await repository.getUserById(us.userId);
   const seesCosts = Boolean(owner && can(owner, user.id, 'listings'));
-  const listings = (await repository.listListings({ sellerId: us.userId, limit: 200, includeHidden: true }))
+  const listings = (await repository.listListings({ sellerId: us.userId, includeHidden: true }))
     .filter((listing) => (listing.status === 'active' || listing.status === 'sold_out') && !listing.privateFor)
     .map((listing) => ({ listing, state: stateOf(listing) }))
     .sort((a, b) => b.listing.createdAt.localeCompare(a.listing.createdAt));
@@ -1286,7 +1286,7 @@ async function publicProfile(request: HttpRequest, _context: InvocationContext) 
     auth.getCurrentUser(request),
     // Every item they have put up, not one page of it, including what sold
     // out or ran out of time: the shelf shows those too, stamped.
-    isStore ? repository.listListings({ sellerId: user.id, limit: 200, includeHidden: true }) : Promise.resolve([]),
+    isStore ? repository.listListings({ sellerId: user.id, includeHidden: true }) : Promise.resolve([]),
     repository.listReviewsAbout(user.id),
     repository.listStoreReviews(user.id),
     moderation(repository),

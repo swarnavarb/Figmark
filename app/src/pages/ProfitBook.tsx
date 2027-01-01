@@ -14,7 +14,7 @@ import { ApiRequestError, api, type BookLot, type BookRow, type CostsResponse, t
 import { CalcIcon } from '../components/CalcIcon';
 import { ItemCostDialog } from '../components/ItemCostDialog';
 import { orderCode } from '../components/OrderItems';
-import { formatMoney } from '../format';
+import { formatMoney, formatShortDate } from '../format';
 import { DueIcon } from '../components/ShipDialog';
 import { ErrorNotice, Modal, PersonLink, Tile } from '../components/ui';
 
@@ -1150,7 +1150,7 @@ function CustomerSheets({ title, rows: given, customers, shop, sheets, onItemCos
                             <span className="pbook__orderid">
                               <Link to={`/order/${row.orderId}`}>Order {orderCode(row.orderId)}</Link>
                               <small>
-                                {new Date(row.placedAt).toLocaleDateString('en-IN', { day: 'numeric', month: 'short' })}
+                                {formatShortDate(row.placedAt)}
                                 {lines > 1 ? ` · ${lines} items` : ''}
                               </small>
                             </span>

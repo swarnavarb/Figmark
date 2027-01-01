@@ -94,6 +94,9 @@ app.timer('clock', {
     /* Hunts past the end their poster chose are deleted with their answers and photos. */
     await run(context, 'want-clock', () => sweepEndedWants(repository), (n) => `deleted ${n} ended hunt(s)`);
 
+    /* Items and accounts saved before search ignored accents get the key it reads; nothing once all have it. */
+    await run(context, 'search-clock', () => repository.foldOldSearchKeys(200), (n) => `wrote ${n} search key(s)`);
+
     /* The shop coach's daily brief, at each shop's best hour: once an hour, on its first run. */
     if (new Date().getUTCMinutes() < 5) {
       await run(context, 'coach-brief-clock', () => sendCoachBriefs(repository), (n) => `sent ${n} daily brief(s)`);

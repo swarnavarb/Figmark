@@ -1,4 +1,5 @@
 import { clip } from '../../../shared/clip.js';
+import { foldText } from '../../../shared/fold.js';
 import { isProActive } from '../../../shared/billing.js';
 import { isShareCaption } from '../../../shared/share-captions.js';
 import { createHash, randomUUID } from 'node:crypto';
@@ -23,6 +24,7 @@ import { getAuthService } from '../auth/index.js';
 import { Refusal } from '../community.js';
 import { listingsAt } from '../data/batch.js';
 import { getRepository } from '../data/index.js';
+import { feedOrder, inPage } from '../data/repository.js';
 import { ownPhotos } from '../storage/index.js';
 import { claimPhotos, releasePostPhotos } from '../storage/release.js';
 import { limited, tooFast } from '../rate-limit.js';
@@ -1850,6 +1852,31 @@ async function myPosts(request: HttpRequest, _context: InvocationContext) {
   return json(200, { posts: await decorate(posts, repository, personActor(user)) });
 }
 
+/** Posts on one page of a person's own list. */
+const PERSON_PAGE = 30;
+
+/** Messages and posts on one page of a channel or forum. */
+const ROOM_PAGE = 100;
+
+/** A few more than a page are read: one to know there is another page, the rest for posts not out yet, which the read leaves out. */
+const ROOM_SLACK = 10;
+
+/** Where a page of posts ended, to ask for the next with `?before=`. */
+const pageMark = (last: Post | undefined): string | null => (last ? `${last.createdAt}|${last.id}` : null);
+
+/** The page asked for with `?before=`: everything, when it was not. */
+function pageBefore(request: HttpRequest): { before?: string; beforeId?: string } {
+  const [before, beforeId] = (request.query?.get('before') ?? '').split('|');
+  return before ? { before, beforeId } : {};
+}
+
+/** The posts of one room from a place in it, and where the page after them starts. */
+async function roomPage(repository: Repo, channelId: string, from: { before?: string; beforeId?: string } = {}) {
+  const read = await repository.listPostsForChannels([channelId], ROOM_PAGE + ROOM_SLACK, from);
+  const posts = read.slice(0, ROOM_PAGE);
+  return { posts, older: read.length > ROOM_PAGE ? pageMark(posts.at(-1)) : null };
+}
+
 /**
  * GET /api/users/{id}/posts - what one person has said in the open, newest first.
  *
@@ -1868,10 +1895,17 @@ async function personPosts(request: HttpRequest, _context: InvocationContext) {
   const open = (await moderation(repository)).isSuspended(id) ? [] : (await repository.listPostsByAuthor(id))
     .filter((post) => post.channel === 'forum' || Boolean(post.wallOf)
       || (post.channel === 'seller' && post.channelId === id && (post.reach ?? 'feed') === 'feed'))
-    .sort((a, b) => b.createdAt.localeCompare(a.createdAt))
-    .slice(0, 30);
+    .sort(feedOrder);
   const actor: Actor = viewer ? personActor(viewer) : { userId: '', storeId: null, key: '', name: '' };
-  return json(200, { posts: await decorate(await withoutShops(open, repository), repository, actor) });
+  // A page at a time, saying how many there are and where the next one starts.
+  const theirs = await withoutShops(open, repository);
+  const rest = theirs.filter((post) => inPage(post, pageBefore(request)));
+  const shown = rest.slice(0, PERSON_PAGE);
+  return json(200, {
+    posts: await decorate(shown, repository, actor),
+    total: theirs.length,
+    older: rest.length > shown.length ? pageMark(shown.at(-1)) : null,
+  });
 }
 
 /**
@@ -2011,8 +2045,9 @@ async function channelThread(request: HttpRequest, _context: InvocationContext) 
   const repository = await getRepository();
   const actor = await actorFor(request, viewer, repository);
   if (!actor) return notYours();
-  const [posts, followed] = await Promise.all([
-    repository.listPosts(channelId, 100),
+  const from = pageBefore(request);
+  const [{ posts, older }, followed] = await Promise.all([
+    roomPage(repository, channelId, from),
     repository.listFollowedSellerIds(viewer.id),
   ]);
   const forum = await repository.getForum(channelId);
@@ -2032,13 +2067,28 @@ async function channelThread(request: HttpRequest, _context: InvocationContext) 
   // door - who it is, how many are inside - and a button to come in.
   const locked = !forum && !mine && !following;
 
+  // Further back in the room: the page on its own, which the app adds to what it has.
+  if (from.before) {
+    const page = locked ? [] : forum ? await withoutShops(posts, repository) : posts;
+    return json(200, {
+      posts: await decorate(page, repository, actor, { followed: new Set(followed) }),
+      older: locked ? null : older,
+    });
+  }
+
+  // What was pinned before this page began: a pin is there to be found however
+  // much has been said since. Every pin is on the page when it is the whole room.
+  const onPage = new Set(posts.map((post) => post.id));
+  const pinned = locked || !older ? []
+    : (await repository.listPinnedPosts(channelId)).filter((post) => !onPage.has(post.id));
+
   /* A refresh that already holds this room is told so in a line when nothing
      in it has been written since, rather than decorated afresh: the posts,
      the room and the viewer's place in it are what the page is made of.
      What is only joined in (an item's stock, a name) is caught by the page's
      occasional full refresh. */
   const stamp = locked ? null : createHash('sha1')
-    .update(JSON.stringify([posts, following, mine, forum, seller?.sellerProfile ?? null]))
+    .update(JSON.stringify([posts, pinned, following, mine, forum, seller?.sellerProfile ?? null]))
     .digest('base64url')
     .slice(0, 16);
   if (stamp && request.query?.get('since') === stamp) return json(200, { unchanged: true, stamp });
@@ -2046,6 +2096,9 @@ async function channelThread(request: HttpRequest, _context: InvocationContext) 
   // A forum is people talking as themselves. Anything said there in a shop's
   // name predates that rule and is not shown.
   const shown = locked ? [] : forum ? await withoutShops(posts, repository) : posts;
+  // Counted over the whole room, less what this page leaves out.
+  const postCount = (older ? await repository.countPosts(channelId) : posts.length)
+    - (locked ? 0 : posts.length - shown.length);
 
   // What the shop could put in front of its followers without leaving the
   // channel to go and find it. Only for whoever runs it - nobody else has a
@@ -2072,7 +2125,7 @@ async function channelThread(request: HttpRequest, _context: InvocationContext) 
           role: forumRole(forum, viewer.id),
           rules: forum.rules ?? '',
           banned: (forum.bannedIds ?? []).includes(viewer.id),
-          postCount: shown.length,
+          postCount,
         }
       : {
           id: channelId,
@@ -2086,10 +2139,14 @@ async function channelThread(request: HttpRequest, _context: InvocationContext) 
           followerCount: seller!.sellerProfile!.followerCount ?? 0,
           following,
           mine,
-          postCount: posts.length,
+          postCount,
         },
     shareable,
     posts: await decorate(shown, repository, actor, { followed: new Set(followed) }),
+    /** Pinned posts from before this page, newest first. */
+    pinned: await decorate(forum ? await withoutShops(pinned, repository) : pinned, repository, actor, { followed: new Set(followed) }),
+    /** Where the page before this one starts, or null when this is all of it. */
+    older: locked ? null : older,
     ...(stamp ? { stamp } : {}),
   });
 }
@@ -3590,7 +3647,9 @@ async function pinPost(request: HttpRequest, _context: InvocationContext) {
     return error(403, 'forbidden', 'Only whoever runs the shop can pin in its channel.');
   }
   if (!post.pinned) {
-    const pinned = (await repository.listPosts(post.channelId, 100)).filter((entry) => entry.pinned);
+    const all = await repository.listPinnedPosts(post.channelId);
+    // Only what the room shows can be unpinned, so only that fills a place.
+    const pinned = post.channel === 'forum' ? await withoutShops(all, repository) : all;
     if (pinned.length >= 3) return error(409, 'too_many_pins', 'Three pins at most. Unpin one first.');
   }
   const saved = await repository.mutatePost(post.channelId, post.id, (current) => ({
@@ -3764,8 +3823,10 @@ async function listForums(request: HttpRequest, _context: InvocationContext) {
   // tally only ever went up: a deleted post, or one in a shop's name that the
   // room hides, stayed in it.
   const rows = await Promise.all(forums.map(async (forum) => {
-    const shown = await withoutShops(await repository.listPosts(forum.id, 100), repository);
-    return { ...forumRow(forum, user.id, shown[0] ?? null), postCount: shown.length };
+    const { posts, older } = await roomPage(repository, forum.id);
+    const shown = await withoutShops(posts, repository);
+    const postCount = (older ? await repository.countPosts(forum.id) : posts.length) - (posts.length - shown.length);
+    return { ...forumRow(forum, user.id, shown[0] ?? null), postCount };
   }));
   rows.sort((a, b) => Number(b.member) - Number(a.member) || (b.lastPostAt ?? '').localeCompare(a.lastPostAt ?? ''));
   const me = await repository.getUserById(user.id);
@@ -3835,12 +3896,13 @@ async function joinForum(request: HttpRequest, _context: InvocationContext) {
 async function search(request: HttpRequest, _context: InvocationContext) {
   const auth = await getAuthService();
   const user = await auth.requireAuth(request);
-  const needle = (request.query?.get('q') ?? '').trim().toLowerCase().replace(/^@/, '');
+  const typed = (request.query?.get('q') ?? '').trim().replace(/^@/, '');
+  const needle = foldText(typed);
   if (needle.length < 1) return json(200, { people: [], shops: [], forums: [], stores: [] });
   const repository = await getRepository();
   // A bounded, filtered read rather than every account: twelve of each are shown.
   const [everyone, followed, forums, forwarders, artists] = await Promise.all([
-    repository.searchUsers(needle, 60),
+    repository.searchUsers(typed, 60),
     repository.listFollowedSellerIds(user.id),
     repository.listForums(),
     // Forwarders and studios go by their company's name, which is not on the
@@ -3850,10 +3912,10 @@ async function search(request: HttpRequest, _context: InvocationContext) {
   ]);
   const following = new Set(followed);
   const hit = (...fields: (string | null | undefined)[]) =>
-    fields.some((field) => field?.toLowerCase().includes(needle));
+    fields.some((field) => field && foldText(field).includes(needle));
   // Starts-with beats contains, so typing a name finds that name first.
   const rank = (name: string, handle: string | null) =>
-    Number(!(name.toLowerCase().startsWith(needle) || (handle ?? '').startsWith(needle)));
+    Number(!(foldText(name).startsWith(needle) || (handle ?? '').startsWith(needle)));
 
   const people = everyone
     .filter((person) => person.id !== user.id && !person.suspended && person.username && hit(person.displayName, person.username))
@@ -3993,7 +4055,7 @@ async function runsRoom(repository: Repo, post: Post, userId: string): Promise<b
 
 /** Whether somebody has written in a forum lately, as a member or passing by. */
 async function wroteIn(repository: Repo, forumId: string, userId: string): Promise<boolean> {
-  return (await repository.listPosts(forumId, 100)).some((post) => post.authorId === userId
+  return (await repository.listPosts(forumId, 1_000)).some((post) => post.authorId === userId
     || (post.comments ?? []).some((comment) => comment.authorId === userId));
 }
 

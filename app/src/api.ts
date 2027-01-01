@@ -2049,9 +2049,16 @@ export interface ChannelThread {
   /** The shop's own items, for putting one in front of followers. Empty unless it is yours. */
   shareable: { id: string; title: string; priceMinor: number; currency: string; condition?: string; photoUrl?: string | null }[];
   posts: PostCard[];
+  /** Pinned posts from before the page in `posts`. */
+  pinned?: PostCard[];
+  /** Where the page before `posts` starts, or null when `posts` is the whole room. */
+  older?: string | null;
   /** Sent back as `since` on a refresh, which is answered in a line if nothing in the room changed. */
   stamp?: string;
 }
+
+/** One page further back in a channel or forum. */
+export type RoomPage = Pick<ChannelThread, 'posts' | 'older'>;
 
 /** Which voice a social call speaks in: a shop's id, or nothing for the person. */
 function voice(as?: string | null): string {
@@ -3884,7 +3891,8 @@ export const api = {
   holdCredit: (id: string, creditId?: string) =>
     post<{ order: Order; heldMinor: number }>(`/orders/${encodeURIComponent(id)}/credit-hold`, { creditId }),
   myPosts: () => request<{ posts: PostCard[] }>('/me/posts'),
-  personPosts: (userId: string) => request<{ posts: PostCard[] }>(`/users/${encodeURIComponent(userId)}/posts`),
+  personPosts: (userId: string, before?: string) => request<{ posts: PostCard[]; total: number; older: string | null }>(
+    `/users/${encodeURIComponent(userId)}/posts${before ? `?before=${encodeURIComponent(before)}` : ''}`),
   quest: () => request<{ view: QuestView; autoCollected?: { taskId: string; title: string; xp: number; bumps: number }[] }>('/quest/me'),
   questCheckIn: () => post<QuestResult>('/quest/checkin'),
   questClaim: (taskId: string) => post<QuestResult>('/quest/claim', { taskId }),
@@ -4594,7 +4602,8 @@ export const api = {
     request<{ count: number; names: string[] }>(`/social/home/new?since=${encodeURIComponent(since)}`),
   savePost: (channelId: string, postId: string) =>
     post<{ saved: boolean; count: number }>(`/social/posts/${encodeURIComponent(channelId)}/${encodeURIComponent(postId)}/save`),
-  savedPosts: (as?: string | null) => request<{ posts: PostCard[] }>(`/social/saved${voice(as)}`),
+  savedPosts: (as?: string | null, before?: string) => request<{ posts: PostCard[]; older: string | null }>(
+    `/social/saved${voice(as)}${before ? `${voice(as) ? '&' : '?'}before=${encodeURIComponent(before)}` : ''}`),
   hidePost: (channelId: string, postId: string, options: { notInterested?: boolean; scope?: 'author' | 'topic'; undo?: boolean } = {}) =>
     post<{ hidden: boolean }>(`/social/posts/${encodeURIComponent(channelId)}/${encodeURIComponent(postId)}/hide`, options),
   muteFeed: (id: string, on: boolean) => post<{ muted: boolean; count: number }>('/social/mute', { id, on }),
@@ -4691,6 +4700,11 @@ export const api = {
     const base = `/social/channels/${encodeURIComponent(id)}${voice(as)}`;
     return request<ChannelThread>(light ? `${base}${base.includes('?') ? '&' : '?'}light=1` : base);
   },
+  /** The page of a room before `before`, a thread's or the last page's `older`. */
+  channelOlder: (id: string, as: string | null | undefined, before: string) => {
+    const base = `/social/channels/${encodeURIComponent(id)}${voice(as)}`;
+    return request<RoomPage>(`${base}${base.includes('?') ? '&' : '?'}before=${encodeURIComponent(before)}`);
+  },
   /** The light refresh, answered in a line when nothing in the room changed since `since` (a thread's `stamp`). */
   channelSince: (id: string, as: string | null | undefined, since: string) => {
     const base = `/social/channels/${encodeURIComponent(id)}${voice(as)}`;
@@ -4750,12 +4764,13 @@ export const api = {
     post<{ forum: ForumRow }>(`/social/forums/${encodeURIComponent(id)}/join`, { join }),
   socialSearch: (q: string) => request<SocialSearchResult>(`/social/search?q=${encodeURIComponent(q)}`),
 
-  wants: (options: { category?: string; q?: string } = {}) => {
+  wants: (options: { category?: string; q?: string; limit?: number } = {}) => {
     const query = new URLSearchParams();
     if (options.category) query.set('category', options.category);
     if (options.q) query.set('q', options.q);
+    if (options.limit) query.set('limit', String(options.limit));
     const suffix = query.toString();
-    return request<{ wants: WantCard[]; mine: WantCard[] }>(`/wants${suffix ? `?${suffix}` : ''}`);
+    return request<{ wants: WantCard[]; mine: WantCard[]; more: boolean }>(`/wants${suffix ? `?${suffix}` : ''}`);
   },
   postWant: (body: {
     title: string; details: string; category: string;
