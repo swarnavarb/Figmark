@@ -1425,7 +1425,14 @@ export const buyPieceRoute = handler(buyPiece);
 
 /* ── The channel ─────────────────────────────────────────────────────── */
 
-/** GET /api/service-store/{kind}/{ownerId}/channel */
+/** Messages in one page of a store's channel. */
+const CHANNEL_PAGE = 150;
+
+/**
+ * GET /api/service-store/{kind}/{ownerId}/channel - the newest messages, or with
+ * `?before=` the page that ends there. The message at the edge comes again with
+ * the next page, so two written in the same moment are never split and lost.
+ */
 async function readChannel(request: HttpRequest, _context: InvocationContext) {
   const repository = await getRepository();
   const auth = await getAuthService();
@@ -1436,11 +1443,14 @@ async function readChannel(request: HttpRequest, _context: InvocationContext) {
   if (!found) return error(404, 'not_found', 'No such store.');
   const rights = viewer ? rightsIn(found.owner, found.kind, viewer.id) : [];
   if ((!isLive(found.store) || found.owner.suspended) && rights.length === 0) return error(404, 'not_found', 'No such store.');
-  const messages = await repository.listServiceWork<ChannelMessage>(found.key, 'chat', 150);
+  const read = await repository.listServiceWork<ChannelMessage>(found.key, 'chat', CHANNEL_PAGE + 1, request.query?.get('before') || undefined);
+  const messages = read.slice(0, CHANNEL_PAGE);
+  const older = read.length > CHANNEL_PAGE ? messages.at(-1)!.createdAt : null;
   const people = new Map((await repository.listUsersByIds([...new Set(messages.map((message) => message.authorId))])).map((person) => [person.id, person]));
   return json(200, {
     messages: messages.reverse().map((message) => (message.voice === 'visitor'
       ? { ...message, authorName: people.get(message.authorId)?.displayName ?? GONE, ...(people.has(message.authorId) ? {} : { authorHandle: null }) } : message)),
+    older,
     me: viewer ? {
       canSpeakAsCompany: rights.includes('voice'),
       isMember: rights.length > 0,

@@ -1,3 +1,4 @@
+import { foldText } from '@shared/fold';
 import { clip } from '@shared/clip';
 import { useToast } from './Feedback';
 import { useEffect, useState, type FormEvent, type CSSProperties } from 'react';
@@ -98,10 +99,10 @@ export function DealPicker({ us, them, onClose, focus = null, offerMinor }: {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [them.handle, us.handle, focus]);
 
-  const needle = query.trim().toLowerCase();
+  const needle = foldText(query.trim());
   const shown = (items ?? [])
     .filter((item) => show === 'all' || item.state === show)
-    .filter((item) => !needle || item.title.toLowerCase().includes(needle) || item.tags.some((tag) => tag.toLowerCase().includes(needle)));
+    .filter((item) => !needle || foldText(item.title).includes(needle) || item.tags.some((tag) => foldText(tag).includes(needle)));
   const count = (state: DealState) => (items ?? []).filter((item) => item.state === state).length;
 
   return (

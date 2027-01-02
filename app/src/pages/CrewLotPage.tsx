@@ -1,3 +1,4 @@
+import { foldText } from '@shared/fold';
 import { useCallback, useEffect, useMemo, useState, type CSSProperties, type ReactNode } from 'react';
 import { Link, useNavigate, useParams, useSearchParams } from 'react-router-dom';
 import type { CrewRole } from '@shared/services';
@@ -186,9 +187,9 @@ export function CrewLotPage() {
   /** The handler's parcels after the search box and the "Only not yet" filter. */
   const shown = useMemo(() => {
     if (!view || view.role !== 'handler') return groups;
-    const needle = query.trim().toLowerCase();
+    const needle = foldText(query.trim());
     return groups.filter((group) => {
-      if (needle && !`${group.title ?? ''} ${group.phone ?? ''}`.toLowerCase().includes(needle)) return false;
+      if (needle && !foldText(`${group.title ?? ''} ${group.phone ?? ''}`).includes(needle)) return false;
       if (filter === 'all') return true;
       const key = filter.replace(/^todo:/, '');
       return group.items.some((item) => !item.ticks[key]);

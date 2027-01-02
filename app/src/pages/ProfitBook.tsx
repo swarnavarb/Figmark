@@ -1,4 +1,5 @@
-import { csvCell } from '../csv';
+import { foldText } from '@shared/fold';
+import { csvFile } from '../csv';
 import { HAS_KEYBOARD } from '../keyboard';
 import { lotTag } from '@shared/routes';
 import { Fragment, useEffect, useMemo, useRef, useState, type CSSProperties, type ReactNode } from 'react';
@@ -224,8 +225,8 @@ function LotList({ lots, rows, onOpen }: { lots: BookLot[]; rows: BookRow[]; onO
   }, [rows]);
 
   if (lots.length === 0) return <p className="muted">No lots yet.</p>;
-  const needle = query.trim().toLowerCase();
-  const shown = needle ? lots.filter((lot) => `${lot.name} ${lot.number ?? ''}`.toLowerCase().includes(needle)) : lots;
+  const needle = foldText(query.trim());
+  const shown = needle ? lots.filter((lot) => foldText(`${lot.name} ${lot.number ?? ''}`).includes(needle)) : lots;
 
   return (
     <div className="stack">
@@ -941,9 +942,8 @@ function CustomerSheets({ title, rows: given, customers, shop, sheets, onItemCos
       ...(multi ? [costed(row) ? round4((salesOf(row) - costOf(row)) / row.quantity / 100) : ''] : []),
       costed(row) ? (salesOf(row) - costOf(row)) / 100 : '', row.paidMinor / 100, row.pendingMinor / 100,
     ]));
-    const csv = [head, ...lines].map((line) => line.map(csvCell).join(',')).join('\n');
     const link = document.createElement('a');
-    link.href = URL.createObjectURL(new Blob([`﻿${csv}`], { type: 'text/csv;charset=utf-8' }));
+    link.href = URL.createObjectURL(csvFile([head, ...lines]));
     link.download = `${slug(title) || 'profit'}.csv`;
     link.click();
     URL.revokeObjectURL(link.href);

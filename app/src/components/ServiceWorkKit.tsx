@@ -8,7 +8,7 @@ import { REVIEW_PHOTO_MAX } from '@shared/models';
 import { ReviewPhotoPicker, ReviewPhotoStrip, keepReviewPhotos } from './ReviewPhotos';
 import { useToast } from './Feedback';
 import { askForReviewsNow } from './PendingReviewsPrompt';
-import { useCallback, useEffect, useRef, useState, type FormEvent, type ReactNode } from 'react';
+import { useCallback, useEffect, useLayoutEffect, useRef, useState, type FormEvent, type ReactNode } from 'react';
 import { Link, useNavigate } from 'react-router-dom';
 import type { BatteryContent, FreightLane, InfoRow, PriceOption, ServiceFormField, StoreWarehouse } from '@shared/models';
 import { COUNTRY_CHOICES, countryFlag } from '@shared/countries';
@@ -1326,11 +1326,34 @@ export function StoreChannel({ kind, ownerId, storeName, accentLogo }: { kind: S
 
   useEffect(() => { void load(); }, [load]);
   // The newest message, in view inside the channel's own list - never by scrolling the page,
-  // which would drag a store page down to its channel the moment it opens.
-  useEffect(() => {
+  // which would drag a store page down to its channel the moment it opens. Earlier messages
+  // land above instead, and the one being read stays where it was.
+  const hold = useRef<number | null>(null);
+  useLayoutEffect(() => {
     const list = end.current?.parentElement;
-    if (list && list.scrollHeight > list.clientHeight) list.scrollTop = list.scrollHeight;
+    if (!list || list.scrollHeight <= list.clientHeight) return;
+    list.scrollTop = hold.current === null ? list.scrollHeight : list.scrollHeight - hold.current;
+    hold.current = null;
   }, [view?.messages.length]);
+  const [loadingOlder, setLoadingOlder] = useState(false);
+  async function loadOlder() {
+    if (!view?.older) return;
+    setLoadingOlder(true);
+    try {
+      const page = await api.storeChannel(kind, ownerId, view.older);
+      const list = end.current?.parentElement;
+      hold.current = list ? list.scrollHeight - list.scrollTop : null;
+      setView((current) => {
+        if (!current) return current;
+        const held = new Set(current.messages.map((message) => message.id));
+        return { ...current, messages: [...page.messages.filter((message) => !held.has(message.id)), ...current.messages], older: page.older };
+      });
+    } catch (err) {
+      toast(err instanceof ApiRequestError ? err.message : 'Could not load earlier messages. Try again.', 'error');
+    } finally {
+      setLoadingOlder(false);
+    }
+  }
   useEffect(() => { if (view?.me?.canSpeakAsCompany) setAsCompany(true); }, [view?.me?.canSpeakAsCompany]);
 
   async function send(event: FormEvent) {
@@ -1370,6 +1393,11 @@ export function StoreChannel({ kind, ownerId, storeName, accentLogo }: { kind: S
           <EmptyState icon={<Icon name="forum" size={24} />} title="Nothing said yet">
             {me?.isMember ? 'Post an update, a cut-off date, a new route.' : 'Ask the team anything — they are all told.'}
           </EmptyState>
+        )}
+        {view.older && (
+          <button type="button" className="btn btn--sm btn--ghost" style={{ justifySelf: 'center' }} disabled={loadingOlder} onClick={() => void loadOlder()}>
+            {loadingOlder ? 'Loading…' : 'Earlier messages'}
+          </button>
         )}
         {view.messages.map((message) => (
           <article key={message.id} className={`svk-msg svk-msg--${message.voice}${message.announcement ? ' is-announce' : ''}${message.authorId === user?.id ? ' is-mine' : ''}`}>

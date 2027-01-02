@@ -3,7 +3,7 @@ import { shippingBandsProblem } from '../../../shared/shipping-bands.js';
 import { sellerTierOf } from '../../../shared/verification.js';
 import { lockedChange } from '../../../shared/listing-lock.js';
 import {
-  MAX_BUNDLE_COUNT, cleanBox, cleanPieces, cleanSetItems, fromPriceMinor, hasPieces, isPieceSold, mergePieces, piecesLeft, piecesName, publicPieces, spreadUnits,
+  MAX_BUNDLE_COUNT, cleanBox, cleanPieces, cleanSetItems, fromPriceMinor, hasPieces, isPieceSold, mergePieces, piecesLeft, piecesName, publicPieces, repricedPieces, spreadUnits,
   type BundleCount, type ListingPiece, type OrderPiece,
 } from '../../../shared/pieces.js';
 import { FIND_SLACK, analyseThings, countThings, photoOpinion, readStoredPieces, storedPixels } from '../pieces.js';
@@ -47,7 +47,7 @@ import { notify, storeCrew } from './notify.js';
 import { hasPaymentDetails, isExpired, isMultiple, isOffSale } from '../../../shared/payments.js';
 import { awaitingPaymentCheck } from '../../../shared/orders.js';
 import { BANNED_FROM_BUYING, BANNED_FROM_COMMENTING, banScopesFor, isBanned } from '../../../shared/shop-bans.js';
-import { afterDealProblem, dealMovedOn, restartedClock } from '../../../shared/deals.js';
+import { afterDealProblem, dealMovedOn, inStepWithPrice, restartedClock } from '../../../shared/deals.js';
 import { tellDealEdited } from './message-routes.js';
 import { cleanEta, etaProblem, type DeliveryEta } from '../../../shared/delivery-eta.js';
 import { cleanCostSheet } from '../../../shared/profit.js';
@@ -72,8 +72,8 @@ import { recordOpen } from '../share.js';
 import {
   AFFILIATE_PARAM, SHORT_LINK_PREFIX, affiliateUnitMinor, cleanAffiliateMinor, cleanBuyerOffMinor, linkDiscountMinor,
 } from '../../../shared/affiliate.js';
-import { closeDuePreOrdersSoon, reconcilePreOrder, rosterOf, verifiedReferrer, waitlistPayProblem } from './preorder.js';
-import { FULL_RULES, SHORT_RULES, cutoffProblem, monthIso, releaseProblem, thresholdProblem } from '../../../shared/preorder.js';
+import { closeDuePreOrdersSoon, holdsPlace, reconcilePreOrder, rosterOf, roundRows, verifiedReferrer, waitlistPayProblem } from './preorder.js';
+import { FULL_RULES, SHORT_RULES, bookingsClosed, cutoffProblem, monthIso, releaseProblem, thresholdProblem } from '../../../shared/preorder.js';
 import { ALLOWED_TYPES, MAX_PHOTO_BYTES } from './template-routes.js';
 import { sniffImageType } from '../storage/sanitize.js';
 import {
@@ -159,7 +159,9 @@ function toSellerCard(user: SellerCardSource) {
 /** Listings a catalog read returns when it names no limit: see listListings. */
 const FEED_PAGE = 100;
 /** The most one catalog read returns, however many times "Show more" is pressed. */
-const FEED_MAX = 400;
+const FEED_MAX = 1000;
+/** The newest items a search that found nothing is held up against for a close match. */
+const LOOSE_POOL = 400;
 
 /**
  * GET /api/feed - the unified catalog.
@@ -214,15 +216,24 @@ async function feed(request: HttpRequest, _context: InvocationContext) {
     minPriceMinor: priceCeiling(request.query.get('minPrice')),
     // One shop's live stock, for its storefront.
     sellerId: request.query.get('seller') ?? undefined,
-    // A search shows what has ended too, after what can be bought.
-    withEnded: searching,
+    // What has ended is left out before the page is counted, so a run of ended
+    // items never hides the live ones behind them.
+    onSaleOnly: true,
+  };
+  // A search shows what has ended too, in whatever room is left after all that can be bought.
+  const readCatalog = async () => {
+    const live = await repository.listListings(catalogQuery);
+    if (!searching || live.length >= limit) return live;
+    const have = new Set(live.map((listing) => listing.id));
+    const every = await repository.listListings({ ...catalogQuery, onSaleOnly: false, withEnded: true });
+    return [...live, ...every.filter((listing) => !have.has(listing.id))].slice(0, limit);
   };
   // A search that finds nothing as typed is read again for what it most
-  // likely meant: the same filters without the words, the newest FEED_MAX of
+  // likely meant: the same filters without the words, the newest LOOSE_POOL of
   // them, kept when a slip or two away from the term ("godzila", "godzla").
-  const catalogRead = repository.listListings(catalogQuery).then(async (exact) => {
+  const catalogRead = readCatalog().then(async (exact) => {
     if (!searching || exact.length > 0) return { found: exact, near: false };
-    const pool = await repository.listListings({ ...catalogQuery, search: undefined, limit: FEED_MAX });
+    const pool = await repository.listListings({ ...catalogQuery, search: undefined, limit: LOOSE_POOL, onSaleOnly: false, withEnded: true });
     const term = catalogQuery.search ?? '';
     // One slip first; two in a longer word only if one found nothing.
     let found = pool.filter((listing) => matchesSearchLoosely(listing, term));
@@ -2494,6 +2505,12 @@ async function photosWithNamedItems(listing: Listing): Promise<Listing['photos']
   return listing.photos.map((entry) => (entry.blobName === lead ? { ...entry, imageHash: prints.hash, regions: prints.regions } : entry));
 }
 
+/** A listing's price history with the price it has just been given. */
+function pricedOn(listing: Listing, priceMinor: number, at: string): Listing['priceHistory'] {
+  const history = listing.priceHistory?.length ? listing.priceHistory : [{ priceMinor: listing.priceMinor, at: listing.createdAt }];
+  return [...history, { priceMinor, at }].slice(-20);
+}
+
 /**
  * POST /api/listings/{id}/edit - change an item's details, stock or expiry.
  *
@@ -2524,6 +2541,8 @@ async function editListing(request: HttpRequest, _context: InvocationContext) {
     /** The category's questions - condition, original or copy, type, size… */
     attributes?: unknown;
     tags?: unknown;
+    /** A price for several listings at once: one sold piece by piece has every unsold piece moved in step with it. */
+    repriceAll?: boolean;
   };
   try {
     body = (await request.json()) as typeof body;
@@ -2618,6 +2637,20 @@ async function editListing(request: HttpRequest, _context: InvocationContext) {
     : undefined;
   if (photos === null) return error(400, 'invalid_photos', 'Use photos uploaded for this shop.');
 
+  // A pre-order taken off sale goes back up until its bookings close - or for
+  // as long as somebody accepted off the waitlist has to pay.
+  let backUntil: string | null = null;
+  if (listing.preOrder && body.expiresAt !== undefined && isExpired(listing)) {
+    const held = (await roundRows(repository, listing)).entries.filter(holdsPlace).map((entry) => entry.payBy ?? '');
+    const until = [...(bookingsClosed(listing.preOrder) ? [] : [listing.preOrder.cutoffAt]), ...held].sort().at(-1);
+    if (until && Date.parse(until) > Date.now()) {
+      backUntil = until;
+    } else if (Object.keys(body).every((key) => key === 'expiresAt')) {
+      // Asked only to go back on sale, and it cannot: said, rather than a yes that changes nothing.
+      return error(409, 'bookings_closed', 'Its bookings have closed. Open it and tap Reopen bookings to start a fresh run.');
+    }
+  }
+
   let refusal: ReturnType<typeof error> | null = null;
   // Applied to the stored listing as it is at the moment of writing, and again
   // if somebody else wrote it in between: sold count, pre-order fill and stock
@@ -2628,7 +2661,11 @@ async function editListing(request: HttpRequest, _context: InvocationContext) {
       body.priceMinor = undefined;
       body.quantityAvailable = undefined;
     }
-    const price = hasPieces(current) ? current.priceMinor : newPrice ?? current.priceMinor;
+    // Part of a change to several listings: every piece still for sale moves by
+    // as much as the price the card shows, so a piece sold stays as it sold.
+    const moved = body.repriceAll === true && newPrice && !editedPieces && hasPieces(current) && current.priceMinor > 0
+      ? repricedPieces(current.pieces!, newPrice / current.priceMinor) : null;
+    const price = moved ? fromPriceMinor(moved) : hasPieces(current) ? current.priceMinor : newPrice ?? current.priceMinor;
     const next: Listing = {
       ...current, ...listingTerms(body, price, current.affiliate), updatedAt: new Date().toISOString(),
       // An edit never moves the item: where it sits is when it was listed, or
@@ -2646,7 +2683,7 @@ async function editListing(request: HttpRequest, _context: InvocationContext) {
     // otherwise push the listing past its cutoff and leave it on sale with
     // bookings closed.
     if (current.preOrder) {
-      next.expiresAt = current.expiresAt ?? null;
+      next.expiresAt = backUntil && isExpired(current) ? backUntil : current.expiresAt ?? null;
       next.afterDeal = current.afterDeal ?? null;
     }
     // A cheaper price can leave an old commission bigger than the item; it is
@@ -2678,17 +2715,15 @@ async function editListing(request: HttpRequest, _context: InvocationContext) {
       next.priceMinor = fromPriceMinor(merged);
       next.quantityAvailable = left;
       if (next.status === 'active' || next.status === 'sold_out') next.status = left > 0 ? 'active' : 'sold_out';
+    } else if (moved) {
+      next.pieces = moved;
     }
-    if (body.priceMinor !== undefined) {
+    if (body.priceMinor !== undefined || moved) {
       next.priceMinor = price;
       // Kept so Insights can say what a price change did to demand.
-      if (next.priceMinor !== current.priceMinor) {
-        const history = current.priceHistory?.length
-          ? current.priceHistory
-          : [{ priceMinor: current.priceMinor, at: current.createdAt }];
-        next.priceHistory = [...history, { priceMinor: next.priceMinor, at: next.updatedAt }].slice(-20);
-      }
+      if (next.priceMinor !== current.priceMinor) next.priceHistory = pricedOn(current, next.priceMinor, next.updatedAt);
     }
+    if (next.priceMinor !== current.priceMinor) Object.assign(next, inStepWithPrice(next, current.priceMinor));
     // Changed while a channel sale's members' window has it: what the shop says
     // now holds after the window too, over the price and end it was scheduled with.
     if (current.memberWindow) {

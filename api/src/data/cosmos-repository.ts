@@ -1558,14 +1558,15 @@ export class CosmosRepository implements Repository {
     return resources;
   }
 
-  async listServiceWork<T extends ServiceWorkDoc>(storeId: string, type: T['type'], limit?: number): Promise<T[]> {
+  async listServiceWork<T extends ServiceWorkDoc>(storeId: string, type: T['type'], limit?: number, upTo?: string): Promise<T[]> {
     const { resources } = await this.container('serviceWork')
       .items.query<T>(limit === undefined ? {
         query: 'SELECT * FROM c WHERE c.type = @type ORDER BY c.createdAt DESC',
         parameters: [{ name: '@type', value: type }],
       } : {
-        query: 'SELECT TOP @limit * FROM c WHERE c.type = @type ORDER BY c.createdAt DESC',
-        parameters: [{ name: '@type', value: type }, { name: '@limit', value: limit }],
+        // Every ISO time sorts below '~', so without a place to start from it is the newest.
+        query: 'SELECT TOP @limit * FROM c WHERE c.type = @type AND c.createdAt <= @upTo ORDER BY c.createdAt DESC',
+        parameters: [{ name: '@type', value: type }, { name: '@limit', value: limit }, { name: '@upTo', value: upTo ?? '~' }],
       }, { partitionKey: storeId })
       .fetchAll();
     return resources;
@@ -2572,6 +2573,11 @@ export class CosmosRepository implements Repository {
       // A search also shows what sold out, after what is on sale (see withEnded).
       clauses.push(query.withEnded === true ? '(c.status = "active" OR c.status = "sold_out")' : 'c.status = "active"',
         '(NOT IS_DEFINED(c.unlisted) OR c.unlisted = false)', '(NOT IS_DEFINED(c.feeHold) OR c.feeHold = false)');
+    }
+    if (query.onSaleOnly === true) {
+      where('(NOT IS_DEFINED(c.expiresAt) OR IS_NULL(c.expiresAt) OR c.expiresAt > @onSaleAt)', '@onSaleAt', new Date().toISOString());
+      clauses.push('(NOT IS_DEFINED(c.preOrder) OR IS_NULL(c.preOrder)'
+        + ' OR ((NOT IS_DEFINED(c.preOrder.closedAt) OR IS_NULL(c.preOrder.closedAt)) AND c.preOrder.cutoffAt > @onSaleAt))');
     }
     if (query.sellerId) where('c.sellerId = @seller', '@seller', query.sellerId);
     if (query.category) where('c.category = @cat', '@cat', query.category);

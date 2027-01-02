@@ -1,3 +1,4 @@
+import { foldText } from '@shared/fold';
 import { useEffect, useRef, useState, type RefObject } from 'react';
 import { FOLLOW_EVENT, api } from '../api';
 import { useSession } from '../session';
@@ -114,9 +115,9 @@ export function MentionSuggest({ field, value, onChange, nearby = [] }: {
         ];
         // What is being typed is a handle: one that starts with it first, then
         // a name with a word that does, then whatever else the search found.
-        const word = query.toLowerCase();
+        const word = foldText(query);
         const rank = (match: Match) => match.handle.toLowerCase().startsWith(word) ? 0
-          : match.name.toLowerCase().split(/\s+/).some((part) => part.startsWith(word)) ? 1 : 2;
+          : foldText(match.name).split(/\s+/).some((part) => part.startsWith(word)) ? 1 : 2;
         setMatches(all.map((match, index) => ({ match, index }))
           .sort((a, b) => rank(a.match) - rank(b.match) || a.index - b.index)
           .map(({ match }) => match)

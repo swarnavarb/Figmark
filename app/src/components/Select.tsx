@@ -1,3 +1,4 @@
+import { foldText } from '@shared/fold';
 import {
   Children, Fragment, isValidElement, useEffect, useId, useLayoutEffect, useRef, useState,
   type CSSProperties, type KeyboardEvent as ReactKeyboardEvent, type ReactElement, type ReactNode,
@@ -149,8 +150,8 @@ function ChoiceList({ id, anchor, choices, current, title, onPick, onClose }: {
   const [filter, setFilter] = useState('');
   const [place, setPlace] = useState<{ top: number; left: number; width: number; up: boolean } | null>(null);
   const filtering = choices.length >= FILTER_FROM;
-  const words = filter.trim().toLowerCase();
-  const shown = words ? choices.filter((choice) => choice.text.toLowerCase().includes(words)) : choices;
+  const words = foldText(filter.trim());
+  const shown = words ? choices.filter((choice) => foldText(choice.text).includes(words)) : choices;
 
   // Under the field on a wide screen, over it when there is more room above.
   useLayoutEffect(() => {

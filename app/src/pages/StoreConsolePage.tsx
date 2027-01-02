@@ -2,7 +2,7 @@ import { needsStore } from '@shared/service-work';
 import { jobHoldsTheirPiece, jobNeedsArtist } from '@shared/service-stores';
 import { StudioRefundPanel } from '../components/StudioRefund';
 import { indiaDay } from '@shared/india-time';
-import { csvCell, plainCell } from '../csv';
+import { csvFile, plainCell } from '../csv';
 import { GiveMoneyPanel } from '../components/GiveMoney';
 import { ServiceRecordCard } from '../components/ServiceRecord';
 import { FeeHint, FeeLockBanner, JobFee } from '../components/Billing';
@@ -770,7 +770,7 @@ function exportParcels(rows: RequestRow[], lots: ParcelLotView[], format: 'csv' 
   const day = indiaDay(Date.now());
   let blob: Blob;
   if (format === 'csv') {
-    blob = new Blob([`\uFEFF${[head, ...body].map((line) => line.map(csvCell).join(',')).join('\r\n')}`], { type: 'text/csv;charset=utf-8' });
+    blob = csvFile([head, ...body]);
   } else {
     const esc = (value: unknown) => plainCell(value).replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;');
     const table = `<table><tr>${head.map((h) => `<th>${esc(h)}</th>`).join('')}</tr>${body.map((line) => `<tr>${line.map((c) => `<td>${esc(c)}</td>`).join('')}</tr>`).join('')}</table>`;
