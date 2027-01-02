@@ -1,3 +1,4 @@
+import { foldText } from '@shared/fold';
 import { HAS_KEYBOARD } from '../keyboard';
 import { Suspense, useCallback, useEffect, useLayoutEffect, useRef, useState, type FormEvent, type ReactNode } from 'react';
 import { PageSkeleton } from '../components/PageSkeletons';
@@ -98,11 +99,11 @@ export function MessagesView() {
   // Threads addressed to you and threads addressed to your shop are two
   // inboxes, not one list with a label on each row: a shop's messages are work
   // and yours are not, and they get read at different times.
-  const needle = query.trim().toLowerCase();
+  const needle = foldText(query.trim());
   const threads = data.threads
     .filter((row) => !box || row.us.handle === box)
-    .filter((row) => !needle || row.them.displayName.toLowerCase().includes(needle)
-      || row.them.handle.includes(needle) || row.lastMessage.toLowerCase().includes(needle));
+    .filter((row) => !needle || foldText(row.them.displayName).includes(needle)
+      || row.them.handle.includes(needle) || foldText(row.lastMessage).includes(needle));
   const unreadIn = (handle: string) =>
     data.threads.reduce((sum, row) => (row.us.handle === handle ? sum + row.unread : sum), 0);
   const voice = data.handles.find((party) => party.handle === box);

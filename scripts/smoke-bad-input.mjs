@@ -182,13 +182,23 @@ await check('a name that is a formula does not run in a downloaded spreadsheet',
   const ts = createRequire(new URL('../app/package.json', import.meta.url))('typescript');
   const source = readFileSync(new URL('../app/src/csv.ts', import.meta.url), 'utf8');
   const code = ts.transpileModule(source, { compilerOptions: { module: ts.ModuleKind.ES2022, target: ts.ScriptTarget.ES2022 } }).outputText;
-  const { csvCell, plainCell } = await import(`data:text/javascript,${encodeURIComponent(code)}`);
+  const { csvCell, csvFile, plainCell, sheetText } = await import(`data:text/javascript,${encodeURIComponent(code)}`);
   assert.equal(csvCell('=HYPERLINK("http://x")'), '"\'=HYPERLINK(""http://x"")"');
   for (const risky of ['+1', '@SUM(A1)', '-2+3', '\tx']) assert.equal(plainCell(risky), `'${risky}`);
   for (const plain of ['-250', '-12.50', 'Asha, "K"', 42, '']) assert.equal(plainCell(plain), String(plain));
+  // A file opens with the mark Excel needs, or it reads "Pokémon" as gibberish.
+  const bytes = new Uint8Array(await csvFile([['Name'], ['=1+1'], ['Pokémon']]).arrayBuffer());
+  assert.deepEqual([...bytes.slice(0, 3)], [0xef, 0xbb, 0xbf]);
+  assert.equal(new TextDecoder().decode(bytes), '"Name"\r\n"\'=1+1"\r\n"Pokémon"\r\n');
+  // And one saved by Excel reads right whichever way it was saved.
+  for (const saved of [Buffer.from('Pokémon'), Buffer.from('\uFEFFPokémon'), Buffer.from('Pokémon', 'latin1'), Buffer.from('\uFEFFPokémon', 'utf16le')]) {
+    assert.equal(await sheetText(new Blob([saved])), 'Pokémon');
+  }
   // Every download goes through it.
   for (const page of ['ListingPage', 'StoreConsolePage', 'ProfitBook', 'SalesPanel', 'LotsPage']) {
-    assert.match(readFileSync(new URL(`../app/src/pages/${page}.tsx`, import.meta.url), 'utf8'), /map\(csvCell\)/, page);
+    const text = readFileSync(new URL(`../app/src/pages/${page}.tsx`, import.meta.url), 'utf8');
+    assert.match(text, /csvFile\(/, page);
+    assert.doesNotMatch(text, /type: 'text\/csv/, page);
   }
 });
 

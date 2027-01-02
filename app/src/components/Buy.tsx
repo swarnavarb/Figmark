@@ -676,6 +676,7 @@ export function EditListingDialog({ listing, onClose, onSaved }: {
       if (issue.length) { setError(`Still needs ${issue.join(', ')}.`); return; }
     }
     let told: boolean | undefined;
+    let back = expired;
     void run(async () => {
       const saved = await api.editListing(listing.id, {
       title: title.trim(), description: description.trim(), tags,
@@ -694,10 +695,12 @@ export function EditListingDialog({ listing, onClose, onSaved }: {
       } : {}),
       });
       told = saved.buyerTold;
+      // A pre-order whose bookings have closed is not put back by a save.
+      back = expired && !isExpired(saved.listing);
       return saved.listing;
     }, () => (told === true ? 'Deal edited. The buyer has a message, and the timer started again.'
       : told === false ? 'Deal edited and the timer started again, but the buyer could not be messaged. Tell them yourself.'
-      : expired ? 'Back on sale ✨' : 'Saved.'));
+      : back ? 'Back on sale ✨' : expired ? 'Saved. Its bookings have closed: tap Reopen bookings on its page to sell it again.' : 'Saved.'));
   }
 
   return (

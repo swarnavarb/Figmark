@@ -19,7 +19,11 @@ import { stableId } from '../stable-id.js';
 import { error, handler, json } from './http.js';
 import { messagesBlocked } from './message-routes.js';
 import { notify } from './notify.js';
-import { matchesSearch } from '../../../shared/catalog.js';
+import { matchesSearch, popularity } from '../../../shared/catalog.js';
+import { settleDeal } from '../../../shared/deals.js';
+import { mapLimit } from '../data/lot-view.js';
+import { notYet } from '../data/timed-view.js';
+import { everyListing } from './catalog-routes.js';
 import { foldText } from '../../../shared/fold.js';
 
 /**
@@ -93,40 +97,52 @@ function keyWords(title: string): string[] {
 }
 
 /**
- * Whether a listing looks like what a hunt is after: most of the naming words
+ * How many of a hunt's naming words a listing has - none, unless it looks like
+ * what the hunt is after: most of the naming words
  * of its title are somewhere in the listing. Most rather than all, because a
  * buyer's "Furyu Rem 1/7" and a seller's "Rem Re:Zero 1/7 prize figure" are
  * the same box written by two people.
  */
-function looksLike(listing: Listing, words: readonly string[]): boolean {
-  if (words.length === 0) return false;
-  const text = foldText(`${listing.title} ${listing.description} ${listing.tags.join(' ')}`);
+function wordsHit(text: string, words: readonly string[]): number {
+  if (words.length === 0) return 0;
   const hits = words.filter((word) => text.includes(word)).length;
-  return hits >= Math.max(1, Math.ceil(words.length * 0.6));
+  return hits >= Math.max(1, Math.ceil(words.length * 0.6)) ? hits : 0;
 }
-
-/** The most-wanted items in a category that a hunt is matched against. */
-const MATCH_POOL = 200;
 
 /**
  * What is already listed for each open hunt - the automated half of answering
- * one. One catalog read per category however many hunts there are, so a board
- * of fifty costs a handful of reads rather than fifty.
+ * one - the closest first, then the most looked-at. Every item on sale in the hunt's category is
+ * held up against it, out of the copy of the catalogue this instance keeps, so
+ * an exact match nobody has looked at yet is still found and a board of fifty
+ * costs no reads of its own.
  */
 async function inventoryFor(wants: readonly Want[], repository: Repo): Promise<Map<string, Listing[]>> {
-  const pools = new Map<string, Promise<Listing[]>>();
-  const pool = (category: string) => {
-    if (!pools.has(category)) pools.set(category, repository.listListings({ category, limit: MATCH_POOL, sort: 'popular' }));
-    return pools.get(category)!;
-  };
   const found = new Map<string, Listing[]>();
-  await Promise.all(wants.filter((want) => want.status === 'open').map(async (want) => {
+  const open = wants.filter((want) => want.status === 'open');
+  if (open.length === 0) return found;
+  const wanted = new Set<string>(open.map((want) => want.category));
+  // Each item's words are put together once, however many hunts are looking.
+  const pools = new Map<string, { listing: Listing; text: string }[]>();
+  for (const kept of await everyListing(repository)) {
+    if (!wanted.has(kept.category) || kept.status !== 'active' || kept.unlisted || kept.feeHold || kept.privateFor || notYet(kept)) continue;
+    const listing = settleDeal(kept);
+    if (!onSale(listing) || isOffSale(listing)) continue;
+    const text = foldText(`${listing.title} ${listing.description} ${listing.tags.join(' ')}`);
+    const pool = pools.get(listing.category);
+    if (pool) pool.push({ listing, text });
+    else pools.set(listing.category, [{ listing, text }]);
+  }
+  for (const pool of pools.values()) pool.sort((a, b) => popularity(b.listing) - popularity(a.listing));
+  for (const want of open) {
     const words = keyWords(want.title);
-    const listings = (await pool(want.category))
-      .filter((listing) => listing.sellerId !== want.buyerId && !listing.privateFor
-        && onSale(listing) && !isOffSale(listing) && looksLike(listing, words));
-    found.set(want.id, listings);
-  }));
+    found.set(want.id, (pools.get(want.category) ?? [])
+      .filter(({ listing }) => listing.sellerId !== want.buyerId)
+      .map(({ listing, text }) => ({ listing, hits: wordsHit(text, words) }))
+      .filter(({ hits }) => hits > 0)
+      // Steady sort: of two that match as well, the more looked-at stays first.
+      .sort((a, b) => b.hits - a.hits)
+      .map(({ listing }) => listing));
+  }
   return found;
 }
 
@@ -629,8 +645,8 @@ async function notifySeekers(
 }
 
 /** The most open wants a new listing is compared with, and the most it alerts. */
-const LISTED_LOOKS = 200;
-const LISTED_ALERTS_MAX = 20;
+const LISTED_LOOKS = BOARD_MAX;
+const LISTED_ALERTS_MAX = 200;
 
 /**
  * Tell the people hunting for something that a shop has just listed it.
@@ -648,7 +664,7 @@ export async function alertWantsListed(repository: Repo, listing: Listing, shopN
     && matchesSearch(listing, want.title)
     && (want.budgetMinor === null || listing.priceMinor <= want.budgetMinor)
     && (want.condition === null || listing.condition === want.condition)).slice(0, LISTED_ALERTS_MAX);
-  await Promise.all(matched.map(async (want) => {
+  await mapLimit(matched, 10, async (want) => {
     const seekers = await repository.listWantSeekers(want.id).catch(() => []);
     await notify(repository, [want.buyerId, ...seekers.map((seeker) => seeker.userId)], {
       kind: 'want_listed',
@@ -656,7 +672,7 @@ export async function alertWantsListed(repository: Repo, listing: Listing, shopN
       body: `${listing.title} - for your want "${want.title}"`,
       link: `/listing/${listing.id}`,
     }, { except: listing.sellerId, pushLater: true });
-  }));
+  });
   return matched.length;
 }
 

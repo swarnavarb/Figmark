@@ -77,8 +77,8 @@ const AiScan = onDemand(() => import('../components/AiScan').then((module) => mo
 const CATALOG_PAGE = 100;
 const NO_ITEMS: PhotoItem[] = [];
 const NO_THINGS: FoundThing[] = [];
-/** The API's own ceiling (400 listings). */
-const CATALOG_MAX_PAGES = 4;
+/** The API's own ceiling (1,000 listings). */
+const CATALOG_MAX_PAGES = 10;
 
 /** What the catalogue asks the API for, for these filters and this many pages. */
 function catalogQuery(params: URLSearchParams, pages: number): Record<string, string | undefined> {

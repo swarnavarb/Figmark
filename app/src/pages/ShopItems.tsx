@@ -1,6 +1,8 @@
+import { foldText } from '@shared/fold';
+import { sheetText } from '../csv';
 import { Spinner } from '../components/Spinner';
 import { confirmAsk } from '../components/Ask';
-import { useCallback, useEffect, useMemo, useState } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { Link, useLocation, useNavigate, useSearchParams } from 'react-router-dom';
 import { factsOf } from '@shared/catalog';
 import { readSheet } from '@shared/listing-import';
@@ -15,7 +17,7 @@ import { EditListingDialog } from '../components/Buy';
 import { AdvanceStrip, DropTag, ExpiryChip, StockChip } from '../components/MoneyParts';
 import type { StoreAccess } from '@shared/stores';
 import type { SavedCalc } from '@shared/profit';
-import { ApiRequestError, api, messageOf, type DraftCard } from '../api';
+import { ApiRequestError, api, messageOf, refusedLine, type DraftCard } from '../api';
 import { useToast } from '../components/Feedback';
 import { EmptyState, ErrorNotice, Icon, LoadFailed, Modal, Thumb, leadPhoto } from '../components/ui';
 import { SkelCards } from '../components/PageSkeletons';
@@ -124,9 +126,9 @@ export function MyItems({ store }: { store: StoreAccess }) {
     listing.status === 'draft' ? 'drafts' : isOffSale(listing) ? 'expired' : listing.status === 'sold_out' ? 'sold_out' : 'available';
   const counts = { available: 0, expired: 0, sold_out: 0, drafts: 0 };
   for (const listing of all) counts[shelfOf(listing) as keyof typeof counts] += 1;
-  const words = query.trim().toLowerCase().split(/\s+/).filter(Boolean);
+  const words = foldText(query.trim()).split(/\s+/).filter(Boolean);
   const matches = (listing: Listing) => words.every((word) =>
-    `${listing.title} ${listing.category} ${(listing.tags ?? []).join(' ')}`.toLowerCase().includes(word));
+    foldText(`${listing.title} ${listing.category} ${(listing.tags ?? []).join(' ')}`).includes(word));
   /** Listings saved without being published: on the Drafts shelf, under the forms kept half-written. */
   const unpublished = all.filter((listing) => listing.status === 'draft' && matches(listing));
   const order: Record<ItemSort, (a: Listing, b: Listing) => number> = {
@@ -141,7 +143,7 @@ export function MyItems({ store }: { store: StoreAccess }) {
   const mine = all
     .filter((listing) => shelfOf(listing) === shelf && matches(listing) && (!find || FINDS[find]!.test(listing)))
     .sort(order[sort]);
-  const shownDrafts = (drafts ?? []).filter((draft) => words.every((word) => draft.title.toLowerCase().includes(word)));
+  const shownDrafts = (drafts ?? []).filter((draft) => words.every((word) => foldText(draft.title).includes(word)));
   const chosen = picked ? mine.filter((listing) => picked.has(listing.id)) : [];
   const many = (n: number) => (n === 1 ? '1 listing' : `${n} listings`);
 
@@ -155,9 +157,9 @@ export function MyItems({ store }: { store: StoreAccess }) {
     setBulkError(null);
     try {
       const answer = await api.batchListings(chosen.map(change));
-      const refused = answer.results.filter((entry) => !entry.ok)
-        .map((entry) => `${chosen.find((listing) => listing.id === entry.id)?.title ?? 'One listing'}: ${entry.message ?? 'not changed'}`);
-      if (refused.length > 0) setBulkError(`${answer.done} ${label}. ${refused.join(' ')}`);
+      if (answer.failed > 0) {
+        setBulkError(`${answer.done} of ${answer.results.length} ${label}. ${refusedLine(answer, (id) => chosen.find((listing) => listing.id === id)?.title ?? 'One listing', 'not changed')}`);
+      }
       else setNotice(`${many(answer.done)} ${label}.`);
     } catch (err) {
       setBulkError(err instanceof ApiRequestError ? err.message : 'That did not save.');
@@ -411,7 +413,20 @@ export function MyItems({ store }: { store: StoreAccess }) {
 }
 
 const IMPORT_MAX = MAX_IMPORTED_DRAFTS;
+/** A name for one import, so its rows are told apart from the same sheet brought in another day. */
+const newRun = () => `${Date.now().toString(36)}${Math.random().toString(36).slice(2, 10)}`;
 const IMPORT_SAMPLE = 'title,price,category,quantity,tags\n"1/7 scale figure, sealed",1450,Figures,3,"resin, sealed"';
+
+/** Each row with a name of its own within this import: the row and how many like it came before. */
+function named<T>(rows: readonly T[]): { row: T; key: string }[] {
+  const seen = new Map<string, number>();
+  return rows.map((row) => {
+    const text = JSON.stringify(row);
+    const nth = (seen.get(text) ?? 0) + 1;
+    seen.set(text, nth);
+    return { row, key: `${nth}|${text}` };
+  });
+}
 
 /**
  * Many listings started at once, from a spreadsheet.
@@ -433,32 +448,40 @@ function ImportListings({ store, importedNow, onClose, onDone }: {
   const [error, setError] = useState<string | null>(null);
   const { rows, untitled, problem } = useMemo(() => readSheet(text), [text]);
   const room = Math.max(0, IMPORT_MAX - importedNow);
-  const taking = rows.slice(0, room);
+  const taking = useMemo(() => named(rows.slice(0, room)), [rows, room]);
+  // This import, and the rows of it already made: pressing again after a dropped
+  // connection carries on from there, and the server knows a row it already kept.
+  const run = useRef(newRun());
+  const [made, setMade] = useState<ReadonlySet<string>>(new Set());
+  const waiting = taking.filter((entry) => !made.has(entry.key));
   // The first few, and every row the sheet has a problem with.
-  const shown = taking.filter((row, index) => index < 5 || row.notes.length > 0);
+  const shown = taking.map((entry) => entry.row).filter((row, index) => index < 5 || row.notes.length > 0);
 
   async function make() {
     setBusy(true);
     setError(null);
-    let made = 0;
+    const saved = new Set(made);
     try {
-      for (const row of taking) {
+      for (const { row, key } of waiting) {
         await api.saveDraft({
           title: row.title, price: row.price, description: row.description, tags: row.tags,
           ...(row.category ? { category: row.category } : {}),
           ...(row.quantity ? { terms: { quantityMode: 'fixed', quantity: row.quantity } } : {}),
-        }, null, store.ownerId, true);
-        made += 1;
+        }, null, store.ownerId, true, `${run.current}|${key}`);
+        saved.add(key);
       }
-      onDone(made);
+      onDone(saved.size);
     } catch (err) {
-      setError(`${made} made. ${err instanceof ApiRequestError ? err.message : 'The rest did not save.'}`);
+      setMade(saved);
+      setError(`${saved.size} made. ${err instanceof ApiRequestError ? err.message : 'The rest did not save.'} Press again for the rest: the ones already made are not made twice.`);
       setBusy(false);
     }
   }
+  /** Left part-way: the drafts made so far are on the shelf. */
+  const leave = () => (made.size > 0 ? onDone(made.size) : onClose());
 
   return (
-    <Modal title="Bulk listing" onClose={onClose}>
+    <Modal title="Bulk listing" onClose={leave}>
       <div className="stack">
         <p className="muted">
           Paste rows from a sheet, or choose a .csv file. The first row names the columns: <b>title</b>, and any of
@@ -471,7 +494,9 @@ function ImportListings({ store, importedNow, onClose, onDone }: {
         <input type="file" accept=".csv,text/csv,text/plain" aria-label="Choose a CSV file"
           onChange={(event) => {
             const file = event.target.files?.[0];
-            if (file) void file.text().then(setText);
+            // Emptied, so the same file corrected and chosen again is read again.
+            event.target.value = '';
+            if (file) void sheetText(file).then(setText, () => setError('That file could not be read. Try saving it as CSV again.'));
           }} />
         {problem && <p className="field__hint" role="status">{problem}</p>}
         {taking.length > 0 && (
@@ -490,9 +515,9 @@ function ImportListings({ store, importedNow, onClose, onDone }: {
         )}
         {error && <ErrorNotice message={error} />}
         <div className="row" style={{ justifyContent: 'flex-end' }}>
-          <button type="button" className="btn btn--quiet" onClick={onClose} disabled={busy}>Cancel</button>
-          <button type="button" className="btn" disabled={busy || taking.length === 0} onClick={() => void make()}>
-            {busy ? 'Making drafts…' : taking.length ? `Make ${taking.length === 1 ? '1 draft' : `${taking.length} drafts`}` : 'Make drafts'}
+          <button type="button" className="btn btn--quiet" onClick={leave} disabled={busy}>{made.size > 0 ? 'Done' : 'Cancel'}</button>
+          <button type="button" className="btn" disabled={busy || waiting.length === 0} onClick={() => void make()}>
+            {busy ? 'Making drafts…' : waiting.length ? `Make ${made.size > 0 ? 'the other ' : ''}${waiting.length === 1 ? '1 draft' : `${waiting.length} drafts`}` : 'Make drafts'}
           </button>
         </div>
       </div>

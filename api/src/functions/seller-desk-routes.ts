@@ -1,5 +1,5 @@
 import { clip } from '../../../shared/clip.js';
-import { randomUUID } from 'node:crypto';
+import { createHash, randomUUID } from 'node:crypto';
 import { app, type HttpRequest, type HttpResponseInit, type InvocationContext } from '@azure/functions';
 import { DRAFT_KEEP_DAYS, MAX_DRAFT_BYTES, MAX_IMPORTED_DRAFTS, MAX_LISTING_DRAFTS, draftDeletesAt, type ListingDraft } from '../../../shared/templates.js';
 import type { Repository } from '../data/repository.js';
@@ -27,8 +27,9 @@ import { error, handler, json } from './http.js';
  * and a batch can never do what a single press would refuse.
  */
 
-/** How many one request may carry. */
+/** How many one request may carry. The app sends a longer list in parts; more than this at once is refused, never cut short. */
 const MAX_BATCH = 100;
+const TOO_MANY = 'At most a hundred at a time.';
 
 interface BatchResult { id: string; ok: boolean; message?: string }
 
@@ -65,7 +66,7 @@ function summary(results: BatchResult[]): HttpResponseInit {
 
 function cleanIds(raw: unknown): string[] {
   if (!Array.isArray(raw)) return [];
-  return [...new Set(raw.filter((id): id is string => typeof id === 'string' && id.length > 0 && id.length < 80))].slice(0, MAX_BATCH);
+  return [...new Set(raw.filter((id): id is string => typeof id === 'string' && id.length > 0 && id.length < 80))];
 }
 
 /**
@@ -80,6 +81,7 @@ async function answerOrders(request: HttpRequest, context: InvocationContext) {
   const body = await request.json().catch(() => null) as { ids?: unknown; action?: unknown } | null;
   const ids = cleanIds(body?.ids);
   if (ids.length === 0) return error(400, 'invalid_request', 'Name the orders to answer.');
+  if (ids.length > MAX_BATCH) return error(400, 'too_many', TOO_MANY);
   if (body?.action !== 'received') {
     return error(400, 'invalid_request', 'Say which payments to confirm.');
   }
@@ -104,18 +106,20 @@ async function batchListings(request: HttpRequest, context: InvocationContext) {
   const body = await request.json().catch(() => null) as { items?: unknown } | null;
   const items = (Array.isArray(body?.items) ? body.items : [])
     .filter((entry): entry is { id: string; edit?: Record<string, unknown>; expire?: boolean; remove?: boolean } =>
-      Boolean(entry) && typeof entry === 'object' && typeof (entry as { id?: unknown }).id === 'string')
-    .slice(0, MAX_BATCH);
+      Boolean(entry) && typeof entry === 'object' && typeof (entry as { id?: unknown }).id === 'string');
   if (items.length === 0) return error(400, 'invalid_request', 'Name the listings to change.');
+  if (items.length > MAX_BATCH) return error(400, 'too_many', TOO_MANY);
 
   const results: BatchResult[] = [];
   for (const item of items) {
     if (item.remove || item.expire) {
       results.push(await runOne(deleteListingRoute as Route, request, context, item.id, { remove: item.remove === true }));
     } else if (item.edit && typeof item.edit === 'object') {
-      // Photos are an item's own; a batch never carries them.
+      // Photos are an item's own; a batch never carries them. A price for one
+      // sold piece by piece moves all its pieces: there is no form to do it in.
       const { photos: _photos, ...edit } = item.edit;
-      results.push(await runOne(editListingRoute as Route, request, context, item.id, edit));
+      results.push(await runOne(editListingRoute as Route, request, context, item.id,
+        edit.priceMinor === undefined ? edit : { ...edit, repriceAll: true }));
     } else {
       results.push({ id: item.id, ok: false, message: 'Nothing to change.' });
     }
@@ -187,7 +191,7 @@ async function saveDraft(request: HttpRequest, _context: InvocationContext) {
   const owner = await repository.getUserById(shop.shopId);
   if (!owner?.sellerProfile) return error(409, 'no_storefront', 'Open a storefront first — every item is listed from one.');
 
-  const body = await request.json().catch(() => null) as { id?: unknown; form?: unknown; imported?: unknown } | null;
+  const body = await request.json().catch(() => null) as { id?: unknown; form?: unknown; imported?: unknown; key?: unknown } | null;
   const form = body?.form;
   if (!form || typeof form !== 'object' || Array.isArray(form)) return error(400, 'invalid_draft', 'There is nothing to keep.');
   if (JSON.stringify(form).length > MAX_DRAFT_BYTES) return error(413, 'draft_too_big', 'This draft is too long to keep.');
@@ -198,7 +202,11 @@ async function saveDraft(request: HttpRequest, _context: InvocationContext) {
   const photos = Array.isArray(fields.photos) ? fields.photos as { url?: unknown; isPrimary?: unknown }[] : [];
   const lead = photos.find((photo) => photo?.isPrimary) ?? photos[0];
 
-  const existing = typeof body?.id === 'string' ? await repository.getListingDraft(shop.shopId, body.id) : null;
+  // A spreadsheet row sent again after its answer was lost is the same draft, not a second one.
+  const keyed = body?.imported === true && typeof body.key === 'string' && body.key
+    ? `ldr_${createHash('sha256').update(`${shop.shopId}|${body.key}`).digest('hex').slice(0, 16)}` : null;
+  const wanted = typeof body?.id === 'string' ? body.id : keyed;
+  const existing = wanted ? await repository.getListingDraft(shop.shopId, wanted) : null;
   // A spreadsheet row has its own allowance; the 5 are for listings started by hand.
   const imported = existing ? existing.imported === true : body?.imported === true;
   if (!existing) {
@@ -212,7 +220,7 @@ async function saveDraft(request: HttpRequest, _context: InvocationContext) {
   }
   const now = new Date().toISOString();
   const draft: ListingDraft = {
-    id: existing?.id ?? `ldr_${randomUUID().slice(0, 16)}`,
+    id: existing?.id ?? keyed ?? `ldr_${randomUUID().slice(0, 16)}`,
     sellerId: shop.shopId,
     docType: 'listingDraft',
     title,

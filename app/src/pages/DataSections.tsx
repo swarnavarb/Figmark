@@ -1,3 +1,4 @@
+import { foldText } from '@shared/fold';
 import { ProLock, useProLocked } from '../components/Billing';
 import { SkelFigures } from '../components/PageSkeletons';
 import type { ProFeatureId } from '@shared/billing';
@@ -258,10 +259,10 @@ export function CustomersSection({ store }: { store: StoreAccess }) {
   const rows = useMemo(() => {
     if (!data) return [];
     const test = FILTERS.find((entry) => entry.id === filter)!.test;
-    const words = query.trim().toLowerCase();
+    const words = foldText(query.trim());
     return data.customers.filter((row) => test(row)
-      && (!words || row.who.name.toLowerCase().includes(words) || (row.who.handle ?? '').toLowerCase().includes(words)
-        || row.topics.some((topic) => topic.toLowerCase().includes(words))));
+      && (!words || foldText(row.who.name).includes(words) || (row.who.handle ?? '').toLowerCase().includes(words)
+        || row.topics.some((topic) => foldText(topic).includes(words))));
   }, [data, filter, query]);
 
   if (error) return <ErrorNotice message={error} />;

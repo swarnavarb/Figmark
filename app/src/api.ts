@@ -521,6 +521,42 @@ const post = <T>(path: string, body?: unknown) =>
 const put = <T>(path: string, body?: unknown) =>
   request<T>(path, { method: 'PUT', body: body === undefined ? undefined : JSON.stringify(body) });
 
+/** How many items one "do this to all of these" request carries: the server takes at most a hundred. */
+const PART = 50;
+
+/**
+ * A change to any number of items, sent in parts the server takes, and answered
+ * as if it had been one request. A part that did not get through is said against
+ * each of its items, and the parts before it stand; if the first one does not,
+ * nothing was changed and the whole press failed.
+ */
+async function inParts<T, R extends { id: string; ok: boolean }>(
+  items: readonly T[], idOf: (item: T) => string, send: (part: readonly T[]) => Promise<{ results: R[] }>,
+): Promise<{ results: R[]; done: number; failed: number }> {
+  const results: R[] = [];
+  for (let from = 0; from === 0 || from < items.length; from += PART) {
+    const part = items.slice(from, from + PART);
+    try {
+      results.push(...(await send(part)).results);
+    } catch (err) {
+      if (from === 0) throw err;
+      const message = err instanceof ApiRequestError ? err.message : 'That did not save.';
+      // Everything after it too: the connection is down, or the server said no.
+      results.push(...items.slice(from).map((item) => ({ id: idOf(item), ok: false, error: 'not_sent', message }) as unknown as R));
+      break;
+    }
+  }
+  const done = results.filter((entry) => entry.ok).length;
+  return { results, done, failed: results.length - done };
+}
+
+/** What a change to many could not do, in a line or two: the first few by name, then how many more. */
+export function refusedLine(answer: { results: { id: string; ok: boolean; message?: string }[] }, nameOf: (id: string) => string, otherwise: string): string {
+  const refused = answer.results.filter((entry) => !entry.ok);
+  const named = refused.slice(0, 5).map((entry) => `${nameOf(entry.id)}: ${entry.message ?? otherwise}`).join(' ');
+  return refused.length > 5 ? `${named} And ${refused.length - 5} more were ${otherwise}.` : named;
+}
+
 /** A data URL's bytes, as the Blob it describes. */
 function blobOf(dataUrl: string): Blob {
   const match = /^data:([^;,]+);base64,(.*)$/.exec(dataUrl);
@@ -3426,6 +3462,8 @@ export interface RequestView extends RequestRow {
 
 export interface ChannelView {
   messages: ChannelMessage[];
+  /** What to ask for the messages before these; null when these reach the first one. */
+  older: string | null;
   me: { canSpeakAsCompany: boolean; isMember: boolean; moderates: boolean; tag: string | null } | null;
 }
 
@@ -3978,10 +4016,10 @@ export const api = {
   },
   /** The same change to several listings: each is answered for by name. */
   batchListings: (items: { id: string; edit?: Partial<NewListing> & { quantityWas?: number }; expire?: boolean; remove?: boolean }[]) =>
-    post<BatchAnswer>('/me/listings/batch', { items }),
+    inParts(items, (item) => item.id, (part) => post<BatchAnswer>('/me/listings/batch', { items: part })),
   /** "Received" to several claimed payments at once. */
   answerOrders: (ids: readonly string[], action: 'received') =>
-    post<BatchAnswer>('/me/orders/answer', { ids, action }),
+    inParts(ids, (id) => id, (part) => post<BatchAnswer>('/me/orders/answer', { ids: part, action })),
   /** Listings started and not yet published, kept with the shop. */
   drafts: (storeId?: string) =>
     request<{ drafts: DraftCard[]; max?: number; keepDays?: number }>(`/me/drafts${storeId ? `?store=${encodeURIComponent(storeId)}` : ''}`),
@@ -3989,8 +4027,9 @@ export const api = {
     request<{ draft: DraftCard & { form: Record<string, unknown> } }>(
       `/me/drafts?id=${encodeURIComponent(id)}${storeId ? `&store=${encodeURIComponent(storeId)}` : ''}`),
   /** `imported`: a spreadsheet row, kept under the import allowance rather than the 5 hand-started drafts. */
-  saveDraft: (form: unknown, id?: string | null, storeId?: string, imported = false) =>
-    post<{ draft: DraftCard }>(`/me/drafts/save${storeId ? `?store=${encodeURIComponent(storeId)}` : ''}`, { form, ...(id ? { id } : {}), ...(imported ? { imported: true } : {}) }),
+  /** `key` names a row of an import, so sending it again keeps the draft it already made. */
+  saveDraft: (form: unknown, id?: string | null, storeId?: string, imported = false, key?: string) =>
+    post<{ draft: DraftCard }>(`/me/drafts/save${storeId ? `?store=${encodeURIComponent(storeId)}` : ''}`, { form, ...(id ? { id } : {}), ...(imported ? { imported: true } : {}), ...(key ? { key } : {}) }),
   /** `published` when it became a listing: its photos now belong to that listing. */
   deleteDraft: (id: string, storeId?: string, published = false) =>
     post<{ deleted: string }>(`/me/drafts/${encodeURIComponent(id)}/delete${storeId ? `?store=${encodeURIComponent(storeId)}` : ''}`,
@@ -4113,8 +4152,8 @@ export const api = {
     post<{ request: ServiceRequest; link: string; sentInChat?: boolean }>(`/service-stores/${kind}/${encodeURIComponent(ownerId)}/links`, body),
   buyPiece: (ownerId: string, pieceId: string, body: { address?: AddressValue | null }) =>
     post<RequestView & { link: string }>(`/service-store/artist/${encodeURIComponent(ownerId)}/pieces/${encodeURIComponent(pieceId)}/buy`, body),
-  storeChannel: (kind: StoreKind, ownerId: string) =>
-    send<ChannelView>(`/service-store/${kind}/${encodeURIComponent(ownerId)}/channel`),
+  storeChannel: (kind: StoreKind, ownerId: string, before?: string) =>
+    send<ChannelView>(`/service-store/${kind}/${encodeURIComponent(ownerId)}/channel${before ? `?before=${encodeURIComponent(before)}` : ''}`),
   postStoreChannel: (kind: StoreKind, ownerId: string, body: { body: string; asCompany: boolean; announcement: boolean; toSocial?: boolean; photoUrls?: string[] }) =>
     post<{ message: ChannelMessage; post: { channelId: string; id: string } | null }>(`/service-store/${kind}/${encodeURIComponent(ownerId)}/channel`, body),
   deleteStoreChannel: (kind: StoreKind, ownerId: string, id: string) =>
@@ -4445,12 +4484,12 @@ export const api = {
       '/orders/payment-reminder', { orderIds, draft: true }),
   /** The same tick on several orders in one request; each one refused is listed with why. */
   setCheckpoints: (orderIds: readonly string[], checkpoint: OrderCheckpoint | string, on: boolean) =>
-    post<{
+    inParts(orderIds, (id) => id, (part) => post<{
       results: ({ id: string; ok: true; order: { id: string; checkpoints: BoardOrder['checkpoints']; status: string } }
         | { id: string; ok: false; error: string; message: string })[];
       done: number;
       failed: number;
-    }>('/orders/checkpoints', { orderIds, checkpoint, on }),
+    }>('/orders/checkpoints', { orderIds: part, checkpoint, on })),
   /**
    * One customer's orders as one box: "Pack all" (`pack`) puts them in it,
    * "Dispatch box" sends it on one AWB. All or none, with one undo.
@@ -4823,7 +4862,9 @@ export const api = {
   forumMembers: (id: string) => request<ForumMembers>(`/social/forums/${encodeURIComponent(id)}/members`),
   moderateForum: (id: string, body: { action: ForumModAction; user?: string; note?: string; description?: string; rules?: string }) =>
     post<{ forum: ForumRow; member?: ForumMember }>(`/social/forums/${encodeURIComponent(id)}/moderate`, body),
-  shopFeed: (id: string) => request<{ posts: PostCard[] }>(`/social/shops/${encodeURIComponent(id)}/feed`),
+  /** What a shop posted to the feed, newest first; `before` is the `older` of the page before. */
+  shopFeed: (id: string, before?: string) =>
+    request<{ posts: PostCard[]; older: string | null }>(`/social/shops/${encodeURIComponent(id)}/feed${before ? `?before=${encodeURIComponent(before)}` : ''}`),
   follows: (id: string, kind: 'person' | 'store') =>
     request<{ followers: FollowRow[]; following: FollowRow[] }>(`/users/${encodeURIComponent(id)}/follows?kind=${kind}`),
   blocked: () => request<{ blocked: BlockedRow[] }>('/me/blocked'),

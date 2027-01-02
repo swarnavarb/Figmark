@@ -109,3 +109,33 @@ export function afterDealProblem(after: { at?: unknown; priceMinor?: unknown }, 
   if (price > MAX_PRICE_MINOR) return PRICE_RANGE_MESSAGE;
   return null;
 }
+
+interface Priced {
+  priceMinor: number;
+  advanceFlatMinor?: number | null;
+  afterDeal?: { at: string; priceMinor: number } | null;
+}
+
+/**
+ * The amounts on a listing that only make sense beside its price, after the
+ * price moved on its own: a booking amount the new price no longer leaves room
+ * for keeps the share of the price it was, and a deal's "then" price the new
+ * one has overtaken moves up in step, so a deal never ends in a price cut. Ones
+ * that still fit are left as the seller set them.
+ */
+export function inStepWithPrice<T extends Priced>(listing: T, wasMinor: number): T {
+  const price = listing.priceMinor;
+  const step = (minor: number) => (wasMinor > 0 ? Math.round((minor * price) / wasMinor / 100) * 100 : 0);
+  const next = { ...listing };
+  const flat = listing.advanceFlatMinor;
+  if (flat && flat >= price) {
+    const share = step(flat);
+    next.advanceFlatMinor = share >= 100 && share < price ? share : null;
+  }
+  const after = listing.afterDeal;
+  if (after && after.priceMinor <= price) {
+    const then = Math.min(MAX_PRICE_MINOR, step(after.priceMinor));
+    next.afterDeal = then > price ? { ...after, priceMinor: then } : null;
+  }
+  return next;
+}

@@ -1,3 +1,4 @@
+import { foldText } from '../../../shared/fold.js';
 import { clip } from '../../../shared/clip.js';
 import { repriceBasket } from '../offers.js';
 import { receiveFirst, lotReachedShop, namesReceiving, readyToSend, receivedNotice, saveShippingDue, syncShippingDue } from '../shipping-due.js';
@@ -263,12 +264,12 @@ async function lotCandidates(request: HttpRequest, _context: InvocationContext) 
   const repository = await getRepository();
   const waiting = (await repository.listOrdersAwaitingLot(lot.sellerId)).filter(canJoinLot);
 
-  const query = request.query.get('q')?.trim().toLowerCase();
+  const query = foldText(request.query.get('q')?.trim() ?? '');
   const buyers = await namesFor(repository, waiting);
   const items = waiting
     .map((order) => itemCard(order, buyers))
     .filter((item) =>
-      !query || `${item.itemName} ${item.buyerName}`.toLowerCase().includes(query));
+      !query || foldText(`${item.itemName} ${item.buyerName}`).includes(query));
 
   return json(200, { items });
 }

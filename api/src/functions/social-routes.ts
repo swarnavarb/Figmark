@@ -808,8 +808,9 @@ async function trending(request: HttpRequest, _context: InvocationContext) {
   if (!actor) return notYours();
 
   const now = Date.now();
-  const recent = await repository.listRecentPosts(200);
+  const [recent, moderated] = await Promise.all([repository.listRecentPosts(200), moderation(repository)]);
   const ranked = recent
+    .filter((post) => !moderated.isSuspended(post.channelId) && !moderated.isSuspended(post.authorId))
     .filter((post) => post.channel === 'seller' && (post.reach ?? 'feed') === 'feed')
     .filter((post) => post.authorId !== user.id && post.channelId !== user.id)
     .map((post) => ({ post, score: heat(post, now) }))
@@ -1871,7 +1872,7 @@ function pageBefore(request: HttpRequest): { before?: string; beforeId?: string 
 }
 
 /** The posts of one room from a place in it, and where the page after them starts. */
-async function roomPage(repository: Repo, channelId: string, from: { before?: string; beforeId?: string } = {}) {
+async function roomPage(repository: Repo, channelId: string, from: { before?: string; beforeId?: string; feedOnly?: boolean } = {}) {
   const read = await repository.listPostsForChannels([channelId], ROOM_PAGE + ROOM_SLACK, from);
   const posts = read.slice(0, ROOM_PAGE);
   return { posts, older: read.length > ROOM_PAGE ? pageMark(posts.at(-1)) : null };
@@ -4245,9 +4246,11 @@ async function shopFeed(request: HttpRequest, _context: InvocationContext) {
   if (!actor) return notYours();
   const shopId = request.params.id;
   if (!shopId) return error(400, 'invalid_channel', 'A shop id is required.');
-  const posts = await repository.listPostsForChannels([shopId], 60, { feedOnly: true });
+  // A suspended shop's page is down, and what it said goes with it.
+  if ((await moderation(repository)).isSuspended(shopId)) return json(200, { posts: [], older: null });
+  const { posts, older } = await roomPage(repository, shopId, { ...pageBefore(request), feedOnly: true });
   const broadcast = posts.filter((post) => post.channel === 'seller' && (post.reach ?? 'feed') === 'feed');
-  return json(200, { posts: await decorate(broadcast, repository, actor) });
+  return json(200, { posts: await decorate(broadcast, repository, actor), older });
 }
 
 /** A follower, or somebody followed: a person by their own name, a shop by its storefront's. */

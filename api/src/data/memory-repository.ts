@@ -1,4 +1,5 @@
 import { refundUnsent } from '../../../shared/studio-refund.js';
+import { isOffSale } from '../../../shared/payments.js';
 import { takePieces } from '../../../shared/pieces.js';
 import { blockedByHold, pruneHolds } from '../../../shared/stock-holds.js';
 import { lastMove, withMove } from '../../../shared/stock-moves.js';
@@ -375,6 +376,7 @@ export class MemoryRepository implements Repository {
         || ((l.status === 'active' || (query.withEnded === true && l.status === 'sold_out')) && !l.unlisted && !l.feeHold),
     );
 
+    if (query.onSaleOnly === true) items = items.filter((l) => !isOffSale(l));
     if (query.sellerId) items = items.filter((l) => l.sellerId === query.sellerId);
     if (query.category) items = items.filter((l) => l.category === query.category);
     // A provided list is authoritative even when it is empty: an unknown
@@ -901,9 +903,9 @@ export class MemoryRepository implements Repository {
   private readonly serviceWork = new Map<string, ServiceWorkDoc>();
   private serviceKey = (storeId: string, id: string) => `${storeId}|${id}`;
 
-  async listServiceWork<T extends ServiceWorkDoc>(storeId: string, type: T['type'], limit?: number): Promise<T[]> {
+  async listServiceWork<T extends ServiceWorkDoc>(storeId: string, type: T['type'], limit?: number, upTo?: string): Promise<T[]> {
     return [...this.serviceWork.values()]
-      .filter((doc) => doc.storeId === storeId && doc.type === type)
+      .filter((doc) => doc.storeId === storeId && doc.type === type && (upTo === undefined || doc.createdAt <= upTo))
       .sort((a, b) => b.createdAt.localeCompare(a.createdAt))
       .slice(0, limit)
       .map((doc) => structuredClone(doc) as T);

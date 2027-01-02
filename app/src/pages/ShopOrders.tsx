@@ -1,3 +1,4 @@
+import { foldText } from '@shared/fold';
 import { LoadsMore } from '../components/LoadsMore';
 import { Spinner } from '../components/Spinner';
 import { DenyChoice, defaultDenyOutcome, lastDenyChance, type DenyOutcome } from '../components/DenyChoice';
@@ -25,7 +26,7 @@ import { FreedSpotChoice, spotFor } from '../components/FreedSpotChoice';
 import { ConditionTag } from '../components/ConditionTag';
 import type { StoreAccess } from '@shared/stores';
 import {
-  ApiRequestError, api, mergeSales, type PartyRef, type SaleRow, type SalesResponse, type ShopWaitlistGroup,
+  ApiRequestError, api, mergeSales, refusedLine, type PartyRef, type SaleRow, type SalesResponse, type ShopWaitlistGroup,
   type FreedSpots, type SpotChoice,
 } from '../api';
 import { ItemHead } from '../components/ItemHead';
@@ -498,9 +499,9 @@ export function Orders({ store, lotId, onChanged, onTracking, onCrew }: {
     setNotice(null);
     try {
       const answer = await api.answerOrders(rows.map((row) => row.id), action);
-      const refused = answer.results.filter((entry) => !entry.ok)
-        .map((entry) => `${rows.find((row) => row.id === entry.id)?.itemName ?? 'One order'}: ${entry.message ?? 'not done'}`);
-      if (refused.length > 0) setError(`${answer.done} ${done}. ${refused.join(' ')}`);
+      if (answer.failed > 0) {
+        setError(`${answer.done} of ${answer.results.length} ${done}. ${refusedLine(answer, (id) => rows.find((row) => row.id === id)?.itemName ?? 'One order', 'not done')}`);
+      }
       else setNotice(`${answer.done} ${done}.`);
     } catch (err) {
       setError(err instanceof ApiRequestError ? err.message : 'That did not save.');
@@ -537,9 +538,9 @@ export function Orders({ store, lotId, onChanged, onTracking, onCrew }: {
   const needsAnswer = new Set([...data.waiting, ...data.placed].map((row) => row.id));
   /* Inside a lot, the book is that lot's orders and nothing else. */
   const book = lotId ? data.orders.filter((row) => row.lotId === lotId) : data.orders;
-  const words = query.trim().toLowerCase().split(/\s+/).filter(Boolean);
+  const words = foldText(query.trim()).split(/\s+/).filter(Boolean);
   const found = (row: SaleRow) => words.every((word) =>
-    `${row.itemName} ${row.buyer.name} ${row.buyer.handle ?? ''} ${row.id}`.toLowerCase().includes(word));
+    foldText(`${row.itemName} ${row.buyer.name} ${row.buyer.handle ?? ''} ${row.id}`).includes(word));
   const scoped = book.filter((row) => stateOf(row) === statusFilter && found(row));
   const unpaid = scoped.filter((row) => row.paymentStatus === 'unpaid' || row.paymentStatus === 'partially_paid');
   const moving = scoped.filter((row) => row.status === 'shipped' || Boolean(row.dispatchedAt));

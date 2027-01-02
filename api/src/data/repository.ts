@@ -82,6 +82,11 @@ export interface CatalogQuery {
    * hidden behind a members' window.
    */
   withEnded?: boolean;
+  /**
+   * Leave out what is off sale (see isOffSale) in the store, before the limit is
+   * counted: an ended item nobody is shown must not take the place of a live one.
+   */
+  onSaleOnly?: boolean;
   /** The most an item may cost, in paise. Absent, zero or less means no ceiling. */
   maxPriceMinor?: number;
   /** The least an item may cost, in paise. Absent, zero or less means no floor. */
@@ -352,7 +357,7 @@ export interface Repository {
    * messages, followers - newest first. One partition: the store's. All of
    * them, unless a `limit` says how many of the newest are wanted.
    */
-  listServiceWork<T extends ServiceWorkDoc>(storeId: string, type: T['type'], limit?: number): Promise<T[]>;
+  listServiceWork<T extends ServiceWorkDoc>(storeId: string, type: T['type'], limit?: number, upTo?: string): Promise<T[]>;
   getServiceWork<T extends ServiceWorkDoc>(storeId: string, id: string): Promise<T | null>;
   /**
    * Write one. A document read from here is refused with `StaleWriteError`
