@@ -1,3 +1,4 @@
+import { foldText } from '@shared/fold';
 import { seasonLabel } from '@shared/boards';
 import { nearEnd } from '../components/LoadsMore';
 import { PeriodTag } from '../components/WinStrip';
@@ -260,7 +261,7 @@ function postInCategory(card: PostCard, keys: ReadonlySet<string>): boolean {
 
 /** Whether a post matches what was typed in Discover's search. */
 function postMatches(card: PostCard, words: string[]): boolean {
-  const text = `${card.post.body} ${card.post.authorName} ${card.post.contest?.title ?? ''} ${card.listing?.title ?? ''}`.toLowerCase();
+  const text = foldText(`${card.post.body} ${card.post.authorName} ${card.post.contest?.title ?? ''} ${card.listing?.title ?? ''}`);
   const topics = topicsOfCard(card);
   return words.every((word) => text.includes(word) || topics.some((topic) => topic.includes(tagKey(word))));
 }
@@ -561,7 +562,7 @@ function DiscoverBody() {
     () => (category ? finds.filter((find) => find.listing.category === category) : finds),
     [finds, category],
   );
-  const words = useMemo(() => query.trim().toLowerCase().split(/\s+/).filter(Boolean), [query]);
+  const words = useMemo(() => foldText(query.trim()).split(/\s+/).filter(Boolean), [query]);
   const narrow = useCallback((cards: PostCard[]) => cards.filter((card) =>
     (!category || !catKeys || postInCategory(card, catKeys)) && (!words.length || postMatches(card, words))), [category, catKeys, words]);
   const lists = stream ?? EMPTY;

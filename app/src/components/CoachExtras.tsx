@@ -4,7 +4,7 @@ import {
   CUT_PERCENTS, cutPrice, hourName, replyText, suggestedCut,
   type CoachFixKind, type CoachPlan, type CoachPrefsView, type CoachSignals, type ReplyKind,
 } from '@shared/coach';
-import { ApiRequestError, api, type CoachBench } from '../api';
+import { ApiRequestError, api, refusedLine, type CoachBench } from '../api';
 import { formatMoney, formatShortDate } from '../format';
 import type { StoreAccess } from '@shared/stores';
 import { Icon } from './Icon';
@@ -97,12 +97,9 @@ export function FixPreview({ kind, itemId, store, signals, onClose, onDone }: {
         const answer = await api.batchListings(ids.map((id) => (kind === 'relist'
           ? { id, edit: { expiresAt: null } }
           : { id, edit: { priceMinor: cutPrice(prices.get(id) ?? 0, percent) } })));
-        const refused = answer.results.filter((entry) => !entry.ok);
         const told = kind === 'reprice' && quick.slow.some((item) => (item.saves ?? 0) > 0 && answer.results.some((entry) => entry.ok && entry.id === item.id));
         setNote(`${plural(answer.done, 'item')} ${FIX_WORDS[kind].done}.${told ? ' Everyone who saved it was notified.' : ''}`);
-        if (refused.length > 0) {
-          setError(refused.map((entry) => `${rows.find((row) => row.id === entry.id)?.title ?? 'One item'}: ${entry.message ?? 'not changed'}`).join(' '));
-        }
+        if (answer.failed > 0) setError(refusedLine(answer, (id) => rows.find((row) => row.id === id)?.title ?? 'One item', 'not changed'));
       }
       onDone();
     } catch (err) {

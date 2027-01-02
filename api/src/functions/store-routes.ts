@@ -1,3 +1,4 @@
+import { foldText } from '../../../shared/fold.js';
 import { GONE } from '../../../shared/parties.js';
 import { clip } from '../../../shared/clip.js';
 import { newStudioRefund, refundPending, refundToSend, refundUnsent } from '../../../shared/studio-refund.js';
@@ -1266,7 +1267,7 @@ async function serviceSearch(request: HttpRequest, _context: InvocationContext) 
   if (!isKind(kind)) return error(404, 'not_found', 'No such service.');
   const repository = await getRepository();
   const owners = await liveStores(repository, kind);
-  const q = (request.query.get('q') ?? '').trim().toLowerCase();
+  const q = foldText((request.query.get('q') ?? '').trim());
 
   if (kind === 'forwarder') {
     const from = request.query.get('from')?.trim() || null;
@@ -1316,7 +1317,7 @@ async function serviceSearch(request: HttpRequest, _context: InvocationContext) 
     const terms = q.split(/\s+/).filter((term) => term.length >= 3);
     const words = (text: string) => {
       if (!q) return true;
-      const haystack = text.toLowerCase();
+      const haystack = foldText(text);
       return terms.length ? terms.some((term) => haystack.includes(term)) : haystack.includes(q);
     };
     const matching = offerings.filter((row) => words(`${row.name} ${row.description}`));

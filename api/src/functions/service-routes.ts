@@ -1,3 +1,4 @@
+import { foldText } from '../../../shared/fold.js';
 import { app, type HttpRequest, type InvocationContext } from '@azure/functions';
 import { tally } from '../../../shared/board.js';
 import { isStopped } from '../../../shared/orders.js';
@@ -237,10 +238,10 @@ async function serviceDirectory(request: HttpRequest, _context: InvocationContex
   const repository = await getRepository();
   const providers = await providersOf(repository, kind);
 
-  const query = request.query.get('q')?.trim().toLowerCase();
+  const query = foldText(request.query.get('q')?.trim() ?? '');
   const filtered = query
     ? providers.filter((card) =>
-        `${card.name} ${card.username ?? ''} ${card.line} ${card.description}`.toLowerCase().includes(query.replace(/^@/, '')))
+        foldText(`${card.name} ${card.username ?? ''} ${card.line} ${card.description}`).includes(query.replace(/^@/, '')))
     : providers;
 
   return json(200, { service: meta, providers: filtered });

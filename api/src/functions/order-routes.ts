@@ -2334,6 +2334,9 @@ async function flagDispute(request: HttpRequest, _context: InvocationContext) {
   return json(201, { order: seenBy(saved, user.id), dispute });
 }
 
+/** How many recent orders from each side the "Raise a dispute" picker offers; an older one is raised from its own page. */
+const DISPUTE_CHOICES = 200;
+
 /**
  * GET /api/me/disputes - every dispute this person is a party to.
  *
@@ -2405,11 +2408,13 @@ async function myDisputes(request: HttpRequest, _context: InvocationContext) {
   }
   const newest = (a: { raisedAt: string }, b: { raisedAt: string }) => b.raisedAt.localeCompare(a.raisedAt);
 
-  // What a new dispute could be raised on: their recent orders, either side.
+  // What a new dispute could be raised on: their recent orders, so many from
+  // each side - a busy shop's sales must not crowd out what its owner bought.
+  const recent = (orders: readonly Order[]) => [...orders].sort((a, b) => b.createdAt.localeCompare(a.createdAt)).slice(0, DISPUTE_CHOICES);
   const choices = [
-    ...bought.map((order) => ({ id: order.id, itemName: order.itemName, side: 'buyer' as const, counterpartyName: nameOf(order.sellerId), counterpartyId: order.sellerId, protectedNow: Boolean(order.protection && (order.hold.state === 'held' || order.hold.state === 'disputed')), createdAt: order.createdAt })),
-    ...sold.map((order) => ({ id: order.id, itemName: order.itemName, side: 'seller' as const, counterpartyName: people.get(order.buyerId)?.displayName ?? 'Someone', counterpartyId: order.buyerId, protectedNow: Boolean(order.protection && (order.hold.state === 'held' || order.hold.state === 'disputed')), createdAt: order.createdAt })),
-  ].sort((a, b) => b.createdAt.localeCompare(a.createdAt)).slice(0, 80);
+    ...recent(bought).map((order) => ({ id: order.id, itemName: order.itemName, side: 'buyer' as const, counterpartyName: nameOf(order.sellerId), counterpartyId: order.sellerId, protectedNow: Boolean(order.protection && (order.hold.state === 'held' || order.hold.state === 'disputed')), createdAt: order.createdAt })),
+    ...recent(sold).map((order) => ({ id: order.id, itemName: order.itemName, side: 'seller' as const, counterpartyName: people.get(order.buyerId)?.displayName ?? 'Someone', counterpartyId: order.buyerId, protectedNow: Boolean(order.protection && (order.hold.state === 'held' || order.hold.state === 'disputed')), createdAt: order.createdAt })),
+  ].sort((a, b) => b.createdAt.localeCompare(a.createdAt));
 
   return json(200, {
     asBuyer: asBuyer.sort(newest),

@@ -116,6 +116,13 @@ export function fromPriceMinor(pieces: readonly ListingPiece[]): number {
   return pool.length > 0 ? Math.min(...pool.map((piece) => piece.priceMinor)) : 0;
 }
 
+/** Every piece still for sale with its price moved by `times`, to a whole rupee; a sold one keeps what it sold for. */
+export function repricedPieces(pieces: readonly ListingPiece[], times: number): ListingPiece[] {
+  return pieces.map((piece) => (isPieceSold(piece) ? piece : {
+    ...piece, priceMinor: Math.min(MAX_PRICE_MINOR, Math.max(MIN_PRICE_MINOR, Math.round((piece.priceMinor * times) / 100) * 100)),
+  }));
+}
+
 /** A box sent by a client, made safe; null when it is not one. */
 export function cleanBox(value: unknown): RegionBox | null {
   if (!Array.isArray(value) || value.length !== 4) return null;

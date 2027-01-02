@@ -1,5 +1,5 @@
 import { clip } from '@shared/clip';
-import { csvCell } from '../csv';
+import { csvFile } from '../csv';
 import { LotCostCard } from '../components/LotCosts';
 import { haptic } from '../haptics';
 import { reducedMotion } from '../motion';
@@ -2334,8 +2334,7 @@ function downloadManifest(lot: Lot, route: LotRouteView, items: LotItem[]) {
       renderStepText(route.steps[item.currentStep]?.name ?? '', lane),
     ]),
   ];
-  const csv = `\uFEFF${rows.map((row) => row.map(csvCell).join(',')).join('\r\n')}\r\n`;
-  const url = URL.createObjectURL(new Blob([csv], { type: 'text/csv;charset=utf-8' }));
+  const url = URL.createObjectURL(csvFile(rows));
   const link = document.createElement('a');
   link.href = url;
   link.download = ['LOT', lotNo(route.lotNumber) ?? lot.id, 'manifest.csv'].join('_');

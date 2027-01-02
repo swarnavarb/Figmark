@@ -8,7 +8,7 @@ import { CommunityAlertBanner } from '../components/CommunityAlerts';
 import { VerifiedChips, VerifiedTick } from '../components/VerifiedChips';
 import { Link, useNavigate, useParams } from 'react-router-dom';
 import { handleShapeProblem, USERNAME_PROBLEMS } from '@shared/handles';
-import { ApiRequestError, api, type FeedListing, type PostCard, type PublicProfile, type ShelfState } from '../api';
+import { ApiRequestError, api, messageOf, type FeedListing, type PostCard, type PublicProfile, type ShelfState } from '../api';
 import { listingRarity } from '@shared/quest';
 import { BADGE_META, SALE_TIER_NAMES, saleStepOf, topSaleBadge } from '@shared/play';
 import { BadgeDialog, useBadgeParam } from '../components/BadgeDialog';
@@ -116,6 +116,9 @@ export function ProfileByHandlePage() {
 /** How often an open shop page looks again at its followers and open sign. */
 const PULSE_MS = 12_000;
 
+/** How many parts of 100 a shop's live items are read in, at most: as far as the catalogue goes. */
+const SHOP_PARTS = 10;
+
 function Storefront({ data, isMe, onFollow, reload, onPulse }: {
   data: PublicProfile;
   isMe: boolean;
@@ -166,9 +169,22 @@ function Storefront({ data, isMe, onFollow, reload, onPulse }: {
   // Live items as the Buy tab shows them: rarity, saves, the lot.
   const [live, setLive] = useState<Map<string, FeedListing>>(new Map());
   useEffect(() => {
-    void api.feed({ seller: data.sellerId })
-      .then((result) => setLive(new Map(result.listings.map((listing) => [listing.id, listing]))))
-      .catch(() => setLive(new Map()));
+    let gone = false;
+    setLive(new Map());
+    // A part at a time until all of a big shop is in, so its later items get their full cards too.
+    void (async () => {
+      const held = new Map<string, FeedListing>();
+      let after: string | undefined;
+      for (let part = 1; part <= SHOP_PARTS && !gone; part += 1) {
+        const result = await api.feed({ seller: data.sellerId, ...(part > 1 ? { limit: String(part * 100), after } : {}) });
+        if (gone) return;
+        for (const listing of result.listings) held.set(listing.id, listing);
+        setLive(new Map(held));
+        after = result.next;
+        if (!after) return;
+      }
+    })().catch(() => undefined);
+    return () => { gone = true; };
   }, [data.sellerId]);
   const now = Date.now();
   const forYou = useShopsForYou();
@@ -400,12 +416,32 @@ function ShopFeed({ shopId }: { shopId: string }) {
   const { user, gate } = useSession();
   const [posts, setPosts] = useState<PostCard[] | null>(null);
   const [failed, setFailed] = useState(false);
+  /** Where the page after these starts; null once the shop's first post is in. */
+  const [older, setOlder] = useState<string | null>(null);
+  const [loadingOlder, setLoadingOlder] = useState(false);
+  const toast = useToast();
   const load = useCallback(() => {
     if (!user) return;
     setPosts(null);
     setFailed(false);
-    void api.shopFeed(shopId).then((result) => setPosts(result.posts)).catch(() => setFailed(true));
+    void api.shopFeed(shopId).then((result) => { setPosts(result.posts); setOlder(result.older); }).catch(() => setFailed(true));
   }, [shopId, user]);
+  async function loadOlder() {
+    if (!older) return;
+    setLoadingOlder(true);
+    try {
+      const page = await api.shopFeed(shopId, older);
+      setPosts((current) => {
+        const held = new Set((current ?? []).map((card) => card.post.id));
+        return [...(current ?? []), ...page.posts.filter((card) => !held.has(card.post.id))];
+      });
+      setOlder(page.older);
+    } catch (err) {
+      toast(messageOf(err, 'Could not load older posts. Try again.'), 'error');
+    } finally {
+      setLoadingOlder(false);
+    }
+  }
   useEffect(load, [load]);
 
   if (!user) {
@@ -421,6 +457,11 @@ function ShopFeed({ shopId }: { shopId: string }) {
   return (
     <div className="stack">
       {posts.map((card) => <SocialPostCard key={card.post.id} card={card} />)}
+      {older && (
+        <button type="button" className="btn btn--ghost btn--block" disabled={loadingOlder} onClick={() => void loadOlder()}>
+          {loadingOlder ? 'Loading…' : 'Show older posts'}
+        </button>
+      )}
     </div>
   );
 }

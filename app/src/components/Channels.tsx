@@ -1,3 +1,4 @@
+import { foldText } from '@shared/fold';
 import { ProBadge } from './ProBadge';
 import { useToast } from './Feedback';
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type ReactNode } from 'react';
@@ -66,9 +67,9 @@ export function ChannelList() {
   if (error) return <ErrorNotice message={error} />;
   if (!rows) return <ListSkeleton />;
 
-  const needle = query.trim().toLowerCase();
-  const match = (row: ChannelRow) => !needle || row.name.toLowerCase().includes(needle)
-    || (row.lastPost ?? '').toLowerCase().includes(needle);
+  const needle = foldText(query.trim());
+  const match = (row: ChannelRow) => !needle || foldText(row.name).includes(needle)
+    || foldText(row.lastPost ?? '').includes(needle);
   const mine = rows.filter((row) => row.mine && match(row));
   const following = rows.filter((row) => !row.mine && match(row));
   const strangers = discover.filter(match);

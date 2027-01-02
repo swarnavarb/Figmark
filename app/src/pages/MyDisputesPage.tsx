@@ -88,7 +88,7 @@ export function MyDisputesPage() {
             <span className="field__hint">
               A purchase still under buyer protection goes to the community manager assigned to it, free. Anything
               else is heard by a community manager you pick, for the dispute fee. To dispute a review, comment or post,
-              use the ⋮ on it.
+              use the ⋮ on it.{choices.length >= 200 ? ' An older order that is not listed here can be disputed from its own page.' : ''}
             </span>
           </label>
           <button type="button" className="btn btn--danger" style={{ justifySelf: 'start' }}

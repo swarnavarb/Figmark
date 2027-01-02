@@ -82,7 +82,8 @@ function singular(word: string): string {
  * known synonyms merged. "Resin Kits!" and "resin kit" are one tag.
  */
 export function tagKey(raw: string): string {
-  const words = raw.toLowerCase().normalize('NFKD').replace(/[^\p{L}\p{N}]+/gu, ' ').trim()
+  // The accent goes first, or "Pokémon" breaks in two at it and is a different tag from "pokemon".
+  const words = raw.toLowerCase().normalize('NFKD').replace(/[\u0300-\u036f]+/g, '').replace(/[^\p{L}\p{N}]+/gu, ' ').trim()
     .split(' ').filter(Boolean).map(singular);
   const key = clip(words.join(' '), 24).trim();
   return SAME[key] ?? key;

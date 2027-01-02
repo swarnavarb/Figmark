@@ -1,4 +1,4 @@
-import { csvCell } from '../csv';
+import { csvFile } from '../csv';
 import { HAS_KEYBOARD } from '../keyboard';
 import { CreditChip } from '../components/Billing';
 import { ProBadge } from '../components/ProBadge';
@@ -1554,9 +1554,8 @@ function BuyerList({ listingId, buyers }: { listingId: string; buyers: NonNullab
       ...buyers.map((buyer) => [buyer.ref.name, buyer.ref.handle ? `@${buyer.ref.handle}` : '', buyer.units, PAY[buyer.payment] ?? buyer.payment,
         (buyer.paidMinor / 100).toFixed(2), (buyer.totalMinor / 100).toFixed(2), new Date(buyer.placedAt).toLocaleString('en-IN'), buyer.orderId]),
     ];
-    const blob = new Blob([rows.map((row) => row.map(csvCell).join(',')).join('\n')], { type: 'text/csv' });
     const link = document.createElement('a');
-    link.href = URL.createObjectURL(blob);
+    link.href = URL.createObjectURL(csvFile(rows));
     link.download = `preorder-${listingId}-buyers.csv`;
     link.click();
     URL.revokeObjectURL(link.href);
