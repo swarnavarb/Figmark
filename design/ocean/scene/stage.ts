@@ -1,6 +1,6 @@
 import { LinearSRGBColorSpace, WebGLRenderer } from 'three';
 import { loadModels } from './models';
-import { buildWorld, type World } from './world';
+import { buildWorld, type Part, type World } from './world';
 
 /**
  * Draws one moment of the treasure scene into two sheets, the sea and whoever
@@ -20,10 +20,10 @@ function open() {
   return ready;
 }
 
-export async function draw(box: HTMLElement, back: HTMLCanvasElement, front: HTMLCanvasElement, clock: number): Promise<void> {
+export async function draw(box: HTMLElement, back: HTMLCanvasElement, front: HTMLCanvasElement, clock: number, part: Part = 'all'): Promise<void> {
   const { renderer, world } = await open();
   world.frame(box.clientWidth, box.clientHeight, window.devicePixelRatio || 1);
-  world.draw(clock, (sheet) => {
+  world.draw(clock, part, (sheet) => {
     const from = renderer.domElement, to = { back, front }[sheet];
     to.width = from.width;
     to.height = from.height;

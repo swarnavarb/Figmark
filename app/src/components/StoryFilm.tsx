@@ -10,6 +10,8 @@ import labPhone from '../assets/stories/lab-phone.mp4';
 import oceanStill from '../assets/stories/ocean.webp';
 import oceanFilm from '../assets/stories/ocean.mp4';
 import oceanPhone from '../assets/stories/ocean-phone.mp4';
+import diverStill from '../assets/stories/ocean-diver.webp';
+import diver from '../assets/stories/ocean-diver.json';
 import stageStill from '../assets/stories/stage.webp';
 import stageFilm from '../assets/stories/stage.mp4';
 import stagePhone from '../assets/stories/stage-phone.mp4';
@@ -25,6 +27,7 @@ import nightPhone from '../assets/stories/night-phone.mp4';
 import streetStill from '../assets/stories/street.webp';
 import streetFilm from '../assets/stories/street.mp4';
 import streetPhone from '../assets/stories/street-phone.mp4';
+import { inFront, type Front } from './storyFront';
 import '../styles/StoryFilm.css';
 
 /**
@@ -38,6 +41,9 @@ import '../styles/StoryFilm.css';
  * of it can be seen, and is paused the moment none of it can. Most are only the
  * foot of the band; the night and the street are all of it, because their skies
  * take part.
+ *
+ * The diver in the sea swims in front of the cards: they are in the film too, and
+ * taken out of it onto a sheet of their own, over everything (storyFront.ts).
  *
  * What costs a phone is not playing a film but every new picture it puts on the
  * screen, so they are made at twelve a second, as drawn films are, and where nothing in one moves
@@ -61,11 +67,13 @@ interface Film {
   tall: number;
   /** For a film with a night in it: when that begins and ends, in seconds. */
   dark?: [number, number];
+  /** Who swims in front of the cards, and a picture of them for when the film is not on: where its top left is from the middle of the foot, and how wide it is. */
+  front?: Front & { still: string; at: [number, number, number] };
 }
 const FILMS: Record<StoryTheme | 'street', Film> = {
   carnival: { still: carnivalStill, film: carnivalFilm, phone: carnivalPhone, tall: 96 },
   lab: { still: labStill, film: labFilm, phone: labPhone, tall: 96 },
-  ocean: { still: oceanStill, film: oceanFilm, phone: oceanPhone, tall: 96 },
+  ocean: { still: oceanStill, film: oceanFilm, phone: oceanPhone, tall: 96, front: { ...(diver as unknown as Front & { at: [number, number, number] }), still: diverStill } },
   stage: { still: stageStill, film: stageFilm, phone: stagePhone, tall: 96 },
   map: { still: mapStill, film: mapFilm, phone: mapPhone, tall: 96 },
   cinema: { still: cinemaStill, film: cinemaFilm, phone: cinemaPhone, tall: 117 },
@@ -109,15 +117,17 @@ function reelOf(film: string): Promise<string> {
 }
 
 export function StoryFilm({ theme }: { theme: keyof typeof FILMS }) {
-  const { still, tall, dark, ...cuts } = FILMS[theme];
+  const { still, tall, dark, front, ...cuts } = FILMS[theme];
   const [narrow, setNarrow] = useState(() => window.matchMedia(NARROW).matches);
   const film = narrow ? cuts.phone : cuts.film;
   const box = useRef<HTMLDivElement>(null);
   const screen = useRef<HTMLVideoElement>(null);
+  const over = useRef<HTMLDivElement>(null);
   const reduced = useReducedMotion();
   const [reel, setReel] = useState<string | null>(null);
   const [playing, setPlaying] = useState(false);
   const [night, setNight] = useState(false);
+  const [swimming, setSwimming] = useState(false);
 
   // A phone turned on its side wants the whole of it.
   useEffect(() => {
@@ -202,7 +212,12 @@ export function StoryFilm({ theme }: { theme: keyof typeof FILMS }) {
     };
   }, [reel, dark]);
 
-  return (
+  useEffect(() => {
+    const video = screen.current;
+    return (reel && front && video && over.current && inFront(video, over.current, front, setSwimming)) || undefined;
+  }, [reel, front]);
+
+  const scene = (
     <div ref={box} className={`storyfilm storyfilm--${theme}${night ? ' is-night' : ''}`} aria-hidden="true">
       <img className="storyfilm__still" src={still} alt="" loading="lazy" decoding="async" />
       {reel && (
@@ -212,5 +227,15 @@ export function StoryFilm({ theme }: { theme: keyof typeof FILMS }) {
       <i className="storyfilm__hem storyfilm__hem--top" />
       <i className="storyfilm__hem storyfilm__hem--foot" />
     </div>
+  );
+  if (!front) return scene;
+  const [x, y, wide] = front.at;
+  return (
+    <>
+      {scene}
+      <div ref={over} className={`storyfront${swimming ? ' is-swimming' : ''}`} aria-hidden="true">
+        <img className="storyfront__still" src={front.still} alt="" loading="lazy" decoding="async" style={{ width: wide / 1.5, transform: `translate(${x / 1.5}px, ${y / 1.5}px)` }} />
+      </div>
+    </>
   );
 }
