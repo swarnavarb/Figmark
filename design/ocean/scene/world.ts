@@ -11,6 +11,8 @@ import { CHEST, DIVER_SIZE, LOOP, MOUTH, pose, type Pose } from './tale';
 
 /** How far the eye is from where the diver swims, and where the bottom of the frame falls. One unit is 100 CSS pixels there. */
 const EYE = 9, FLOOR = -2.45, UNIT = 100;
+/** Everything at once, the sea with nobody swimming in it, or only who swims in front of the cards. */
+export type Part = 'all' | 'sea' | 'diver';
 const SUN = new Vector3(-0.42, 0.86, 0.30).normalize();
 const LAYERS = 8, GRAIN = 512;
 /** Small for an octopus, but it has to be seen. */
@@ -132,8 +134,8 @@ export function buildWorld(renderer: WebGLRenderer, models: Models) {
     glslVersion: GLSL3, vertexShader: glsl.CARD_VERTEX, fragmentShader, uniforms: { ...shared, uPlace: { value: place } }, ...laid, depthTest: false,
   }));
   const beamPlace = new Vector4(0, 0, 0, 1.15);
-  put(front, new Mesh(quad.geometry, card(glsl.GOLD_FRAGMENT, new Vector4(MOUTH.x, MOUTH.y + 0.45, MOUTH.z, 1.6))), 5);
-  put(front, new Mesh(quad.geometry, card(glsl.BEAM_FRAGMENT, beamPlace)), 6);
+  const glow = put(front, new Mesh(quad.geometry, card(glsl.GOLD_FRAGMENT, new Vector4(MOUTH.x, MOUTH.y + 0.45, MOUTH.z, 1.6))), 5);
+  const beam = put(front, new Mesh(quad.geometry, card(glsl.BEAM_FRAGMENT, beamPlace)), 6);
 
   /* ---- what floats ---- */
   const points = (scene: Scene, count: number, what: string, order: number, more: Record<string, string> = {}, own: Record<string, IUniform> = {}) => {
@@ -141,7 +143,7 @@ export function buildWorld(renderer: WebGLRenderer, models: Models) {
     const seed = new Float32Array(count * 4).map(() => Math.random());
     shape.setAttribute('position', new BufferAttribute(new Float32Array(count * 3), 3));
     shape.setAttribute('seed', new BufferAttribute(seed, 4));
-    put(scene, new Points(shape, keep(new ShaderMaterial({
+    return put(scene, new Points(shape, keep(new ShaderMaterial({
       glslVersion: GLSL3, vertexShader: glsl.POINT_VERTEX, fragmentShader: glsl.POINT_FRAGMENT,
       defines: { UP_TO: String(Math.max(count, 1)), [what]: '', ...more }, uniforms: { ...shared, ...own }, ...laid,
     }))), order);
@@ -153,11 +155,11 @@ export function buildWorld(renderer: WebGLRenderer, models: Models) {
   // Specks do not use the placed list; it is only there because they share a shader.
   const specks = (count: number, scene: Scene, deep: string) => points(scene, count, 'SNOW', 8, { DEEP: deep, UP_TO: '1' }, none);
   specks(230, back, '5.0');
-  specks(46, front, '3.0');
+  const dust = specks(46, front, '3.0');
   const bubbles = placed(BUBBLES), silt = placed(SILT), glint = placed(2);
-  points(front, SILT, 'SILT', 4, {}, silt);
-  points(front, BUBBLES, 'BUBBLE', 9, {}, bubbles);
-  points(front, 2, 'GLINT', 10, {}, glint);
+  const cloud = points(front, SILT, 'SILT', 4, {}, silt);
+  const breaths = points(front, BUBBLES, 'BUBBLE', 9, {}, bubbles);
+  const glints = points(front, 2, 'GLINT', 10, {}, glint);
 
   const UP = new Vector3(0, 1, 0), ASIDE = new Vector3(0, 0, 1), tilt = new Quaternion();
   const step = new Matrix4(), turn = new Quaternion(), where = new Vector3(), ahead = new Vector3(), big = new Vector3();
@@ -219,6 +221,18 @@ export function buildWorld(renderer: WebGLRenderer, models: Models) {
         from.y + 0.03 + age * rise, from.z + 0.08 + (r1 - 0.5) * 0.12, (0.009 + r1 * r1 * 0.030) * (1 + age * 0.12),
       );
       bubbles.uSee.value[i] = age > 0 && time > 1 ? Math.min(1, age * 7) * Math.max(0, 1 - age / 5.2) : 0;
+    }
+  }
+
+  /** The diver goes with what they carry. The chest and its keeper leave their shape in that sheet and nothing else, so an arm still passes before a hand. */
+  const carried = [diver, coin, pearl, beam, glints], stays = [glow, dust, cloud, breaths, nearFish], solids = [chest.children, keeper, arms].flat() as Mesh[];
+  function only(part: Part) {
+    if (part === 'sea') for (const thing of carried) thing.visible = false;
+    else beam.visible = glints.visible = true;
+    for (const thing of stays) thing.visible = part !== 'diver';
+    for (const thing of solids) {
+      (thing.material as ShaderMaterial).colorWrite = part !== 'diver';
+      thing.renderOrder = part === 'diver' ? -1 : 0;
     }
   }
 
@@ -286,8 +300,9 @@ export function buildWorld(renderer: WebGLRenderer, models: Models) {
     /** Has the shaders built off to the side, where the browser can, so the page does not stop for them. */
     ready: async () => { await renderer.compileAsync(back, camera); await renderer.compileAsync(front, camera); },
     /** Draws the moment, handing over each sheet as it is done. */
-    draw(time: number, take: (sheet: 'back' | 'front') => void) {
+    draw(time: number, part: Part, take: (sheet: 'back' | 'front') => void) {
       update(time);
+      only(part);
       bake(netBake, net);
       bake(shaftBake, shafts);
       renderer.render(back, camera);

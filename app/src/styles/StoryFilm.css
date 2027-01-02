@@ -12,6 +12,15 @@
 /* A phone is sent only the middle of it. */
 .storyfilm > .storyfilm__screen--phone { width: 448px; margin-left: -224px; }
 .storyfilm > .storyfilm__screen.is-playing { opacity: 1; }
+/* Under the sea's rows there are more, which are not for showing (storyFront.ts). */
+.storyfilm--ocean > .storyfilm__screen { object-fit: cover; object-position: center top; }
+/* Over the cards, and in nobody's way: a tap goes through to what is under it. */
+.story > .storyfront.storyfront { position: absolute; inset: 0; z-index: 3; overflow: hidden; pointer-events: none; }
+.storyfront > * { position: absolute; top: 100%; left: 50%; max-width: none; }
+/* Drawn on a dozen times a second: a layer of its own, so nothing round it is drawn again. */
+.storyfront__sheet { will-change: transform; }
+.storyfront__still { height: auto; transition: opacity 600ms var(--ease-out); }
+.storyfront.is-swimming > .storyfront__still { opacity: 0; }
 /* The band's cut edges: what lies outside them, in the page's colour. Drawn once each, and laid on top. */
 .storyfilm__hem {
   position: absolute; z-index: 1; left: 0; right: 0; height: var(--hem); background: var(--bg);
